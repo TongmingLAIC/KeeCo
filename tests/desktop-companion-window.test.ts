@@ -327,7 +327,7 @@ it('passes clicks through empty and hidden regions and recovers when the pointer
   expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
   controller.setHitRegions([character]);
   cursor.mockReturnValue({ x: bounds.x + 210, y: bounds.y + 30 });
-  await vi.advanceTimersByTimeAsync(50);
+  await vi.advanceTimersByTimeAsync(250);
   expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
   controller.setHitRegions([character, panel]);
   cursor.mockReturnValue({ x: bounds.x + 40, y: bounds.y + 30 });
@@ -385,6 +385,28 @@ it('uses display-independent coordinates with zoom and stops polling hidden or d
   vi.mocked(screen.getCursorScreenPoint).mockClear();
   await vi.advanceTimersByTimeAsync(100);
   expect(screen.getCursorScreenPoint).not.toHaveBeenCalled();
+});
+
+it('slows the passthrough poll while the cursor is away and recovers near the window', async () => {
+  vi.useFakeTimers();
+  const { controller } = world();
+  await controller.start();
+  const cursor = vi.mocked(screen.getCursorScreenPoint);
+  cursor.mockReturnValue({ x: -3000, y: -3000 });
+  vi.mocked(screen.getCursorScreenPoint).mockClear();
+  await vi.advanceTimersByTimeAsync(120);
+  expect(screen.getCursorScreenPoint).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(screen.getCursorScreenPoint).toHaveBeenCalled();
+  vi.mocked(screen.getCursorScreenPoint).mockClear();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(screen.getCursorScreenPoint).not.toHaveBeenCalled();
+  cursor.mockReturnValue({ x: 20, y: 20 });
+  await vi.advanceTimersByTimeAsync(200);
+  // The pointer entered the window area: the near cadence resumes and keeps polling.
+  vi.mocked(screen.getCursorScreenPoint).mockClear();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(screen.getCursorScreenPoint).toHaveBeenCalled();
 });
 
 it('rejects malformed or excessive hit regions', () => {

@@ -143,24 +143,36 @@ it('keeps unread todo counts after the pulse ends, clears completed items and ac
   const { client, wrapper } = setup();
   const { result } = renderHook(() => useCompanionSignals('account', true), { wrapper });
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  act(() =>
-    client.setQueryData(['companion-signals', 'account', 'pending', ['active', 'companion']], {
-      todos: [
-        { sessionId: 'companion', itemId: 'one' },
-        { sessionId: 'companion', itemId: 'two' }
-      ]
-    })
-  );
-  await waitFor(() => expect(result.current.newTodoCount).toBe(2));
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(Date.now() + 9_000);
-  await waitFor(() => expect(result.current.todoPulse).toBe(false), { timeout: 2_000 });
-  expect(result.current.newTodo).toBe(true);
-  act(() =>
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => {
+      client.setQueryData(['companion-signals', 'account', 'pending', ['active', 'companion']], {
+        todos: [
+          { sessionId: 'companion', itemId: 'one' },
+          { sessionId: 'companion', itemId: 'two' }
+        ]
+      });
+      // The query client batches watcher notifications through a zero timer;
+      // with faked timers that beat needs an explicit tick.
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.newTodoCount).toBe(2);
+    expect(result.current.todoPulse).toBe(true);
+    // Moving the wall clock back during the pulse must not extend the animation.
+    act(() => {
+      vi.setSystemTime(Date.now() - 60_000);
+      vi.advanceTimersByTime(8_000);
+    });
+    expect(result.current.todoPulse).toBe(false);
+    expect(result.current.newTodo).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+  await act(async () => {
     client.setQueryData(['companion-signals', 'account', 'pending', ['active', 'companion']], {
       todos: [{ sessionId: 'companion', itemId: 'two' }]
-    })
-  );
+    });
+  });
   await waitFor(() => expect(result.current.newTodoCount).toBe(1));
   act(() => result.current.acknowledgeTodos());
   expect(result.current.newTodo).toBe(false);

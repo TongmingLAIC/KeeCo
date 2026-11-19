@@ -8,7 +8,20 @@ export function useCompanionHitRegions(root: RefObject<HTMLElement | null>) {
     const bridge = readHostBridge();
     const element = root.current;
     if (!bridge?.setCompanionHitRegions || !element) return;
-    const surfaces = [...element.querySelectorAll<HTMLElement>('[data-companion-hit-region]')];
+    const observer = new ResizeObserver(() => update());
+    // Region elements appear and disappear with error states, and the status
+    // panel toggles through the hidden attribute; both must be measured without
+    // waiting for the next render.
+    const mutations = new MutationObserver(() => {
+      attach();
+      update();
+    });
+    let surfaces: HTMLElement[] = [];
+    const attach = () => {
+      observer.disconnect();
+      surfaces = [...element.querySelectorAll<HTMLElement>('[data-companion-hit-region]')];
+      surfaces.forEach((surface) => observer.observe(surface));
+    };
     const update = () => {
       const regions = surfaces.flatMap((surface) => {
         if (!surface.getClientRects().length) return [];
@@ -22,15 +35,21 @@ export function useCompanionHitRegions(root: RefObject<HTMLElement | null>) {
         if (last.current === key) last.current = '';
       });
     };
+    attach();
     update();
-    const observer = new ResizeObserver(update);
-    surfaces.forEach((surface) => observer.observe(surface));
+    mutations.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden']
+    });
     window.addEventListener('resize', update);
     return () => {
       observer.disconnect();
+      mutations.disconnect();
       window.removeEventListener('resize', update);
     };
-  });
+  }, []);
   useLayoutEffect(
     () => () => {
       last.current = '';

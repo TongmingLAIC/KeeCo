@@ -16,7 +16,13 @@ export class CompanionWindow {
   window: BrowserWindow | null = null;
   private disposed = false;
   private hitRegions: DesktopCompanionHitRegions = [];
-  private mouseCheck: ReturnType<typeof setInterval> | undefined;
+  // The host polls so click-through recovery never depends on renderer events;
+  // the rate adapts — fast while the cursor is inside (or near) the window or an
+  // interaction is active, slow once the pointer has moved away.
+  private static readonly pollNearMs = 50;
+  private static readonly pollAwayMs = 200;
+  private static readonly pollMarginPx = 64;
+  private mouseCheck: ReturnType<typeof setTimeout> | undefined;
   private ignoringMouse = true;
   setHitRegions(value: unknown) {
     this.hitRegions = desktopCompanionHitRegionsSchema.parse(value);
@@ -42,13 +48,32 @@ export class CompanionWindow {
           y < region.y + region.height
       );
     const ignore = !interactive;
-    if (ignore === this.ignoringMouse) return;
-    this.ignoringMouse = ignore;
-    window.setIgnoreMouseEvents(ignore, { forward: true });
+    if (ignore !== this.ignoringMouse) {
+      this.ignoringMouse = ignore;
+      window.setIgnoreMouseEvents(ignore, { forward: true });
+    }
+    const margin = CompanionWindow.pollMarginPx / zoom;
+    return (
+      !!this.drag ||
+      !!this.dismissMenu ||
+      (x >= -margin &&
+        y >= -margin &&
+        x < bounds.width / zoom + margin &&
+        y < bounds.height / zoom + margin)
+    );
   };
   private stopMouseChecks = () => {
-    if (this.mouseCheck) clearInterval(this.mouseCheck);
+    if (this.mouseCheck) clearTimeout(this.mouseCheck);
     this.mouseCheck = undefined;
+  };
+  private scheduleMouseCheck = (near: boolean | undefined) => {
+    if (this.disposed || !this.window || this.window.isDestroyed() || !this.window.isVisible())
+      return;
+    const delay = near ? CompanionWindow.pollNearMs : CompanionWindow.pollAwayMs;
+    this.mouseCheck = setTimeout(() => {
+      this.scheduleMouseCheck(this.updateMousePassthrough());
+    }, delay);
+    this.mouseCheck.unref();
   };
   private quiet = true;
   private placementRevision = 0;
@@ -207,9 +232,7 @@ export class CompanionWindow {
       window.on('show', () => {
         this.stopMouseChecks();
         // Poll even while click-through: recovery must not depend on renderer mouse events.
-        this.mouseCheck = setInterval(this.updateMousePassthrough, 50);
-        this.mouseCheck.unref();
-        this.updateMousePassthrough();
+        this.scheduleMouseCheck(this.updateMousePassthrough());
       });
       window.on('hide', this.stopMouseChecks);
       window.on('closed', this.stopMouseChecks);

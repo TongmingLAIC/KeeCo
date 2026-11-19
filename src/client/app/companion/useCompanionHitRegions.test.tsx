@@ -57,14 +57,20 @@ it('reports only visible surfaces and updates after hiding, resize, and unmount'
     { x: 200, y: 12, width: 132, height: 80 }
   ]);
   rerender(<Widget expanded />);
-  expect(host.setCompanionHitRegions).toHaveBeenLastCalledWith([
-    { x: 200, y: 12, width: 132, height: 80 },
-    { x: 6, y: 12, width: 186, height: 80 }
-  ]);
+  // Hidden-attribute changes are observed by MutationObserver and delivered
+  // asynchronously, like in the browser.
+  await waitFor(() =>
+    expect(host.setCompanionHitRegions).toHaveBeenLastCalledWith([
+      { x: 200, y: 12, width: 132, height: 80 },
+      { x: 6, y: 12, width: 186, height: 80 }
+    ])
+  );
   rerender(<Widget />);
-  expect(host.setCompanionHitRegions).toHaveBeenLastCalledWith([
-    { x: 200, y: 12, width: 132, height: 80 }
-  ]);
+  await waitFor(() =>
+    expect(host.setCompanionHitRegions).toHaveBeenLastCalledWith([
+      { x: 200, y: 12, width: 132, height: 80 }
+    ])
+  );
   host.setCompanionHitRegions.mockClear();
   fireEvent.resize(window);
   expect(host.setCompanionHitRegions).not.toHaveBeenCalled();

@@ -35,7 +35,6 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
     return () => document.removeEventListener('visibilitychange', changed);
   }, []);
   enabled = enabled && visible;
-  const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<{ actor: string; until: number; ids: string[] }>({
     actor,
     until: 0,
@@ -97,11 +96,21 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
   });
   const ownedPending =
     pending.data?.todos.filter((todo) => ownedSessions.has(todo.sessionId)) ?? [];
+  const pulseUntil = enabled && notice.actor === actor && notice.ids.length ? notice.until : 0;
   useEffect(() => {
-    if (!enabled) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [enabled]);
+    if (!pulseUntil) return;
+    const timer = window.setTimeout(
+      () => {
+        setNotice((current) =>
+          current.actor === actor && current.until === pulseUntil
+            ? { ...current, until: 0 }
+            : current
+        );
+      },
+      Math.max(0, pulseUntil - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [actor, pulseUntil]);
   useEffect(() => {
     if (!enabled) return;
     if (observed.current.actor !== actor) observed.current = { actor };
@@ -154,7 +163,7 @@ export function useCompanionSignals(actor: string, enabled: boolean) {
     todoCount,
     newTodo: enabled && notice.actor === actor && notice.ids.length > 0 && todoCount > 0,
     newTodoCount: enabled && notice.actor === actor ? notice.ids.length : 0,
-    todoPulse: enabled && notice.actor === actor && notice.until > now && notice.ids.length > 0,
+    todoPulse: pulseUntil > Date.now(),
     acknowledgeTodos: () => setNotice({ actor, until: 0, ids: [] }),
     partialTodos: !!(pending.isError || pending.data?.failed),
     unavailable:

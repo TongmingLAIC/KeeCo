@@ -59,3 +59,31 @@ it('marks missing heartbeats uncertain and ignores a stopped receipt from an old
   act(() => send('second', 'stopped'));
   expect(result.current).toEqual([]);
 });
+
+it('recognizes a delayed first heartbeat and stops scheduling once all observations are stale', () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useCompanionMeetings('account', true));
+  const baselineTimers = vi.getTimerCount();
+  const start = Date.now();
+  act(() => vi.advanceTimersByTime(60_000));
+  const send = (observedAt: number) =>
+    window.dispatchEvent(
+      new CustomEvent('keeco:companion-meeting:account', {
+        detail: {
+          type: 'activity',
+          meetings: [{ sessionId: 's', captureId: 'c', state: 'recording', observedAt }]
+        }
+      })
+    );
+  act(() => send(start));
+  expect(result.current[0]?.stale).toBe(true);
+  expect(vi.getTimerCount()).toBe(baselineTimers);
+  act(() => send(Date.now()));
+  expect(result.current[0]?.stale).toBe(false);
+  expect(vi.getTimerCount()).toBe(baselineTimers + 1);
+  act(() => vi.advanceTimersByTime(15_000));
+  expect(result.current[0]?.stale).toBe(false);
+  act(() => vi.advanceTimersByTime(1));
+  expect(result.current[0]?.stale).toBe(true);
+  expect(vi.getTimerCount()).toBe(baselineTimers);
+});

@@ -94,7 +94,12 @@ export default function CompanionWidget() {
       </p>
     );
   return (
-    <main ref={root} className="companion-widget" data-quiet={host.state?.quiet ?? false}>
+    <main
+      ref={root}
+      className="companion-widget"
+      hidden={host.state?.enabled === false}
+      data-quiet={host.state?.quiet ?? false}
+    >
       <div
         className="companion-widget-mini"
         onPointerLeave={() => setHovered(false)}

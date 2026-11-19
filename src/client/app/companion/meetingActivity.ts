@@ -7,6 +7,7 @@ export interface CompanionMeetingActivity {
   observedAt: number;
 }
 type Message = { type: 'request' } | { type: 'activity'; meetings: CompanionMeetingActivity[] };
+const freshForMs = 15_000;
 const channelName = (actor: string) => `keeco:companion-meeting:${actor}`;
 
 function transport(actor: string, receive: (value: unknown) => void) {
@@ -112,6 +113,7 @@ export function useCompanionMeetings(actor: string, enabled: boolean) {
     const connection = transport(actor, (message) => {
       const incoming = readActivities(message);
       if (!incoming.length) return;
+      setNow(Date.now());
       setSnapshot((previous) => {
         const meetings = new Map(
           (previous.actor === actor ? previous.meetings : []).map((item) => [item.sessionId, item])
@@ -127,18 +129,25 @@ export function useCompanionMeetings(actor: string, enabled: boolean) {
       });
     });
     connection.send({ type: 'request' });
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
-      clearInterval(timer);
       connection.close();
     };
   }, [actor, enabled]);
-  return enabled && snapshot.actor === actor
-    ? snapshot.meetings.map((item) => ({
-        ...item,
-        stale: now - item.observedAt > 15_000
-      }))
-    : [];
+  const meetings = enabled && snapshot.actor === actor ? snapshot.meetings : [];
+  const nextExpiry = meetings.reduce((next, item) => {
+    const expires = item.observedAt + freshForMs + 1;
+    return expires > now ? Math.min(next, expires) : next;
+  }, Infinity);
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    // Once all observations are stale, only a new heartbeat can change the label.
+    const timer = window.setTimeout(
+      () => setNow(Math.max(nextExpiry, Date.now())),
+      Math.max(0, nextExpiry - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
+  return meetings.map((item) => ({ ...item, stale: now - item.observedAt > freshForMs }));
 }
 
 export function companionMeetingLabel(
