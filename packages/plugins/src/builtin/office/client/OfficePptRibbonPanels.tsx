@@ -103,6 +103,7 @@ export function OfficePptRibbonPanels({
   active,
   textBoxAction,
   imageAction,
+  backgroundAction,
   presentDisabled,
   onPresent,
   notesOpen,
@@ -111,6 +112,7 @@ export function OfficePptRibbonPanels({
   active: string;
   textBoxAction?: ReactNode;
   imageAction?: ReactNode;
+  backgroundAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
@@ -197,7 +199,13 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('更多配色')} icon={Palette} />
           <i className="office-toolbar-divider" aria-hidden />
           <OfficePendingCommand label={interfaceCopy('幻灯片比例')} icon={Monitor} />
-          <OfficePendingCommand label={interfaceCopy('设置背景')} icon={Paintbrush} />
+          {backgroundAction ?? (
+            <OfficePendingCommand
+              label={interfaceCopy('设置背景')}
+              icon={Paintbrush}
+              reason={interfaceCopy('请先打开可编辑演示文稿')}
+            />
+          )}
           <OfficePendingCommand label={interfaceCopy('母版编辑')} icon={LayoutTemplate} />
         </>
       ) : null}

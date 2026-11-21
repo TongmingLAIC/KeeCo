@@ -1552,6 +1552,45 @@ export function OfficePptEditor({
       }
     />
   );
+  // The master background is a deck-level property: it belongs to no element,
+  // so it never goes through style(). setMasterBackground already backs the
+  // theme authoring panel; this exposes the same command from the 美化 tab.
+  const backgroundAction =
+    locked || !session.document ? undefined : (
+      <OfficeColorPicker
+        label={interfaceCopy('设置背景')}
+        value={inspect?.masterBackground?.startsWith('#') ? inspect.masterBackground : undefined}
+        theme={themePalette}
+        disabled={styleDisabled}
+        allowTransparent
+        transparentLabel={interfaceCopy('透明')}
+        closeOnPick
+        onChange={(color) =>
+          apply('background', [{ type: 'setMasterBackground', color: color ?? 'transparent' }])
+        }
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('设置背景')}
+          disabled={styleDisabled}
+          type="text"
+        >
+          <span className="office-color-dot" aria-hidden>
+            <span
+              className="office-color-dot-fill"
+              style={{
+                background:
+                  inspect?.masterBackground === 'transparent'
+                    ? 'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+                    : (inspect?.masterBackground ?? '#ffffff')
+              }}
+            />
+          </span>
+          {interfaceCopy('设置背景')}
+        </TextButton>
+      </OfficeColorPicker>
+    );
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1626,6 +1665,7 @@ export function OfficePptEditor({
         }
         fontTools={fontTools}
         paragraphActions={paragraphActions}
+        backgroundAction={backgroundAction}
         alignmentActions={
           textStyleEnabled ? (
             <>

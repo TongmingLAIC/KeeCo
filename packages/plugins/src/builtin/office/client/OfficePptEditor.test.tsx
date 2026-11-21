@@ -918,6 +918,24 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const trigger = within(panel).getByRole('button', { name: '设置背景' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(trigger);
+  const palette = await screen.findByRole('listbox', { name: '设置背景' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  // The master background is deck-level, so it must not travel as an
+  // element style command.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'background',
+    [{ type: 'setMasterBackground', color: '#FADB14' }],
+    undefined
+  );
+});
+
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));
