@@ -109,6 +109,8 @@ export interface TextLayoutLine {
   paragraphIndex: number;
   lineIndex: number;
   startScalar: number;
+  /** Width to stretch this line to. Set only for non-final justified lines. */
+  justifyWidth?: number;
   spans: PositionedTextSpan[];
 }
 export interface TextLayout {
@@ -270,6 +272,15 @@ export function layoutText(
       // The browser has the actual fallback-font metrics. Resetting every
       // mixed-script span to an estimated x can paint it over the prior glyph.
       // Position each wrapped line once and let its styled spans flow together.
+      // Justified paragraphs stretch every line except the last (and except a
+      // line ended by an explicit break) to the full text width, matching
+      // PowerPoint's two-end alignment. textLength on the <text> lets the
+      // renderer distribute the extra advance across the line's spaces.
+      const justified =
+        paragraph.align === 'justify' &&
+        textAnchor === 'start' &&
+        lineIndex < wrapped.length - 1 &&
+        spans.length > 0;
       lines.push({
         x: startX,
         baselineY: baseline,
@@ -280,6 +291,7 @@ export function layoutText(
         paragraphIndex,
         lineIndex,
         startScalar: lineStartScalar,
+        ...(justified ? { justifyWidth: width - indent } : {}),
         spans
       });
       offsetY += lineHeight;
@@ -345,14 +357,20 @@ export function renderText(
         decoration += `<tspan ${attributes} fill-opacity="0">${escape(span.text)}</tspan>`;
       }
       if (underlineColor) decoration += '</tspan>';
+      // Decorations must stretch exactly like the glyphs they sit behind, or a
+      // justified line's underline and highlight would end short of the text.
+      const stretch =
+        line.justifyWidth !== undefined
+          ? ` textLength="${line.justifyWidth.toFixed(2)}" lengthAdjust="spacing"`
+          : '';
       const underlines = line.spans.some((span) => span.underlineColor)
-        ? `<text x="${line.x.toFixed(2)}" y="${(line.baselineY + underlineOffset).toFixed(2)}" text-anchor="${line.anchor}" xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="underline">${decoration}</text>`
+        ? `<text x="${line.x.toFixed(2)}" y="${(line.baselineY + underlineOffset).toFixed(2)}" text-anchor="${line.anchor}"${stretch} xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="underline">${decoration}</text>`
         : '';
       const highlights = line.spans.some((span) => span.highlightColor)
-        ? `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="highlight">${highlightSpans}</text>`
+        ? `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}"${stretch} xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="highlight">${highlightSpans}</text>`
         : '';
       backgrounds.push(highlights);
-      return `${underlines}<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
+      return `${underlines}<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}"${stretch} data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
     })
     .join('');
   // Paint every background first, so tight line spacing or tall scripts cannot

@@ -878,6 +878,46 @@ it('toggles paragraph bullets and steps indent for the selected object', async (
   );
 });
 
+it('sets two-end paragraph alignment through the paragraph command, not the shape style', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  const justify = within(panel).getByRole('button', { name: '两端对齐' });
+  expect(justify.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(justify);
+  // setElementStyle's align rejects justify; the paragraph command carries it.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        align: 'justify'
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [
+          elements[0]!,
+          {
+            ...elements[1]!,
+            paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', align: 'justify' }]
+          }
+        ]
+      }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '两端对齐' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+});
+
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));

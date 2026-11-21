@@ -5,7 +5,6 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
-  AlignJustify,
   AlignVerticalJustifyCenter,
   ChevronDown,
   IndentIncrease,
@@ -90,7 +89,6 @@ export function OfficePptCompactParagraphTools({
               />
             </>
           )}
-          <OfficePendingCommand label={interfaceCopy('两端对齐')} icon={AlignJustify} compact />
           <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         </div>
       </OfficeToolbarPopover>

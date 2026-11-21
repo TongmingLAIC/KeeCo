@@ -11,6 +11,7 @@ import {
   AArrowDown,
   AArrowUp,
   AlignCenter,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
@@ -131,6 +132,7 @@ type PptTextStylePatch = {
   fontEa?: string;
 };
 type PptParagraphPatch = {
+  align?: 'left' | 'center' | 'right' | 'justify';
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
   indentLevel?: number;
@@ -1248,6 +1250,16 @@ export function OfficePptEditor({
   const canIndent = indentLevels.some((level) => level < 8);
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
+  // Justify is a paragraph property, not a shape one: setElementStyle's align
+  // only accepts left/center/right, so 两端对齐 goes through styleParagraphs.
+  const alignmentTargets = paragraphFormatTargets.map(
+    (paragraph) => paragraph.align ?? element?.align ?? 'left'
+  );
+  const alignmentKinds = new Set(alignmentTargets);
+  const alignmentState = (align: 'left' | 'center' | 'right' | 'justify'): boolean | 'mixed' =>
+    alignmentKinds.size > 1
+      ? 'mixed'
+      : alignmentTargets.length > 0 && alignmentTargets[0] === align;
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
@@ -1643,6 +1655,17 @@ export function OfficePptEditor({
                   <Icon size={14} />
                 </TextButton>
               ))}
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label={interfaceCopy('两端对齐')}
+                aria-pressed={alignmentState('justify')}
+                disabled={paragraphDisabled}
+                onClick={() => styleParagraphs({ align: 'justify' })}
+                type="text"
+              >
+                <AlignJustify size={14} />
+              </TextButton>
             </>
           ) : null
         }
