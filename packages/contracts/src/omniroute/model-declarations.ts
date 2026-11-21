@@ -215,6 +215,31 @@ const declarations: Readonly<Record<string, Readonly<Record<string, OmniRouteMod
       'openai/gpt-oss-120b': { reasoning: true, contextLength: 131072 },
       'google/gemma-4-31b-it': { vision: true, reasoning: true, contextLength: 262144 },
       'meta-llama/llama-3.1-8b-instruct': { contextLength: 16384 }
+    },
+    'moonshot-cn': {
+      'kimi-k3.1-pro': {
+        vision: true,
+        video: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576
+      },
+      'kimi-k3.1-pro-highspeed': {
+        vision: true,
+        video: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576
+      },
+      'kimi-k3': { vision: true, tools: true, reasoning: true, contextLength: 1048576 },
+      'kimi-k2.7-code': { vision: true, tools: true, reasoning: true, contextLength: 262144 },
+      'kimi-k2.7-code-highspeed': {
+        vision: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 262144
+      },
+      'kimi-k2.6': { vision: true, tools: true, reasoning: true, contextLength: 262144 }
     }
   };
 export function omniRouteModelDeclaration(

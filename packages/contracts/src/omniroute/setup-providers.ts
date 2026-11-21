@@ -75,6 +75,13 @@ export const setupProviders: readonly SetupProvider[] = [
     suggestedModel: 'kimi-k2.6'
   },
   {
+    id: 'moonshot-cn',
+    label: 'Moonshot AI · Kimi（中国）',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    protocol: 'openai.chat',
+    suggestedModel: 'kimi-k2.6'
+  },
+  {
     id: 'minimax-cn',
     label: 'MiniMax（中国）',
     baseUrl: 'https://api.minimaxi.com/v1',
