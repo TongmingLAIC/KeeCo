@@ -1714,9 +1714,17 @@ function assertF2(
         const pts = node && directChildren(node, NS.drawing, 'spcPts')[0];
         return pts ? attr(pts, 'val') : undefined;
       };
+      // Line spacing is written as a percentage (spcPct), unlike the fixed
+      // point spacing of spcBef/spcAft, so it needs its own reader. Reusing
+      // spacingValue here made every lineSpacingPercent command fail F2.
+      const lineSpacingPercentValue = (): string | undefined => {
+        const node = directChildren(pPr, NS.drawing, 'lnSpc')[0];
+        const pct = node && directChildren(node, NS.drawing, 'spcPct')[0];
+        return pct ? attr(pct, 'val') : undefined;
+      };
       if (
         command.lineSpacingPercent !== undefined &&
-        spacingValue('lnSpc') !== String(Math.round(command.lineSpacingPercent * 1000))
+        lineSpacingPercentValue() !== String(Math.round(command.lineSpacingPercent * 1000))
       )
         return 'fail';
       if (
