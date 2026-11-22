@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import { relative, sep } from 'node:path';
-import { watch, type FSWatcher } from 'chokidar';
+import { watch, type FSWatcher, type WatchOptions } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 
@@ -77,6 +78,26 @@ export class LocalProjectChanges {
         // Chokidar 4 watches filesystem events through Node's fs.watch.
         // Count admitted paths as it discovers them so observers never scan
         // or sort the watched tree to check its size.
+        const ignored = (path: string, stats?: Stats) => {
+          if (stopped) return true;
+          const name = relative(root, path);
+          const parts = name.split(sep);
+          if (
+            parts.some((part) => ignoredDirectories.has(part)) ||
+            (parts[0] === '.git' &&
+              (['objects', 'logs'].includes(parts[1] ?? '') || path.endsWith('.lock')))
+          )
+            return true;
+          if (!stats || !name || entries.has(name)) return false;
+          if (entries.size < limit) {
+            entries.add(name);
+            return false;
+          }
+          // Finish the current discovery callback before closing the watcher.
+          stopped = true;
+          queueMicrotask(unavailable);
+          return true;
+        };
         const watcher = watch(root, {
           persistent: false,
           ignoreInitial: true,
@@ -85,26 +106,7 @@ export class LocalProjectChanges {
           usePolling: false,
           atomic: true,
           awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
-          ignored: (path, stats) => {
-            if (stopped) return true;
-            const name = relative(root, path);
-            const parts = name.split(sep);
-            if (
-              parts.some((part) => ignoredDirectories.has(part)) ||
-              (parts[0] === '.git' &&
-                (['objects', 'logs'].includes(parts[1] ?? '') || path.endsWith('.lock')))
-            )
-              return true;
-            if (!stats || !name || entries.has(name)) return false;
-            if (entries.size < limit) {
-              entries.add(name);
-              return false;
-            }
-            // Finish the current discovery callback before closing the watcher.
-            stopped = true;
-            queueMicrotask(unavailable);
-            return true;
-          }
+          ignored: ignored as NonNullable<WatchOptions['ignored']>
         });
         const created: Observation = {
           root,
