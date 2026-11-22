@@ -10640,5 +10640,8 @@
   "作用范围 · {{v0}}": "Applies to · {{v0}}",
   "将所选列恢复为默认列宽。": "Reset the selected columns to the default width.",
   "行高": "Row height",
-  "列宽": "Column width"
+  "列宽": "Column width",
+  "取消筛选": "Remove filter",
+  "在选区上启用筛选": "Apply a filter to the selection",
+  "筛选 · 此功能暂未接入": "Filter · not connected yet"
 }

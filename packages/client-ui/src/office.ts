@@ -158,6 +158,8 @@ export interface XlsxSheet {
   mergedCells?: string[];
   frozenRows?: number;
   frozenColumns?: number;
+  /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
+  autoFilter?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<string, number>;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };

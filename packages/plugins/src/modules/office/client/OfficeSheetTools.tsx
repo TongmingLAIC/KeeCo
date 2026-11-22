@@ -154,6 +154,23 @@ export function OfficeSheetTools({
       commands: [{ type: 'freezePanes', sheetId: sheet.sheetId, frozenRows, frozenColumns }]
     });
   };
+  // Turning a filter on writes an autoFilter over the selection; turning it off
+  // removes the existing one, so the same entry toggles both ways.
+  const filterDisabled = locked || !selected || !commands.includes('setAutoFilter');
+  const filterEnabled = Boolean(sheet.autoFilter);
+  const toggleFilter = () => {
+    if (filterDisabled || !selected) return;
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setAutoFilter',
+          sheetId: sheet.sheetId,
+          range: selected.address,
+          enabled: !filterEnabled
+        }
+      ]
+    });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -296,7 +313,12 @@ export function OfficeSheetTools({
                 label: interfaceCopy('数据'),
                 children: [
                   { key: 'pivot', label: interfaceCopy('数据透视表'), disabled: true },
-                  { key: 'filter', label: interfaceCopy('筛选'), disabled: true },
+                  {
+                    key: 'filter',
+                    label: interfaceCopy(filterEnabled ? '取消筛选' : '筛选'),
+                    disabled: filterDisabled,
+                    onClick: toggleFilter
+                  },
                   {
                     key: 'sort',
                     label: interfaceCopy('排序'),
@@ -382,7 +404,23 @@ export function OfficeSheetTools({
             >
               {!showExtended ? extended : null}
               <div className="office-sheet-more-range">
-                <OfficePendingCommand label={interfaceCopy('筛选')} icon={Filter} compact />
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('筛选')}
+                  aria-pressed={filterEnabled}
+                  title={
+                    !commands.includes('setAutoFilter')
+                      ? interfaceCopy('筛选 · 此功能暂未接入')
+                      : filterEnabled
+                        ? interfaceCopy('取消筛选')
+                        : interfaceCopy('在选区上启用筛选')
+                  }
+                  disabled={filterDisabled}
+                  onClick={toggleFilter}
+                >
+                  <Filter size={14} />
+                </TextButton>
                 <OfficeSheetMenuButton
                   label={interfaceCopy('冻结')}
                   icon={Snowflake}

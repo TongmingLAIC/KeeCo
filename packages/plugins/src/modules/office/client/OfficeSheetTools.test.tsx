@@ -78,6 +78,46 @@ it('renders supplied percent and thousands controls instead of the pending place
   vi.unstubAllGlobals();
 });
 
+it('toggles an auto filter over the selection when the engine supports it', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setAutoFilter'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:C3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  const filter = await screen.findByRole('button', { name: '筛选' });
+  expect(filter.closest('.office-pending-command')).toBeNull();
+  fireEvent.click(filter);
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setAutoFilter', sheetId: 's1', range: 'A1:C3', enabled: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',

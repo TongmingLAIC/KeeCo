@@ -1146,6 +1146,11 @@ describe('XLSX read computation', () => {
       new OoxmlPackage(enabled.document).part('xl/worksheets/sheet9.xml')
     );
     expect(enabledSheet).toContain('<autoFilter ref="A1:C20"/>');
+    // The sheet view must report the filter so the client can render a toggle
+    // that knows the current state.
+    expect(engine.inspect(enabled.document).metadata).toMatchObject({
+      sheets: [expect.objectContaining({ autoFilter: 'A1:C20' })]
+    });
     expect(enabledBook).toContain('name="_xlnm._FilterDatabase" localSheetId="0" hidden="1"');
     expect(enabledBook).toContain("'Data'!$A$1:$C$20");
     expect(enabledBook).toContain('name="Other"');

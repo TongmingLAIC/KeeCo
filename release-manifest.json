@@ -1,6 +1,6 @@
 {
-  "release": "keeco-02396289259c",
-  "sourceDigest": "02396289259c6296cd998f69ba5b5e145d595796c27a9728176a52f60ba5a237",
+  "release": "keeco-8fc9853887aa",
+  "sourceDigest": "8fc9853887aaf7451a7cde1c1ef439c1d59fc2bcd7b508027e513bb1c2cd1526",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5440,7 +5440,7 @@
     },
     {
       "file": "packages/client-ui/src/office.ts",
-      "sha256": "a104582edcb1d969c8cde539d2c23540e234588ee8c189dcf8cf9ec210585c7f"
+      "sha256": "95fc48bf5a718b46e587a9a276bd8ac7a8e71b07f2c4872293cc2848fa21b2cc"
     },
     {
       "file": "packages/client-ui/tsconfig.json",
@@ -16088,19 +16088,19 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetSizeDialog.test.tsx",
-      "sha256": "0ab0c5eb04953ab6a6e30d03aa04d17686f9c0f8d32406c33deb878e2b337846"
+      "sha256": "029141934cd617bc47558e49ea04ba31f07f3e194a1627226e85f5f78f9d161e"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetSizeDialog.tsx",
-      "sha256": "9f7ee7369307c526c74e12e00949662ade43bd8d2e90a5933e570ae813092f89"
+      "sha256": "90b02ed0dca9229d28b433b670d9c4380f6ebd1bcdcc150078e4368ddd3aa6b9"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "dfccb78f76e9acce63c7c3006b452eec27cdc4a9f2b115544529aada74573918"
+      "sha256": "8e76147f5cbccd7de8a1404b2c51c2ad9f5aafe564921b16dce655540223cc68"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "5505a0d1d9c5643da576c861e6aaff3835da45b5625054bb779d45201efcf777"
+      "sha256": "a5b4f9aa02273cc918949c77b11a8b8ba5a1ee9f4cce9f41abb06ebd9e6fa273"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16136,7 +16136,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "164a355f8028ffc37c83205f2c04a2b90093d547fdb1cfc27ec58a9bac6f249f"
+      "sha256": "8e69a674e8a03fbef15632c8183da6655b7273976a0338c5f3dce19787c617e3"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
@@ -16152,7 +16152,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuite.css",
-      "sha256": "8f58b9a5e962446ecab0167456923002db16567bf6be2c86144477a25d909eac"
+      "sha256": "e129163a9bbe3171379ce80fd0f6efca5ecadd708dcd00e4cce54c7020f6ec75"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuiteToolbar.tsx",
@@ -16652,11 +16652,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
-      "sha256": "16aaefc0a64b41d942c77dfb428795cc9ce8f336d33b76fdec1084711d3e2341"
+      "sha256": "c74e4e1c622addaa35d7abcbe0b0ee849e5ccd8fe67a4145689dee64efb4fcf4"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.ts",
-      "sha256": "d0f0f8fee48009034ecdeff728ae689d33bbbfedee178e3fc9d962108d0aa2ea"
+      "sha256": "a857f8df7bf879f36557e4a071ae8af740baad55900d36647e3b1cabe3c43535"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetWindow.ts",
@@ -17432,7 +17432,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "7ed1d3cc795ac588c9996231a488bcf552f51101ac780ff5dbc10fb8747da373"
+      "sha256": "c28d88eff36bd4798291b2794aedd6a2fb931eb0580039fdb0256efcff2d2414"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -29996,11 +29996,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "f7e1ef4743f0b98edf1836045836d251af957cef808d549b6c7aa191d9a2430f"
+      "sha256": "9752b423a31e7ade23737994960c8d01ff4a7250a7ee759cbadaaa302178ddbe"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "e7c3449384e6016aa11836df1e9d1e0f1ec4521d88ce644a75f28f70f6edea97"
+      "sha256": "f7989aa886405b993c1826308686d977c81b3176708450cce63cad8305110a53"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

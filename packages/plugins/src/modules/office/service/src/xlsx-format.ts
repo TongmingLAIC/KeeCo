@@ -69,6 +69,7 @@ interface ParsedSheet {
   mergedCells: string[];
   frozenRows: number;
   frozenColumns: number;
+  autoFilter?: string;
 }
 
 export interface XlsxInspectTarget {
@@ -820,6 +821,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
         (element) => attr(element, 'ref') ?? ''
       )
     : [];
+  const autoFilterRef = child(root, 'autoFilter');
+  const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
   const view = child(root, 'sheetViews')?.children.find(
     (item): item is XmlElement =>
       item.kind === 'element' && item.ns === SHEET && item.localName === 'sheetView'
@@ -836,7 +839,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     sortConstraint,
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
-    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0
+    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
+    ...(autoFilter ? { autoFilter } : {})
   };
 }
 
@@ -3146,6 +3150,7 @@ export class XlsxFormatEngine {
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
+          if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||
