@@ -2,7 +2,7 @@
 # Run from the source checkout after docker build -t keeco:review -f deploy/Dockerfile .
 set -eu
 image=${1:?Pass the local KeeCo image tag}
-release=$(node -p "require('./release-manifest.json').release")
+release=$(node -p "const m=require('./release-manifest.json'); 'keeco-'+require('node:crypto').createHash('sha256').update(JSON.stringify(m.sourceFiles??[])).digest('hex').slice(0,12)")
 name=keeco-review-$(node -p "require('node:crypto').randomBytes(8).toString('hex')")
 network=$name-net
 postgres=$name-db
@@ -49,7 +49,8 @@ import { readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 
 const receipt = JSON.parse(readFileSync('release-manifest.json'));
-assert.equal(receipt.release, process.env.EXPECTED_RELEASE);
+const release = 'keeco-' + createHash('sha256').update(JSON.stringify(receipt.sourceFiles ?? [])).digest('hex').slice(0, 12);
+assert.equal(release, process.env.EXPECTED_RELEASE);
 assert.ok(receipt.artifacts?.length > 0);
 for (const { file, sha256 } of receipt.artifacts) {
   assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'), sha256, file);

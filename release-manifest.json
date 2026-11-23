@@ -1,6 +1,4 @@
 {
-  "release": "keeco-8d7089781eb6",
-  "sourceDigest": "8d7089781eb6e58f641e7f7a7f11ad92564c426ba50f21616271304df5fdc3be",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -20784,7 +20782,7 @@
     },
     {
       "file": "scripts/release-manifest.mjs",
-      "sha256": "f0e5e4503df9e3494b311a1bc578c3f999e7e3b3d5096a486c5818d98f412116"
+      "sha256": "94ef9aa7b117268f343d67804581c61c0a742aaabde7ade945dd1e887beaff09"
     },
     {
       "file": "src/client/PRODUCT.md",

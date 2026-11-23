@@ -1,6 +1,6 @@
 // Isolated production-image verification. No production config or model credentials.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,11 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
+const receiptRelease = (manifest) =>
+  `keeco-${createHash('sha256')
+    .update(JSON.stringify(manifest.sourceFiles ?? []))
+    .digest('hex')
+    .slice(0, 12)}`;
 
 const loaded = await loadConfig('.local/test-database.yaml');
 assert.match(
@@ -22,7 +27,7 @@ const key = randomBytes(32).toString('hex');
 const report = {
   passed: false,
   schema,
-  release: JSON.parse(readFileSync('release-manifest.json')).release,
+  release: receiptRelease(JSON.parse(readFileSync('release-manifest.json'))),
   checks: [],
   modelRequests: [],
   requests: 0

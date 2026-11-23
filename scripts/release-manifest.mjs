@@ -5,6 +5,8 @@ import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { evaluateContextWalk } from './check-container.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const receiptRelease = (manifest) =>
+  `keeco-${digest(JSON.stringify(manifest.sourceFiles ?? [])).slice(0, 12)}`;
 const manifestPath = 'release-manifest.json';
 const mode = process.argv[2];
 if (
@@ -46,13 +48,16 @@ if (mode === '--verify-artifacts') {
   const saved = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (!saved.artifacts?.length || JSON.stringify(builtFiles()) !== JSON.stringify(saved.artifacts))
     throw new Error('Build output does not match the recorded artifacts');
-  console.log(`Verified ${saved.artifacts.length} artifacts in ${saved.release}`);
+  console.log(`Verified ${saved.artifacts.length} artifacts in ${receiptRelease(saved)}`);
 } else {
   const { included } = evaluateContextWalk('.', readFileSync('.dockerignore', 'utf8'));
   const sourceFiles = records(included.filter((file) => file !== manifestPath));
   const sourceDigest = digest(JSON.stringify(sourceFiles));
   const release = `keeco-${sourceDigest.slice(0, 12)}`;
-  const manifest = { release, sourceDigest, sourceFiles };
+  // The receipt stores only the verified file records. `release` and
+  // `sourceDigest` are pure functions of them and stay out of the file so two
+  // concurrent PRs cannot conflict on a derived header (#221).
+  const manifest = { sourceFiles };
   if (mode === '--verify-source') {
     // `release` and `sourceDigest` are pure functions of `sourceFiles`, so a
     // concurrent PR that rewrote the header must not fail a tree whose files
@@ -67,8 +72,9 @@ if (mode === '--verify-artifacts') {
         'Release source does not match its manifest. ' +
           [...changed.map(({ file }) => file), ...missing].slice(0, 8).join(', ')
       );
-    if (saved.release !== release)
-      console.log(`note: receipt header says ${saved.release}; source files hash to ${release}`);
+    const stored = saved.release ?? saved.sourceDigest;
+    if (stored !== undefined && stored !== release && stored !== sourceDigest)
+      console.log(`note: receipt carries a derived header; the files hash to ${release}`);
     console.log(`Verified ${sourceFiles.length} source files in ${release}`);
   } else {
     const receipt =

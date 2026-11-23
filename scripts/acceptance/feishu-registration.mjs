@@ -1,6 +1,6 @@
 /* global Headers */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -10,6 +10,11 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { PgIdentityStore, hashPassword } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
+const receiptRelease = (manifest) =>
+  `keeco-${createHash('sha256')
+    .update(JSON.stringify(manifest.sourceFiles ?? []))
+    .digest('hex')
+    .slice(0, 12)}`;
 
 // This entrypoint never reads the everyday/production API configuration.
 const loaded = await loadConfig('.local/test-database.yaml');
@@ -286,7 +291,7 @@ try {
     fs.rmSync(directory, { recursive: true, force: true });
   }
   const release = fs.existsSync('release-manifest.json')
-    ? JSON.parse(fs.readFileSync('release-manifest.json')).release
+    ? receiptRelease(JSON.parse(fs.readFileSync('release-manifest.json')))
     : null;
   fs.mkdirSync(resolve(reportPath, '..'), { recursive: true });
   fs.writeFileSync(
