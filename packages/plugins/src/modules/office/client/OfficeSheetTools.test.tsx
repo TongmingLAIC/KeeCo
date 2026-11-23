@@ -247,3 +247,71 @@ it('sets the height of every row intersecting the selected cell range', async ()
   });
   vi.unstubAllGlobals();
 });
+
+function renderSheetTools(
+  range: string,
+  sheet: { mergedCells?: string[] },
+  commands = ['mergeCells', 'unmergeCells', 'setRangeStyle']
+) {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 8, cells: [], ...sheet }}
+      activeCell={range.split(':')[0]!}
+      range={range}
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  return run;
+}
+
+it('unmerges the whole merged block when the selection is one cell inside it', async () => {
+  const run = renderSheetTools('B2:B2', { mergedCells: ['A1:C3'] });
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
+  const unmerge = await screen.findByRole('menuitem', { name: '取消合并' });
+  expect((unmerge as HTMLElement).getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(unmerge);
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'unmergeCells', sheetId: 's1', range: 'A1:C3' }]
+  });
+});
+
+it('keeps unmerge disabled for a single cell that is not merged', async () => {
+  renderSheetTools('D4:D4', { mergedCells: ['A1:C3'] });
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
+  const unmerge = await screen.findByRole('menuitem', { name: '取消合并' });
+  expect(unmerge.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('unmerges every merged block a selection spans', async () => {
+  const run = renderSheetTools('A1:D1', { mergedCells: ['A1:B1', 'C1:D1'] });
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '取消合并' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      { type: 'unmergeCells', sheetId: 's1', range: 'A1:B1' },
+      { type: 'unmergeCells', sheetId: 's1', range: 'C1:D1' }
+    ]
+  });
+});

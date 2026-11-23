@@ -106,19 +106,40 @@ export function OfficeSheetTools({
   const multiple = Boolean(
     selected && (selected.top !== selected.bottom || selected.left !== selected.right)
   );
-  const execute = (command: OfficeCommand) => {
-    if (!selected || locked || !multiple) return;
+  // The kernel only unmerges the exact bounds of a stored mergeCell, so a click
+  // on one anchor cell inside a merged block has to send the block's full range.
+  // A selection may also span several blocks; unmerge each of them.
+  const mergedRanges = selected
+    ? (sheet.mergedCells ?? []).filter((ref) => {
+        const bounds = sheetRange(ref);
+        return (
+          Boolean(bounds) &&
+          selected.top <= bounds!.bottom &&
+          selected.bottom >= bounds!.top &&
+          selected.left <= bounds!.right &&
+          selected.right >= bounds!.left
+        );
+      })
+    : [];
+  const unmergeRanges = mergedRanges.length
+    ? mergedRanges
+    : selected && multiple
+      ? [selected.address]
+      : [];
+  const execute = (
+    command: OfficeCommand,
+    ranges: string[] = selected ? [selected.address] : []
+  ) => {
+    if (!ranges.length || locked) return;
+    if (command.type !== 'unmergeCells' && !multiple) return;
     void session.run('transact', {
-      commands: [{ ...command, sheetId: sheet.sheetId, range: selected.address }]
+      commands: ranges.map((range) => ({ ...command, sheetId: sheet.sheetId, range }))
     });
   };
   // Merge and centre: mergeCells plus a range style that centres the merged
   // cell horizontally and vertically. Both commands are already in the kernel.
   const mergeCenterDisabled =
-    locked ||
-    !multiple ||
-    !commands.includes('mergeCells') ||
-    !commands.includes('setRangeStyle');
+    locked || !multiple || !commands.includes('mergeCells') || !commands.includes('setRangeStyle');
   const mergeCenter = () => {
     if (!selected || mergeCenterDisabled) return;
     void session.run('transact', {
@@ -182,7 +203,7 @@ export function OfficeSheetTools({
       command: 'unmergeCells',
       label: interfaceCopy('取消合并'),
       icon: UnfoldHorizontal,
-      run: () => execute({ type: 'unmergeCells' })
+      run: () => execute({ type: 'unmergeCells' }, unmergeRanges)
     },
     {
       command: 'sortRange',
@@ -259,7 +280,7 @@ export function OfficeSheetTools({
             {
               key: 'unmerge',
               label: interfaceCopy('取消合并'),
-              disabled: locked || !multiple || !commands.includes('unmergeCells'),
+              disabled: locked || !unmergeRanges.length || !commands.includes('unmergeCells'),
               onClick: actions[1]!.run
             }
           ]}
