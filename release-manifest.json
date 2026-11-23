@@ -1,6 +1,6 @@
 {
-  "release": "keeco-be18138c47ac",
-  "sourceDigest": "be18138c47ac8bb8dccf26c248f30c83d0fcc63036ca3c07e6d71b230680d360",
+  "release": "keeco-8d7089781eb6",
+  "sourceDigest": "8d7089781eb6e58f641e7f7a7f11ad92564c426ba50f21616271304df5fdc3be",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16076,23 +16076,23 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetExtendedTools.tsx",
-      "sha256": "1ee98ce24f42604f1cc9aa610f2c7a95d6af61d640d666d3d54b2a8d0e1c03ee"
+      "sha256": "ca9bd17f13dd482b00b1b111020d8ea2a83e07c5846d1fcc2aa731c2bb78c3c4"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetFontTools.tsx",
-      "sha256": "4cbda298bf9bef76deeba3741690f5d3588b0f9edd8c3b631ac253f69aa8505f"
+      "sha256": "4001cc6c1753a6345c6f331a5949a21229bff1565fb510be605568479298d311"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetMenuButton.tsx",
-      "sha256": "a1ed249ca2b595d2bed7adbf25fc32f30b6bc09295186502225ad8ab2ffcc6dc"
+      "sha256": "96cea9d007e092449965661643c9051f531cc2bade31a448274fb07d59894412"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "f6bccb3428f16efc7b136516b27fb0d3da798973c68ef6e8bd7378d22097130b"
+      "sha256": "a7fe38106464ef3a135e45fcdd3ef7caa2c96f3c2d0928307cc90b49515ca46a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "a91c6288e274459da46d4e2e05ac4b63c1008da88b5ffc46a8b567898893a1c5"
+      "sha256": "93a3b37d3a24b1b02e8c9127d07b6f3462d7239727c33ba108577f5e14ef6608"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16132,7 +16132,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "dab23872260c8a651466ec6ef70050570cbbad3d9385bfd5ab19266c3fad83cc"
+      "sha256": "fe337cfcd21b4a2cf3972dfbdacfa495e8acd94387db8ff7ebee807aef7ae259"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16160,11 +16160,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "b397cec2347b99e92dd9819cd398292ec06cab888045804e1083e6b0dcda3909"
+      "sha256": "3a93ee04a0c383ff51635213311c2133d8b3edb18866beb29da4a91bea7866cb"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",
-      "sha256": "334a4a014caa0d7abeb812e0eaaef43b3d1ab7e5a3f50a548f07d4a8c046966d"
+      "sha256": "863e004dd0f5b6b991757ce916c5b2cf486155f044717fb5d32406e8fccf063d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarPopover.tsx",
@@ -20784,7 +20784,7 @@
     },
     {
       "file": "scripts/release-manifest.mjs",
-      "sha256": "2d18fc7be485cc65d4c987177ce461e93e57926e7322a6bcec9b2db2232dd1f6"
+      "sha256": "f0e5e4503df9e3494b311a1bc578c3f999e7e3b3d5096a486c5818d98f412116"
     },
     {
       "file": "src/client/PRODUCT.md",
