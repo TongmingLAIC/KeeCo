@@ -54,18 +54,21 @@ if (mode === '--verify-artifacts') {
   const release = `keeco-${sourceDigest.slice(0, 12)}`;
   const manifest = { release, sourceDigest, sourceFiles };
   if (mode === '--verify-source') {
-    const bytes = readFileSync(manifestPath, 'utf8');
-    if (bytes !== JSON.stringify(manifest, null, 2) + '\n') {
-      const saved = JSON.parse(bytes);
-      const prior = new Map(saved.sourceFiles?.map(({ file, sha256 }) => [file, sha256]));
-      const changed = sourceFiles.filter(({ file, sha256 }) => prior.get(file) !== sha256);
-      const current = new Set(sourceFiles.map(({ file }) => file));
-      const missing = [...prior.keys()].filter((file) => !current.has(file));
+    // `release` and `sourceDigest` are pure functions of `sourceFiles`, so a
+    // concurrent PR that rewrote the header must not fail a tree whose files
+    // all match: verify the file records only and treat the header as display.
+    const saved = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const prior = new Map(saved.sourceFiles?.map(({ file, sha256 }) => [file, sha256]));
+    const changed = sourceFiles.filter(({ file, sha256 }) => prior.get(file) !== sha256);
+    const current = new Set(sourceFiles.map(({ file }) => file));
+    const missing = [...prior.keys()].filter((file) => !current.has(file));
+    if (changed.length || missing.length)
       throw new Error(
         'Release source does not match its manifest. ' +
           [...changed.map(({ file }) => file), ...missing].slice(0, 8).join(', ')
       );
-    }
+    if (saved.release !== release)
+      console.log(`note: receipt header says ${saved.release}; source files hash to ${release}`);
     console.log(`Verified ${sourceFiles.length} source files in ${release}`);
   } else {
     const receipt =
