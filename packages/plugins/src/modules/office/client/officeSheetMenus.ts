@@ -180,7 +180,9 @@ export function officeSheetViewItems(
   freeze?: (frozenRows: number, frozenColumns: number) => void,
   freezeDisabled = false,
   setSelectedRowHeight?: (height: number) => void,
-  rowHeightDisabled = true
+  rowHeightDisabled = true,
+  setSelectedColumnWidth?: (width: number) => void,
+  columnWidthDisabled = true
 ): Items {
   return [
     {
@@ -203,9 +205,19 @@ export function officeSheetViewItems(
             onClick: () => setSelectedRowHeight?.(height)
           }))
         },
+        {
+          key: 'view-size:column-width',
+          label: interfaceCopy('列宽设为…'),
+          disabled: columnWidthDisabled,
+          children: [8, 12, 16, 20, 24, 32].map((width) => ({
+            key: `view-size:column-width:${width}`,
+            label: interfaceCopy('{{v0}} 字符', { v0: width }),
+            disabled: columnWidthDisabled,
+            onClick: () => setSelectedColumnWidth?.(width)
+          }))
+        },
         ...pendingItems('view-size', [
           interfaceCopy('自动设置行高'),
-          interfaceCopy('列宽设为…'),
           interfaceCopy('恢复默认列宽'),
           interfaceCopy('自动设置列宽'),
           interfaceCopy('自动调整行高与列宽')

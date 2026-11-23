@@ -46,3 +46,25 @@ it('threads the freeze runner through the view submenu', () => {
   freezeGroup.children![0]!.onClick!();
   expect(freeze).toHaveBeenLastCalledWith(1, 0);
 });
+
+it('runs a real setColumnWidth command from the column-width presets', () => {
+  const width = vi.fn();
+  const view = officeSheetViewItems('B2', vi.fn(), false, undefined, true, width, false) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const sizeGroup = view.find((item) => item.key === 'view-size')!;
+  // children[0] is the row-height preset submenu, [1] the column-width preset.
+  const column = sizeGroup.children![1] as unknown as { disabled?: boolean; children?: Item[] };
+  expect(column.disabled).toBe(false);
+  column.children![1]!.onClick!();
+  expect(width).toHaveBeenLastCalledWith(12);
+});
+
+it('keeps column-width presets disabled without a runner', () => {
+  const view = officeSheetViewItems('B2') as Array<{ key?: string; children?: Item[] }>;
+  const sizeGroup = view.find((item) => item.key === 'view-size')!;
+  const column = sizeGroup.children![1] as unknown as { disabled?: boolean; onClick?: () => void };
+  expect(column.disabled).toBe(true);
+  expect(column.onClick).toBeUndefined();
+});

@@ -107,10 +107,7 @@ export function OfficeSheetTools({
   // Merge and centre: mergeCells plus a range style that centres the merged
   // cell horizontally and vertically. Both commands are already in the kernel.
   const mergeCenterDisabled =
-    locked ||
-    !multiple ||
-    !commands.includes('mergeCells') ||
-    !commands.includes('setRangeStyle');
+    locked || !multiple || !commands.includes('mergeCells') || !commands.includes('setRangeStyle');
   const mergeCenter = () => {
     if (!selected || mergeCenterDisabled) return;
     void session.run('transact', {
@@ -135,6 +132,20 @@ export function OfficeSheetTools({
         row: selected.top + index,
         height
       }))
+    });
+  };
+  const columnWidthDisabled = locked || !selected || !commands.includes('setColumnWidth');
+  const setSelectedColumnWidth = (width: number) => {
+    if (!selected || columnWidthDisabled) return;
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setColumnWidth',
+          sheetId: sheet.sheetId,
+          column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+          width
+        }
+      ]
     });
   };
   const freezeDisabled = locked || !commands.includes('freezePanes');
@@ -319,7 +330,9 @@ export function OfficeSheetTools({
                   freeze,
                   freezeDisabled,
                   setSelectedRowHeight,
-                  rowHeightDisabled
+                  rowHeightDisabled,
+                  setSelectedColumnWidth,
+                  columnWidthDisabled
                 )
               }
             ]

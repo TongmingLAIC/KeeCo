@@ -168,3 +168,47 @@ it('sets the height of every row intersecting the selected cell range', async ()
   });
   vi.unstubAllGlobals();
 });
+
+it('sets the width of the selected column range from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: {
+            formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }]
+          },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="B1"
+      range="B1:C3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '列宽设为…' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '20 字符' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setColumnWidth', sheetId: 's1', column: 'B:C', width: 20 }]
+  });
+  vi.unstubAllGlobals();
+});

@@ -4666,6 +4666,7 @@
   "行高设为…": "Set row height…",
   "自动设置行高": "Auto-fit row height",
   "列宽设为…": "Set column width…",
+  "{{v0}} 字符": "{{v0}} characters",
   "恢复默认列宽": "Restore default column width",
   "自动设置列宽": "Auto-fit column width",
   "自动调整行高与列宽": "Auto-fit rows and columns",
