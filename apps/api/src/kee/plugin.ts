@@ -61,10 +61,12 @@ export function keeWorkspacePlugin(
       let active: Promise<void> | undefined;
       async function processNext() {
         const actor = await owner();
-        if (!actor) return;
+        if (!actor) return false;
+        let processed = false;
         while (!stop.signal.aborted) {
           const id = await store.next(actor);
-          if (!id) return;
+          if (!id) return processed;
+          processed = true;
           const attempt = newEntityId();
           if (!(await store.claim(actor, id, attempt))) continue;
           let invalidated = false;
@@ -187,20 +189,34 @@ export function keeWorkspacePlugin(
             );
           }
         }
+        return processed;
       }
-      const wake = () => {
-        if (!active && !stop.signal.aborted)
-          active = processNext()
-            .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
-            .finally(() => {
-              active = undefined;
-            });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let delay = 1500;
+      const maxIdleDelay = 30_000;
+      const schedule = () => {
+        if (stop.signal.aborted) return;
+        timer = setTimeout(wake, delay);
+        timer.unref();
       };
-      const timer = setInterval(wake, 1500);
-      timer.unref();
+      const wake = () => {
+        if (active || stop.signal.aborted) return;
+        active = processNext()
+          .then((processed) => {
+            delay = processed ? 1500 : Math.min(delay * 2, maxIdleDelay);
+          })
+          .catch(() => {
+            ctx.logger.warn('Kee 工作区暂时无法读取待处理事件');
+            delay = Math.min(delay * 2, maxIdleDelay);
+          })
+          .finally(() => {
+            active = undefined;
+            schedule();
+          });
+      };
       wake();
       ctx.effect(() => async () => {
-        clearInterval(timer);
+        if (timer) clearTimeout(timer);
         stop.abort();
         await active;
       });
