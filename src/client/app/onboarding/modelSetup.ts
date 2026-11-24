@@ -8,6 +8,10 @@ import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
 import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import {
+  recommendedModelConfig,
+  recommendedModelFields
+} from '@keeco/shared/selfModelRecommendation';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { checkModelReadiness, modelCheckFailure } from './modelReadiness';
 
@@ -106,8 +110,15 @@ export async function saveModelSetup(
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,
-      ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
-      ...(capacity ? { maxOutputTokens: capacity } : {}),
+      ...recommendedModelFields(
+        recommendedModelConfig({
+          baseUrl: values.baseUrl,
+          upstreamModelId,
+          discovered: metadata
+        }),
+        values.protocol,
+        { maxOutputTokens: capacity }
+      ),
       modelTypes: ['text'],
       protocol: values.protocol
     };

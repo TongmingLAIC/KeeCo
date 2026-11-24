@@ -489,7 +489,8 @@ export interface CreateCatalogRequest extends AssetLocalization {
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
   /** @deprecated Native passthrough no longer rewrites provider parameters. */
   parameterPolicy?: ModelParameterPolicy;
-  contextLength?: number;
+  /** Null clears a stored window; omit to leave it unchanged. */
+  contextLength?: number | null;
   modelSource?: ModelSource;
   priceCurrency?: PriceCurrency;
   inputPriceCurrency?: PriceCurrency;

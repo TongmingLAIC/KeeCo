@@ -26,6 +26,7 @@ import {
 } from '@keeco/components/basic';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { selfMaasProvidersApi, type SelfMaasProviderView } from '@keeco/shared/api';
@@ -47,7 +48,6 @@ export function ModelSetupWizard({
   canConfigure = true,
   onConnected,
   onBusyChange,
-  initialProvider,
   fixedChoice,
   chatSetup = false,
   manage = false
@@ -58,7 +58,6 @@ export function ModelSetupWizard({
   canConfigure?: boolean;
   onConnected?: (defaultSaved: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
-  initialProvider?: SelfMaasProviderView;
   fixedChoice?: string;
   chatSetup?: boolean;
   manage?: boolean;
@@ -67,14 +66,12 @@ export function ModelSetupWizard({
   const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
   const protocol = Form.useWatch('protocol', form);
-  const [selectedProvider, setSelectedProvider] = useState<string | undefined>(initialProvider?.id);
+  const [selectedProvider, setSelectedProvider] = useState<string>();
   const [providerChoice, setProviderChoice] = useState<string | undefined>(fixedChoice);
-  const [savedConnection, setSavedConnection] = useState(initialProvider);
+  const [savedConnection, setSavedConnection] = useState<SelfMaasProviderView>();
   const preset = setupProviders.find((item) => item.id === providerChoice);
   const providerChosen = Boolean(selectedProvider || providerChoice);
-  const [operation, setOperation] = useState(
-    manage && !initialProvider && !chatSetup ? 'connection' : 'chat'
-  );
+  const [operation, setOperation] = useState(manage && !chatSetup ? 'connection' : 'chat');
   const catalogOnly = manage && operation !== 'chat';
   const [busy, setBusy] = useState(false);
   const [discovering, setDiscovering] = useState(false);
@@ -88,7 +85,6 @@ export function ModelSetupWizard({
   const [error, setError] = useState('');
   const [complete, setComplete] = useState(false);
   const [progress] = useState<SetupProgress>(() => ({
-    providerId: initialProvider?.id,
     providerKey: `setup-${createClientCorrelationToken().slice('client:'.length)}`
   }));
   const mounted = useRef(true);
@@ -97,7 +93,7 @@ export function ModelSetupWizard({
   const providers = useQuery({
     queryKey: ['modelSetup', storageKey, 'providers'],
     queryFn: selfMaasProvidersApi.list,
-    enabled: canConfigure && !fixedChoice && !initialProvider,
+    enabled: canConfigure && !fixedChoice,
     retry: false
   });
   useEffect(() => {
@@ -263,51 +259,46 @@ export function ModelSetupWizard({
         else if ('upstreamModelId' in changed) setError('');
       }}
       initialValues={{
-        name: initialProvider?.name ?? preset?.label ?? '',
-        baseUrl: initialProvider?.baseUrl ?? preset?.baseUrl ?? '',
+        name: preset?.label ?? '',
+        baseUrl: preset?.baseUrl ?? '',
         apiKey: '',
-        protocol:
-          preset?.protocol ??
-          matchSetupProvider(initialProvider?.baseUrl)?.protocol ??
-          'openai.chat',
+        protocol: preset?.protocol ?? 'openai.chat',
         upstreamModelId: ''
       }}
       className={fixedChoice ? 'model-setup-form model-settings-provider-form' : 'model-setup-form'}
     >
-      {!fixedChoice &&
-        !initialProvider &&
-        !!providers.data?.data.filter((p) => p.status === 'active').length && (
-          <Form.Item label={interfaceCopy('连接方式')}>
-            <Select
-              value={selectedProvider ?? 'new'}
-              aria-label={interfaceCopy('连接方式')}
-              disabled={working || !canConfigure || Boolean(progress.providerId)}
-              options={[
-                { value: 'new', label: interfaceCopy('添加新连接') },
-                ...providers
-                  .data!.data.filter((p) => p.status === 'active')
-                  .map((p) => ({ value: p.id, label: p.name }))
-              ]}
-              onChange={(id) => {
-                const provider = providers.data?.data.find((p) => p.id === id);
-                setProviderChoice(undefined);
-                setSelectedProvider(provider?.id);
-                setSavedConnection(provider);
-                progress.savedProvider = provider;
-                progress.providerId = provider?.id;
-                clearDiscovery();
-                form.setFieldsValue({
-                  name: provider?.name ?? '',
-                  baseUrl: provider?.baseUrl ?? '',
-                  protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
-                  apiKey: '',
-                  upstreamModelId: '',
-                  maxOutputTokens: undefined
-                });
-              }}
-            />
-          </Form.Item>
-        )}
+      {!fixedChoice && !!providers.data?.data.filter((p) => p.status === 'active').length && (
+        <Form.Item label={interfaceCopy('连接方式')}>
+          <Select
+            value={selectedProvider ?? 'new'}
+            aria-label={interfaceCopy('连接方式')}
+            disabled={working || !canConfigure || Boolean(progress.providerId)}
+            options={[
+              { value: 'new', label: interfaceCopy('添加新连接') },
+              ...providers
+                .data!.data.filter((p) => p.status === 'active')
+                .map((p) => ({ value: p.id, label: p.name }))
+            ]}
+            onChange={(id) => {
+              const provider = providers.data?.data.find((p) => p.id === id);
+              setProviderChoice(undefined);
+              setSelectedProvider(provider?.id);
+              setSavedConnection(provider);
+              progress.savedProvider = provider;
+              progress.providerId = provider?.id;
+              clearDiscovery();
+              form.setFieldsValue({
+                name: provider?.name ?? '',
+                baseUrl: provider?.baseUrl ?? '',
+                protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
+                apiKey: '',
+                upstreamModelId: '',
+                maxOutputTokens: undefined
+              });
+            }}
+          />
+        </Form.Item>
+      )}
       {!selectedProvider && !fixedChoice && (
         <ProviderDirectory
           disabled={working || !canConfigure}
@@ -360,9 +351,7 @@ export function ModelSetupWizard({
                   clearDiscovery();
                 }}
                 options={[
-                  ...(!initialProvider
-                    ? [{ value: 'connection', label: interfaceCopy('仅保存供应商连接') }]
-                    : []),
+                  { value: 'connection', label: interfaceCopy('仅保存供应商连接') },
                   { value: 'chat', label: interfaceCopy('会话默认模型') },
                   ...catalogOperations
                     .filter(
@@ -413,12 +402,7 @@ export function ModelSetupWizard({
           >
             <Radio.Group
               aria-label={interfaceCopy('接口格式')}
-              options={[
-                { value: 'openai.chat', label: 'OpenAI Chat Completions' },
-                { value: 'openai.responses', label: 'OpenAI Responses' },
-                { value: 'anthropic.messages', label: 'Anthropic Messages' },
-                { value: 'gemini.generate_content', label: 'Gemini GenerateContent' }
-              ]}
+              options={LANGUAGE_PROTOCOL_OPTIONS}
             />
           </Form.Item>
           <ProviderKeyField
@@ -568,9 +552,7 @@ export function ModelSetupWizard({
     <Modal
       open
       className="model-setup-modal"
-      title={
-        <ModelSetupHeading label={interfaceCopy(initialProvider ? '添加模型' : '连接模型服务')} />
-      }
+      title={<ModelSetupHeading label={interfaceCopy('连接模型服务')} />}
       footer={null}
       overlaySize="standard"
       closable={!working}

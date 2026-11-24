@@ -9,7 +9,7 @@ import type { AgentInputComposerModelSource } from './pluginUI/composer';
 import type { ModelProtocolCapability } from './api/types';
 
 type Modality = NonNullable<ModelProtocolCapability['inputModalities']>[number];
-const inputs: Record<Modality, string> = {
+export const modelInputLabels: Record<Modality, string> = {
   text: '文本输入',
   image: '图片理解',
   audio: '音频理解',
@@ -50,13 +50,13 @@ export function composerModelCapabilities(model: AgentInputComposerModelSource) 
   const knownOutputs = declared?.outputModalities;
   if (knownInputs) {
     knownInputs.forEach((input) => {
-      if (Object.hasOwn(inputs, input)) add(inputs[input]);
+      if (Object.hasOwn(modelInputLabels, input)) add(modelInputLabels[input]);
     });
   } else {
-    if (chat) add(inputs.text);
-    if (catalog?.vision) add(inputs.image);
-    if (catalog?.audio) add(inputs.audio);
-    if (catalog?.video) add(inputs.video);
+    if (chat) add(modelInputLabels.text);
+    if (catalog?.vision) add(modelInputLabels.image);
+    if (catalog?.audio) add(modelInputLabels.audio);
+    if (catalog?.video) add(modelInputLabels.video);
   }
   if (knownOutputs) {
     knownOutputs.forEach((output) => {

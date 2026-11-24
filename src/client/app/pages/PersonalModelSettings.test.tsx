@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { selfMaasProvidersApi } from '@keeco/shared/api';
 import { PersonalModelSettings } from './PersonalModelSettings';
 const state = vi.hoisted(() => ({
   providers: {} as Record<string, unknown>,
@@ -9,6 +11,9 @@ const state = vi.hoisted(() => ({
   models: {} as Record<string, unknown>,
   defaults: {} as Record<string, unknown>,
   update: vi.fn(),
+  createModel: vi.fn(),
+  updateModel: vi.fn(),
+  check: vi.fn(),
   retry: vi.fn()
 }));
 // Only catalog and settings reads/writes are substituted. Model inference is verified by
@@ -23,7 +28,13 @@ vi.mock('@keeco/shared/hooks', () => ({
   useSelfMaasModels: () => state.models,
   useUpdateSelfMaasProvider: () => ({ mutateAsync: state.update, reset: vi.fn() }),
   useDeleteSelfMaasProvider: () => ({ mutateAsync: vi.fn() }),
-  useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() })
+  useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() }),
+  useCreateSelfMaasModel: () => ({ mutateAsync: state.createModel, isPending: false }),
+  useUpdateSelfMaasModel: () => ({ mutateAsync: state.updateModel, isPending: false })
+}));
+vi.mock('../onboarding/modelReadiness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../onboarding/modelReadiness')>()),
+  checkModelReadiness: state.check
 }));
 vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
   useUserDefaultModel: () => state.defaults
@@ -37,9 +48,13 @@ const service = {
 };
 const mount = () =>
   render(
-    <App>
-      <PersonalModelSettings />
-    </App>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <App>
+        <PersonalModelSettings />
+      </App>
+    </QueryClientProvider>
   );
 beforeEach(() => {
   state.usage = { isSuccess: false };
@@ -52,7 +67,15 @@ beforeEach(() => {
   };
   state.update.mockReset();
   state.update.mockResolvedValue(service);
+  state.createModel.mockReset();
+  state.createModel.mockResolvedValue({ id: 'created-model' });
+  state.updateModel.mockReset();
+  state.updateModel.mockResolvedValue({});
+  state.check.mockReset();
   state.retry.mockReset();
+  vi.spyOn(selfMaasProvidersApi, 'discoverModels').mockResolvedValue({
+    data: [{ id: 'model-a' }]
+  });
 });
 it('offers one connection entry without disabled selectors, duplicate empty cards or a setup form', () => {
   const { container } = mount();
@@ -241,4 +264,105 @@ it('attributes metered calls to their exact connection and model, keeping unpric
   expect(screen.queryByText(/99 次调用/)).toBeNull();
   expect(screen.queryByRole('button', { name: '选择使用' })).toBeNull();
   expect(screen.getByRole('button', { name: '语音转写' })).toBeTruthy();
+});
+
+it('adds a switched-on directory model without calling it or changing the default', async () => {
+  state.providers.data = [service];
+  state.createModel.mockImplementation(async () => {
+    state.models.data = [
+      {
+        id: 'created-model',
+        providerId: service.id,
+        displayName: 'Model A',
+        upstreamModelId: 'model-a',
+        modelTypes: ['text'],
+        nativeProtocols: ['openai.chat'],
+        status: 'enabled'
+      }
+    ];
+    return { id: 'created-model' };
+  });
+  state.check.mockResolvedValue({
+    defaultModelId: '',
+    effectiveModelId: 'created-model',
+    displayName: 'Model A',
+    available: true,
+    status: 'available'
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'model-a' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  await waitFor(() =>
+    expect(state.createModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: service.id,
+        upstreamModelId: 'model-a',
+        protocol: 'openai.chat'
+      })
+    )
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Adding stores the model switched on; nothing calls it or changes the default.
+  expect(state.check).not.toHaveBeenCalled();
+  expect(screen.getByRole('switch', { name: 'Model A' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '测试' }));
+  await screen.findByText('可用');
+});
+
+it('switches a model off and on from its row, keeping it on when the write fails', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'private-call-alias',
+      modelTypes: ['text'],
+      nativeProtocols: ['openai.chat'],
+      status: 'enabled'
+    }
+  ];
+  state.updateModel.mockRejectedValueOnce(new Error('offline'));
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  const toggle = screen.getByRole('switch', { name: 'Qwen' });
+  fireEvent.click(toggle);
+  await screen.findByText('停用失败，请重试');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(state.updateModel).toHaveBeenCalledWith({
+      id: 'private-model-id',
+      body: { status: 'disabled' }
+    })
+  );
+});
+
+it('edits a model from its row and saves only what changed', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'private-call-alias',
+      modelTypes: ['text'],
+      nativeProtocols: ['openai.chat'],
+      status: 'enabled'
+    }
+  ];
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  fireEvent.change(await screen.findByLabelText('上下文窗口'), { target: { value: '128000' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(state.updateModel).toHaveBeenCalledWith({
+      id: 'private-model-id',
+      body: { contextLength: 128000 }
+    })
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
