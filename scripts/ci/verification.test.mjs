@@ -760,6 +760,14 @@ test('packing rejects symbolic links that could expose files outside generated o
   assert.throws(() => packBuild(directory, destination, ['dist'], context), /symbolic link/);
 });
 
+test('each push keeps its verification run and updates to the same PR can cancel older runs', () => {
+  const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
+  assert.deepEqual(workflow.concurrency, {
+    group: '${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}',
+    'cancel-in-progress': true
+  });
+});
+
 test('workflow matrices and final needs cover the registered suites', () => {
   const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
   const jobs = workflow.jobs;
