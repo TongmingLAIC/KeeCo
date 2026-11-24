@@ -99,7 +99,7 @@ it('publishes Office skills with reference files and plugin keys', async () => {
     const pages = await service.readInstruction(tenantId, fromTemplate.latestRevisionId!, {
       path: 'references/pages.md'
     });
-    for (const name of ['产品发布评审', '品牌包装提案', '季度经营复盘']) {
+    for (const name of ['周例会汇报', '方案提案', '季度经营复盘']) {
       expect(pages.text).toContain(name);
     }
     const notice = skills.find((skill) => skill.key === 'builtin.office.official-doc')!;

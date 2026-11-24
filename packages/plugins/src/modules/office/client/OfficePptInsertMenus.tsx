@@ -257,9 +257,7 @@ export function OfficePptTableMenu({
                 type="text"
                 aria-label={interfaceCopy('插入自定义表格')}
                 disabled={disabled || !onInsert || !customValid}
-                onClick={() =>
-                  customValid && insert(Number(customRows), Number(customColumns))
-                }
+                onClick={() => customValid && insert(Number(customRows), Number(customColumns))}
               >
                 {interfaceCopy('插入')}
               </Button>

@@ -993,18 +993,54 @@ describe('XLSX read computation', () => {
     ).toThrow(/单元格 A2 不在可填写区域「输入」内/);
     const before = engine.inspect(summary).metadata['styleParts'] as Record<string, string>;
     expect(before['xl/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
-    const written = engine.apply(summary, [
-      { type: 'setTableCell', sheetId: 's1', cell: 'B4', number: 130000 }
+    const amount = (cell: string, number: number) => ({
+      type: 'setTableCell',
+      sheetId: 's1',
+      cell,
+      number
+    });
+    const cellOf = (document: Uint8Array, address: string) =>
+      (
+        engine.inspect(document).metadata as { sheets: { cells: Record<string, unknown>[] }[] }
+      ).sheets[0]!.cells.find((item) => item['cell'] === address);
+    // The shipped sheet is blank: a result stays empty until the cells it reads are filled in.
+    const revenue = engine.apply(summary, [amount('B4', 130000), amount('C4', 114800)]);
+    expect(cellOf(revenue.document, 'E4')).toMatchObject({ value: '15200' });
+    expect(String(cellOf(revenue.document, 'B12')?.value ?? '')).toBe('');
+    const written = engine.apply(revenue.document, [
+      amount('B5', 70600),
+      amount('B6', 24600),
+      amount('B7', 12000),
+      amount('B8', 3400),
+      amount('B9', 1800)
     ]);
     expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
     expect(written.metadata).toMatchObject({
       sheets: [
         {
           cells: expect.arrayContaining([
-            expect.objectContaining({ cell: 'A1', value: '门店月度经营对照表' }),
+            expect.objectContaining({ cell: 'A1', value: '月度经营对比表' }),
             expect.objectContaining({ cell: 'B4', value: '130000' }),
-            expect.objectContaining({ cell: 'E4', formula: 'B4-C4', value: '15200' }),
-            expect.objectContaining({ cell: 'B12', formula: 'B10-B11', value: '17600' })
+            expect.objectContaining({
+              cell: 'E4',
+              formula: 'IF(COUNT(B4:C4)=2,B4-C4,"")',
+              value: '15200'
+            }),
+            expect.objectContaining({
+              cell: 'B10',
+              formula: 'IF(COUNT(B4:B5)=2,B4-B5,"")',
+              value: '59400'
+            }),
+            expect.objectContaining({
+              cell: 'B11',
+              formula: 'IF(COUNT(B6:B9)=0,"",SUM(B6:B9))',
+              value: '41800'
+            }),
+            expect.objectContaining({
+              cell: 'B12',
+              formula: 'IF(COUNT(B10:B11)=2,B10-B11,"")',
+              value: '17600'
+            })
           ])
         }
       ]

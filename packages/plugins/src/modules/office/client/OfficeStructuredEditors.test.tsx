@@ -843,7 +843,9 @@ it('renders the updated column width after applying the column-width command', a
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation === 'transact') {
       const commands = (
-        input as { commands: Array<{ type: string; sheetId: string; column: string; width: number }> }
+        input as {
+          commands: Array<{ type: string; sheetId: string; column: string; width: number }>;
+        }
       ).commands;
       expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 50 }]);
       view = {

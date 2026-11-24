@@ -28,8 +28,14 @@ beforeAll(async () => {
     },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
-  const editorCss = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
-  const suiteCss = await readFile('packages/plugins/src/modules/office/client/OfficeSuite.css', 'utf8');
+  const editorCss = await readFile(
+    'packages/plugins/src/modules/office/client/OfficeEditor.css',
+    'utf8'
+  );
+  const suiteCss = await readFile(
+    'packages/plugins/src/modules/office/client/OfficeSuite.css',
+    'utf8'
+  );
   const html = `<style>${editorCss}\n${suiteCss}\nhtml,body,#root{width:100%;height:100%;margin:0}.office-grid-editor{width:100%;height:100%}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;
   server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -62,14 +68,18 @@ test('visibly widens column A after setting A1 to width 50', async () => {
     try {
       await cell.waitFor({ timeout: 5000 });
     } catch {
-      throw new Error(`Spreadsheet fixture did not render: ${pageErrors.join('; ')} ${await page.locator('#root').innerText()}`);
+      throw new Error(
+        `Spreadsheet fixture did not render: ${pageErrors.join('; ')} ${await page.locator('#root').innerText()}`
+      );
     }
     const initialWidth = await cell.evaluate((element) => element.getBoundingClientRect().width);
     await page.locator('[data-control="sheet-menu"]').click({ timeout: 3000 });
     try {
       await page.getByRole('menuitem', { name: '视图' }).click({ timeout: 3000 });
     } catch {
-      throw new Error(`Sheet menu did not open: ${(await page.locator('body').innerText()).slice(0, 1200)}`);
+      throw new Error(
+        `Sheet menu did not open: ${(await page.locator('body').innerText()).slice(0, 1200)}`
+      );
     }
     await page.getByRole('menuitem', { name: '行高列宽' }).click({ timeout: 3000 });
     await page.getByRole('menuitem', { name: '列宽设为…' }).click({ timeout: 3000 });

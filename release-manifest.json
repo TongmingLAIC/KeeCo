@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8fc9853887aa",
-  "sourceDigest": "8fc9853887aaf7451a7cde1c1ef439c1d59fc2bcd7b508027e513bb1c2cd1526",
+  "release": "keeco-8379f10641d2",
+  "sourceDigest": "8379f10641d2de89fdfff76b7fb3d6d6caabefc5243cdb458193702e6dd336ce",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -10624,7 +10624,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "8480925f1eafa73eea3e41c9c34592e612c76e11ae9779723cbc7b2be6823910"
+      "sha256": "f117a7006784c2a3bfc0d243ac2944b6e462b99b8bd0f483321967cb14963301"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -15800,7 +15800,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/builtin-content-templates.ts",
-      "sha256": "45604782a6b6997e36a2650af0c2c57b53a2a4f19922da7fc6a24d98b3f9d05f"
+      "sha256": "65f9be4e6b21ed52633b0c66cb5ff6405be6b41ddec34edbff23491810e4fa2d"
     },
     {
       "file": "packages/plugins/src/modules/office/catalog-display.json",
@@ -15984,7 +15984,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptInsertMenus.tsx",
-      "sha256": "bf9de71905e9542f4f7f25a0f127f98bbff8d4789e5e60c992cd6d3f01d3b3cd"
+      "sha256": "0924c17fff2474631336774402be8ada7ac7cc6a23f77cb3f7071d55e42fbc3c"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptLayoutTools.test.tsx",
@@ -16088,7 +16088,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetSizeDialog.test.tsx",
-      "sha256": "029141934cd617bc47558e49ea04ba31f07f3e194a1627226e85f5f78f9d161e"
+      "sha256": "393db5f2a2aeb0d9b5bccc38c730236c92cdaf85447d9576117259a71eedd50e"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetSizeDialog.tsx",
@@ -16096,11 +16096,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "8e76147f5cbccd7de8a1404b2c51c2ad9f5aafe564921b16dce655540223cc68"
+      "sha256": "21038e5832611d739bc83e2203f74c9614ef763796bbf0a7b210cf7b029c1e47"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "a5b4f9aa02273cc918949c77b11a8b8ba5a1ee9f4cce9f41abb06ebd9e6fa273"
+      "sha256": "eec7d386c5542ce5fb8c473b8ec0592c5868fbbf459b8561c4ddeb644d1ce817"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16136,11 +16136,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "8e69a674e8a03fbef15632c8183da6655b7273976a0338c5f3dce19787c617e3"
+      "sha256": "73f6ee1cc2a7703bdfcdc912289fe6336bcfdf720c08a58b52b7ab20ff213e6b"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "b6e3915fb0addfb0907b7719d4c2a885460f3a810df83d94d5c42219381827dd"
+      "sha256": "91c9f06756e12ddd63c13cbca6a7316bcfd0b9a378c7e288c2f60843f27fc756"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16304,11 +16304,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWpsExperience.test.tsx",
-      "sha256": "932c52a83f838b72ab608062313ad770661cb5852e2c76f8f216578186133f26"
+      "sha256": "3df136a802c84c81fd711d0604c88d3d71fb5066fed6867d800538ab9a6dbdbd"
     },
     {
       "file": "packages/plugins/src/modules/office/client/README.md",
-      "sha256": "837a53fc4e8c1e1af27ca4e8968e81f77836f0025ae02c84a13cf8b918936d2a"
+      "sha256": "e8ec01af4a6ec7b4a6be4532719daf2f0f26815e4a709a5c36785b9439767d55"
     },
     {
       "file": "packages/plugins/src/modules/office/client/TemplateDetailHeader.tsx",
@@ -16352,7 +16352,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/TemplatesSection.test.tsx",
-      "sha256": "5a729c9db03fb02e1ba5900bdcc3c213ebe349e8285beaf74fe47eb34f7d9330"
+      "sha256": "db7caad1f8203c8474fc6b1d50c6e0dbcabf7765835bb6be7f8cef7cfd8e32c0"
     },
     {
       "file": "packages/plugins/src/modules/office/client/TemplatesSection.tsx",
@@ -16367,192 +16367,188 @@
       "sha256": "2217a217dbd67a96c93d9e373a4c62eae168def101c1a3c660eeb576b59c5c99"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-covers/pitch-pastries.jpg",
-      "sha256": "ce41b7e1c0e00cf2fd7103d73ffba9a413b537d4205b15a107dff16b5c529362"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/client/assets/template-covers/pitch-ticket.jpg",
-      "sha256": "9015ccdda8e1875362d317c382e889fee4754d609e2cef736b2135fedf86353d"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/client/assets/template-covers/pitch.jpg",
-      "sha256": "bf985ccd320da0cdfbb22a85e3e5e0f6c4da5dc75420dc031b1cc0c60284217a"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/client/assets/template-covers/special-report.jpg",
-      "sha256": "ab8d8430676a086c4e8f4ffb248b02d2a4782733367d6f2769001bd2197b999a"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/client/assets/template-covers/weekly.jpg",
-      "sha256": "43639f12b845a2d1ab949fb14f891eb3b33a448608c0f818c746663dacde259c"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/article.docx.55d0b20608b01292744af45eb459b85f2fc1713bd90507b43bbd8bc12447cf09.webp",
-      "sha256": "e5858800c5c9451d5b45ebbf953496098846a59beef63393398a27aa0a7f661e"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/article.docx.dee10dfb8f95eddfd46a14bb13ec0a6091a46595593c4c03322fe4c0e17de2c5.webp",
+      "sha256": "6b9abbe30eae6137a01453fad2640a4ebd1e18432e0767c439f5ec086f527d48"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/notice.docx.ccb532273ac42ca14d643c7a9769e5d7994e940ff37f1fd6aea6edbf5ae71859.page-2.webp",
-      "sha256": "15aace277c4e58b851375d8fbb908bbba93f046048b284c257e98700191fc812"
+      "sha256": "6d448d26cf73c5f60724626ea32613ebb2affb23ce9bc8699e8074db36d97176"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/notice.docx.ccb532273ac42ca14d643c7a9769e5d7994e940ff37f1fd6aea6edbf5ae71859.webp",
-      "sha256": "b64befc16889197fd1c173e04fd06fb7475ca91750c9976a36dfe96254e58ae5"
+      "sha256": "0a3a999893d80c0ad2c7497efdab3055efb21f62553a050efdc97e84f3b410e1"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.jpg",
-      "sha256": "759d9d53ce0b4bc71f0debf0e5817886d58bee94f215c51c316050bd1688328c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.jpg",
+      "sha256": "34aa4d7b65a875d7101434c9eec88f20ca427c13f3628f59ef4951db3e2e43b8"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.page-2.jpg",
-      "sha256": "b2711b281f6e721b99cad8dbfd7081091105406a4d1bf89e9afb23d818f08f9f"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-2.jpg",
+      "sha256": "2e27dec48c006706d36d0dcfde6d2e8596ae1835e40185d6f3ded715a917c470"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.page-3.jpg",
-      "sha256": "fb0f879db9b709b3f19441ff97df2952888f8167fbf65cde891cd95246ae7468"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-3.jpg",
+      "sha256": "fdc1abdbab748fcd0c6151be1ce4df6ee49865e9970eb9208e4e8ca74bf74311"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.page-4.jpg",
-      "sha256": "e6abd15859f09eaf290caa5830be22c15d4fe6f483766cf3fee54af17d72a3df"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-4.jpg",
+      "sha256": "dd920a6a848707a7e225aa702dec3bac96148eb2600b43c834a5a55f3ae7b720"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.page-5.jpg",
-      "sha256": "db28016f7ed6e1e8b969c381736db4da22c68dcec6d2237146633fbe2daf3d2a"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-5.jpg",
+      "sha256": "10c621f0f797056b377e246ac6f8e0e14b03f0bd7b24f65f33a82caa4242780c"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5.page-6.jpg",
-      "sha256": "d6da4b75c7deb5302f3affb170eaec02dfc080abac4530eb9b8e5a882e150363"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-6.jpg",
+      "sha256": "ea35cef5e28bf004f5b05dc67103a988094de9b3e10c098451f1c1a68e46fa5a"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-acceptance.docx.48e48cbf67086e4a59bffe813bd2cb59ceb6d66cefb4f0b338ebaa7db8965765.webp",
-      "sha256": "97bebb542917f6e951d9263b582f333a9909ba8e6c754d5e5e1d46d11cb5f0d0"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-7.jpg",
+      "sha256": "e8bc2a6ac74da730cf17371ada369fdfd004ed6831b925f0707399b23952631d"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-brief.docx.3d8d883b242c7c471a4b622afca7a9146bec1a38c1532c2ba76c366a1a90312c.webp",
-      "sha256": "30944f56927a4f9cee822da9f223f446bbe651291889af7a021c07fc7e46c286"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/pitch.pptx.b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299.page-8.jpg",
+      "sha256": "18da7e241e61e8db64dea1a2beb35879fc003e3c6b3d288baa9361392ff608bd"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-change.docx.dada343138041abd60a40522d90f0fedcefb17657942c38bbcfb71553c1fc7a6.webp",
-      "sha256": "84160718aff5d94737b7f4e41d9d5fc81e9237091dd91e8e7b4b5bb891ad401b"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-acceptance.docx.393ec359a735293b82fea0c5a83395b8db52725e69a3f328c2f0741ed6df429b.webp",
+      "sha256": "6ddbb331868511df79db43967bd556a518c787c35cce4ca77a6126fe356440a2"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-minutes.docx.a003a4bfd222e949e6612737dfad8c6689f8ef13e04d3437ddf243446e01e8ff.webp",
-      "sha256": "3cc40cd9d7c3d7af503d9d55edc766ae1b6dd2b45af345dae7aeeb60a5ca8609"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-brief.docx.82071990d3148591505e6284edade092d6c79b1374947b63a2770064e46a623e.webp",
+      "sha256": "37971443f55142fe44d8173d70e719adffed42425d4eddd64fa8038e36342827"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-plan.docx.56591485963d9da691b1f84e7dbf6be49e308aeea6a2f725c283a65d3765e840.webp",
-      "sha256": "8c3bf0590e694d974ce6720823214517b09414d14d21ad74fe61e10f0fec9385"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-change.docx.9a817a4fbd20fa54b5bab7d446b2e76f66a88938fd2ae4ac6b908320f7f1f5fd.webp",
+      "sha256": "085c7a773ff00abc5fced0bc18fb778dd86e7d450e1f0e3140d398b8b9f04831"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-status.docx.b7f63da6a7a6443b409eaa089f4705d0fb765b44752c87eac2642140a80bb129.webp",
-      "sha256": "5e4b77564e061bd3db3e2c6f038d245561539d0a5eaa1d24ddc2416cbd650f20"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-minutes.docx.496bf0f4a8cc57b208872e1b843365ecc272b31d5992a784be8e25e15cad1611.webp",
+      "sha256": "581ba5aac17f066fb7ff3dc67886a8070cf4be3460bc2aed036d25f003eddd14"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-plan.docx.06a413c92127b3cdd7cab6fb8ca7d097559f1bd3839480cd1ba3eab90db6a01a.webp",
+      "sha256": "9110fd24cf9ef9a029d6e9101c1cf5ed123242081beebd3cefce2adb0bbebb54"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/project-status.docx.0d56d37e4030981e74d50e82da61515ec8da28395e69514029a955dcc28d0489.webp",
+      "sha256": "4399fd9bfb13e769467a6fc5813dfd36f7d3c524669943cd901b2f2fdf060240"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/report.docx.cf7773d7219b0ca154c1b43aa2f0a370f6813e67bb94906b64847da86a46a625.page-2.webp",
-      "sha256": "1cfc25d4352894fbc2120001e3d77a85c001c97f212387323c9281d1d650c58a"
+      "sha256": "93994dfa080453c959037bc0c1aeddea62108fed5b64d94746f607b25b41c16b"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/report.docx.cf7773d7219b0ca154c1b43aa2f0a370f6813e67bb94906b64847da86a46a625.webp",
-      "sha256": "23602e890f30a3f2be1c978a62ddf5ccfa1af88f4412f0963f289d6b090f60d3"
+      "sha256": "ecf67f06d09a6f02c200a450a766f77b325f02f27cc9ec9737061ad4cec5be49"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/request.docx.7f7567dd86c5370cd96a5a7756cddf53c044e5766764856239e9d7f27982b46b.page-2.webp",
-      "sha256": "13b20143a14521fee23560ca74054e806fc249efd34d24f21f491f3ddbb745da"
+      "sha256": "c0cc57fae81d76832969354484a53df699ff3bbb17a180d2fe35313576854ea7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/request.docx.7f7567dd86c5370cd96a5a7756cddf53c044e5766764856239e9d7f27982b46b.webp",
-      "sha256": "d74e9c5a523da65adea2fca09664d2792023dace7bc79466dbfaf1dcbc9f851c"
+      "sha256": "c72896a178985e022554ba0bc444f7d25a900b4d1da37613e6363609ec49c01c"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.page-2.webp",
-      "sha256": "ff2c58c87308977e86a9d42733e1d5bd75daa5160fe9fd0e5d5c5d95073b896b"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.068b9290a51b3ba23e76866dd55a59759be3029943d1d78e5a76fc9dfb255636.page-2.webp",
+      "sha256": "a72835b81578d41dc55f55e90fcab2a6f32bc8ce3a6bfc147e087667636bd295"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.page-3.webp",
-      "sha256": "1c74a03e084525b7a0f109e24885be9276bdb7f285506b892ece75b98136adcb"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.068b9290a51b3ba23e76866dd55a59759be3029943d1d78e5a76fc9dfb255636.webp",
+      "sha256": "3a2348406e31f11c9b1d8730564ca2371f286e4c678d09673d6f2507a3a3b6dd"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.page-4.webp",
-      "sha256": "0103d7663d77cc4d1ca4275e0f503be79657f020911eb9dd876fd686738af7b6"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.jpg",
+      "sha256": "44968f86599203053b2dfb3ce778cbc92ac525e65cb4da9d3bd41bace4bb0961"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.page-5.webp",
-      "sha256": "279853f6a9256cf3638091a35e4f2f2642ebadea28c1778d8657508cb03f95eb"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-10.jpg",
+      "sha256": "6cf06453455296dec5178f59afb1ef705af7cb25455bd8ac87a62878c9bbbaba"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.page-6.webp",
-      "sha256": "c9b24ed92c038f6547708eb6f420b11d1d883caa636f60c3b473398c5392d19c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-11.jpg",
+      "sha256": "68a8b8af8327faf0c0111de19dc140a6f7ff3e742669401b66ab3218f69df4b4"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.docx.90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b.webp",
-      "sha256": "997c4ec4dfb68f1a08d3caf75ec696ad5b0a09c7c093321ad7b27bf67b95eb7c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-12.jpg",
+      "sha256": "fb3c378d71a75edd6bffedeaf35a4457e768af0a381fba81cb7f69a7b775ad82"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.jpg",
-      "sha256": "a9a69a32a9aa14165208261b80ec43efe12a8290615c06e9a0dd989644b6804c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-13.jpg",
+      "sha256": "c090e09c51e2bd3915a18472347dd1fce5b79ecc1d93b081c01fe417451c6856"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-10.jpg",
-      "sha256": "0255df14990ce07e6a1bbd3fb51016a88f2bb9ce2e2be1c4c9671f09647faa4e"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-14.jpg",
+      "sha256": "0f9c1ba9c9269a6ec48d658d885054fb72490a60cecb4db7c938b56ff2633e68"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-2.jpg",
-      "sha256": "2e38a3be9d7ad612c238e83aacf65a4ff94ba9144d9b7a588b045f455c6a854d"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-2.jpg",
+      "sha256": "3595eb35d11c7b1bd77cf22cbcc74d815b1350dc1da991758bc4fb74bb75a5c5"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-3.jpg",
-      "sha256": "87190fc8637385dd5dc19e64e3b0c355dbe3fb795151ba7efeeb9cdd6e4d6c0c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-3.jpg",
+      "sha256": "6885c9d1bb3512562635944d9ed67abe4f69f5f19e7d1c55f389fd8e4a43b013"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-4.jpg",
-      "sha256": "25f52dddf555d1855efb244056ceceab9f44ffd8dc9ca68e961c366ab1fa9894"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-4.jpg",
+      "sha256": "e1a2302f6dcf4c21278cf03e141cd42716068de7c00e76eeda87f14c219f27c7"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-5.jpg",
-      "sha256": "5ff6fd571cd3efd0dd025e45ccd03da682e9cb8f4dd47fc4732ef3c12a877fc6"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-5.jpg",
+      "sha256": "a284a79ef1706d29fe2fe607b19519c5bced4c9149c52a2e7f7f0d1ad7010e76"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-6.jpg",
-      "sha256": "7e61a43c544aef7f6731fa29a5609629319ecc0c1de8475344e92306596fdf2d"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-6.jpg",
+      "sha256": "8ea7739de338bad6b96ee6ca0049ca266cfcababdb98e0f50245a6f007bf9048"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-7.jpg",
-      "sha256": "722a713cff2c14265e64bb72cc53eb66ff9d51b9184dd9b0db1eb2660b3c8716"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-7.jpg",
+      "sha256": "08a042c763a6dfc44a9f0efeeee6a61978f92349b02387d45cd113e027ec5307"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-8.jpg",
-      "sha256": "f6d4ff3202f4c9ac781f64415cfc54d4f8ae367cd540578ec13db7de1061e8fc"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-8.jpg",
+      "sha256": "3432c58e4e13c992ea7f0722042d2da2071ed658ab4788ab10784d16087e6bc5"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6.page-9.jpg",
-      "sha256": "3eaa5848e3c13114cc2a866831dbfb2e162e4e240f48068a4623c76a0919fe81"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/special-report.pptx.89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f.page-9.jpg",
+      "sha256": "6ee5a7c6edeaed152378bb34677d4d04ea2659a73235d55b9b4862b00b520334"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/summary.xlsx.455b72289a97262d66540c8f7964b434999400dc1d75b81731e46a8a32df03d7.webp",
-      "sha256": "7f5886f59ab3e0c24e9d4f707e7e2716c1fe54d10062b9285ebac4066aa8393a"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/summary.xlsx.09117115139a7aaa62671606b32691af6e5f430f9662505403e0ff6000718d51.webp",
+      "sha256": "a8b571a49a0c5b9a1125ab8f61ed57d8726cc7f97afc464a81a925a8b5e435cb"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.jpg",
-      "sha256": "0e1b0e58939a4582e9b95294e02030e2d8d75e920754abf490329b58ff6a7475"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.jpg",
+      "sha256": "1c23685ba93b4bf2089469efbb5884d89428f226ab02c5f43866248ee5f63607"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.page-2.jpg",
-      "sha256": "ef54ec4ec73827b3331ebb2edccb2d60bb399e4009eb56b41cf41913e5a99762"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-2.jpg",
+      "sha256": "aa9e9709ccb631d7b802b732088b41dafc780f3fd541d1b5731f8e76fee9013f"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.page-3.jpg",
-      "sha256": "1fc0a62ded712b497454b7d9e6e488cae64fb9f0a25a34b95c3badd6680d2673"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-3.jpg",
+      "sha256": "3f6c7d1e28ebc11527a7a3619d68e7ba38e7e9b6fd2409b7c1febb803aff9385"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.page-4.jpg",
-      "sha256": "1c167647b68ff288848be3c478fc0bdae728963f5254091d7f86e7b19e8e5416"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-4.jpg",
+      "sha256": "f91b82658c7b695b70e51cd2e0e33d3aad7f3133a0a119e96ec01acebed27735"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.page-5.jpg",
-      "sha256": "841d5093017a06525c762f5f17bf1d1f6dc63aa06c040f412f5fc296bdde2a3f"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-5.jpg",
+      "sha256": "02b9f688c4f4d8371420a07fc4412eb4c8867a9e1476672d014d2ac9ad5449be"
     },
     {
-      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0.page-6.jpg",
-      "sha256": "2c0f5e88bb3b5934169b60b6e94a8c0fd90b52817c049a55ad8cdad60932b52c"
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-6.jpg",
+      "sha256": "ecbc66566cd9e331e6b9cf05e68d5beafa72b899cfdac6f84a57416b1610494e"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-7.jpg",
+      "sha256": "7c1c5ad6abbbc66ebcc8215d79b9b86c8ef4c16aa5e5be9a9e933d27f2f33cfa"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/client/assets/template-thumbnails/weekly.pptx.d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125.page-8.jpg",
+      "sha256": "128b19ad205d22a911c13c9fca27700ba045f7e3c52a63a1e164fee31104364a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/callFailure.ts",
@@ -16647,16 +16643,20 @@
       "sha256": "589b13fc569dd970cc4e43a304966f8116756ac76876dea223a068beed9be360"
     },
     {
+      "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
+      "sha256": "554cbeb5ec88b74ce6e7a06000d226abba5f95a06ca39165f171a911d3f71301"
+    },
+    {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "7323d589ff96733dfb52edc5591284b92653f6cb1919c849b342aa2ce0cf1ac0"
+      "sha256": "342b32e242084e536a574141a20fd05b59b04f5d19628a677250727cd8ffcaf7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
-      "sha256": "c74e4e1c622addaa35d7abcbe0b0ee849e5ccd8fe67a4145689dee64efb4fcf4"
+      "sha256": "63a93541c6d9df75f19f7b68381d0ccbb57a57d182a3ca2414ef62d5852c4e3a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.ts",
-      "sha256": "a857f8df7bf879f36557e4a071ae8af740baad55900d36647e3b1cabe3c43535"
+      "sha256": "2f38d25ec71b66992d014cc90093a0c19d5a0c894c058b81132df0eb12836626"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetWindow.ts",
@@ -16780,7 +16780,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSession.ts",
-      "sha256": "e088a0c27e2a48eb3db40e23dfe2e42f604d414365fa1bad936c1732aae0de41"
+      "sha256": "18f079df19f001ed90ae0f27c79473b86c717502daa298825d0deb5cc72fe4ac"
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSheetClipboard.test.tsx",
@@ -16792,7 +16792,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSheetWindow.test.tsx",
-      "sha256": "b0f4ed8df8397a5da44e2fd63c094e27b03830a477426856cb6db65398d7dd68"
+      "sha256": "44bdc44189322afbf750cf3d949cd87f017b6dd36b36220a7537db98e94df739"
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSheetWindow.ts",
@@ -16808,11 +16808,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/evaluation.ts",
-      "sha256": "db6f515c8b41af37b00ca058ae40ab8dffd991fabccc6a1b32e544c5358c7b20"
+      "sha256": "1905ff0d3dc75a93db10b143e47dad5838c5b1e4a6e0ebbe7aefa73977a1ace2"
     },
     {
       "file": "packages/plugins/src/modules/office/executor.ts",
-      "sha256": "4698c2b9cbc0ad2ab32eeffec8279ec44c5dfde5cf0a185aea4b9e1748b5edf7"
+      "sha256": "6c832fcfee9fbd805c4acbf68f727996f90ad091632230a447d45d494866edc1"
     },
     {
       "file": "packages/plugins/src/modules/office/extraction-cache.ts",
@@ -16892,7 +16892,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/document.ts",
-      "sha256": "20b7275adf998bac408eb0fb0c33fd9b8cb0b7a7094b75492e933a6639e96e63"
+      "sha256": "c23054b8d223b1fa7589940b48abc2393015eed1bf515bf26f21f9226b6ac557"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/drawing-kinds.ts",
@@ -17056,67 +17056,67 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/article.docx",
-      "sha256": "55d0b20608b01292744af45eb459b85f2fc1713bd90507b43bbd8bc12447cf09"
+      "sha256": "dee10dfb8f95eddfd46a14bb13ec0a6091a46595593c4c03322fe4c0e17de2c5"
     },
     {
-      "file": "packages/plugins/src/modules/office/kernel/templates/editorial-presentations.mjs",
-      "sha256": "1cd62a55c4bf33aeb456bc64feab70a4933d85c1b333237bae827bf299632d8b"
+      "file": "packages/plugins/src/modules/office/kernel/templates/business-review.mjs",
+      "sha256": "c269b5dcb4f0adf08e40bfa527c3a317e84b50cb3b6408823d86308648e9f56f"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/kernel/templates/deck-kit.mjs",
+      "sha256": "b1b6db5c54fe3994a56b79c3bbab06a09bf6791ff86dfce7b3a363d6a99e52c1"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/kernel/templates/designed-presentations.mjs",
+      "sha256": "9cac334aaa35afc3df76518d01059bc920b52c837a130d3822494a44dde7edce"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/emit.mjs",
-      "sha256": "cbda40a621f2c115c3fc2084406d0209e657de4a287ff2883065e40c95623386"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/kernel/templates/gift-packaging-presentation.mjs",
-      "sha256": "2a614d7cab5efa3b14d97990f230070c3088e40c69f3edf8ca49e6eeda03c24b"
+      "sha256": "c6e6ed6ff7a88039131480656b6db10be2c6313d1b9af9911a8dc266e0081c09"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/notice.docx",
       "sha256": "ccb532273ac42ca14d643c7a9769e5d7994e940ff37f1fd6aea6edbf5ae71859"
     },
     {
+      "file": "packages/plugins/src/modules/office/kernel/templates/page-furniture.mjs",
+      "sha256": "72af452b6358722ae5b68d6e4b961d353965dc69b7a32bf2a0d31c9cc2aef8b9"
+    },
+    {
       "file": "packages/plugins/src/modules/office/kernel/templates/pitch.pptx",
-      "sha256": "4e605f1ee072c6f3ebf3fd5c8d805ee88cf58ba7c93dfa8c9765c35fb1ba79c5"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/kernel/templates/presentation-shapes.mjs",
-      "sha256": "9d8f4dadfbfaba841751e35c431960d85c2b1e279e120851183fafbc6bf777b4"
-    },
-    {
-      "file": "packages/plugins/src/modules/office/kernel/templates/product-release-presentation.mjs",
-      "sha256": "9abbe5372e955a719070a2d586ff0c9cb1ad4755f471c829488c3eada68ea7e4"
+      "sha256": "b939fc8bf5a7b513f9d6860315f235c95584ec3353a1ef3b8bcd6a27dd1bc299"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-acceptance.docx",
-      "sha256": "48e48cbf67086e4a59bffe813bd2cb59ceb6d66cefb4f0b338ebaa7db8965765"
+      "sha256": "393ec359a735293b82fea0c5a83395b8db52725e69a3f328c2f0741ed6df429b"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-brief.docx",
-      "sha256": "3d8d883b242c7c471a4b622afca7a9146bec1a38c1532c2ba76c366a1a90312c"
+      "sha256": "82071990d3148591505e6284edade092d6c79b1374947b63a2770064e46a623e"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-change.docx",
-      "sha256": "dada343138041abd60a40522d90f0fedcefb17657942c38bbcfb71553c1fc7a6"
+      "sha256": "9a817a4fbd20fa54b5bab7d446b2e76f66a88938fd2ae4ac6b908320f7f1f5fd"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-minutes.docx",
-      "sha256": "a003a4bfd222e949e6612737dfad8c6689f8ef13e04d3437ddf243446e01e8ff"
+      "sha256": "496bf0f4a8cc57b208872e1b843365ecc272b31d5992a784be8e25e15cad1611"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-plan.docx",
-      "sha256": "56591485963d9da691b1f84e7dbf6be49e308aeea6a2f725c283a65d3765e840"
+      "sha256": "06a413c92127b3cdd7cab6fb8ca7d097559f1bd3839480cd1ba3eab90db6a01a"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-status.docx",
-      "sha256": "b7f63da6a7a6443b409eaa089f4705d0fb765b44752c87eac2642140a80bb129"
+      "sha256": "0d56d37e4030981e74d50e82da61515ec8da28395e69514029a955dcc28d0489"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/project-templates.mjs",
-      "sha256": "026ea50b8ac90ee0c18919672752dd7b5297313fc1641f8d7bb7507036a16d1c"
+      "sha256": "ba4b351d5e4559940d64b04aeefda7f21d69266c63fe80a6835b5ccabefa41e4"
     },
     {
-      "file": "packages/plugins/src/modules/office/kernel/templates/report-presentation.mjs",
-      "sha256": "ee59f1033550b066fdd90ef2ae2e0e9f1e69c287341145bc1999a81175579b3b"
+      "file": "packages/plugins/src/modules/office/kernel/templates/proposal.mjs",
+      "sha256": "1ae0bbd85e0ed24eeab73b28ff5e954322320bb6aee54bd6a27a69e61535f145"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/report.docx",
@@ -17128,27 +17128,31 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/special-report.docx",
-      "sha256": "90dd964ac0ff52a12e9d5829f490053e71e9aec18974a9dfb73084d57b4c236b"
+      "sha256": "068b9290a51b3ba23e76866dd55a59759be3029943d1d78e5a76fc9dfb255636"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/special-report.pptx",
-      "sha256": "cf62e9c02c3b736e5f5d058f7075838bc019b44fc6a7588eed4ed9e3f282b8f6"
+      "sha256": "89c75cb1668624c532830773306ba157dfd22ea62853c482b558a5133cea000f"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/store-operating-workbook.mjs",
-      "sha256": "41fcb0c947e768c0c286e386d7974d39c9682f2e425cd8831803d9afecd1b3b7"
+      "sha256": "2dca321e6836331d13bd3bc1b8b2ab644028b115a52a967635cdad5e6b8a707d"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/summary.xlsx",
-      "sha256": "455b72289a97262d66540c8f7964b434999400dc1d75b81731e46a8a32df03d7"
+      "sha256": "09117115139a7aaa62671606b32691af6e5f430f9662505403e0ff6000718d51"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/kernel/templates/weekly-meeting.mjs",
+      "sha256": "ee674aa5c25838168140e45d1f286cdfe53ac258bc6e576a124b6cbfb900dd6e"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/weekly.pptx",
-      "sha256": "5b521ccf9e346db3a4f36538ac194de560f14616d0914a2fa78026d7086e4ca0"
+      "sha256": "d74c707003298b9ec337372226ec4e1821dc21410712538ccb8837b9acfa4125"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/templates/word-templates.mjs",
-      "sha256": "a7a1a06784b6015505d234354dcd66c42ef0faee19121599fb45eb032e9873db"
+      "sha256": "53b1a9a70d37419634e033c39b173ff93814097fd9f09f7759014fb5520890a1"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/themes/briefing.docx",
@@ -17276,7 +17280,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/arguments.ts",
-      "sha256": "174650243bac6a06606fa0ddc546e8d6106b039e9ea8fb9f38340c118e4e4f30"
+      "sha256": "6597279ed8e52c0816af9a13c4dcbeb519ece576cc3704c793edcd706094db6c"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/attachment-text.ts",
@@ -17324,7 +17328,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/fast-formula-parser.d.ts",
-      "sha256": "c50c79418b491879d655fb524b297d5f8c111cdc9b30d0bf279c6d97b7ba56e6"
+      "sha256": "50368b459f1eff53bd866e06ceaef1ce6afab77fd584809a109da7e867ccb39d"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/format-capabilities.ts",
@@ -17396,7 +17400,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/service.ts",
-      "sha256": "0b5b4558f3b86537f289667aca6feaeefdad1e0d86d0ec9f5c2410e7f17629bc"
+      "sha256": "3ea37c0e084eeff5c644086e55dce74b9a991c07423eed881d7e8ccbd9a9ea6d"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/task-operations.ts",
@@ -17416,7 +17420,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/tools.ts",
-      "sha256": "eb6000748b56ab008da155cb813c0030bbab23a1b1293e9adf3dbf3bb0c28746"
+      "sha256": "31244262e0a2d62bb5963cb69ce99219083b64f011ee856a44345a0dab958d3a"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/view.ts",
@@ -17428,11 +17432,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-calculation.ts",
-      "sha256": "1f171caae04c0c678ff6972b02a981af2f1d74fe39298cd8c56e5669bc4845bc"
+      "sha256": "b7cf4df55a1a7b78384413736209ee1b182de925b5ad6d517781eb7eb1f8cc32"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "c28d88eff36bd4798291b2794aedd6a2fb931eb0580039fdb0256efcff2d2414"
+      "sha256": "7c9bc5dbf0cba9acd472e492beb99443f5ae0a15ec92c2ef95a17836d2c81e90"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -17476,7 +17480,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/skills/report-pptx/SKILL.md",
-      "sha256": "08ceb35ffec6f284581a38890a6b2952b50e980062f555a0e4f8e8f5ee30f02b"
+      "sha256": "791a2e1ab98eb10733c3599a43da8685760849d373348a93b8b819ad6a1f741f"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/report-pptx/references/density.md",
@@ -17492,15 +17496,15 @@
     },
     {
       "file": "packages/plugins/src/modules/office/skills/report-pptx/references/special-report.md",
-      "sha256": "71e4338d12de9c7ff3d34042d8bce9fb0d6be64bbc254a72009e7326d0c30384"
+      "sha256": "145e11231caa927a8d6802e35fd4f49c93544f6bf23bc38b8bebfaff8ca0e03d"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/template-pptx/SKILL.md",
-      "sha256": "b59ef422874210110fd0fea91870ca42cf1c33103f7f7ca082a7bdbc913e7a20"
+      "sha256": "70dbb677f93da5c1ab6219d818e1305a33b4f4f998aebf872d337e3741a50f54"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/template-pptx/references/pages.md",
-      "sha256": "3b5b0a847e0079b5a5a834b18eee454f4a293d7aa557417b2dbcf46d1fc28378"
+      "sha256": "6927ebc49554a520cc1f7f9dfe5fbd6ebfe48871e941ff0cde103bdc2403f5c6"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/theme-guide/SKILL.md",
@@ -17512,11 +17516,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/SKILL.md",
-      "sha256": "9b2255b83b0ba19514c1471d0abc2d82eee07146d016719989e0e2e70f98a9d1"
+      "sha256": "22a36cf412daa0596144280cc4b427a713bafb25578d39d202793f1a6f29ea15"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/references/article-writing.md",
-      "sha256": "157809c47dfd74e7fad7e75bc99122be8900581ac1602c9b449fb57a934ca4d1"
+      "sha256": "ae262c1a893b47939a176b82e3d23f3ba1939e4537b2352225ceef9e2a026db0"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/references/example-plan.json",
@@ -17524,7 +17528,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/references/project-materials.md",
-      "sha256": "cad8361d897c4fd498e9fe0a36e5f2667d71a33bdcb75edbbb9dff002694597e"
+      "sha256": "6f7dfd2a9432df112a7cb3cfa5a36fe83ba11e040b83c8e07f353e2bbd5b6b9a"
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/references/sections.md",
@@ -17532,11 +17536,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/skills/word-report/references/special-report.md",
-      "sha256": "0025462405726a7bc0b65f3976929834648af8923371b615bab4ca11434e0083"
+      "sha256": "ab943166f12345d71c6ad7ff7c219bcc8f24e2b2a8787dddb037a6a40a6aec22"
     },
     {
       "file": "packages/plugins/src/modules/office/template-catalog.ts",
-      "sha256": "2fc8b6bc6c28853a0ca96d124ff2396fc77c1cb1d7bfbe4369d23647e9caebc2"
+      "sha256": "31a888282a7f072a1509d001b90f26cfcf67e709bd149df7dc753c1ba8f872b4"
     },
     {
       "file": "packages/plugins/src/modules/office/tools.ts",
@@ -29744,7 +29748,7 @@
     },
     {
       "file": "src/client/shared/frontendI18n.test.tsx",
-      "sha256": "7d52822be18a35d4dcfaa59a87ca751dccc366b71f56b7fe29632f80632941ed"
+      "sha256": "cac673313f903b8c7704bcbc8a0d926e6984f43abcc1a2e24ae04d3d792ab208"
     },
     {
       "file": "src/client/shared/hooks/composerModelDiscovery.test.ts",
@@ -29996,11 +30000,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "9752b423a31e7ade23737994960c8d01ff4a7250a7ee759cbadaaa302178ddbe"
+      "sha256": "1eb3d8636950b0c0e700b867d1e1efce818de94cb107d3d7810787895a95e2c5"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "f7989aa886405b993c1826308686d977c81b3176708450cce63cad8305110a53"
+      "sha256": "1225fe9216a060f53336f5da14d5b74ea653675361aa6e0e632a0c06e54a2f46"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

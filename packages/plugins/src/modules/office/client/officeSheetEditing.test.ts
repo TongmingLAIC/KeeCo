@@ -53,13 +53,7 @@ it('sorts numbers numerically and text alphabetically, numbers first', () => {
 });
 
 it('reverses the order when descending', () => {
-  const sorted = sheetSortValues(
-    cells({ A1: '1', A2: '3', A3: '2' }),
-    's1',
-    'A1:A3',
-    true,
-    false
-  );
+  const sorted = sheetSortValues(cells({ A1: '1', A2: '3', A3: '2' }), 's1', 'A1:A3', true, false);
   expect(sorted?.command).toMatchObject({ values: [[3], [2], [1]] });
 });
 
@@ -69,7 +63,5 @@ it('does nothing for a single row or a header with no data rows', () => {
 });
 
 it('does nothing when the selected range is not fully loaded', () => {
-  expect(
-    sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)
-  ).toBeUndefined();
+  expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
 });

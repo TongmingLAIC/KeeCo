@@ -118,15 +118,16 @@ it('inherits template column proportions without copying template cell content',
       import.meta.url
     )
   );
-  const result = engine.apply(original, [{ type: 'insertTable', rows: 2, columns: 4 }]);
+  // The plan's first table has five columns: stage, dates, work, owner and milestone.
+  const result = engine.apply(original, [{ type: 'insertTable', rows: 2, columns: 5 }]);
   const grids = xml(result.document, 'word/document.xml').match(/<w:tblGrid>.*?<\/w:tblGrid>/g)!;
   expect(grids.at(-1)).toBe(grids[0]);
   const cells = (result.metadata.blocks as Block[])
     .filter((block) => block.type === 'cell')
-    .slice(-8);
+    .slice(-10);
   expect(cells.every((cell) => !cell.text)).toBe(true);
   expect(cells[0]?.style).toBe('TableHeader');
-  expect(cells[4]?.style).toBe('TableText');
+  expect(cells[5]?.style).toBe('TableText');
 });
 
 it('does not invent template styles for an imported document without a table style set', () => {

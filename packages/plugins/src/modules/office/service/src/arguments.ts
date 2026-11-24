@@ -200,7 +200,7 @@ export function officeOperationArgumentSchema(
           type: 'boolean',
           default: true,
           description:
-            'Word content templates preserve paragraphs, tables, layout and styles by default. Set false only when the user requests restructuring. This policy is persisted with the created document.'
+            'Word content templates: a saved or uploaded template preserves paragraphs, tables, layout and styles unless this is false; a built-in template allows adding paragraphs and table rows unless this is true. This policy is persisted with the created document.'
         }
       },
       required: ['templateId'],
@@ -338,8 +338,10 @@ export function officeOperationArgumentSchema(
       })
     ),
     required,
+    // Theme-choice render also needs a non-empty title and rejects the
+    // documentId-branch fields; parseInvocation enforces the field exclusions.
     ...(operation === 'render'
-      ? { anyOf: [{ required: ['documentId'] }, { required: ['theme'] }] }
+      ? { anyOf: [{ required: ['documentId'] }, { required: ['theme', 'title'] }] }
       : {}),
     additionalProperties: false
   };

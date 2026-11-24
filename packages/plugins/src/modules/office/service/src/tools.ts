@@ -94,7 +94,7 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   previewtemplate:
     'Read page previews for one template the current user can use. Fields: template {templateId, revisionId?}, optional variant. Returns the live revision number and, for a presentation, up to 12 page drawings. A theme file with no content slides is drawn once per layout. variant recolors a shipped theme before drawing. Word and Excel return no drawings. A missing or unconfirmed enterprise template is refused. This does not create a document.',
   listtemplates:
-    '创建 PPT 演示文稿时，先查可用的幻灯片内容模板，例如产品发布评审、品牌包装提案和季度经营复盘。' +
+    '创建 PPT 演示文稿时，先查可用的幻灯片内容模板，例如周例会汇报、方案提案和季度经营复盘。' +
     ' List Office templates the current user can use. Optional format (pptx, docx, xlsx), kind (template or theme), tag and source (personal, enterprise, builtin). An empty list means none are available; it does not mean the Office plugin is disabled.',
   listthemes:
     'List Office themes shipped with the plugin and any themes available to the current user. Optional format pptx, docx or xlsx. Each shipped theme includes scenes and variants. A presentation theme also includes layouts. Pass a variant id to create for any of the three formats, or to rearrangeTheme for a presentation. A variant only changes colors. An unknown variant, or a variant on a content template, is refused. Omit variant to keep the file colors. Preview a presentation choice with render, using the user title. Word and Excel have no drawing on that path.',

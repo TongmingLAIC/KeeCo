@@ -128,7 +128,8 @@ export function sheetSortValues(
   const rows: string[][] = [];
   for (let row = first; row <= area.bottom; row += 1) {
     const values: string[] = [];
-    for (let column = area.left; column <= area.right; column += 1) values.push(textOf(row, column));
+    for (let column = area.left; column <= area.right; column += 1)
+      values.push(textOf(row, column));
     rows.push(values);
   }
   const numeric = (value: string) => {

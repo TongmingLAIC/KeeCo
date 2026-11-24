@@ -1657,8 +1657,7 @@ function assertF2(
             (command.textColor === ''
               ? // Empty clears the explicit fill: the run must inherit again.
                 (run.color ?? element.textColor) !== undefined
-              : (run.color ?? element.textColor)?.toUpperCase() !==
-                command.textColor.toUpperCase())
+              : (run.color ?? element.textColor)?.toUpperCase() !== command.textColor.toUpperCase())
           )
             return 'fail';
           if (

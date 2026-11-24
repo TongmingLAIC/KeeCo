@@ -364,7 +364,7 @@ function officeExecutor(
         arguments: {
           type: 'object',
           description:
-            'Use only fields accepted by the selected operation. capabilities: {}; create: {title,format,theme?,template?,variant?}; inspect: {documentId}; compose: {documentId,baseVersion,baseDigest,plan}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. create.title determines the filename; the format extension is added automatically. template is {templateId, revisionId?}. variant recolors a shipped theme and is refused for a content template or an unknown id. Set the document heading separately in compose.plan. compose edits an existing file; it does not create one or change its format. Use documentId, version and digest from the latest actual receipt. Never supply principal, tenant or installation fields.',
+            'Use only fields accepted by the selected operation. capabilities: {}; create: {title,format,theme?,template?,variant?}; inspect: {documentId}; compose: {documentId,baseVersion,baseDigest,plan}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId}. create.title determines the filename; the format extension is added automatically. template is {templateId, revisionId?}. variant recolors a shipped theme and is refused for a content template or an unknown id. Set the document heading separately in compose.plan. compose edits an existing file; it does not create one or change its format. Use documentId, version and digest from the latest actual receipt. Never supply principal, tenant or installation fields.',
           properties: {
             title: {
               type: 'string',

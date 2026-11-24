@@ -23,6 +23,10 @@ PPT 查看与编辑共用 `OfficePptScene` 的 SVG 正文。`@keeco/office-kerne
 服务端插件编译排除此目录。测试仍覆盖原有编辑、只读预览、草稿恢复、批注和模板行为。
 新增浏览器公开入口应声明 `browser` 条件，继续接受架构闭包、控件、弹窗和设计 token 检查。
 
+## 内置模板与模板库图片
+
+`kernel/templates/` 中的文件由同目录的脚本生成：`node kernel/templates/emit.mjs`，可用 `pptx`、`docx`、`xlsx` 等参数只生成一类。模板只包含章节、表格栏目和方括号提示，不放示例事实；名称、说明、标签和页面用途在 `builtin-content-templates.ts`。模板文件改动后运行 `node scripts/office-template-previews.mjs` 重新生成模板库的页面图片，图片以文件内容摘要命名，`--check` 只核对不写入；`tests/office/office-template-previews.test.ts` 会在图片与模板不一致时失败。改动的 docx、pptx、xlsx 还需按 CONTRIBUTING.md 复核后更新 `scripts/public-archive-checksums.json`。
+
 ## 写作中的保存与授权
 
 文档身份、保存记录、写作任务和应用发布各自独立。`documentId` 在写作过程中保持稳定；

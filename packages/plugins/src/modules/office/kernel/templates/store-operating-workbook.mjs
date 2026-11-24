@@ -11,19 +11,15 @@ import {
 
 const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const colors = { ink: '203F40', paper: 'F3F8F6', accent: '28635B' };
-const entries = [
-  ['营业收入', 128600, 114800, '已扣除退款，含周末市集销售。'],
-  ['商品成本', 70600, 65400, '按当月售出商品的成本填写。'],
-  ['人员工资', 24600, 23200, '本月增加了周末班次。'],
-  ['房租及物业', 12000, 12000, '两个月的计费天数相同。'],
-  ['推广费', 3400, 2600, '本月多了一笔市集展位费。'],
-  ['其他经营支出', 1800, 1550, '含水电和日常耗材。']
-];
+const entries = ['营业收入', '商品成本', '人员工资', '房租及物业', '推广费', '其他经营支出'];
+// Results stay blank until the cells they read are filled in.
+const difference = (n) => `IF(COUNT(B${n}:C${n})=2,B${n}-C${n},"")`;
 
 function cell(address, value, style, formula) {
   const attributes = `r="${address}" s="${style}"`;
-  if (typeof value === 'number')
-    return `<c ${attributes}>${formula ? `<f>${escapeXmlText(formula)}</f>` : ''}<v>${value}</v></c>`;
+  // A formula cell carries no cached value; the workbook recalculates on load.
+  if (formula) return `<c ${attributes}><f>${escapeXmlText(formula)}</f></c>`;
+  if (typeof value === 'number') return `<c ${attributes}><v>${value}</v></c>`;
   return `<c ${attributes} t="inlineStr"><is><t>${escapeXmlText(value)}</t></is></c>`;
 }
 
@@ -64,37 +60,42 @@ function styles() {
 
 function worksheet() {
   const rows = [
-    row(1, 43, [cell('A1', '门店月度经营对照表', 1)]),
-    row(2, 29, [cell('A2', '填写浅蓝格里的月份、金额和说明。金额单位为元，各项支出填正数。', 2)]),
+    row(1, 43, [cell('A1', '月度经营对比表', 1)]),
+    row(2, 29, [
+      cell('A2', '浅蓝色格为填写区：填入月份、金额和差异说明。金额单位为元，各项支出填正数。', 2)
+    ]),
     row(
       3,
       31,
-      ['经营项目', '4 月（示例）', '3 月（示例）', '差异说明', '本期减上期'].map((text, column) =>
+      ['经营项目', '[本月]', '[上月]', '差异说明', '本期减上期'].map((text, column) =>
         cell('ABCDE'[column] + '3', text, column === 1 || column === 2 ? 4 : 3)
       )
     )
   ];
-  entries.forEach(([label, current, previous, note], index) => {
+  entries.forEach((label, index) => {
     const n = index + 4;
     rows.push(
       row(n, 30, [
         cell('A' + n, label, 0),
-        cell('B' + n, current, 5),
-        cell('C' + n, previous, 5),
-        cell('D' + n, note, 4),
-        cell('E' + n, current - previous, 6, `B${n}-C${n}`)
+        cell('B' + n, '', 5),
+        cell('C' + n, '', 5),
+        cell('D' + n, '', 4),
+        cell('E' + n, '', 6, difference(n))
       ])
     );
   });
-  const totals = [1, 2].map((col) => {
-    const gross = entries[0][col] - entries[1][col];
-    const expense = entries.slice(2).reduce((sum, entry) => sum + entry[col], 0);
-    return [gross, expense, gross - expense];
-  });
   const results = [
-    ['毛利', '营业收入扣除商品成本。', (col) => `${col}4-${col}5`],
-    ['经营费用合计', '工资、房租、推广及其他支出。', (col) => `SUM(${col}6:${col}9)`],
-    ['经营结余', '毛利扣除经营费用，未计税费及利息。', (col) => `${col}10-${col}11`]
+    ['毛利', '营业收入扣除商品成本。', (col) => `IF(COUNT(${col}4:${col}5)=2,${col}4-${col}5,"")`],
+    [
+      '经营费用合计',
+      '工资、房租、推广及其他支出。',
+      (col) => `IF(COUNT(${col}6:${col}9)=0,"",SUM(${col}6:${col}9))`
+    ],
+    [
+      '经营结余',
+      '毛利扣除经营费用，未计税费及利息。',
+      (col) => `IF(COUNT(${col}10:${col}11)=2,${col}10-${col}11,"")`
+    ]
   ];
   results.forEach(([label, note, formula], index) => {
     const n = index + 10;
@@ -103,10 +104,10 @@ function worksheet() {
     rows.push(
       row(n, 32, [
         cell('A' + n, label, textStyle),
-        cell('B' + n, totals[0][index], numberStyle, formula('B')),
-        cell('C' + n, totals[1][index], numberStyle, formula('C')),
+        cell('B' + n, '', numberStyle, formula('B')),
+        cell('C' + n, '', numberStyle, formula('C')),
         cell('D' + n, note, textStyle),
-        cell('E' + n, totals[0][index] - totals[1][index], numberStyle, `B${n}-C${n}`)
+        cell('E' + n, '', numberStyle, difference(n))
       ])
     );
   });

@@ -498,6 +498,8 @@ export interface OfficeTemplatePort {
     source: OfficeTemplateSource;
     revisionNumber: number;
     key: string;
+    /** Present when a shipped template declares whether new documents keep its structure. */
+    preserveStructure?: boolean;
   }>;
   recordUse(actor: DocumentActor, documentId: string, source: OfficeTemplateSource): Promise<void>;
   readUse?(actor: DocumentActor, documentId: string): Promise<OfficeTemplateSource | null>;
@@ -2132,6 +2134,8 @@ export class OfficeService {
       let createdMetadata: unknown;
       let templateSource: OfficeTemplateSource | undefined;
       let appliedBrandId: string | undefined;
+      // The caller's choice wins; otherwise a shipped template's own declaration, then a lock.
+      let keepStructure = false;
       if (operation === 'create') {
         const requested = args['format'] as OfficeFormat;
         const template = args['template'];
@@ -2151,6 +2155,9 @@ export class OfficeService {
             templateId,
             ...(typeof revisionId === 'string' && revisionId !== '' ? { revisionId } : {})
           });
+          const choice = template['preserveStructure'];
+          keepStructure =
+            typeof choice === 'boolean' ? choice : (resolved.preserveStructure ?? true);
           if (args['format'] !== undefined && requested !== resolved.source.format)
             throw new OfficeArgumentError('office: create.format does not match the template.');
           format = resolved.source.format;
@@ -2293,11 +2300,7 @@ export class OfficeService {
         // Build the complete Word document before committing revision 1. A
         // failed plan must not leave a title-only artifact behind.
         if (args['plan'] !== undefined) {
-          if (
-            templateSource?.kind === 'template' &&
-            isPlainObject(args['template']) &&
-            args['template']['preserveStructure'] !== false
-          )
+          if (templateSource?.kind === 'template' && keepStructure)
             throw new OfficeArgumentError(
               '保留结构的内容模板不能用 create.plan 重建正文。请先从模板创建，再使用现有 blockId 填写。'
             );
@@ -2341,8 +2344,7 @@ export class OfficeService {
         templateSource &&
         format === 'docx' &&
         templateSource.kind === 'template' &&
-        isPlainObject(args['template']) &&
-        args['template']['preserveStructure'] !== false
+        keepStructure
       ) {
         const blocks =
           isPlainObject(createdMetadata) && Array.isArray(createdMetadata['blocks'])

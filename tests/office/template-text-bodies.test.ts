@@ -14,26 +14,30 @@ it('fills all body frames of an actual template page atomically without changing
   );
   const host = createNodeHost();
   const before = openDocument(content, host);
-  const page = before.model.slides[1]!;
+  const page = before.model.slides[2]!;
   const editable = page.elements.filter(
     (e) => e.kind === 'shape' && e.capability === 'editableVerified' && e.paragraphs.length
   );
   const title = editable.find((e) => /title/i.test(e.name))!;
-  const bodies = editable.filter((e) => e !== title);
-  expect(bodies).toHaveLength(2);
+  const bodies = editable.filter((e) => e !== title && /^body\b/i.test(e.name));
+  expect(bodies.map((e) => e.name)).toEqual(['Body 核心结论', 'Body 问题与风险', 'Body 协同事项']);
+  // Captions are page furniture: they stay while every box beneath them is filled.
+  const captions = editable.filter((e) => e.name.startsWith('标签'));
+  expect(captions.map((e) => e.text)).toEqual(['核心结论', '需要关注', '需要协同']);
   const plan: DeckPlan = {
     title: 'Weekly',
     designMode: 'preserveTemplate',
     reuseTemplateSlides: true,
     slides: [
       {
-        title: '目录',
-        clientRef: 'page2',
+        title: '本周结论',
+        clientRef: 'page3',
         templateSlideId: page.slideId,
         titleElementId: title.elementId,
         textBodies: [
-          { elementId: bodies[0]!.elementId, paragraphs: ['01 已知事实', '02 核验数据'] },
-          { elementId: bodies[1]!.elementId, paragraphs: ['03 后续计划'] }
+          { elementId: bodies[0]!.elementId, paragraphs: ['登录故障已修复', '周一上线，无复发'] },
+          { elementId: bodies[1]!.elementId, paragraphs: ['改期丢时段', '修复方案待评审'] },
+          { elementId: bodies[2]!.elementId, paragraphs: ['需要运维排期'] }
         ]
       }
     ]
@@ -44,11 +48,21 @@ it('fills all body frames of an actual template page atomically without changing
   expect(new OoxmlPackage(result.document).styleDigests()).toEqual(
     new OoxmlPackage(content).styleDigests()
   );
-  const text = JSON.stringify(after.slides[1]);
-  expect(text).toContain('01 已知事实');
-  expect(text).toContain('02 核验数据');
-  expect(text).toContain('03 后续计划');
+  const filled = after.slides[2]!.elements;
+  const text = JSON.stringify(filled);
+  for (const written of ['登录故障已修复', '改期丢时段', '修复方案待评审', '需要运维排期'])
+    expect(text).toContain(written);
   for (const body of bodies) expect(text).not.toContain(body.paragraphs.at(-1)!.text);
+  expect(filled.filter((e) => e.name.startsWith('标签')).map((e) => e.text)).toEqual([
+    '核心结论',
+    '需要关注',
+    '需要协同'
+  ]);
+  // Each new line keeps the size of the template line at the same position.
+  const conclusion = openDocument(result.document, host).model.slides[2]!.elements.find(
+    (e) => e.name === 'Body 核心结论'
+  )!;
+  expect(conclusion.paragraphs.map((paragraph) => paragraph.fontSizePt)).toEqual([21, 12]);
   for (const elementId of [
     title.elementId,
     before.model.slides[0]!.elements[0]!.elementId,
