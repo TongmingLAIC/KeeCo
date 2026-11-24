@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7e99dd48522e",
-  "sourceDigest": "7e99dd48522ebfed345c3fad4401946068fe21bfdc1f64dc3338021c53fb9edc",
+  "release": "keeco-43ef11e87bcf",
+  "sourceDigest": "43ef11e87bcf75d89366cf6da36391efe64ed236bbb864aae15e97aa32542e29",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -892,7 +892,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "a9b9e6625122ed3c8eda1731c9b7731b19c38fd201aef4d8ad7d7dbbe0b19130"
+      "sha256": "06a10bb6e37284a6f8afb75a7a33d61e9148bd8cd896f2f928ffa12391a6be64"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -1572,7 +1572,7 @@
     },
     {
       "file": "apps/api/src/runs.ts",
-      "sha256": "25a850250f54cff66498d7fe42690c9f6611ecd854216133cf6296b1d7db4a5f"
+      "sha256": "1273291bc2afd3680a0b9c59357615ab9b931dd3fe160401b2b2b4200b74ab50"
     },
     {
       "file": "apps/api/src/runtime-executions.ts",
@@ -14444,11 +14444,11 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/client/WorkflowCallCard.test.tsx",
-      "sha256": "55bb4b204db22375cb4fd428b6ec9dc3c9751874c01bab6273f3c7f21b7ac023"
+      "sha256": "a776abcfa89958db9e33d5a83b6cd26ada5289dff70785495f568b99180da4f9"
     },
     {
       "file": "packages/plugins/src/modules/klein/client/WorkflowCallCard.tsx",
-      "sha256": "523edbffc90df063643d5ea7012a775dc87f19869b5690e191bdb56528f56f20"
+      "sha256": "b098fbfc29a270a0f0288e6fc73f1cd6a297bed6f1df0c5c7d154b313bee6bf3"
     },
     {
       "file": "packages/plugins/src/modules/klein/client/WorkflowGraph.tsx",
@@ -14464,11 +14464,11 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/client/workflowCardModel.test.ts",
-      "sha256": "58f232f71fdf451bb3c9d1934f1965925738eb604f9c060fb4b2904ace3d1c48"
+      "sha256": "c69360529f2b4a6e40c68063e5d2e1a931ccc438d866cb9b400a2b022e6f24d3"
     },
     {
       "file": "packages/plugins/src/modules/klein/client/workflowCardModel.ts",
-      "sha256": "753aa3ff28caa56e71e5def4d2db0bcaa447d5df7f7c20a7e07ae4c41279e727"
+      "sha256": "e0792dbfc64fd35ca0bb4bdd511776a89856f70f8a266afe66fffb9170fb6b46"
     },
     {
       "file": "packages/plugins/src/modules/klein/client/workflowGraph.css",
@@ -14548,7 +14548,7 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/host/workflow.ts",
-      "sha256": "1cd8755ebf0d61856e1bef90b595f3cb425ecccb2a82e00fb93906ca21555815"
+      "sha256": "9833db6b3d30e8575d224cbbfc0fcce57444c3a238adfb63767479f286bc9dfb"
     },
     {
       "file": "packages/plugins/src/modules/klein/icon.svg",
@@ -16124,11 +16124,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "d02419f7fd4d74e1175c33823e969b2d7d48e9515c3892e291cd05ad1b5b6cb6"
+      "sha256": "cdc079dd1e4aa8dd3535c49661eab9353edf757973e60b089f1fc00f0624bf31"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "eb6b43e41b2ec755a556b0b07445796200039fa03519dbcc0d1d506d20cec598"
+      "sha256": "763ec0f53926573cc403b0225dc79acfbaa628436f004e57ad2583f2b8543aa0"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16648,7 +16648,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "286d51c8f8bec5bd48029c4b0fb43e4d12fc539014f3bb520db130716c12d348"
+      "sha256": "bb1e1459ef8bde39f5b370442708392646a732d70fb9980526facc35afc115cc"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
@@ -16776,11 +16776,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSession.test.tsx",
-      "sha256": "161ce064058d6df05c789518457a218f7bcef37fb20f2f0641864431934b33cd"
+      "sha256": "2b4428e778f4482531bb31402f547a255d57f9118c01a8c433d004e080482322"
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSession.ts",
-      "sha256": "18f079df19f001ed90ae0f27c79473b86c717502daa298825d0deb5cc72fe4ac"
+      "sha256": "ab4e59084e350f3ea45152a9f763c05c830a4b611038673956f92019604d4445"
     },
     {
       "file": "packages/plugins/src/modules/office/client/useOfficeSheetClipboard.test.tsx",
@@ -16908,7 +16908,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/index.ts",
-      "sha256": "7e1e2198db93b8d67285c0559cfb58ee35ce132ad183b0931f7b05bce23e6209"
+      "sha256": "0073c9a00a701adf77c4fc2784dadb79bce85affb48e6fc84d50ac3b4a1e300d"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/layout.ts",
@@ -16940,7 +16940,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-chart.ts",
-      "sha256": "0e3cd5bf0c8ef1d53b1877f14b464756a35c3b3c4abe13c64c02571d34cdbd6c"
+      "sha256": "ab16daea3055ee95b562781d5b75489e77b4fc05abd2c8286452148e518a1c23"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-font.ts",
@@ -16952,7 +16952,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-svg.ts",
-      "sha256": "6b2aa3062a2528a0b59a70ca139ec881c8e16ea2f438da7c1830fa67024c7969"
+      "sha256": "3e75a3ba9e13cd4956504262abb3b0d346a4d5df0daf98ea68edf281f607fa56"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-tree.ts",
@@ -17432,7 +17432,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "a2876eedf133314411e0d8a4db9998ed4289478b846c6604602e0c7647050688"
+      "sha256": "73f62a1ed58f2007faaff31268e10da7a8740dbe9016adfb7e285a08473a4e1f"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
