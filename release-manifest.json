@@ -1,6 +1,6 @@
 {
-  "release": "keeco-b660f0da3a21",
-  "sourceDigest": "b660f0da3a210f51062e6fb304c536369e0e60a1debbef2ab89fe6c3dfbf2546",
+  "release": "keeco-0029c768c1c2",
+  "sourceDigest": "0029c768c1c2dc48def6b3c59a2296ccb1792121f9bb002d56b299e6195e19e1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -24404,7 +24404,7 @@
     },
     {
       "file": "src/client/app/plugins/memoryUI.test.tsx",
-      "sha256": "afb6b38547383e6c859fd893d5165cf667fe8e2f370eb0bf077399a61f398b2f"
+      "sha256": "76ac896463b794d53867b2fe62878344035d824c18bf95ca671b0d79deab39b2"
     },
     {
       "file": "src/client/app/plugins/runtime.tsx",
