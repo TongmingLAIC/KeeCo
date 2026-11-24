@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 // CI passes exclusions relative to the Vitest project root. Ordinary runs discover all tests.
 const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES ?? '[]');
+// Dedicated SQLite/scanner jobs own these files in CI; local runs keep every test.
+const dedicatedExclusions: string[] = JSON.parse(
+  process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
+);
 
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
@@ -62,6 +66,8 @@ const SERIAL_FILES = [
   // Real Docker workspaces and CLI hosts contend on the shared build and container runtime.
   'tests/project-repositories.pg.test.ts',
   'tests/project-workspace.pg.test.ts',
+  'tests/project-workspace-git.pg.test.ts',
+  'tests/project-workspace-recovery.pg.test.ts',
   'tests/repository-clone-server.pg.test.ts',
   'tests/repository-worker.pg.test.ts',
   'tests/published-worker-cli.pg.test.ts',
@@ -179,7 +185,7 @@ export default defineConfig({
               ? ['packages/plugins/src/modules/*/tests/**/*.test.ts']
               : [])
           ],
-          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions],
+          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
           hookTimeout: 30_000,
@@ -191,7 +197,7 @@ export default defineConfig({
         test: {
           name: 'serial',
           include: SERIAL_FILES,
-          exclude: ['tests/e2e/**', ...systemExclusions],
+          exclude: ['tests/e2e/**', ...systemExclusions, ...dedicatedExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,

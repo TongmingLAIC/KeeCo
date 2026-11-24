@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { relativeFile, root } from './common.mjs';
-import { isPluginPath } from './system-scope.mjs';
+import { isDocumentationPath, isPluginPath } from './system-scope.mjs';
 
 const require = createRequire(import.meta.url);
 const client = join(root, 'src/client');
@@ -81,6 +81,23 @@ function typecheck(directory, config) {
 }
 
 switch (process.argv[2]) {
+  case 'documents': {
+    run('npm', ['run', 'check:public-source']);
+    run('npm', ['run', 'check:documentation']);
+    run(process.execPath, ['src/documentation/scripts/verify-docs-map.mjs']);
+    run(process.execPath, ['scripts/check-boundaries.mjs']);
+    const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');
+    const documents = sources.filter(isDocumentationPath);
+    for (let start = 0; start < documents.length; start += 900)
+      run(process.execPath, [
+        cli,
+        '--check',
+        '--ignore-unknown',
+        '--',
+        ...documents.slice(start, start + 900)
+      ]);
+    break;
+  }
   case 'lint': {
     // Publication, documentation and import/ownership boundaries cover the whole deliverable.
     run('npm', ['run', 'check:public-source']);
@@ -125,5 +142,5 @@ switch (process.argv[2]) {
     break;
   }
   default:
-    throw new Error('Expected lint, typecheck or format');
+    throw new Error('Expected lint, typecheck, format or documents');
 }

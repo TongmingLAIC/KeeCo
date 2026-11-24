@@ -3,18 +3,30 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { changedScope, classifyPaths } from './system-scope.mjs';
 import { packBuild, restoreBuild } from './build-artifact.mjs';
 import { digest, relativeFile, root, writeJson } from './common.mjs';
 import { summarizeResults, validateResult } from './run-tests.mjs';
-import { discover, suiteDefinitions, validatePlan } from './test-plan.mjs';
+import {
+  discover,
+  discoverBatch,
+  suiteDefinitions,
+  suiteEnvironment,
+  validatePlan,
+  validateScopePlan
+} from './test-plan.mjs';
+import { backendMatrix, buildTargets, clientBackendFiles, scopePolicy, scopes } from './impact.mjs';
 import { requiredJobs, verifyJobs, verifyReports } from './verify.mjs';
 import {
   criticalBackendFiles,
   criticalClientFiles,
   permissionMatrixMinimums,
+  nativeRecoveryMinimums,
+  officePermissionMinimums,
+  projectWorkspaceMinimums,
   validateCriticalPlan,
   validateCriticalResult
 } from './critical-tests.mjs';
@@ -85,7 +97,7 @@ test('historical plugin-only and mixed PRs select the intended system scope', ()
     'packages/plugin-platform/src/index.ts',
     'packages/plugins/src/builtin/office/kernel/package.json',
     'package-lock.json',
-    '.github/workflows/check.yml',
+    '.github/workflows/verify.yml',
     'scripts/ci/plugin-test-owners.json',
     'tests/api-authz.test.ts'
   ])
@@ -131,6 +143,195 @@ test('changed scope accounts for both sides of a rename and unavailable push his
   assert.equal(changedScope('workflow_dispatch', {}, cwd), 'system');
 });
 
+test('impact selection narrows content and UI changes but shared and unknown changes stay full', () => {
+  const page = 'src/client/app/pages/Home.tsx';
+  const plugin = 'packages/plugins/src/modules/office/client/Editor.tsx';
+  for (const doc of [
+    'README.md',
+    'CONTRIBUTING.md',
+    'docs/plans/example.md',
+    'src/documentation/content/index.md'
+  ]) {
+    assert.equal(classifyPaths([doc]), 'docs', doc);
+    assert.equal(classifyPaths([doc, 'release-manifest.json']), 'docs');
+    assert.equal(classifyPaths([doc, plugin]), 'docs');
+    assert.equal(classifyPaths([doc, page]), 'client-docs');
+  }
+  for (const ui of [
+    page,
+    'src/client/admin/App.tsx',
+    'src/client/app/layout.css',
+    'src/client/app/pages/Home.test.tsx'
+  ])
+    assert.equal(classifyPaths([ui]), 'client', ui);
+  for (const shared of [
+    'src/client/shared/api/client.ts',
+    'src/client/shared/auth/rbac.ts',
+    'src/client/shared/theme.ts',
+    'src/client/components/basic/Controls.tsx',
+    'src/client/vite.config.ts',
+    'src/client/app/package.json',
+    'src/client/admin/pages/PermissionRules.tsx',
+    'src/client/app/auth/Login.tsx',
+    'src/client/app/session/vitest.config.ts',
+    'src/documentation/docusaurus.config.js',
+    'src/documentation/src/theme/Root.js',
+    'packages/contracts/src/session.ts',
+    'packages/identity/src/index.ts',
+    'apps/api/src/app.ts',
+    'migrations/next.sql',
+    'migrations-sqlite/next.sql',
+    'tests/helpers/files-native-model.ts',
+    'tests/example.test.ts',
+    '.github/workflows/verify.yml',
+    'scripts/ci/impact.mjs',
+    'package-lock.json',
+    'docs/runtime/fixture.json',
+    'src/client/app/../../server.ts',
+    'unknown.file'
+  ])
+    assert.equal(classifyPaths([page, shared]), 'system', shared);
+  assert.equal(classifyPaths([page, plugin]), 'system');
+});
+
+test('every impact scope strictly requires selected jobs and rejects unplanned success or skips', () => {
+  for (const scope of scopes) {
+    const policy = scopePolicy(scope);
+    assert.deepEqual(Object.keys(policy).sort(), [...requiredJobs].sort());
+    for (const macos of [false, true]) {
+      const jobs = Object.fromEntries(
+        requiredJobs.map((name) => [name, { result: policy[name] ? 'success' : 'skipped' }])
+      );
+      jobs.scope = { result: 'success', outputs: { scope } };
+      jobs['external-content-scanner-macos'] = {
+        result: macos && scope === 'system' ? 'success' : 'skipped'
+      };
+      assert.equal(verifyJobs(jobs, macos), scope);
+      for (const name of [...requiredJobs, 'external-content-scanner-macos'])
+        for (const result of [
+          'failure',
+          'cancelled',
+          undefined,
+          jobs[name].result === 'success' ? 'skipped' : 'success'
+        ])
+          assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, macos));
+    }
+  }
+  assert.deepEqual(backendMatrix('docs'), []);
+  assert.equal(backendMatrix('system').length, 10);
+  assert.equal(backendMatrix('client').length, 4);
+  assert.deepEqual(buildTargets('docs'), ['docs']);
+  assert.deepEqual(buildTargets('client'), ['client']);
+  assert.deepEqual(buildTargets('client-docs'), ['client', 'docs']);
+});
+
+test('scope CLI emits the complete job and matrix contract without installing dependencies', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-scope-cli-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: directory,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    }).trim();
+  git('init');
+  git('config', 'user.name', 'CI fixture');
+  git('config', 'user.email', 'ci@example.test');
+  writeFileSync(join(directory, 'README.md'), '# Initial\n');
+  git('add', '.');
+  git('commit', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  for (const [files, expected] of [
+    [['README.md'], 'docs'],
+    [['src/client/app/Home.tsx'], 'client'],
+    [['README.md', 'src/client/app/Home.tsx'], 'client-docs'],
+    [['packages/plugins/src/modules/demo/client/Home.tsx'], 'plugins'],
+    [['packages/contracts/src/session.ts'], 'system']
+  ]) {
+    git('checkout', '--detach', base);
+    for (const file of files) {
+      const path = join(directory, file);
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, 'updated\n');
+      git('add', file);
+    }
+    git('commit', '-m', expected);
+    const event = join(directory, 'event.json');
+    const output = join(directory, 'outputs');
+    writeJson(event, { before: base });
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [join(root, 'scripts/ci/system-scope.mjs')], {
+      cwd: directory,
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: 'push',
+        GITHUB_EVENT_PATH: event,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: join(directory, 'summary')
+      },
+      stdio: 'pipe'
+    });
+    const outputs = Object.fromEntries(
+      readFileSync(output, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+    );
+    assert.equal(outputs.scope, expected);
+    assert.deepEqual(JSON.parse(outputs['backend-matrix']), { include: backendMatrix(expected) });
+    assert.deepEqual(JSON.parse(outputs['build-targets']), buildTargets(expected));
+    for (const [name, enabled] of Object.entries(scopePolicy(expected)))
+      assert.equal(outputs[name], String(enabled));
+  }
+});
+
+test('client impact retains source readers, browser builders and transitive test helpers', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-client-impact-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const files = {
+    'tests/direct.test.ts': "readFile('src/client/app/Page.tsx');",
+    'tests/alias.test.ts': "import { a } from '@keeco/shared/a';",
+    'tests/helpers/browser.ts': "import { build } from 'vite'; import './cycle.js';",
+    'tests/helpers/cycle.ts': "export * from './browser.js';",
+    'tests/helpers/transitive.ts': "export * from './browser.js';",
+    'tests/browser.test.ts': "import './helpers/transitive.js';",
+    'tests/worker.test.ts': "new Worker(new URL('./helpers/browser.js', import.meta.url));",
+    'scripts/build-fixture.mjs': "import { build } from 'vite';",
+    'tests/script.test.ts': "execFile('node', ['scripts/build-fixture.mjs']);",
+    'tests/joined.test.ts': "readFile(join('src', 'client', 'app', 'Page.tsx'));",
+    'tests/unrelated.test.ts': "import './helpers/unrelated.js';",
+    'tests/helpers/unrelated.ts': 'export const answer = 42;'
+  };
+  for (const [file, source] of Object.entries(files)) {
+    const path = join(directory, file);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, source);
+  }
+  assert.deepEqual(clientBackendFiles(directory), [
+    'tests/alias.test.ts',
+    'tests/browser.test.ts',
+    'tests/direct.test.ts',
+    'tests/joined.test.ts',
+    'tests/script.test.ts',
+    'tests/worker.test.ts'
+  ]);
+});
+
+test('documentation plans cannot disguise missing code suites or schedule unverified tests', () => {
+  const plan = { version: 1, scope: 'docs', groups: {}, suites: {} };
+  validateScopePlan(plan);
+  assert.throws(() => validateScopePlan({ ...plan, scope: 'client' }), /Incomplete test plan/);
+  assert.throws(() => validateScopePlan({ ...plan, scope: 'system' }), /Incomplete test plan/);
+  assert.throws(
+    () => validateScopePlan({ ...plan, suites: { hidden: { files: ['tests/a.test.ts'] } } }),
+    /Incomplete test plan/
+  );
+  assert.throws(
+    () => validatePlan({ ...plan, groups: { hidden: ['tests/a.test.ts'] } }),
+    /Documentation/
+  );
+});
+
 test('plugin-only verification requires a successful scope decision and every heavy job skipped', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos'].map((name) => [name, { result: 'skipped' }])
@@ -150,6 +351,52 @@ test('plugin-only verification requires a successful scope decision and every he
   );
 });
 
+test('shallow pushes fetch the exact missing base and retain system fallback on fetch failure', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-shallow-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const source = join(directory, 'source');
+  const checkout = join(directory, 'checkout');
+  mkdirSync(source);
+  const git = (cwd, ...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git(source, 'init');
+  git(source, 'config', 'user.name', 'CI fixture');
+  git(source, 'config', 'user.email', 'ci@example.test');
+  const plugin = 'packages/plugins/src/modules/demo';
+  mkdirSync(join(source, plugin), { recursive: true });
+  writeFileSync(join(source, plugin, 'index.ts'), 'first');
+  git(source, 'add', '.');
+  git(source, 'commit', '-m', 'base');
+  const base = git(source, 'rev-parse', 'HEAD');
+  for (const version of ['second', 'third']) {
+    writeFileSync(join(source, plugin, 'index.ts'), version);
+    git(source, 'commit', '-am', version);
+  }
+  git(directory, 'clone', '--depth=1', pathToFileURL(source).href, checkout);
+  const head = git(checkout, 'rev-parse', 'HEAD');
+  assert.throws(() => git(checkout, 'cat-file', '-e', `${base}^{commit}`));
+  assert.equal(changedScope('push', { before: base }, checkout), 'system');
+  assert.equal(
+    changedScope('push', { before: base }, checkout, { fetchMissingBase: true }),
+    'plugins'
+  );
+  assert.equal(git(checkout, 'rev-parse', 'HEAD'), head, 'Fetching must not change the checkout');
+  git(checkout, 'remote', 'remove', 'origin');
+  assert.equal(
+    changedScope('push', { before: base }, checkout, { fetchMissingBase: true }),
+    'plugins',
+    'An available base must not require network access'
+  );
+  assert.equal(
+    changedScope('push', { before: 'f'.repeat(40) }, checkout, { fetchMissingBase: true }),
+    'system'
+  );
+  assert.equal(
+    changedScope('workflow_dispatch', {}, checkout, { fetchMissingBase: true }),
+    'system'
+  );
+});
+
 test('a complete report set passes and a missing shard fails', () => {
   const { plan, reports } = evidence();
   assert.equal(verifyReports(plan, 'digest', reports, context, 1).length, 2);
@@ -165,6 +412,63 @@ test('shards must cover the unsharded discovery exactly once', () => {
   assert.throws(() => validatePlan(plan), /duplicate files/);
   delete plan.suites.second;
   assert.throws(() => validatePlan(plan), /coverage mismatch/);
+});
+
+test('dedicated jobs cannot duplicate backend files and macOS must match the Linux scanner', () => {
+  const { plan } = evidence();
+  plan.groups.sqlite = ['tests/a.test.ts'];
+  plan.suites.sqlite = { group: 'sqlite', files: plan.groups.sqlite };
+  assert.throws(() => validatePlan(plan), /assigned to multiple jobs/);
+  delete plan.groups.sqlite;
+  delete plan.suites.sqlite;
+  plan.groups['scanner-linux'] = ['tests/scanner.test.ts'];
+  plan.suites.scanner = { group: 'scanner-linux', files: plan.groups['scanner-linux'] };
+  plan.groups['scanner-macos'] = ['tests/scanner.test.ts'];
+  plan.suites.macos = { group: 'scanner-macos', files: plan.groups['scanner-macos'] };
+  validatePlan(plan);
+  plan.groups['scanner-macos'] = ['tests/other.test.ts'];
+  plan.suites.macos.files = plan.groups['scanner-macos'];
+  assert.throws(() => validatePlan(plan), /macOS scanner parity/);
+});
+
+test('backend CI excludes dedicated files while their owning jobs and local discovery retain them', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-owners-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const definitions = suiteDefinitions(root);
+  const dedicated = [
+    ...definitions.sqlite.args,
+    ...definitions['scanner-linux'].args.filter((arg) => !arg.startsWith('--'))
+  ].sort();
+  assert.deepEqual(definitions['backend-unit-1'].excludeFiles, dedicated);
+  assert.deepEqual(definitions['backend-serial-1'].excludeFiles, dedicated);
+  assert.equal(suiteEnvironment(definitions.sqlite).KEECO_CI_DEDICATED_TEST_EXCLUDES, undefined);
+  assert.equal(
+    suiteEnvironment(definitions['scanner-linux']).KEECO_CI_DEDICATED_TEST_EXCLUDES,
+    undefined
+  );
+  assert.equal(
+    suiteEnvironment(definitions['backend-unit-1'], false).KEECO_CI_DEDICATED_TEST_EXCLUDES,
+    undefined
+  );
+  const suite = {
+    ...definitions['backend-unit-1'],
+    args: ['--project=unit', 'tests/setup-contract.test.ts', 'tests/boundaries.test.ts']
+  };
+  assert.deepEqual(discover(root, suite, join(directory, 'backend.json')), [
+    'tests/boundaries.test.ts'
+  ]);
+  assert.deepEqual(discover(root, suite, join(directory, 'local.json'), false), [
+    'tests/boundaries.test.ts',
+    'tests/setup-contract.test.ts'
+  ]);
+  assert.deepEqual(
+    discover(
+      root,
+      { cwd: '.', args: ['tests/setup-contract.test.ts'] },
+      join(directory, 'dedicated.json')
+    ),
+    ['tests/setup-contract.test.ts']
+  );
 });
 
 test('wrong commits, runs, plans, and future attempts cannot produce a green result', () => {
@@ -331,6 +635,47 @@ test('permission matrix partitions reject lost cases even when every reported ca
   }
 });
 
+test('every process-recovery partition must execute all its cases without skips', () => {
+  assert.equal(
+    Object.values(nativeRecoveryMinimums).reduce((sum, count) => sum + count, 0),
+    92
+  );
+  for (const [path, minimum] of Object.entries(nativeRecoveryMinimums)) {
+    const suite = { group: 'backend-unit', files: [path] };
+    const file = { path, status: 'passed', passed: minimum, skipped: [] };
+    const report = { result: { files: [file] } };
+    validateCriticalResult(report, suite);
+    file.passed--;
+    assert.throws(() => validateCriticalResult(report, suite), /Critical cases missing/);
+    file.passed = minimum;
+    file.skipped.push('a recovery boundary');
+    assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
+  }
+});
+
+test('Office and Docker workspace partitions remain mandatory without lost or skipped cases', () => {
+  assert.equal(
+    Object.values(officePermissionMinimums).reduce((sum, count) => sum + count, 0),
+    34
+  );
+  assert.equal(Object.keys(projectWorkspaceMinimums).length, 3);
+  for (const [path, minimum] of Object.entries({
+    ...officePermissionMinimums,
+    ...projectWorkspaceMinimums
+  })) {
+    assert(criticalBackendFiles.includes(path), `Partition missing from system gate: ${path}`);
+    const suite = { group: 'backend-serial', files: [path] };
+    const file = { path, status: 'passed', passed: minimum, skipped: [] };
+    const report = { result: { files: [file] } };
+    validateCriticalResult(report, suite);
+    file.passed--;
+    assert.throws(() => validateCriticalResult(report, suite), /Critical (test|cases)/);
+    file.passed = minimum;
+    file.skipped.push('an authorization or recovery boundary');
+    assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
+  }
+});
+
 test('only the named macOS browser assertion may be skipped in Linux browser acceptance', () => {
   const path = 'tests/interaction/browser-provider.test.ts';
   const suite = { group: 'backend-unit', files: [path] };
@@ -416,14 +761,15 @@ test('packing rejects symbolic links that could expose files outside generated o
 });
 
 test('workflow matrices and final needs cover the registered suites', () => {
-  const workflow = parse(readFileSync(join(root, '.github/workflows/check.yml'), 'utf8'));
+  const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'external-content-scanner-macos') continue;
     assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
-    assert(job['runs-on'].includes('keeco-prod'), `${name} must select the CI runner label`);
+    const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
+    assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
     assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
   }
   const cancellation = parse(
@@ -438,12 +784,47 @@ test('workflow matrices and final needs cover the registered suites', () => {
   );
   assert.match(firstGateStep.run, /exit 1/);
   assert.equal(jobs.prepare.needs, 'scope');
-  assert.equal(jobs.prepare.if, "needs.scope.outputs.scope == 'system'");
+  assert.equal(jobs.prepare.if, "needs.scope.outputs.prepare == 'true'");
+  for (const name of requiredJobs) {
+    assert.equal(jobs.scope.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
+    assert.equal(jobs[name].if, `needs.scope.outputs.${name} == 'true'`);
+  }
+  assert.equal(
+    jobs.scope.outputs['backend-matrix'],
+    '${{ steps.classify.outputs.backend-matrix }}'
+  );
+  assert.equal(jobs.scope.outputs['build-targets'], '${{ steps.classify.outputs.build-targets }}');
+  const discovery = jobs.prepare.steps.find((step) => step.run === 'node scripts/ci/test-plan.mjs');
+  assert.equal(discovery.env.CI_SCOPE, '${{ needs.scope.outputs.scope }}');
+  const documents = jobs['source-checks'].steps.find(
+    (step) => step.run === 'node scripts/ci/system-source.mjs documents'
+  );
+  assert.equal(documents.if, "needs.scope.outputs.scope == 'docs'");
+  for (const phase of ['lint', 'typecheck', 'format'])
+    assert.equal(
+      jobs['source-checks'].steps.find(
+        (step) => step.run === `node scripts/ci/system-source.mjs ${phase}`
+      ).if,
+      "needs.scope.outputs.scope != 'docs'"
+    );
+  const sourceReceipt = jobs.scope.steps.find(
+    (step) => step.run === 'node scripts/release-manifest.mjs --verify-source'
+  );
+  assert(sourceReceipt, 'Invalid source receipts must fail before scheduling heavy jobs');
+  assert.equal(sourceReceipt.if, undefined, 'Both plugin and system changes require a receipt');
+  assert.equal(sourceReceipt['continue-on-error'], undefined);
+  assert.equal(jobs.scope['timeout-minutes'], 10);
+  assert.equal(jobs.scope['continue-on-error'], undefined);
   for (const step of jobs.verify.steps.filter(
     (step) => step.uses === 'actions/download-artifact@v4'
   ))
-    assert.equal(step.if, "needs.scope.outputs.scope == 'system'");
-  assert.equal(jobs['deployment-image'].needs, 'prepare');
+    assert.equal(
+      step.if,
+      step.with.pattern
+        ? "needs.scope.outputs.client-tests == 'true'"
+        : "needs.scope.outputs.prepare == 'true'"
+    );
+  assert.deepEqual(jobs['deployment-image'].needs, ['scope', 'prepare']);
   const sandboxPreparation = jobs['backend-tests'].steps.find(
     (step) => step.name === 'Prepare native Linux workspace sandbox'
   );
@@ -460,7 +841,15 @@ test('workflow matrices and final needs cover the registered suites', () => {
       )
   );
   const suites = suiteDefinitions(root, true);
-  const backend = jobs['backend-tests'].strategy.matrix.include.map(
+  assert.equal(
+    jobs['backend-tests'].strategy.matrix,
+    '${{ fromJSON(needs.scope.outputs.backend-matrix) }}'
+  );
+  assert.equal(
+    jobs['client-builds'].strategy.matrix.target,
+    '${{ fromJSON(needs.scope.outputs.build-targets) }}'
+  );
+  const backend = backendMatrix('system').map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`
   );
   const client = jobs['client-tests'].strategy.matrix.shard.map(
@@ -482,7 +871,8 @@ test('workflow matrices and final needs cover the registered suites', () => {
     'source-checks',
     'external-content-scanner'
   ]) {
-    assert.equal(jobs[name].needs, 'prepare');
+    assert.deepEqual(jobs[name].needs, ['scope', 'prepare']);
+    assert.equal(jobs[name].if, `needs.scope.outputs.${name} == 'true'`);
     assert.equal(
       jobs[name].steps.find((step) => step.uses === 'actions/setup-node@v4').with['node-version'],
       '${{ needs.prepare.outputs.node-version }}'
@@ -529,4 +919,50 @@ test('discovery applies the real Vitest sequencer without executing test modules
   assert.equal(first.length, 1);
   assert.equal(second.length, 1);
   assert.deepEqual([...first, ...second].sort(), all);
+});
+
+test('batched discovery matches independently configured Vitest shards and rejects mixed projects', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-batch-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const filters = ['tests/boundaries.test.ts', 'tests/boundaries-api-coverage.test.ts'];
+  const suite = { cwd: '.', args: ['--project=unit', ...filters] };
+  const results = discoverBatch(
+    root,
+    {
+      second: { ...suite, args: [...suite.args, '--shard=2/2'] },
+      all: suite,
+      first: { ...suite, args: [...suite.args, '--shard=1/2'] },
+      repeated: { ...suite, args: [...suite.args, '--shard=2/2'] }
+    },
+    join(directory, 'batch.json')
+  );
+  const { createVitest } = await import('vitest/node');
+  for (const [name, shard] of [
+    ['first', '1/2'],
+    ['second', '2/2']
+  ]) {
+    const vitest = await createVitest('test', { root, watch: false, project: ['unit'], shard });
+    try {
+      const specs = await vitest.globTestSpecifications(filters);
+      const sequencer = new vitest.config.sequence.sequencer(vitest);
+      const selected = await sequencer.shard(specs);
+      assert.deepEqual(
+        results[name],
+        selected.map((spec) => relativeFile(root, spec.moduleId)).sort()
+      );
+    } finally {
+      await vitest.close();
+    }
+  }
+  assert.deepEqual(results.second, results.repeated);
+  assert.deepEqual([...results.first, ...results.second].sort(), results.all);
+  assert.throws(
+    () =>
+      discoverBatch(
+        root,
+        { unit: suite, serial: { ...suite, args: ['--project=serial'] } },
+        join(directory, 'invalid.json')
+      ),
+    /same working directory, project and filters/
+  );
 });

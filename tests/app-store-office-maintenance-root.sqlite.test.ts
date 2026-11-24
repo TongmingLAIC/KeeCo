@@ -669,27 +669,47 @@ it.each([undefined, 'result', 'arguments'] as const)(
         // production reader awaits its final Session membership read.
         const originalMemberships = sessions.store.listMemberships.bind(sessions.store);
         let membershipReads = 0;
-        let revoked = false;
+        let atFinalMembership!: () => void;
+        const finalMembership = new Promise<void>((resolve) => {
+          atFinalMembership = resolve;
+        });
+        let releaseMembership!: () => void;
+        const membershipGate = new Promise<void>((resolve) => {
+          releaseMembership = resolve;
+        });
         const membershipSpy = vi
           .spyOn(sessions.store, 'listMemberships')
           .mockImplementation(async (...args) => {
             if (++membershipReads === 2) {
-              await grant(false);
-              revoked = true;
+              atFinalMembership();
+              await membershipGate;
             }
             return originalMemberships(...args);
           });
+        const source = sessionToolEvidence([section])[0]!;
+        const reading = reader
+          .readMany(next, [{ reference: source.reference, digest: source.digest }])
+          .then(
+            () => 'disclosed',
+            (error: unknown) => error
+          );
         try {
-          const source = sessionToolEvidence([section])[0]!;
-          const outcome = await reader
-            .readMany(next, [{ reference: source.reference, digest: source.digest }])
-            .then(
-              () => 'disclosed',
-              (error: unknown) => error
-            );
-          expect(revoked).toBe(true);
-          expect(outcome).toBeInstanceOf(Error);
+          await Promise.race([
+            finalMembership,
+            reading.then((outcome) => {
+              throw new Error('Evidence read ended before the final membership boundary', {
+                cause: outcome
+              });
+            })
+          ]);
+          // Revoke from the owner operation, outside the reader's inherited SQL
+          // guards. The suspended read must still reject when it resumes.
+          expect((await grant(false)).desiredState).toBe('disabled');
+          releaseMembership();
+          expect(await reading).toBeInstanceOf(Error);
         } finally {
+          releaseMembership();
+          await reading;
           membershipSpy.mockRestore();
         }
         await grant(true);
