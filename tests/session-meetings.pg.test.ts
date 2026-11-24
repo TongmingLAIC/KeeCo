@@ -273,8 +273,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.goto(origin);
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留原草稿');
-  await page.getByRole('button', { name: '语音与录制', exact: true }).click();
-  await page.getByRole('menuitem', { name: '录音', exact: true }).click();
+  await page.getByRole('button', { name: '录音', exact: true }).click();
   await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
   const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
   const path = `/api/v1/sessions/${sessionId}/meeting`;
