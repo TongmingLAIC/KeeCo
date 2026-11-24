@@ -515,13 +515,26 @@ it('keeps spreadsheet cell changes queued while the previous revision saves', as
       '第二笔'
     )
   );
+  const clear = {
+    type: 'setRangeValues',
+    sheetId: 'sheet-1',
+    range: 'A1:B1',
+    values: [[null, null]]
+  };
+  act(() => {
+    result.current.stage('clear:sheet-1:A1:B1', [clear], {
+      'cell:sheet-1:A1': '',
+      'cell:sheet-1:B1': ''
+    });
+    result.current.stage('cell:sheet-1:A1', [], '旧值');
+  });
   latest = sheetVersion(5);
   await act(async () => {
     finishFirstSave(sheetVersion(5));
     await firstSave;
   });
   expect(result.current.document?.version).toBe(5);
-  expect(result.current.values['cell:sheet-1:A1']).toBe('第二笔');
+  expect(result.current.values['cell:sheet-1:A1']).toBe('旧值');
   expect(result.current.dirty).toBe(true);
   await act(async () => {
     expect(await result.current.save()).toBe(true);
@@ -530,7 +543,7 @@ it('keeps spreadsheet cell changes queued while the previous revision saves', as
     vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')[1]?.[1]
   ).toEqual(
     expect.objectContaining({
-      commands: [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '第二笔' }]
+      commands: [clear, { type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '旧值' }]
     })
   );
 });

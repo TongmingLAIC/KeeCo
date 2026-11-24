@@ -65,7 +65,7 @@ function canStageDuringSave(
     if (key.startsWith('cell:')) return types(['setTableCell', 'setCellFormula', 'setRangeValues']);
     if (key.startsWith('cell-format:')) return types(['setCellStyle']);
     if (key.startsWith('range-format:')) return types(['setRangeStyle']);
-    if (key.startsWith('paste:')) return types(['setRangeValues']);
+    if (key.startsWith('paste:') || key.startsWith('clear:')) return types(['setRangeValues']);
   }
   if (isSourceDocumentFormat(format) && key === 'source-window' && !partialSource)
     return types(['patchSourceRange']);
@@ -522,18 +522,21 @@ export function useOfficeSession(source: OfficeSource) {
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
     redoVersions.current = [];
-    const ordered = { ...draft.current.staged };
-    delete ordered[key];
+    const stageCommands = (previous: Draft['staged']) => {
+      if (current.current?.format === 'docx')
+        return stageWordCommands(
+          previous,
+          key,
+          effectiveCommands,
+          typeof value === 'string' ? value : undefined
+        );
+      const ordered = { ...previous };
+      delete ordered[key];
+      ordered[key] = effectiveCommands;
+      return ordered;
+    };
     const next = {
-      staged:
-        current.current?.format === 'docx'
-          ? stageWordCommands(
-              draft.current.staged,
-              key,
-              effectiveCommands,
-              typeof value === 'string' ? value : undefined
-            )
-          : { ...ordered, [key]: effectiveCommands },
+      staged: stageCommands(draft.current.staged),
       values: {
         ...draft.current.values,
         ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
@@ -553,15 +556,7 @@ export function useOfficeSession(source: OfficeSource) {
     setStaged(next.staged);
     setValues(next.values);
     if (editingDuringSave) {
-      inFlightEdits.current.staged =
-        current.current?.format === 'docx'
-          ? stageWordCommands(
-              inFlightEdits.current.staged,
-              key,
-              effectiveCommands,
-              typeof value === 'string' ? value : undefined
-            )
-          : { ...inFlightEdits.current.staged, [key]: effectiveCommands };
+      inFlightEdits.current.staged = stageCommands(inFlightEdits.current.staged);
       if (typeof value === 'string') inFlightEdits.current.values[key] = value;
       else if (value) Object.assign(inFlightEdits.current.values, value);
     }

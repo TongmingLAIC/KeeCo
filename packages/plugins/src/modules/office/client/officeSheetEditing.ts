@@ -37,6 +37,29 @@ export function sheetReferenceRange(value: string) {
   return parseSheetRange(value);
 }
 
+/** Value supplied by the latest range write if the cell's own draft were removed. */
+export function stagedRangeValue(
+  staged: Record<string, OfficeCommand[]>,
+  sheetId: string,
+  cell: string
+): string | undefined {
+  const position = sheetCellPosition(cell);
+  if (!position) return;
+  let value: string | undefined;
+  for (const [key, commands] of Object.entries(staged)) {
+    if (key === `cell:${sheetId}:${cell}`) continue;
+    for (const command of commands) {
+      if (command.type !== 'setRangeValues' || command.sheetId !== sheetId) continue;
+      const range = sheetRange(String(command.range));
+      if (!range || !Array.isArray(command.values)) continue;
+      const row = command.values[position.row - range.top];
+      const written = Array.isArray(row) ? row[position.column - range.left] : undefined;
+      if (written !== undefined) value = String(written ?? '');
+    }
+  }
+  return value;
+}
+
 /** Excel/WPS clipboard TSV supports quoted tabs, newlines and doubled quotes. */
 export function parseSheetClipboard(text: string): string[][] {
   if (text.length > 1_000_000) throw new Error('粘贴内容过大，请分成较小区域。');

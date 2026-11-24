@@ -3340,6 +3340,42 @@ it('clears a selected Excel rectangle as one saved operation without entering te
   );
 });
 
+it.each(['clear', 'paste'])('saves a cell restored after a pending range %s', async (edit) => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  if (edit === 'clear') {
+    fireEvent.keyDown(gridCell('A1'), { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete' });
+  } else {
+    fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '粘贴值\t=9' } });
+  }
+  pointCell('A1');
+  fireEvent.keyDown(gridCell('A1'), { key: 'F2' });
+  const input = screen.getByRole('textbox', { name: '数据 A1' });
+  fireEvent.change(input, { target: { value: '原' } });
+  fireEvent.change(input, { target: { value: '原值' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({
+            type: 'setRangeValues',
+            range: 'A1:B1',
+            values: edit === 'clear' ? [[null, null]] : [['粘贴值', '=9']]
+          }),
+          { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '原值' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it.each(['Delete', 'Backspace', 'edit'])(
   'clears a formula cell using %s without writing a text value',
   async (method) => {

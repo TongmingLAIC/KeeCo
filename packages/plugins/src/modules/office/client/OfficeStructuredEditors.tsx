@@ -102,7 +102,8 @@ import {
   sheetFindCell,
   sheetPaste,
   sheetRange,
-  sheetReferenceRange
+  sheetReferenceRange,
+  stagedRangeValue
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
@@ -3265,9 +3266,9 @@ export function OfficeSheetEditor({
       : (cells.get(cell)?.value ?? cells.get(cell)?.rawValue ?? ''));
   const change = (cell: string, value: string) => {
     const original = cells.get(cell);
-    const before = original?.formula
-      ? `=${original.formula}`
-      : (original?.value ?? original?.rawValue ?? '');
+    const before =
+      stagedRangeValue(session.staged, sheet.sheetId, cell) ??
+      (original?.formula ? `=${original.formula}` : (original?.value ?? original?.rawValue ?? ''));
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
