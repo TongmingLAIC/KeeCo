@@ -233,21 +233,15 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     'session.meeting.next',
     'session.meeting.update'
   ];
-  const grants = authorization
+  const meetingTools = authorization
     .json<{
-      capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
+      capabilities: { id: string; defaultAllowed: boolean; registered: boolean }[];
     }>()
     .capabilities.filter((item) => requiredTools.includes(item.id));
-  expect(grants.map((item) => item.id).sort()).toEqual([...requiredTools].sort());
-  const enabled = await post('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: grants.map((item) => ({
-      capability: item.id,
-      revision: item.settingsRevision,
-      definitionDigest: item.definitionDigest
-    }))
-  });
-  expect(enabled.statusCode, enabled.body).toBe(200);
+  expect(meetingTools.map((item) => item.id).sort()).toEqual([...requiredTools].sort());
+  // Session-internal operations use the host's scoped defaults. They cannot be
+  // turned into persistent account grants through the capability settings API.
+  expect(meetingTools.every((item) => item.registered && item.defaultAllowed)).toBe(true);
   const browser = await chromium.launch({
     headless: true,
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']

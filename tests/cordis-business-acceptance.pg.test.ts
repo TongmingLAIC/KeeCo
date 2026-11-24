@@ -872,7 +872,7 @@ describePg('authenticated Cordis business acceptance', () => {
       )
     ).rows;
     expect(workflowCall).toEqual([{ result: expect.objectContaining({ length: 8 }) }]);
-    await run([], '1.0.0:INNER_RESULT');
+    await run([], 'NO_PLUGIN_SELECTED');
     const foreign = await w.register('cordis-foreign');
     await w.seedModel(foreign, baseUrl);
     const denied = await w.send(foreign.cookie, {
@@ -986,7 +986,8 @@ describePg('authenticated Cordis business acceptance', () => {
           ).rows[0]?.output,
         { timeout: 20000 }
       )
-      .toContain('1.0.0:INNER_RESULT');
+      .toContain('NO_PLUGIN_SELECTED');
+    expect(await boundConsultOperations(unselected.inputId)).toHaveLength(0);
     await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {
       expectedControlVersion: third[0]!.controlVersion
     });
