@@ -29,3 +29,5 @@
 ## 遇到问题
 
 先检查详情中的装载状态、所需配置和资源权限，再查看实际运行回执。依赖或凭据未就绪时先完成对应配置；已有任务失败不会因为刷新目录自动变为成功。
+
+<!-- Temporary CI scope validation. This PR will be closed without merging. -->
