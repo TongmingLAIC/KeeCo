@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8dd3ce28048a",
-  "sourceDigest": "8dd3ce28048ac60be1bb42d90fe2f0b6f465051c1964f4db9a185cd8f9edacff",
+  "release": "keeco-2e8d7c6dca7f",
+  "sourceDigest": "2e8d7c6dca7ff18f527e3656eaf95ebee508608fcf8a3e705f6a3d98562bc5a3",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -716,7 +716,7 @@
     },
     {
       "file": "apps/api/src/kee/plugin.ts",
-      "sha256": "3c60200096acae55872f7fedacea4ba3cf752c0d4c911aec207fe65993895053"
+      "sha256": "79f46939ba109fe35ffb299ef0d841a773ca7ba7011eb4b4bda8ba0d97ef3098"
     },
     {
       "file": "apps/api/src/kee/read-pages.ts",
