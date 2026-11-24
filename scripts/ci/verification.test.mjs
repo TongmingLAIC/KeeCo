@@ -763,7 +763,8 @@ test('packing rejects symbolic links that could expose files outside generated o
 test('each push keeps its verification run and updates to the same PR can cancel older runs', () => {
   const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
   assert.deepEqual(workflow.concurrency, {
-    group: '${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}',
+    group:
+      '${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}',
     'cancel-in-progress': true
   });
 });
