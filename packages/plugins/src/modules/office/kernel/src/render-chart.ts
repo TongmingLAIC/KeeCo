@@ -31,28 +31,38 @@ function xmlText(node: XmlElement | undefined): string {
   return out;
 }
 
-function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
+type ReadChartRange = (formula: string) => string[] | undefined;
+
+function chartValues(host: XmlElement | undefined, readRange?: ReadChartRange): string[] {
   if (!host) return [];
-  return elementsByNs(host, NS.chart, 'pt').map((point) =>
-    xmlText(directChildren(point, NS.chart, tag)[0])
-  );
+  const points = elementsByNs(host, NS.chart, 'pt');
+  const count = elementsByNs(host, NS.chart, 'ptCount')[0];
+  if (
+    readRange &&
+    (!points.length ||
+      (count && Number(attr(count, 'val')) !== points.length) ||
+      points.some((point, index) => Number(attr(point, 'idx')) !== index))
+  ) {
+    const formula = elementsByNs(host, NS.chart, 'f')[0];
+    const values = formula && readRange(xmlText(formula));
+    if (values) return values;
+  }
+  return points.map((point) => xmlText(directChildren(point, NS.chart, 'v')[0]));
 }
 
 type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
 
-function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
+function seriesOf(
+  plot: XmlElement,
+  resolveColor?: ResolveColor,
+  readRange?: ReadChartRange
+): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
       const tx = elementsByNs(series, NS.chart, 'tx')[0];
       const name =
-        cacheValues(tx && elementsByNs(tx, NS.chart, 'strCache')[0], 'v')[0] ??
-        xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ??
-        xmlText(tx) ??
-        `系列 ${index + 1}`;
-      const values = cacheValues(
-        elementsByNs(series, NS.chart, 'numCache')[0] ?? elementsByNs(series, NS.chart, 'val')[0],
-        'v'
-      )
+        chartValues(tx, readRange)[0] ?? xmlText(tx && directChildren(tx, NS.chart, 'v')[0]);
+      const values = chartValues(directChildren(series, NS.chart, 'val')[0], readRange)
         .map((item) => Number(item))
         .map((item) => (Number.isFinite(item) ? item : 0));
       const properties = directChildren(series, NS.chart, 'spPr')[0];
@@ -71,7 +81,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
 
 export function parseChart(
   chartRoot: XmlElement,
-  resolveColor?: ResolveColor
+  resolveColor?: ResolveColor,
+  readRange?: ReadChartRange
 ): DisplayChart | undefined {
   const plot = elementsByNs(chartRoot, NS.chart, 'plotArea')[0];
   if (!plot) return undefined;
@@ -107,14 +118,11 @@ export function parseChart(
     const dir = attr(directChildren(host, NS.chart, 'barDir')[0] ?? host, 'val');
     if (dir === 'col') kind = 'column';
   }
-  const series = seriesOf(host, resolveColor);
+  const series = seriesOf(host, resolveColor, readRange);
   if (!series.length) return undefined;
   const firstSeries = elementsByNs(host, NS.chart, 'ser')[0];
   const categoryHost = firstSeries && elementsByNs(firstSeries, NS.chart, 'cat')[0];
-  const categories = cacheValues(
-    categoryHost && (elementsByNs(categoryHost, NS.chart, 'strCache')[0] ?? categoryHost),
-    'v'
-  );
+  const categories = chartValues(categoryHost, readRange);
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
   const title = xmlText(elementsByNs(chartRoot, NS.chart, 'title')[0]).trim() || undefined;
   const labels = directChildren(host, NS.chart, 'dLbls')[0];

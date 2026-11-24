@@ -3,6 +3,10 @@ import { packagePath as posix } from './package-path.js';
 import {
   OfficeError,
   renderStoredChart,
+  relsPath,
+  resolveTarget,
+  NS,
+  elementsByNs,
   assertOfficeControlBudget,
   applyBytePatches,
   attr,
@@ -31,6 +35,7 @@ import {
   type XlsxStylePatch
 } from './xlsx-style.js';
 
+const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2069,7 +2074,10 @@ function namedInputArea(workbook: XmlElement): { sheet: string; bounds: RangeBou
     (element) => attr(element, 'name') === '输入'
   );
   if (!input) return null;
-  const refers = text(input).trim();
+  return sheetRangeReference(text(input).trim());
+}
+
+function sheetRangeReference(refers: string): { sheet: string; bounds: RangeBounds } | null {
   const match = /^(?:'((?:[^']|'')*)'|([^'!]+))!(\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?)$/.exec(
     refers
   );
@@ -2736,171 +2744,224 @@ function placeExcelTable(
   });
 }
 
-function chartFormulaCells(
-  formula: string
-): Array<{ sheet: string; row: number; column: number }> | undefined {
-  const match = /^'((?:[^']|'')*)'!(\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?)$/.exec(formula);
-  if (!match) return undefined;
-  const bounds = rangeBounds(match[2]!.replaceAll('$', ''));
-  if (!bounds) return undefined;
-  const sheet = match[1]!.replaceAll("''", "'");
-  const cells = [];
-  for (let row = bounds.top; row <= bounds.bottom; row += 1)
-    for (let column = bounds.left; column <= bounds.right; column += 1)
-      cells.push({ sheet, row, column });
-  return cells;
+type ChartRangeReader = (formula: string) => string[] | undefined;
+
+function chartRangeReader(
+  loadSheet: (
+    name: string
+  ) => { parsed: ParsedSheet; calculated: Map<string, CalculatedCell> } | undefined
+): ChartRangeReader {
+  const sheets = new Map<string, Map<string, string>>();
+  return (formula) => {
+    const reference = sheetRangeReference(formula);
+    if (!reference) return undefined;
+    const { sheet, bounds } = reference;
+    if (
+      (bounds.bottom - bounds.top + 1) * (bounds.right - bounds.left + 1) * 128 >
+      documentByteBudget()
+    )
+      return undefined;
+    let values = sheets.get(sheet);
+    if (!values) {
+      const data = loadSheet(sheet);
+      if (!data) return undefined;
+      values = new Map(
+        data.parsed.cells.map((cell) => [
+          cell.cell,
+          data.calculated.get(cell.cell)?.rawValue ?? cell.value
+        ])
+      );
+      sheets.set(sheet, values);
+    }
+    const range = [];
+    for (let row = bounds.top; row <= bounds.bottom; row++)
+      for (let column = bounds.left; column <= bounds.right; column++)
+        range.push(values.get(cellName(row, column)) ?? '');
+    return range;
+  };
+}
+
+function chartCaches(root: XmlElement, readRange: ChartRangeReader) {
+  return [
+    ...elementsByNs(root, NS.chart, 'numRef'),
+    ...elementsByNs(root, NS.chart, 'strRef')
+  ].flatMap((ref) => {
+    const numeric = ref.localName === 'numRef';
+    const cache = directChildren(ref, NS.chart, numeric ? 'numCache' : 'strCache')[0];
+    const formula = directChildren(ref, NS.chart, 'f')[0];
+    const values = cache && formula && readRange(text(formula));
+    if (!cache || !values) return [];
+    const points = directChildren(cache, NS.chart, 'pt');
+    return [{ cache, numeric, values, points }];
+  });
 }
 
 function refreshExcelChartCaches(
   archive: OoxmlPackage,
-  sheets: Array<{
-    name: string;
-    parsed: ParsedSheet;
-    calculated: Map<string, CalculatedCell>;
-  }>
+  sheets: Array<{ name: string; parsed: ParsedSheet; calculated: Map<string, CalculatedCell> }>
 ): Record<string, Uint8Array> {
   const byName = new Map(sheets.map((sheet) => [sheet.name, sheet]));
+  const readRange = chartRangeReader((name) => byName.get(name));
   const replacements: Record<string, Uint8Array> = {};
+  const encoder = new TextEncoder();
   for (const name of archive.names()) {
     if (!name.startsWith('xl/charts/') || !name.endsWith('.xml')) continue;
-    const xml = new TextDecoder().decode(archive.part(name));
-    const next = xml.replace(
-      /<c:f>([^<]+)<\/c:f><c:(numCache|strCache)>[\s\S]*?<\/c:\2>/g,
-      (whole, formula: string, cache: string) => {
-        const cells = chartFormulaCells(formula);
-        if (!cells || cells.length === 0) return whole;
-        const values = cells.map((cell) => {
-          const sheet = byName.get(cell.sheet);
-          if (!sheet) return '';
-          const fresh = sheet.calculated.get(cellName(cell.row, cell.column).toUpperCase());
-          if (fresh) return fresh.rawValue;
-          return (
-            sheet.parsed.cells.find((item) => item.row === cell.row && item.column === cell.column)
-              ?.value ?? ''
-          );
-        });
-        if (values.some((value) => value === '' && !byName.has(cells[0]!.sheet))) return whole;
-        if (cache === 'numCache') {
-          const numbers = values.map((value) =>
-            value !== '' && Number.isFinite(Number(value)) ? value : '0'
-          );
-          return `<c:f>${formula}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${numbers.length}"/>${numbers.map((item, index) => `<c:pt idx="${index}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:numCache>`;
+    const source = archive.part(name);
+    const patches = [];
+    for (const { cache, numeric, values, points } of chartCaches(parseXml(source), readRange)) {
+      const prefix = cache.prefix ? cache.prefix + ':' : '';
+      const indexed = new Map(points.map((point) => [Number(attr(point, 'idx')), point]));
+      const missing = [];
+      for (let i = 0; i < values.length; i++) {
+        const raw = values[i]!;
+        const fresh = numeric && !Number.isFinite(Number(raw)) ? '0' : raw;
+        const point = indexed.get(i);
+        if (point && numeric && fresh === '') {
+          patches.push({ start: point.start, end: point.end, bytes: new Uint8Array() });
+          continue;
         }
-        return `<c:f>${formula}</c:f><c:strCache><c:ptCount val="${values.length}"/>${values.map((item, index) => `<c:pt idx="${index}"><c:v>${escapeXmlText(item)}</c:v></c:pt>`).join('')}</c:strCache>`;
+        if (!point) {
+          if (fresh !== '')
+            missing.push(
+              `<${prefix}pt idx="${i}"><${prefix}v>${escapeXmlText(fresh)}</${prefix}v></${prefix}pt>`
+            );
+          continue;
+        }
+        const v = directChildren(point, NS.chart, 'v')[0];
+        if (v && text(v) !== fresh) patches.push(elementContentPatch(v, escapeXmlText(fresh)));
       }
-    );
-    if (next !== xml) replacements[name] = new TextEncoder().encode(next);
+      const count = directChildren(cache, NS.chart, 'ptCount')[0]?.attrs.find(
+        (item) => item.localName === 'val' && !item.ns
+      );
+      if (count && Number(count.value) !== values.length)
+        patches.push({
+          start: count.valueStart,
+          end: count.valueEnd,
+          bytes: encoder.encode(String(values.length))
+        });
+      if (missing.length) {
+        const ext = directChildren(cache, NS.chart, 'extLst')[0];
+        const at = ext?.start ?? cache.closeStart;
+        const xml = missing.join('');
+        if (cache.openEnd === cache.end) patches.push(elementContentPatch(cache, xml));
+        else patches.push({ start: at, end: at, bytes: encoder.encode(xml) });
+      }
+    }
+    if (patches.length) replacements[name] = applyBytePatches(source, patches);
   }
   return replacements;
 }
 
-function linkedSheetParts(
+function partRelationships(archive: OoxmlPackage, part: string) {
+  const path = relsPath(part);
+  if (!archive.has(path)) return [];
+  const root = parseXml(archive.part(path));
+  return directChildren(root, PACKAGE_REL, 'Relationship').flatMap((element) => {
+    const id = attr(element, 'Id'),
+      type = attr(element, 'Type'),
+      target = attr(element, 'Target');
+    if (!id || !type || !target || attr(element, 'TargetMode') === 'External') return [];
+    return [{ element, id, type, part: resolveTarget(part, target) }];
+  });
+}
+
+function sheetDrawing(
   archive: OoxmlPackage,
-  entry: SheetEntry
-): {
-  tables: Array<{ name: string; ref: string; style: string }>;
-  charts: Array<{
-    name: string;
-    style: string;
-    title: string;
-    values: string;
-    part: string;
-    chartId: string;
-    offsetX: number;
-    offsetY: number;
-    row: number;
-    column: number;
-    svg: string;
-  }>;
-} {
-  const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
-  if (!archive.has(relPart)) return { tables: [], charts: [] };
-  const rels = new TextDecoder().decode(archive.part(relPart));
-  const resolve = (base: string, target: string) =>
-    target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
-  const tables = [];
-  for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
-    const part = resolve('xl/worksheets', match[1] ?? '');
-    if (!archive.has(part)) continue;
-    const xml = new TextDecoder().decode(archive.part(part));
-    tables.push({
-      name: /displayName="([^"]*)"/.exec(xml)?.[1] ?? '',
-      ref: /<table\b[^>]*\bref="([^"]+)"/.exec(xml)?.[1] ?? '',
-      style: /<tableStyleInfo\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1] ?? ''
+  entry: SheetEntry,
+  relationships = partRelationships(archive, entry.part)
+) {
+  const drawing = child(parseXml(archive.part(entry.part)), 'drawing');
+  if (!drawing) return undefined;
+  const id = attr(drawing, 'id', REL);
+  return relationships.find((relation) => relation.type === REL + '/drawing' && relation.id === id);
+}
+
+function drawingCharts(archive: OoxmlPackage, part: string) {
+  const source = archive.part(part);
+  const root = parseXml(source);
+  const relations = new Map(
+    partRelationships(archive, part)
+      .filter((rel) => rel.type === REL + '/chart')
+      .map((rel) => [rel.id, rel])
+  );
+  const charts = root.children.flatMap((anchor) => {
+    if (
+      anchor.kind !== 'element' ||
+      anchor.ns !== XDR ||
+      !['oneCellAnchor', 'twoCellAnchor', 'absoluteAnchor'].includes(anchor.localName)
+    )
+      return [];
+    const frame = directChildren(anchor, XDR, 'graphicFrame')[0];
+    if (!frame) return [];
+    const chart = elementsByNs(frame, NS.chart, 'chart')[0];
+    const relation = chart && relations.get(attr(chart, 'id', REL) ?? '');
+    if (!relation || !archive.has(relation.part)) return [];
+    return [{ anchor, frame, relation }];
+  });
+  return { source, charts };
+}
+
+function linkedSheetParts(archive: OoxmlPackage, entry: SheetEntry, readRange: ChartRangeReader) {
+  const relationships = partRelationships(archive, entry.part);
+  const tables = relationships
+    .filter((rel) => rel.type === REL + '/table' && archive.has(rel.part))
+    .map((rel) => {
+      const table = parseXml(archive.part(rel.part));
+      const info = child(table, 'tableStyleInfo');
+      return {
+        name: attr(table, 'displayName') ?? '',
+        ref: attr(table, 'ref') ?? '',
+        style: info ? (attr(info, 'name') ?? '') : ''
+      };
     });
-  }
-  const charts = [];
-  const drawing = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(rels);
-  if (drawing?.[1]) {
-    const drawingPart = resolve('xl/worksheets', drawing[1]);
-    const drawingRels = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
-    if (archive.has(drawingPart) && archive.has(drawingRels)) {
-      const drawingXml = new TextDecoder().decode(archive.part(drawingPart));
-      const drawingRelXml = new TextDecoder().decode(archive.part(drawingRels));
-      for (const match of drawingRelXml.matchAll(
-        /Id="([^"]+)" Type="[^"]*\/chart" Target="([^"]+)"/g
-      )) {
-        if (!drawingXml.includes(`r:id="${match[1]}"`)) continue;
-        const part = resolve('xl/drawings', match[2] ?? '');
-        if (!archive.has(part)) continue;
-        const xml = new TextDecoder().decode(archive.part(part));
-        const before = drawingXml.split(`r:id="${match[1] ?? ''}"`)[0] ?? '';
-        const names = [...before.matchAll(/<xdr:cNvPr\b[^>]*\bname="([^"]+)"/g)];
-        const anchor = before.slice(
-          Math.max(
-            before.lastIndexOf('<xdr:twoCellAnchor'),
-            before.lastIndexOf('<xdr:oneCellAnchor')
-          )
-        );
-        const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
-        charts.push({
-          chartId: match[1]!,
-          offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
-          offsetY: Number(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/.exec(from)?.[1] ?? 0) / 9525,
-          row: Number(/<xdr:row>(\d+)<\/xdr:row>/.exec(from)?.[1] ?? 0) + 1,
-          column: Number(/<xdr:col>(\d+)<\/xdr:col>/.exec(from)?.[1] ?? 0) + 1,
-          svg: renderStoredChart(archive.part(part)),
-          name: names.at(-1)?.[1] ?? '',
-          style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
-          title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
-          values: /<c:numRef><c:f>([^<]+)<\/c:f>/.exec(xml)?.[1] ?? '',
-          part
-        });
-      }
-    }
-  }
+  const drawing = relationships.length ? sheetDrawing(archive, entry, relationships) : undefined;
+  const charts =
+    drawing && archive.has(drawing.part)
+      ? drawingCharts(archive, drawing.part).charts.map(({ anchor, frame, relation }) => {
+          const root = parseXml(archive.part(relation.part));
+          const from = directChildren(anchor, XDR, 'from')[0];
+          const pos = directChildren(anchor, XDR, 'pos')[0];
+          const markerValue = (local: string) => {
+            const element = from && directChildren(from, XDR, local)[0];
+            return element ? Number(text(element)) : 0;
+          };
+          const name = elementsByNs(frame, XDR, 'cNvPr')[0];
+          const style = elementsByNs(root, NS.chart, 'style')[0];
+          const title = elementsByNs(root, NS.chart, 'title')[0];
+          const values = elementsByNs(root, NS.chart, 'val')[0];
+          const formula = values && elementsByNs(values, NS.chart, 'f')[0];
+          return {
+            chartId: relation.id,
+            offsetX: (pos ? Number(attr(pos, 'x')) : markerValue('colOff')) / 9525,
+            offsetY: (pos ? Number(attr(pos, 'y')) : markerValue('rowOff')) / 9525,
+            row: markerValue('row') + 1,
+            column: markerValue('col') + 1,
+            svg: renderStoredChart(root, undefined, undefined, readRange),
+            name: name ? (attr(name, 'name') ?? '') : '',
+            style: style ? (attr(style, 'val') ?? '') : '',
+            title: title ? elementsByNs(title, NS.drawing, 't').map(text).join('') : '',
+            values: formula ? text(formula) : '',
+            ...(chartCacheDisagrees(root, readRange) ? { calculationMismatch: true } : {})
+          };
+        })
+      : [];
   return { tables, charts };
 }
 
-function chartCacheDisagrees(
-  xml: string,
-  sheetName: string,
-  parsed: ParsedSheet,
-  calculated: Map<string, CalculatedCell>
-): boolean {
-  for (const match of xml.matchAll(
-    /<c:numRef><c:f>([^<]+)<\/c:f><c:numCache>[\s\S]*?<\/c:numCache>/g
-  )) {
-    const cells = chartFormulaCells(match[1] ?? '');
-    if (!cells || cells.some((cell) => cell.sheet !== sheetName)) continue;
-    for (const point of match[0].matchAll(/<c:pt idx="(\d+)"><c:v>([^<]*)<\/c:v>/g)) {
-      const cell = cells[Number(point[1])];
-      if (!cell) return true;
-      const fresh = calculated.get(cellName(cell.row, cell.column).toUpperCase());
-      const current =
-        fresh?.rawValue ??
-        parsed.cells.find((item) => item.row === cell.row && item.column === cell.column)?.value ??
-        '';
-      const expected = current !== '' && Number.isFinite(Number(current)) ? current : '0';
-      const cached = point[2] ?? '';
-      const left = Number(cached);
-      const right = Number(expected);
-      if (Number.isFinite(left) && Number.isFinite(right)) {
-        if (Math.abs(left - right) > 1e-6) return true;
-      } else if (cached !== expected) return true;
-    }
-  }
-  return false;
+function chartCacheDisagrees(root: XmlElement, readRange: ChartRangeReader): boolean {
+  return chartCaches(root, readRange).some(
+    ({ numeric, values, points }) =>
+      numeric &&
+      points.some((point) => {
+        const current = values[Number(attr(point, 'idx'))];
+        if (current === undefined) return true;
+        const value = directChildren(point, NS.chart, 'v')[0];
+        if (!value) return true;
+        const expected = Number.isFinite(Number(current)) ? Number(current) : 0;
+        const cached = Number(text(value));
+        return !Number.isFinite(cached) || Math.abs(cached - expected) > 1e-6;
+      })
+  );
 }
 
 function absCell(row: number, column: number): string {
@@ -2919,41 +2980,40 @@ function excelChartStyle(archive: OoxmlPackage): number | undefined {
   return name ? officeChartStyle(name) : undefined;
 }
 
-/** Remove only this drawing instance; retain package parts that may be shared. */
-function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string): Uint8Array {
-  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === chartId))
-    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
-  const rels = new TextDecoder().decode(
-    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
-  );
-  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(rels)![1]!;
-  const part = target.startsWith('/')
-    ? target.slice(1)
-    : posix.normalize(posix.join('xl/worksheets', target));
-  let found = false;
-  const xml = new TextDecoder()
-    .decode(archive.part(part))
-    .replace(
-      /<xdr:(twoCellAnchor|oneCellAnchor|absoluteAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
-      (anchor) => {
-        if (!anchor.includes(`r:id="${chartId}"`)) return anchor;
-        found = true;
-        return '';
-      }
-    );
-  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be deleted.');
-  // Remove the relationship only when no remaining drawing object uses it.
-  const replacements: Record<string, Uint8Array> = { [part]: new TextEncoder().encode(xml) };
-  if (!xml.includes(`r:id="${chartId}"`)) {
-    const relPart = `xl/drawings/_rels/${posix.basename(part)}.rels`;
-    const relationships = new TextDecoder().decode(archive.part(relPart));
-    replacements[relPart] = new TextEncoder().encode(
-      relationships.replace(/<Relationship\b[^>]*\/>/g, (relationship) =>
-        relationship.includes(`Id="${chartId}"`) ? '' : relationship
-      )
-    );
+function selectedChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string) {
+  const drawing = sheetDrawing(archive, entry);
+  if (drawing && archive.has(drawing.part)) {
+    const { source, charts } = drawingCharts(archive, drawing.part);
+    const matches = charts.filter((chart) => chart.relation.id === chartId);
+    if (matches.length > 1)
+      throw new OfficeError(
+        'operationUnsupported',
+        'Chart relationship is shared by several drawing instances.'
+      );
+    if (matches[0]) return { part: drawing.part, source, ...matches[0] };
   }
-  return archive.replaceParts(replacements);
+  throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+}
+
+/** Remove the selected drawing and its unused link, preserving any shared chart part. */
+function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string): Uint8Array {
+  const { source, part, anchor, relation } = selectedChart(archive, entry, chartId);
+  const empty = new Uint8Array();
+  const updated = applyBytePatches(source, [
+    { start: anchor.start, end: anchor.end, bytes: empty }
+  ]);
+  let shared = false;
+  walkElements(parseXml(updated), (element) => {
+    if (attr(element, 'id', REL) === chartId) shared = true;
+  });
+  if (shared) return archive.replace(part, updated);
+  const links = relsPath(part);
+  return archive.replaceParts({
+    [part]: updated,
+    [links]: applyBytePatches(archive.part(links), [
+      { start: relation.element.start, end: relation.element.end, bytes: empty }
+    ])
+  });
 }
 
 /** Move the drawing markers, preserving chart data, relationships and dimensions. */
@@ -2962,16 +3022,7 @@ function moveExcelChart(
   entry: SheetEntry,
   command: Extract<CellEdit, { type: 'moveChart' }>
 ): Uint8Array {
-  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === command.chartId))
-    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
-  const relationships = new TextDecoder().decode(
-    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
-  );
-  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(relationships)![1]!;
-  const drawingPart = target.startsWith('/')
-    ? target.slice(1)
-    : posix.normalize(posix.join('xl/worksheets', target));
-  const drawing = new TextDecoder().decode(archive.part(drawingPart));
+  const { source, part, anchor } = selectedChart(archive, entry, command.chartId);
   const root = parseXml(archive.part(entry.part));
   const defaults = child(root, 'sheetFormatPr');
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
@@ -3000,10 +3051,14 @@ function moveExcelChart(
       throw new OfficeError('packageInvalid', 'Worksheet dimensions are invalid.');
     return Math.round(pixels * 9525);
   };
-  const shift = (xml: string, axis: 'col' | 'row', delta: number) => {
-    let index = Number(new RegExp(`<xdr:${axis}>(\\d+)</xdr:${axis}>`).exec(xml)?.[1] ?? 0);
-    let offset =
-      Number(new RegExp(`<xdr:${axis}Off>(\\d+)</xdr:${axis}Off>`).exec(xml)?.[1] ?? 0) + delta;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const shift = (marker: XmlElement, axis: 'col' | 'row', delta: number) => {
+    const position = directChildren(marker, XDR, axis)[0],
+      offsetNode = directChildren(marker, XDR, axis + 'Off')[0];
+    if (!position || !offsetNode)
+      throw new OfficeError('packageInvalid', 'Chart anchor is incomplete.');
+    let index = Number(text(position));
+    let offset = Number(text(offsetNode)) + delta;
     const limit = axis === 'col' ? 16384 : 1048576;
     if (
       !Number.isSafeInteger(index) ||
@@ -3022,40 +3077,48 @@ function moveExcelChart(
       if (index >= limit)
         throw new OfficeError('operationInvalid', 'Chart exceeds the worksheet boundary.');
     }
-    return {
-      delta,
-      xml: xml
-        .replace(
-          new RegExp(`<xdr:${axis}>\\d+</xdr:${axis}>`),
-          `<xdr:${axis}>${index}</xdr:${axis}>`
-        )
-        .replace(
-          new RegExp(`<xdr:${axis}Off>\\d+</xdr:${axis}Off>`),
-          `<xdr:${axis}Off>${offset}</xdr:${axis}Off>`
-        )
-    };
+    const encoder = new TextEncoder();
+    patches.push(
+      { start: position.openEnd, end: position.closeStart, bytes: encoder.encode(String(index)) },
+      {
+        start: offsetNode.openEnd,
+        end: offsetNode.closeStart,
+        bytes: encoder.encode(String(offset))
+      }
+    );
+    return delta;
   };
-  let found = false;
-  const updated = drawing.replace(
-    /<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
-    (anchor) => {
-      if (!anchor.includes(`r:id="${command.chartId}"`)) return anchor;
-      found = true;
-      let dx = Math.sign(command.deltaX) * Math.round(Math.abs(command.deltaX) * 9525),
-        dy = Math.sign(command.deltaY) * Math.round(Math.abs(command.deltaY) * 9525);
-      return anchor.replace(/<xdr:(from|to)>[\s\S]*?<\/xdr:\1>/g, (marker, kind: string) => {
-        const horizontal = shift(marker, 'col', dx);
-        const vertical = shift(horizontal.xml, 'row', dy);
-        if (kind === 'from') {
-          dx = horizontal.delta;
-          dy = vertical.delta;
-        }
-        return vertical.xml;
-      });
-    }
-  );
-  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be moved.');
-  return archive.replace(drawingPart, new TextEncoder().encode(updated));
+  const from = directChildren(anchor, XDR, 'from')[0];
+  if (!from) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be moved.');
+  const delta = (value: number) => Math.sign(value) * Math.round(Math.abs(value) * 9525);
+  const dx = shift(from, 'col', delta(command.deltaX));
+  const dy = shift(from, 'row', delta(command.deltaY));
+  const to = directChildren(anchor, XDR, 'to')[0];
+  if (to) {
+    shift(to, 'col', dx);
+    shift(to, 'row', dy);
+  }
+  return archive.replace(part, applyBytePatches(source, patches));
+}
+
+function elementContentPatch(element: XmlElement, markup: string) {
+  const encoder = new TextEncoder();
+  if (element.openEnd === element.end)
+    return {
+      start: element.start,
+      end: element.end,
+      bytes: encoder.encode(
+        openMarkup(element, {}).slice(0, -2) + '>' + markup + '</' + element.rawName + '>'
+      )
+    };
+  return { start: element.openEnd, end: element.closeStart, bytes: encoder.encode(markup) };
+}
+
+function appendRootContent(source: Uint8Array, markup: string): Uint8Array {
+  const root = parseXml(source);
+  const patch = elementContentPatch(root, markup);
+  if (root.openEnd !== root.end) patch.start = root.closeStart;
+  return applyBytePatches(source, [patch]);
 }
 
 function placeExcelChart(
@@ -3075,8 +3138,12 @@ function placeExcelChart(
   )
     throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
   const kind = command.chartType ?? 'column';
+  const existing = sheetDrawing(archive, entry);
+  const usedRelationships = new Set(
+    existing ? partRelationships(archive, existing.part).map((rel) => rel.id) : []
+  );
   let id = 1;
-  while (archive.has(`xl/charts/chart${id}.xml`)) id += 1;
+  while (archive.has(`xl/charts/chart${id}.xml`) || usedRelationships.has(`rIdChart${id}`)) id += 1;
   const cellAt = (row: number, column: number) =>
     parsed.cells.find((item) => item.row === row && item.column === column);
   const categories = [];
@@ -3138,70 +3205,60 @@ function placeExcelChart(
     `<c:roundedCorners val="0"/><c:style val="${excelChartStyle(archive) ?? 10}"/><c:chart>${title}<c:autoTitleDeleted val="${command.title ? 0 : 1}"/>` +
     `<c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea><c:plotVisOnly val="1"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr></c:chartSpace>`;
   const anchor =
-    `<xdr:twoCellAnchor><xdr:from><xdr:col>${bounds.right}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+    `<xdr:twoCellAnchor xmlns:xdr="${XDR}" xmlns:a="${NS.drawing}"><xdr:from><xdr:col>${bounds.right}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
     `<xdr:to><xdr:col>${bounds.right + 6}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${bounds.top + 11}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
     `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${9100 + id}" name="Chart ${id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
     `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>` +
     `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
     `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="${REL}" r:id="rIdChart${id}"/>` +
     `</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`;
-  const sheetRels = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
-  const sheetRelXml = archive.has(sheetRels)
-    ? new TextDecoder().decode(archive.part(sheetRels))
-    : '';
-  const existing = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(sheetRelXml);
   const encoder = new TextEncoder();
   const chartPart = `xl/charts/chart${id}.xml`;
-  const chartRel = `<Relationship Id="rIdChart${id}" Type="${REL}/chart" Target="../charts/chart${id}.xml"/>`;
-  let drawingPart: string;
-  let drawingXml: string;
-  let drawingRels: string;
-  const replacements: Record<string, Uint8Array> = {
-    [chartPart]: encoder.encode(chart)
-  };
-  if (existing?.[1]) {
-    const target = existing[1];
-    drawingPart = target.startsWith('/')
-      ? target.slice(1)
-      : posix.normalize(posix.join('xl/worksheets', target));
-    drawingXml = new TextDecoder()
-      .decode(archive.part(drawingPart))
-      .replace('</xdr:wsDr>', `${anchor}</xdr:wsDr>`);
-    const relsName = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
-    drawingRels = archive.has(relsName)
-      ? new TextDecoder()
-          .decode(archive.part(relsName))
-          .replace('</Relationships>', `${chartRel}</Relationships>`)
-      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${chartRel}</Relationships>`;
-    replacements[relsName] = encoder.encode(drawingRels);
-    replacements[drawingPart] = encoder.encode(drawingXml);
-  } else {
+  const replacements: Record<string, Uint8Array> = { [chartPart]: encoder.encode(chart) };
+  let drawingPart = existing?.part;
+  const emptyLinks = encoder.encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  if (!drawingPart) {
     let drawingIndex = 1;
     while (archive.has(`xl/drawings/drawing${drawingIndex}.xml`)) drawingIndex += 1;
     drawingPart = `xl/drawings/drawing${drawingIndex}.xml`;
-    drawingXml =
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
-      anchor +
-      `</xdr:wsDr>`;
-    const relsName = `xl/drawings/_rels/${posix.basename(drawingPart)}.rels`;
-    const sheetRelationship = `<Relationship Id="rIdChartDrawing" Type="${REL}/drawing" Target="../drawings/drawing${drawingIndex}.xml"/>`;
-    const nextSheetRels = sheetRelXml
-      ? sheetRelXml.replace('</Relationships>', `${sheetRelationship}</Relationships>`)
-      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${sheetRelationship}</Relationships>`;
-    const sheetRoot = parseXml(archive.part(entry.part));
-    replacements[entry.part] = insertWorksheetChild(
-      archive.part(entry.part),
-      sheetRoot,
-      'drawing',
-      `<drawing xmlns:r="${REL}" r:id="rIdChartDrawing"/>`
+    const sheetRels = relsPath(entry.part);
+    const sheetLinks = archive.has(sheetRels) ? archive.part(sheetRels) : emptyLinks;
+    const usedIds = directChildren(parseXml(sheetLinks), PACKAGE_REL, 'Relationship').map((rel) =>
+      attr(rel, 'Id')
     );
-    replacements[sheetRels] = encoder.encode(nextSheetRels);
-    replacements[drawingPart] = encoder.encode(drawingXml);
-    replacements[relsName] = encoder.encode(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${chartRel}</Relationships>`
+    let id = 'rIdChartDrawing';
+    for (let index = 1; usedIds.includes(id); index++) id = `rIdChartDrawing${index}`;
+    const sheetRelationship = childMarkup('', 'Relationship', {
+      xmlns: PACKAGE_REL,
+      Id: id,
+      Type: REL + '/drawing',
+      Target: posix.relative(entry.part.slice(0, entry.part.lastIndexOf('/')), drawingPart)
+    });
+    replacements[sheetRels] = appendRootContent(sheetLinks, sheetRelationship);
+    const source = archive.part(entry.part);
+    const root = parseXml(source);
+    if (child(root, 'drawing'))
+      throw new OfficeError('packageInvalid', 'Worksheet drawing relationship is invalid.');
+    replacements[entry.part] = insertWorksheetChild(
+      source,
+      root,
+      'drawing',
+      childMarkup(root.prefix, 'drawing', { 'xmlns:r': REL, 'r:id': id })
     );
   }
+  const links = relsPath(drawingPart);
+  const linkXml = archive.has(links) ? archive.part(links) : emptyLinks;
+  const chartRel = childMarkup('', 'Relationship', {
+    xmlns: PACKAGE_REL,
+    Id: `rIdChart${id}`,
+    Type: REL + '/chart',
+    Target: posix.relative(drawingPart.slice(0, drawingPart.lastIndexOf('/')), chartPart)
+  });
+  replacements[links] = appendRootContent(linkXml, chartRel);
+  const drawingXml = existing
+    ? archive.part(drawingPart)
+    : encoder.encode(`<xdr:wsDr xmlns:xdr="${XDR}"/>`);
+  replacements[drawingPart] = appendRootContent(drawingXml, anchor);
   const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
   let nextTypes = types.includes(`/${chartPart}`)
     ? types
@@ -3456,21 +3513,18 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      const linked = linkedSheetParts(archive, entry);
-      if (linked.tables.length > 0) view['tables'] = linked.tables;
-      if (linked.charts.length > 0) {
-        const calculated = calculatedSheetValues(
-          parsed,
-          parsed.cells.filter((cell) => cell.formula)
-        );
-        view['charts'] = linked.charts.map((chart) => {
-          const { part, ...rest } = chart;
-          const xml = new TextDecoder().decode(archive.part(part));
-          return chartCacheDisagrees(xml, entry.name, parsed, calculated)
-            ? { ...rest, calculationMismatch: true }
-            : rest;
-        });
-      }
+      const linked = linkedSheetParts(
+        archive,
+        entry,
+        chartRangeReader((name) => {
+          const sheet = catalog.find((item) => item.name === name);
+          if (!sheet) return undefined;
+          const data = sheet === entry ? parsed : sheetData(archive, sheet, strings);
+          return { parsed: data, calculated: calculatedSheetValues(data, data.cells) };
+        })
+      );
+      if (linked.tables.length) view['tables'] = linked.tables;
+      if (linked.charts.length) view['charts'] = linked.charts;
       if (!target || entry.id === target.sheetId) {
         if (!target && !expansionSafe(parsed, window)) {
           view.editable = false;
