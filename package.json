@@ -2,6 +2,7 @@
   "name": "keeco",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "KeeCo — personal agent application for desktop and Web",
   "engines": {

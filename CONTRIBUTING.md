@@ -2,6 +2,56 @@
 
 Read [AGENTS.md](AGENTS.md) before changing architecture or product behavior. Use Node.js 24, npm 11 and the npm lockfile. Keep changes focused, preserve unrelated workspace edits, and explain the user-visible result and verification in the pull request.
 
+## Recognizing contributions
+
+KeeCo follows the [All Contributors specification](https://allcontributors.org/en/project/specification/requirements/). Code, non-code and one-time contributions all count; there is no minimum commit count. We recognize work on personal agents, capability composition, collaboration and collective intelligence, including experiment designs and results that challenge an assumption.
+
+KeeCo 遵循 All Contributors 规范，认可代码、非代码和一次性的贡献，不设提交次数门槛。个人智能体、能力组合、协作和群体智能的实验设计、复现与反例，同样值得记录。
+
+| Contribution / 贡献                    | Examples / 示例                                                                         | All Contributors types                                          |
+| -------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Implementation / 开发                  | Features, plugins, tools / 功能、插件、工具                                             | `code`, `plugin`, `tool`                                        |
+| Documentation / 文档                   | Guides, translations, examples / 指南、翻译、示例                                       | `doc`, `translation`, `example`                                 |
+| Design / 设计                          | Interaction, accessibility, visual design / 交互、无障碍、视觉设计                      | `design`, `a11y`                                                |
+| Experiments / 实验                     | Research questions, evaluation data, reproducible checks / 研究问题、评估数据、复现验证 | `research`, `data`, `test`                                      |
+| Feedback / 反馈                        | Bug reports, ideas, user testing / 问题报告、想法、使用体验测试                         | `bug`, `ideas`, `userTesting`                                   |
+| Community and maintenance / 社区与维护 | Reviews, answering questions, events, infrastructure / 评审、答疑、活动、基础设施       | `review`, `question`, `eventOrganizing`, `infra`, `maintenance` |
+
+Use the [full contribution key](https://allcontributors.org/en/project/specification/emoji-key/) when another category fits better. All Contributors records attribution; it does not replace [KeeCo's license](LICENSING.md) or transfer copyright.
+
+### Add or correct a credit
+
+Open a [contributor request](https://github.com/TongmingLAIC/KeeCo/issues/new?template=contributor.yml), or include the credit in a pull request. You can nominate yourself or someone else. Include the preferred public name/profile, contribution types and a link or description of the work. A code commit is not required. Avoid private information, and report security work through [SECURITY.md](SECURITY.md) before agreeing on public credit.
+
+添加或更正署名时，可[提交贡献者登记](https://github.com/TongmingLAIC/KeeCo/issues/new?template=contributor.yml)，也可以随 PR 一起提交。请提供公开署名与主页、贡献类型，以及相关链接或说明；可以登记自己或推荐他人，不要求有代码提交。安全相关贡献先按 [SECURITY.md](SECURITY.md) 私下沟通，再确认公开署名。
+
+Maintainers verify the contribution and update [.all-contributorsrc](.all-contributorsrc), which generates the same contributor table in both README languages. The initial entries come from verified repository contributions; they are a starting point for recognizing work outside Git as well. Respect requests to correct or remove a public credit, and do not merge different accounts without confirmation from the contributor.
+
+Keep `contributorsSortAlphabetically` set to `false` so the generator preserves the configured order. Sort entries by the GitHub contributors API's `contributions` count, descending; break ties by case-insensitive account name. Contributors without a commit count remain in the list after counted entries, also ordered by account name. This is a display rule, not a minimum contribution threshold or a measure of non-code work. When refreshing the order, regenerate both README tables and preserve each person's profile and contribution types. Read the current counts with:
+
+```sh
+gh api repos/TongmingLAIC/KeeCo/contributors --paginate --jq '.[] | [.login, .contributions] | @tsv'
+```
+
+贡献者按 GitHub 返回的提交贡献计数降序排列，同量按账号名排序；没有提交计数的贡献者保留在名单后方。更新时同步调整配置数组并重新生成两份 README 的贡献者表格，保留已登记的非代码贡献，不按代码行数估算或合并不同账号。
+
+For a GitHub account, replace `USERNAME` and select the actual contribution types:
+
+```sh
+npx --yes all-contributors-cli@7.0.3 add USERNAME code,doc
+npx --yes all-contributors-cli@7.0.3 generate
+```
+
+To credit someone without a GitHub account, add their preferred name and public profile manually to `.all-contributorsrc`, using a unique `login` identifier and the applicable types, then run `generate`. Check both README tables and submit the config and generated changes together through a PR. The CLI is pinned and configured not to commit automatically. This workflow does not require the All Contributors GitHub App.
+
+维护者核对贡献后更新 `.all-contributorsrc`，运行上述命令同步生成中英文名单，并将配置和生成结果一并提交 PR。没有 GitHub 账号的贡献者也可手工登记公开署名与主页。署名更正或移除请求应予尊重；未经本人确认，不合并不同账号。
+
+### AI-assisted contributions
+
+AI-assisted work is welcome. The READMEs acknowledge Codex and Claude Code as development collaboration tools, separately from contributor account counts. Submitters remain responsible for understanding the proposed change, verifying its behavior and checking the rights to contributed material. Describe relevant tool assistance and verification in the PR when it helps reviewers assess the work; maintainers review and accept the resulting contribution.
+
+欢迎使用 AI 协助开发、实验与文档工作。Codex 和 Claude Code 作为开发协作工具单独致谢；提交者仍负责理解改动、验证行为与确认材料权利，并在有助于评审时说明工具参与和验证情况。
+
 ## Branches and pull requests
 
 In the upstream repository, `dev` is the integration branch, `release` is reserved for release preparation, and `master` holds published code. All changes to these branches, including version bumps and urgent fixes, must go through a pull request (PR). Direct pushes, force pushes and branch deletion are prohibited for all three.
@@ -85,7 +135,7 @@ Direct browser requests, login and WebSockets use the selected Web API. Desktop 
 - Keep actual environment settings, credentials, internal deployment instructions and acceptance evidence outside Git tracking. Public documentation may contain generic instructions and sanitized templates. Run `npm run check:documentation` and `npm run check:public-source` before submitting. The latter rejects local data, private-key material, symbolic links and new or changed archives. Review archive members and embedded metadata before updating their SHA-256 entries in `scripts/public-archive-checksums.json`.
 - Follow [SECURITY.md](SECURITY.md) for vulnerabilities. Do not post secrets or private data in issues or pull requests.
 
-Repository licensing is still pending; see [README.md](README.md#licensing). No contributor licensing agreement or relicensing permission is implied by these instructions.
+New original contributions to AGPL-covered KeeCo core code and KeeCo-developed plugins are submitted under `AGPL-3.0-only`; preserve the applicable terms when modifying separately licensed components. Independent third-party plugin developers retain their rights and declare their own licenses, subject to the licenses of incorporated code and any covered combined work. A catalog contribution alone does not relicense the plugin implementation. Only submit work you have the right to contribute. Contributors retain their copyright. Submission alone does not grant commercial relicensing permission or transfer ownership; any additional rights needed for a commercial agreement must be obtained separately. See [LICENSE](LICENSE) and [the licensing guide](LICENSING.md).
 
 ## Application storage boundary
 

@@ -1,5 +1,8 @@
 # 文档目录
 
+项目介绍见 [中文 README](../README.zh-CN.md) 与 [English README](../README.md)。
+项目的[核心探索方向](../README.zh-CN.md#核心探索)包括个人智能体、能力组合、协作与群体智能；协议与商业使用边界见[授权指南](../LICENSING.md)。
+
 公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
 [KeeCo 资源清单标准 v1alpha1](standards/keeco-manifest/v1alpha1/README.md) 定义五类资源、包内与跨包引用、权限声明及一致性检查。
 运行时的[实现契约](runtime/KEECO-CONTRACTS.md)、[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)和[第三方来源声明](runtime/THIRD-PARTY-NOTICES.md)供开发者查阅。
