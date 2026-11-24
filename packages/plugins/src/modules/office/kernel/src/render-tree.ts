@@ -58,6 +58,12 @@ export interface DisplayTable {
   rows: Array<{ height: number; cells: DisplayTableCell[] }>;
 }
 
+export interface DisplayLine {
+  color: string;
+  width: number;
+  dash?: string | undefined;
+}
+
 export interface DisplayItem {
   elementId: string;
   kind: 'shape' | 'picture' | 'graphicFrame' | 'group' | 'unknown';
@@ -73,7 +79,7 @@ export interface DisplayItem {
   shapePath?: string | undefined;
   triangleEnd?: boolean | undefined;
   fill?: DisplayFill | undefined;
-  line?: { color: string; width: number } | undefined;
+  line?: DisplayLine | undefined;
   paragraphs?: DisplayParagraph[];
   body?:
     | {
@@ -448,16 +454,56 @@ function srcRectOf(host: XmlElement): DisplayCrop | undefined {
   return crop;
 }
 
+// a:prstDash values are multipliers of the line width in the schema; the
+// renderer only needs a stable, visible pattern, so each preset maps to a
+// fixed gap sequence expressed in user units.
+const DASH_PATTERNS: Record<string, string> = {
+  solid: '',
+  dash: '4 3',
+  dot: '1 3',
+  sysDash: '3 1',
+  sysDot: '1 1',
+  sysDashDot: '3 1 1 1',
+  sysDashDotDot: '3 1 1 1 1 1',
+  lgDash: '8 3',
+  lgDashDot: '8 3 1 3',
+  lgDashDotDot: '8 3 1 3 1 3'
+};
+
 function parseLine(
   parent: XmlElement | undefined,
   theme: ThemeContext
-): { color: string; width: number } | undefined {
+): DisplayLine | undefined {
   const ln = parent && directChildren(parent, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return undefined;
   const color = css(childColor(ln, theme));
   if (!color) return undefined;
-  return { color, width: Math.max(0.5, px(Number(attr(ln, 'w') ?? '12700'))) };
+  const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
+  const dashValue = dash && attr(dash, 'val');
+  const pattern = dashValue === undefined ? undefined : DASH_PATTERNS[dashValue];
+  return {
+    color,
+    width: Math.max(0.5, px(Number(attr(ln, 'w') ?? '12700'))),
+    ...(pattern ? { dash: pattern } : {})
+  };
 }
+
+// Connectors and bare lines are legitimately zero-height or zero-width; the
+// extent guard below must not drop them.
+const LINE_PRESETS = new Set([
+  'line',
+  'straightConnector1',
+  'straightConnector2',
+  'straightConnector3',
+  'bentConnector2',
+  'bentConnector3',
+  'bentConnector4',
+  'bentConnector5',
+  'curvedConnector2',
+  'curvedConnector3',
+  'curvedConnector4',
+  'curvedConnector5'
+]);
 
 // ---------------------------------------------------------------------------
 // Placeholder matching and the slide → layout → master → theme style chain
@@ -1773,12 +1819,12 @@ const SHAPE_DEFAULT_SIZE: Record<string, number> = {
 function styleRefOf(
   shape: XmlElement,
   theme: ThemeContext
-): { fill?: DisplayFill; line?: { color: string; width: number } | undefined; fontColor?: string } {
+): { fill?: DisplayFill; line?: DisplayLine | undefined; fontColor?: string } {
   const style = directChildren(shape, NS.presentation, 'style')[0];
   if (!style) return {};
   const out: {
     fill?: DisplayFill;
-    line?: { color: string; width: number } | undefined;
+    line?: DisplayLine | undefined;
     fontColor?: string;
   } = {};
   const fillRef = directChildren(style, NS.drawing, 'fillRef')[0];
@@ -1838,7 +1884,15 @@ function convertShape(
     Number(attr(xfrm.ext, 'cx') ?? '0'),
     Number(attr(xfrm.ext, 'cy') ?? '0')
   );
-  if (shape.localName !== 'cxnSp' && (cxEmu <= 0 || cyEmu <= 0)) return undefined;
+  const lineSpPr = directChildren(shape, NS.presentation, 'spPr')[0];
+  const linePresetNode = lineSpPr && elementsByNs(lineSpPr, NS.drawing, 'prstGeom')[0];
+  const linePreset = linePresetNode && attr(linePresetNode, 'prst');
+  if (
+    shape.localName !== 'cxnSp' &&
+    !(linePreset && LINE_PRESETS.has(linePreset)) &&
+    (cxEmu <= 0 || cyEmu <= 0)
+  )
+    return undefined;
   const x = px(xEmu),
     y = px(yEmu),
     width = px(cxEmu),
