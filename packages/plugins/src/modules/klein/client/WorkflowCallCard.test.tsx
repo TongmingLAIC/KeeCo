@@ -146,6 +146,23 @@ it('leaves the ordinary call row visible until the host has a graph to report', 
   expect(screen.queryByRole('region', { name: '工作流图' })).toBeNull();
 });
 
+it('loads the confirmed steps of a failed call after reopening the conversation', async () => {
+  api.mockResolvedValue({
+    progress: { graph, steps: { context: 'completed', cycle: 'skipped' }, error: true }
+  });
+  show(owner({ status: 'failed' }));
+  await screen.findByRole('region', { name: '工作流图' });
+  const states = within(card())
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+  expect(states).toEqual([
+    'contextplane.identity已完成',
+    'projectplane.project.create结果待核对',
+    'cycleplane.cycle.create已跳过'
+  ]);
+  expect(api).toHaveBeenCalledOnce();
+});
+
 it('renders nothing for a call that is not a workflow', () => {
   const container = show(owner({ identity: 'project.files.read', tool: 'project.files.read' }));
   expect(container.container.textContent).toBe('');

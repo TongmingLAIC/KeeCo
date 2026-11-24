@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import { readHostBundle, type HostBundle } from '@keeco/plugins/composition';
 import type { PluginEngineCall } from '../../../composition/engine-contracts.js';
 import type { Page } from 'playwright';
@@ -96,6 +97,15 @@ type GraphNode = {
   depends_on: string[];
   verify?: string;
 };
+function progressKey(
+  tenantId: string,
+  subjectId: string,
+  sessionId: string,
+  runId: string,
+  callId: string
+) {
+  return sha(JSON.stringify([tenantId, subjectId, sessionId, runId, callId]));
+}
 // The runtime also stores form values, outputs and request arguments in these rows.
 // Select only the fields the conversation needs, from one SQLite snapshot.
 function readRuntimeState(file: string) {
@@ -112,7 +122,7 @@ function readRuntimeState(file: string) {
     `
       )
       .get();
-    if (!row) return {};
+    if (!row) return { steps: {} };
     return {
       state: row.state,
       steps: typeof row.steps === 'string' ? JSON.parse(row.steps) : {},
@@ -132,6 +142,22 @@ function readRuntimeState(file: string) {
     };
   } finally {
     db.close();
+  }
+}
+/** A stopped runtime can confirm finished nodes, even when advance never returned a receipt. */
+function interruptedSteps(directory: string, workflowId: string, nodes: GraphNode[]) {
+  try {
+    const steps: Record<string, unknown> = readRuntimeState(
+      join(directory, workflowId, 'runtime.sqlite')
+    ).steps;
+    return nodes.flatMap(({ id }) => {
+      const status = steps[id];
+      return status === 'completed' || status === 'skipped' ? [{ id, status }] : [];
+    });
+  } catch (error) {
+    // A crash can leave the checkpoint missing or unreadable. Unconfirmed nodes need review.
+    if ((error as NodeJS.ErrnoException).code === 'ERR_SQLITE_ERROR') return [];
+    throw error;
   }
 }
 type Driver = {
@@ -184,30 +210,34 @@ export class KleinWorkflowHost {
     }
   >();
   /** Advances that have not returned yet, by the model call waiting on each one. */
-  private readonly inFlight = new Map<
-    string,
-    {
-      tenantId: string;
-      subjectId: string;
-      sessionId: string;
-      workflowId: string;
-      nodes: GraphNode[];
-    }
-  >();
-  /** Live view for the caller of an advance in progress; null once the call has returned. */
-  state(tenantId: string, subjectId: string, sessionId: string, runId: string, callId: string) {
-    const live = this.inFlight.get(`${runId}:${callId}`);
-    if (
-      !live ||
-      live.tenantId !== tenantId ||
-      live.subjectId !== subjectId ||
-      live.sessionId !== sessionId
-    )
-      return null;
-    // The graph is known before the runtime opens its database, so nodes are listed from the start.
+  private readonly inFlight = new Map<string, { workflowId: string; nodes: GraphNode[] }>();
+  async state(
+    tenantId: string,
+    subjectId: string,
+    sessionId: string,
+    runId: string,
+    callId: string
+  ) {
+    const key = progressKey(tenantId, subjectId, sessionId, runId, callId);
+    const live = this.inFlight.get(key);
+    if (live)
+      return {
+        graph: { nodes: live.nodes },
+        ...readRuntimeState(join(this.directory, live.workflowId, 'runtime.sqlite'))
+      };
+    const row = (
+      await this.db.query(
+        'SELECT workflow_id,progress_nodes FROM klein_mcp_workflows WHERE progress_key=?',
+        [key]
+      )
+    ).rows[0];
+    if (!row) return null;
+    const nodes: GraphNode[] = JSON.parse(String(row.progress_nodes));
+    const confirmed = interruptedSteps(this.directory, String(row.workflow_id), nodes);
     return {
-      graph: { nodes: live.nodes },
-      ...readRuntimeState(join(this.directory, live.workflowId, 'runtime.sqlite'))
+      graph: { nodes },
+      steps: Object.fromEntries(confirmed.map(({ id, status }) => [id, status])),
+      error: true
     };
   }
   handback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
@@ -233,9 +263,24 @@ export class KleinWorkflowHost {
     private readonly directory: string
   ) {}
   async initialize() {
-    await this.db.migrate('klein-mcp-workflows', 1, [
+    await applyDomainMigrations(this.db, 'klein-mcp-workflows', [
       {
-        sql: 'CREATE TABLE klein_mcp_workflows (scope TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, query_digest TEXT NOT NULL, status TEXT NOT NULL, snapshot TEXT, waiting_fence INTEGER)'
+        version: 1,
+        statements: [
+          {
+            sql: 'CREATE TABLE klein_mcp_workflows (scope TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, query_digest TEXT NOT NULL, status TEXT NOT NULL, snapshot TEXT, waiting_fence INTEGER)'
+          }
+        ]
+      },
+      {
+        version: 2,
+        statements: [
+          { sql: 'ALTER TABLE klein_mcp_workflows ADD COLUMN progress_key TEXT' },
+          { sql: 'ALTER TABLE klein_mcp_workflows ADD COLUMN progress_nodes TEXT' },
+          {
+            sql: 'CREATE UNIQUE INDEX klein_mcp_workflow_progress ON klein_mcp_workflows(progress_key) WHERE progress_key IS NOT NULL'
+          }
+        ]
       }
     ]);
   }
@@ -304,7 +349,13 @@ export class KleinWorkflowHost {
             throw Error('klein_workflow_busy');
           this.busy.add(scope);
           this.pageOwners.set(page, scope);
-          const live = `${call.invocation.runId}:${call.invocation.callId}`;
+          const live = progressKey(
+            call.invocation.principal.tenantId,
+            call.invocation.principal.subjectId,
+            session,
+            call.invocation.runId,
+            call.invocation.callId
+          );
           try {
             const row = (
               await this.db.query('SELECT * FROM klein_mcp_workflows WHERE scope=?', [scope])
@@ -323,6 +374,7 @@ export class KleinWorkflowHost {
               return {
                 status: 'needs_review',
                 graph: { nodes },
+                steps: interruptedSteps(this.directory, String(row.workflow_id), nodes),
                 message: '工作流已中断。请在原网页核对已保存记录。',
                 previous: row.snapshot ? JSON.parse(String(row.snapshot)) : null
               };
@@ -368,11 +420,13 @@ export class KleinWorkflowHost {
                 bind.fence < returnedFence)
             )
               return JSON.parse(String(row.snapshot));
-            // The conversation may watch this advance until the call returns.
+            // Bind the call before running any step so an interruption, including host exit,
+            // can still be traced to its own runtime checkpoint.
+            await this.db.query(
+              'UPDATE klein_mcp_workflows SET progress_key=?,progress_nodes=? WHERE scope=? AND workflow_id=?',
+              [live, JSON.stringify(nodes), scope, active.workflowId]
+            );
             this.inFlight.set(live, {
-              tenantId: call.invocation.principal.tenantId,
-              subjectId: call.invocation.principal.subjectId,
-              sessionId: session,
               workflowId: active.workflowId,
               nodes
             });
@@ -393,7 +447,7 @@ export class KleinWorkflowHost {
             const state = await active.driver.advance(args, check);
             const result = { ...state, resourceId: bind.resourceId, graph: { nodes } };
             await this.db.query(
-              'UPDATE klein_mcp_workflows SET status=?,snapshot=?,waiting_fence=? WHERE scope=?',
+              'UPDATE klein_mcp_workflows SET status=?,snapshot=?,waiting_fence=?,progress_key=NULL,progress_nodes=NULL WHERE scope=?',
               [
                 state.status,
                 JSON.stringify(result),

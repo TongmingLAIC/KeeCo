@@ -8,7 +8,13 @@ import { apiQuery } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { SessionCallOwner } from '@keeco/client-ui';
 import WorkflowGraph from './WorkflowGraph';
-import { cardModel, stateLabels, type Headline, type WorkflowProgress } from './workflowCardModel';
+import {
+  cardModel,
+  isWorkflowCall,
+  stateLabels,
+  type Headline,
+  type WorkflowProgress
+} from './workflowCardModel';
 
 const headlines: Record<Headline, [string, 'normal' | 'done' | 'attention' | 'error']> = {
   running: ['执行中', 'attention'],
@@ -22,12 +28,12 @@ const headlines: Record<Headline, [string, 'normal' | 'done' | 'attention' | 'er
   superseded: ['已由新输入接续', 'normal']
 };
 
-/** The host reports an advance only while the call that waits on it has not returned. */
 function useWorkflowProgress(owner: SessionCallOwner) {
-  const running = owner.status === 'running' && !!owner.runId && !!owner.callId;
+  const running = owner.status === 'running';
+  const interrupted = ['failed', 'cancelled', 'unknown', 'superseded'].includes(owner.status);
   return useQuery({
-    queryKey: ['keeco.workflow.progress', owner.sessionId, owner.runId, owner.callId],
-    enabled: running,
+    queryKey: ['keeco.workflow.progress', owner.sessionId, owner.runId, owner.callId, running],
+    enabled: isWorkflowCall(owner) && !!owner.runId && !!owner.callId && (running || interrupted),
     retry: false,
     refetchInterval: running ? 1000 : false,
     queryFn: ({ signal }) =>

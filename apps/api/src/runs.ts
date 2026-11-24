@@ -55,8 +55,8 @@ export interface RunRoutesOptions {
    */
   principalOf?: (request: import('fastify').FastifyRequest) => ExecutionPrincipal | null;
   /**
-   * Live progress of one tool call that has not returned yet, for the conversation waiting on
-   * it. The host does not interpret it: the plugin executing the call describes its own state.
+   * The executing plugin reports progress for a live or interrupted tool call
+   * in the current conversation.
    */
   callProgress?: (input: {
     run: RunRecord;

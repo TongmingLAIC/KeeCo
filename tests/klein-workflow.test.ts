@@ -1,10 +1,90 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { readHostBundle } from '@keeco/plugins/composition';
-import { checkWorkflowBundle, workflowTrust } from '@keeco/plugins/klein/host/workflow';
+import {
+  checkWorkflowBundle,
+  KleinWorkflowHost,
+  workflowTrust
+} from '@keeco/plugins/klein/host/workflow';
+import { SqliteDatabase } from '@keeco/storage';
+
+it('opens the interrupted call checkpoint only for the original owner, session, run and call', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'klein-progress-'));
+  const file = join(root, 'owner.sqlite');
+  let db = await SqliteDatabase.open(file);
+  try {
+    const legacyReceipt = JSON.stringify({ status: 'completed', steps: [] });
+    await db.migrate('klein-mcp-workflows', 1, [
+      {
+        sql: 'CREATE TABLE klein_mcp_workflows (scope TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, query_digest TEXT NOT NULL, status TEXT NOT NULL, snapshot TEXT, waiting_fence INTEGER)'
+      }
+    ]);
+    await db.query(
+      "INSERT INTO klein_mcp_workflows(scope,workflow_id,query_digest,status,snapshot) VALUES('old',?,'old','completed',?)",
+      [newEntityId(), legacyReceipt]
+    );
+    const original = new KleinWorkflowHost(db, root);
+    await original.initialize();
+    expect(
+      (await db.query("SELECT snapshot,progress_key FROM klein_mcp_workflows WHERE scope='old'"))
+        .rows
+    ).toEqual([{ snapshot: legacyReceipt, progress_key: null }]);
+    // A host stopped while a call was advancing, before it could persist its final receipt.
+    const owner = ['tenant', 'subject', 'session', 'run', 'call'] as const;
+    const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
+    const nodes = ['first', 'second', 'third'].map((id) => ({
+      id,
+      type: 'read',
+      tool: id,
+      depends_on: []
+    }));
+    const workflowId = newEntityId();
+    await db.query(
+      "INSERT INTO klein_mcp_workflows(scope,workflow_id,query_digest,status,progress_key,progress_nodes) VALUES(?,?,'digest','running',?,?)",
+      ['scope', workflowId, key, JSON.stringify(nodes)]
+    );
+    await mkdir(join(root, workflowId));
+    const checkpoint = new DatabaseSync(join(root, workflowId, 'runtime.sqlite'));
+    try {
+      checkpoint.exec(
+        'CREATE TABLE state(id INTEGER PRIMARY KEY,body TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY,body TEXT)'
+      );
+      expect(await original.state(...owner)).toEqual({ graph: { nodes }, steps: {}, error: true });
+      checkpoint.prepare('INSERT INTO state(id,body) VALUES(1,?)').run(
+        JSON.stringify({
+          steps: { first: 'completed', second: 'skipped', other: 'completed' },
+          outputs: { privateValue: 'page content' },
+          handoff: { node: 'third', missing: ['private field'] },
+          error: 'private runtime error'
+        })
+      );
+    } finally {
+      checkpoint.close();
+    }
+    await db.close();
+    db = await SqliteDatabase.open(file);
+    const reopened = new KleinWorkflowHost(db, root);
+    await reopened.initialize();
+    expect(await reopened.state(...owner)).toEqual({
+      graph: { nodes },
+      steps: { first: 'completed', second: 'skipped' },
+      error: true
+    });
+    for (const index of owner.keys()) {
+      const other: [string, string, string, string, string] = [...owner];
+      other[index] = 'other';
+      expect(await reopened.state(...other)).toBeNull();
+    }
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('ships the unified workflow inventory and rejects a retired or incomplete candidate offline', async () => {
   const producer = await readHostBundle('klein');

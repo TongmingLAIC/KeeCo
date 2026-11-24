@@ -120,6 +120,24 @@ it('keeps what finished before an interruption and shows the workflow message', 
   ]);
 });
 
+it('merges the last receipt with steps recorded before a later advance was interrupted', () => {
+  const model = cardModel({
+    ...call,
+    status: 'succeeded',
+    result: {
+      status: 'needs_review',
+      graph,
+      previous: { steps: [{ id: 'context', status: 'completed' }] },
+      steps: [{ id: 'project', status: 'completed' }]
+    }
+  });
+  expect(nodes(model!)).toEqual([
+    ['context', 'completed'],
+    ['project', 'completed'],
+    ['cycle', 'unknown']
+  ]);
+});
+
 it('follows a running call through what the host reports', () => {
   const running = (progress: Parameters<typeof cardModel>[1]) =>
     nodes(cardModel({ ...call, status: 'running' }, progress)!);

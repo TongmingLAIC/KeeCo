@@ -9185,7 +9185,7 @@ export async function startPersonalLocal(
       ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
       bridgedApprovals: new SqliteRunToolApprovalPort(database),
       callProgress: ({ run, callId, principal }) =>
-        run.sessionId
+        run.sessionId && options.hostProfile !== 'mobile'
           ? kleinWorkflows.state(
               principal.tenantId,
               principal.subject.id,

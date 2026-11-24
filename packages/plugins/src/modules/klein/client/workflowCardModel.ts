@@ -116,7 +116,11 @@ export function cardModel(
   const workflow = parsed.data;
   const review = workflow.status === 'needs_review';
   const data = review ? workflow.previous : workflow;
-  const nodes = recordedNodes({ ...data, graph: data?.graph ?? workflow.graph });
+  const nodes = recordedNodes({
+    ...data,
+    graph: data?.graph ?? workflow.graph,
+    steps: review ? [...(data?.steps ?? []), ...(workflow.steps ?? [])] : data?.steps
+  });
   for (const node of nodes) {
     if (review && node.state !== 'completed' && node.state !== 'skipped') node.state = 'unknown';
     if (workflow.status === 'waiting_user' && node.id === data?.handoff?.node)
