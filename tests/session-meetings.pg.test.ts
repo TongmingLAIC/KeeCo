@@ -1,8 +1,11 @@
 import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { execFileSync } from 'node:child_process';
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { randomBytes } from 'node:crypto';
 import { buildBrowserClient } from './helpers/build-browser-client.js';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Page } from 'playwright';
@@ -71,36 +74,84 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   );
   const address = modelServer.address();
   if (!address || typeof address === 'string') throw new Error('Model server unavailable');
-  const asr = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-  await new Promise<void>((done) => asr.once('listening', done));
-  cleanup.push(
-    () =>
-      new Promise<void>((done) => {
-        for (const client of asr.clients) client.terminate();
-        asr.close(() => done());
-      })
+  // Exercise the catalog's real TLS/DashScope boundary with isolated credentials.
+  // Add only this fixture CA to the worker's trust store, then restore it on cleanup.
+  const certificates = await mkdtemp(join(tmpdir(), 'keeco-meeting-asr-'));
+  cleanup.push(() => rm(certificates, { recursive: true, force: true }));
+  const keyPath = join(certificates, 'key.pem');
+  const certPath = join(certificates, 'cert.pem');
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=KeeCo isolated speech',
+      '-addext',
+      'subjectAltName=IP:127.0.0.1,DNS:localhost',
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath
+    ],
+    { stdio: 'ignore' }
   );
+  const cert = await readFile(certPath, 'utf8');
+  const trusted = getCACertificates('default');
+  setDefaultCACertificates([...trusted, cert]);
+  cleanup.push(async () => setDefaultCACertificates(trusted));
+  const speechServer = createHttpsServer({ key: await readFile(keyPath), cert });
+  const asr = new WebSocketServer({ server: speechServer });
+  await new Promise<void>((done) => speechServer.listen(0, '127.0.0.1', done));
+  cleanup.push(async () => {
+    for (const client of asr.clients) client.terminate();
+    await new Promise<void>((done) => asr.close(() => done()));
+    await new Promise<void>((done) => speechServer.close(() => done()));
+  });
+  const speechAddress = speechServer.address();
+  if (!speechAddress || typeof speechAddress === 'string') throw new Error('ASR unavailable');
   let audioBytes = 0;
-  asr.on('connection', (socket) => {
+  const speechRequests: { path: string | undefined; authorization: string | undefined }[] = [];
+  const speechTasks: unknown[] = [];
+  asr.on('connection', (socket, request) => {
+    speechRequests.push({ path: request.url, authorization: request.headers.authorization });
     let sent = false;
-    socket.on('message', (raw) => {
-      const frame = JSON.parse(raw.toString());
-      if (frame.type === 'input_audio_buffer.append') {
-        audioBytes += Buffer.from(frame.audio, 'base64').length;
-        if (!sent && audioBytes > 16000) {
+    let taskId = '';
+    let taskBytes = 0;
+    const transcript = (text: string) =>
+      socket.send(
+        JSON.stringify({
+          header: { event: 'result-generated', task_id: taskId },
+          payload: {
+            output: { sentence: { text, sentence_end: true } },
+            usage: { duration: Math.ceil(taskBytes / 32000) }
+          }
+        })
+      );
+    socket.on('message', (raw, binary) => {
+      if (binary) {
+        const bytes = Array.isArray(raw) ? Buffer.concat(raw).byteLength : raw.byteLength;
+        audioBytes += bytes;
+        taskBytes += bytes;
+        if (!sent && taskBytes > 16000) {
           sent = true;
-          socket.send(
-            JSON.stringify({
-              type: 'transcription.completed',
-              transcript: '会议决定先完成统一会话验收。'
-            })
-          );
+          transcript('会议决定先完成统一会话验收。');
         }
-      } else if (frame.type === 'input_audio_buffer.commit') {
-        socket.send(
-          JSON.stringify({ type: 'transcription.completed', transcript: '最后一句需要保存。' })
-        );
-        socket.close();
+        return;
+      }
+      const frame = JSON.parse(raw.toString());
+      if (frame.header?.action === 'run-task') {
+        taskId = frame.header.task_id;
+        speechTasks.push(frame.payload);
+        socket.send(JSON.stringify({ header: { event: 'task-started', task_id: taskId } }));
+      } else if (frame.header?.action === 'finish-task') {
+        transcript('最后一句需要保存。');
+        socket.send(JSON.stringify({ header: { event: 'task-finished', task_id: taskId } }));
       }
     });
   });
@@ -152,6 +203,51 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(
     (await post('/api/self/v1/models/default', { defaultModelId: model.json().data.id })).statusCode
   ).toBeLessThan(300);
+  const speechProvider = await post('/api/v1/model-providers?scope=own', {
+    providerKey: 'meeting-speech',
+    name: '会议语音服务',
+    baseUrl: `https://127.0.0.1:${speechAddress.port}`,
+    apiKey: 'isolated-speech-test',
+    ownerUserId: me.id
+  });
+  expect(speechProvider.statusCode, speechProvider.body).toBe(201);
+  const speechModel = await post('/api/v1/models?scope=own', {
+    providerId: speechProvider.json().data.id,
+    modelId: 'meeting-speech',
+    upstreamModelId: 'paraformer-realtime-v2',
+    name: '会议转写',
+    protocol: 'dashscope.asr.realtime'
+  });
+  expect(speechModel.statusCode, speechModel.body).toBe(201);
+  const speechCatalog = await get('/api/self/v1/asr-models');
+  expect(speechCatalog.statusCode, speechCatalog.body).toBe(200);
+  expect(speechCatalog.json().models).toEqual([
+    expect.objectContaining({ modelId: speechModel.json().data.id })
+  ]);
+  expect(speechCatalog.body).not.toContain('isolated-speech-test');
+  const authorization = await get('/api/v1/account/capability-authorizations');
+  expect(authorization.statusCode, authorization.body).toBe(200);
+  const requiredTools = [
+    'tools.load',
+    'session.meeting.read',
+    'session.meeting.next',
+    'session.meeting.update'
+  ];
+  const grants = authorization
+    .json<{
+      capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
+    }>()
+    .capabilities.filter((item) => requiredTools.includes(item.id));
+  expect(grants.map((item) => item.id).sort()).toEqual([...requiredTools].sort());
+  const enabled = await post('/api/v1/account/capability-settings/batch', {
+    enabled: true,
+    items: grants.map((item) => ({
+      capability: item.id,
+      revision: item.settingsRevision,
+      definitionDigest: item.definitionDigest
+    }))
+  });
+  expect(enabled.statusCode, enabled.body).toBe(200);
   const browser = await chromium.launch({
     headless: true,
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
@@ -173,25 +269,18 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(await page.evaluate(() => typeof (globalThis as { keecoHost?: unknown }).keecoHost)).toBe(
     'undefined'
   );
-  await page.getByRole('combobox', { name: '识别方式' }).click();
-  await page.getByText('流式识别', { exact: true }).click();
-  await page.getByRole('form', { name: '个人语音服务' }).waitFor();
-  await page.getByRole('combobox', { name: '服务提供方' }).click();
-  await page.getByText('OpenAI 兼容接口', { exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'WebSocket 地址', exact: true })
-    .fill(`ws://127.0.0.1:${(asr.address() as { port: number }).port}`);
-  await page.locator('input[aria-label="API Key"]').fill('isolated-speech-test');
-  await page.getByRole('button', { name: '保存语音服务' }).click();
-  await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: '默认语音模型' }).click();
+  await page.getByText('会议转写 · 会议语音服务', { exact: true }).click();
+  await page.reload();
+  await page.getByText('会议转写 · 会议语音服务', { exact: true }).waitFor();
   await page.goto(`${origin}/settings`);
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
   await page.getByRole('option', { name: '立即追加', exact: true }).click();
   await page.goto(origin);
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留原草稿');
-  await page.getByRole('button', { name: '语音与会议', exact: true }).click();
-  await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
+  await page.getByRole('button', { name: '语音与录制', exact: true }).click();
+  await page.getByRole('menuitem', { name: '录音', exact: true }).click();
   await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
   const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
   const path = `/api/v1/sessions/${sessionId}/meeting`;
@@ -204,6 +293,15 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     timeout: 20000
   });
   expect(audioBytes).toBeGreaterThan(16000);
+  expect(speechRequests).toEqual([
+    { path: '/api-ws/v1/inference', authorization: 'Bearer isolated-speech-test' }
+  ]);
+  expect(speechTasks).toEqual([
+    expect.objectContaining({
+      model: 'paraformer-realtime-v2',
+      parameters: { format: 'pcm', sample_rate: 16000, heartbeat: true }
+    })
+  ]);
   expect(await input.inputValue()).toBe('保留原草稿');
   expect(await input.isEditable()).toBe(true);
   report.checks.push('account_login_shared_composer_microphone_transcript_and_draft');

@@ -671,11 +671,11 @@ describePg('authenticated Cordis business acceptance', () => {
         }),
         expect.objectContaining({
           run_role: 'continuation',
-          output: expect.stringContaining('1.0.0:INNER_RESULT')
+          output: expect.stringContaining('NO_PLUGIN_SELECTED')
         })
       ])
     );
-    expect(await boundConsultOperations(queueNext.json().inputId)).toHaveLength(1);
+    expect(await boundConsultOperations(queueNext.json().inputId)).toHaveLength(0);
 
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(

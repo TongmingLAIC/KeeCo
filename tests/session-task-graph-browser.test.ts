@@ -15,6 +15,7 @@ beforeAll(async () => {
     outdir: 'out',
     jsx: 'automatic',
     conditions: ['browser'],
+    loader: { '.png': 'dataurl', '.svg': 'dataurl' },
     alias: {
       '@keeco/components': resolve('src/client/components'),
       '@keeco/shared': resolve('src/client/shared')
