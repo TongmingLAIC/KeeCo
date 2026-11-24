@@ -4,10 +4,16 @@ import type { PluginObject } from '@keeco/plugin-metadata';
 /** Each activation owns its cancellation signal. A later enable cannot revive an old call. */
 declare module '@keeco/cordis' {
   interface Context {
-    'knowledge-subscription': { readonly signal: AbortSignal };
-    klein: { readonly signal: AbortSignal };
-    appweave: { readonly signal: AbortSignal };
+    'knowledge-subscription': ProducerService;
+    klein: ProducerService;
+    appweave: ProducerService;
   }
+}
+
+interface ProducerService {
+  readonly signal: AbortSignal;
+  /** Read by a UI projection to show the producer's browser contributions while it runs. */
+  readonly available: true;
 }
 
 export function createProducerPlugin(
@@ -24,7 +30,7 @@ export function createProducerPlugin(
     apply(ctx) {
       const controller = new AbortController();
       const close = activate();
-      ctx.provide(name, { signal: controller.signal });
+      ctx.provide(name, { signal: controller.signal, available: true as const });
       ctx.effect(() => () => {
         controller.abort();
         return close();

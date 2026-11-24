@@ -29,7 +29,7 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
   try {
     await runtime.ready;
     expect(
-      runtime.registry
+      runtime.registry.core
         .snapshot()
         .map((entry) => entry.id)
         .sort()

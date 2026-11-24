@@ -10698,5 +10698,17 @@
   "格式刷 · 请先选择一个对象": "Format painter · select an object first",
   "无法分列：请选择完整加载且不含公式的文字列，并确保右侧目标区域为空。": "Cannot split: select fully loaded text without formulas and ensure the destination cells on the right are empty.",
   "饼图需要一列分类和一列数值": "A pie chart requires one category column and one value column",
-  "显示此区域的隐藏列": "Show hidden columns in this area"
+  "显示此区域的隐藏列": "Show hidden columns in this area",
+  "工作流图": "Workflow graph",
+  "工作流执行": "Workflow run",
+  "等待你在原网页填写": "Waiting for you to fill in the original page",
+  "已中断，请先核对页面结果": "Interrupted. Check the page result first.",
+  "执行中断": "Run interrupted",
+  "等待填写": "Waiting for input",
+  "未开始": "Not started",
+  "还缺：{{v0}}": "Still missing: {{v0}}",
+  "已完成 {{v0}}/{{v1}}": "Completed {{v0}}/{{v1}}",
+  "节点状态": "Node status",
+  "回读": "Readback",
+  "已完成，跳过 {{v0}} 个节点": "Completed, {{v0}} skipped"
 }

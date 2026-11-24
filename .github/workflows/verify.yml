@@ -1,4 +1,4 @@
-name: Foundation checks
+name: KeeCo verification
 on:
   push:
     branches: [dev, release, master]
@@ -14,9 +14,21 @@ env:
   DEBIAN_MIRROR: ${{ vars.CI_DEBIAN_MIRROR || 'http://deb.debian.org' }}
 jobs:
   scope:
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    # Keep lightweight gates out of the four ECS build/test workers' queue.
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    timeout-minutes: 10
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
+      prepare: ${{ steps.classify.outputs.prepare }}
+      source-checks: ${{ steps.classify.outputs.source-checks }}
+      client-tests: ${{ steps.classify.outputs.client-tests }}
+      client-builds: ${{ steps.classify.outputs.client-builds }}
+      backend-tests: ${{ steps.classify.outputs.backend-tests }}
+      local-sqlite: ${{ steps.classify.outputs.local-sqlite }}
+      deployment-image: ${{ steps.classify.outputs.deployment-image }}
+      external-content-scanner: ${{ steps.classify.outputs.external-content-scanner }}
+      backend-matrix: ${{ steps.classify.outputs.backend-matrix }}
+      build-targets: ${{ steps.classify.outputs.build-targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,9 +38,11 @@ jobs:
           node-version: 24
       - id: classify
         run: node scripts/ci/system-scope.mjs
+      - name: Check the release source manifest before scheduling heavy jobs
+        run: node scripts/release-manifest.mjs --verify-source
   prepare:
     needs: scope
-    if: needs.scope.outputs.scope == 'system'
+    if: needs.scope.outputs.prepare == 'true'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
@@ -74,6 +88,7 @@ jobs:
       - name: Discover every test suite and check shard coverage
         env:
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+          CI_SCOPE: ${{ needs.scope.outputs.scope }}
         run: node scripts/ci/test-plan.mjs
       - id: plan-upload
         uses: actions/upload-artifact@v4
@@ -84,7 +99,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   local-sqlite:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.local-sqlite == 'true'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +138,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   source-checks:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.source-checks == 'true'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     steps:
       - uses: actions/checkout@v4
@@ -133,13 +150,20 @@ jobs:
       - *download-build
       - *restore-build
       - name: Verify patched packages against pinned upstream releases
+        if: needs.scope.outputs.scope != 'docs'
         run: python3 scripts/dependency-patches/rebuild.py --check
       - run: npm run setup -- --config-only
-      - run: node scripts/ci/system-source.mjs lint
-      - run: node scripts/ci/system-source.mjs typecheck
-      - run: node scripts/ci/system-source.mjs format
+      - if: needs.scope.outputs.scope != 'docs'
+        run: node scripts/ci/system-source.mjs lint
+      - if: needs.scope.outputs.scope != 'docs'
+        run: node scripts/ci/system-source.mjs typecheck
+      - if: needs.scope.outputs.scope != 'docs'
+        run: node scripts/ci/system-source.mjs format
+      - if: needs.scope.outputs.scope == 'docs'
+        run: node scripts/ci/system-source.mjs documents
   client-tests:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
@@ -162,13 +186,14 @@ jobs:
         run: node scripts/ci/run-tests.mjs "client-${TEST_SHARD%/*}"
       - *upload-reports
   client-builds:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.client-builds == 'true'
     name: Build ${{ matrix.target }}
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
       fail-fast: false
       matrix:
-        target: [client, docs]
+        target: ${{ fromJSON(needs.scope.outputs.build-targets) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -188,24 +213,14 @@ jobs:
             npm run build:docs
           fi
   backend-tests:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.backend-tests == 'true'
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
       fail-fast: false
       max-parallel: 4
-      matrix:
-        include:
-          - { project: serial, shard: 1/6 }
-          - { project: serial, shard: 2/6 }
-          - { project: serial, shard: 3/6 }
-          - { project: serial, shard: 4/6 }
-          - { project: serial, shard: 5/6 }
-          - { project: serial, shard: 6/6 }
-          - { project: unit, shard: 1/4 }
-          - { project: unit, shard: 2/4 }
-          - { project: unit, shard: 3/4 }
-          - { project: unit, shard: 4/4 }
+      matrix: ${{ fromJSON(needs.scope.outputs.backend-matrix) }}
     services:
       postgres:
         image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
@@ -275,7 +290,8 @@ jobs:
       - *upload-reports
   deployment-image:
     # Unblock every test shard before the independent image build occupies a runner.
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.deployment-image == 'true'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -297,7 +313,7 @@ jobs:
             docker image rm "$DEPLOYMENT_IMAGE"
           fi
   verify:
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     timeout-minutes: 10
     needs:
       - scope
@@ -323,26 +339,24 @@ jobs:
         with:
           node-version: 24
       - uses: actions/download-artifact@v4
-        if: needs.scope.outputs.scope == 'system'
+        if: needs.scope.outputs.prepare == 'true'
         with:
           artifact-ids: ${{ needs.prepare.outputs.plan-id }}
           path: .local/ci/plan
           merge-multiple: true
       - uses: actions/download-artifact@v4
-        if: needs.scope.outputs.scope == 'system'
+        if: needs.scope.outputs.client-tests == 'true'
         with:
           pattern: ci-report-*
           path: .local/ci/reports
-      - name: Check the source receipt for the shipped system
-        if: needs.scope.outputs.scope == 'plugins'
-        run: node scripts/release-manifest.mjs --verify-source
       - name: Require every verification job to pass
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
         run: node scripts/ci/verify.mjs
   external-content-scanner:
-    needs: prepare
+    needs: [scope, prepare]
+    if: needs.scope.outputs.external-content-scanner == 'true'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     services:
       postgres:
@@ -405,8 +419,8 @@ jobs:
         run: node scripts/ci/run-tests.mjs scanner-linux
       - *upload-reports
   external-content-scanner-macos:
-    needs: prepare
-    if: vars.ENABLE_MACOS_SCANNER == 'true'
+    needs: [scope, prepare]
+    if: needs.scope.outputs.scope == 'system' && vars.ENABLE_MACOS_SCANNER == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

@@ -7,6 +7,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { isPluginPath, productTestPaths } from './system-scope.mjs';
 import { validateCriticalPlan } from './critical-tests.mjs';
+import { backendMatrix, clientBackendFiles, scopePolicy } from './impact.mjs';
 import {
   assertFiles,
   ciDirectory,
@@ -30,19 +31,31 @@ const sqliteFiles = [
   'tests/sqlite-automation.test.ts'
 ];
 
-export function suiteDefinitions(directory = root, macos = false) {
+export function suiteDefinitions(directory = root, macos = false, scope = 'system') {
+  const policy = scopePolicy(scope);
+  if (!policy['client-tests']) return {};
+  const scannerFiles = globSync(
+    ['tests/app-store-external-*.test.ts', 'tests/skill-external-*.test.ts'],
+    { cwd: directory }
+  ).sort();
+  assert(scannerFiles.length > 0, 'Scanner tests missing');
+  const dedicatedFiles = [...sqliteFiles, ...scannerFiles].sort();
+  const selectedBackend =
+    scope === 'system'
+      ? []
+      : clientBackendFiles(directory).filter(
+          (file) => !isPluginPath(file) && !dedicatedFiles.includes(file)
+        );
+  if (scope !== 'system') assert(selectedBackend.length > 0, 'Client boundary tests missing');
   const suites = {};
-  for (const [project, count] of [
-    ['serial', 6],
-    ['unit', 4]
-  ]) {
-    for (let index = 1; index <= count; index++) {
-      suites[`backend-${project}-${index}`] = {
-        group: `backend-${project}`,
-        cwd: '.',
-        args: [`--project=${project}`, `--shard=${index}/${count}`]
-      };
-    }
+  for (const { project, shard } of backendMatrix(scope)) {
+    const [index] = shard.split('/');
+    suites[`backend-${project}-${index}`] = {
+      group: `backend-${project}`,
+      cwd: '.',
+      args: [`--project=${project}`, `--shard=${shard}`, ...selectedBackend],
+      excludeFiles: dedicatedFiles
+    };
   }
   for (let index = 1; index <= 2; index++) {
     suites[`client-${index}`] = {
@@ -51,18 +64,15 @@ export function suiteDefinitions(directory = root, macos = false) {
       args: [`--shard=${index}/2`]
     };
   }
-  suites.sqlite = { group: 'sqlite', cwd: '.', args: sqliteFiles };
-  const scannerFiles = globSync(
-    ['tests/app-store-external-*.test.ts', 'tests/skill-external-*.test.ts'],
-    { cwd: directory }
-  ).sort();
-  assert(scannerFiles.length > 0, 'Scanner tests missing');
-  suites['scanner-linux'] = {
-    group: 'scanner-linux',
-    cwd: '.',
-    args: ['--maxWorkers=2', ...scannerFiles]
-  };
-  if (macos) suites['scanner-macos'] = { ...suites['scanner-linux'], group: 'scanner-macos' };
+  if (scope === 'system') {
+    suites.sqlite = { group: 'sqlite', cwd: '.', args: sqliteFiles };
+    suites['scanner-linux'] = {
+      group: 'scanner-linux',
+      cwd: '.',
+      args: ['--maxWorkers=2', ...scannerFiles]
+    };
+    if (macos) suites['scanner-macos'] = { ...suites['scanner-linux'], group: 'scanner-macos' };
+  }
   return suites;
 }
 
@@ -74,6 +84,7 @@ export function vitestCommand(directory, suite) {
 
 export function suiteEnvironment(suite, systemOnly = true) {
   const env = { ...process.env };
+  delete env.KEECO_CI_DEDICATED_TEST_EXCLUDES;
   if (systemOnly) {
     const client = suite.cwd === 'src/client';
     const files = productTestPaths.filter((file) =>
@@ -82,6 +93,8 @@ export function suiteEnvironment(suite, systemOnly = true) {
     env.KEECO_CI_PLUGIN_TEST_EXCLUDES = JSON.stringify(
       client ? files.map((file) => file.slice('src/client/'.length)) : files
     );
+    if (!client && suite.excludeFiles?.length)
+      env.KEECO_CI_DEDICATED_TEST_EXCLUDES = JSON.stringify(suite.excludeFiles);
   } else {
     delete env.KEECO_CI_PLUGIN_TEST_EXCLUDES;
   }
@@ -89,26 +102,60 @@ export function suiteEnvironment(suite, systemOnly = true) {
 }
 
 export function discover(directory, suite, output, systemOnly = true) {
+  return discoverBatch(directory, { suite }, output, systemOnly).suite;
+}
+
+function discoveryKey(suite) {
+  return JSON.stringify([
+    suite.cwd,
+    suite.args.filter((arg) => !arg.startsWith('--shard=')),
+    suite.excludeFiles ?? []
+  ]);
+}
+
+export function discoverBatch(directory, suites, output, systemOnly = true) {
+  const entries = Object.entries(suites);
+  assert(entries.length > 0, 'Empty discovery batch');
+  const suite = entries[0][1];
+  assert(
+    entries.every(([, candidate]) => discoveryKey(candidate) === discoveryKey(suite)),
+    'A discovery batch must use the same working directory, project and filters'
+  );
   const { cwd } = vitestCommand(directory, suite);
   mkdirSync(resolve(output, '..'), { recursive: true });
   rmSync(output, { force: true });
   execFileSync(
     process.execPath,
-    [join(root, 'scripts/ci/discover-tests.mjs'), JSON.stringify(suite.args), output],
+    [
+      join(root, 'scripts/ci/discover-tests.mjs'),
+      JSON.stringify(Object.fromEntries(entries.map(([name, spec]) => [name, spec.args]))),
+      output
+    ],
     {
       cwd,
       env: suiteEnvironment(suite, systemOnly),
       stdio: 'inherit'
     }
   );
-  const files = readJson(output).map((entry) => relativeFile(directory, entry.file));
-  assert(files.length > 0, 'Test discovery returned no files');
-  assert.equal(new Set(files).size, files.length, 'Test files assigned to multiple projects');
-  return files.sort();
+  const results = readJson(output);
+  assert.deepEqual(Object.keys(results).sort(), Object.keys(suites).sort(), 'Missing discovery');
+  return Object.fromEntries(
+    Object.entries(results).map(([name, entries]) => {
+      const files = entries.map((entry) => relativeFile(directory, entry.file));
+      assert(files.length > 0, `Test discovery returned no files: ${name}`);
+      assert.equal(new Set(files).size, files.length, 'Test files assigned to multiple projects');
+      return [name, files.sort()];
+    })
+  );
 }
 
 export function validatePlan(plan) {
   assert.equal(plan.version, 1);
+  if (plan.scope === 'docs') {
+    assert.deepEqual(plan.suites, {}, 'Documentation must not schedule test suites');
+    assert.deepEqual(plan.groups, {}, 'Documentation must not schedule test groups');
+    return;
+  }
   assert(Object.keys(plan.suites).length > 0, 'Empty test plan');
   for (const [group, expected] of Object.entries(plan.groups)) {
     assert(expected.length > 0, `Empty test group: ${group}`);
@@ -117,68 +164,133 @@ export function validatePlan(plan) {
       .flatMap((suite) => suite.files);
     assertFiles(actual, expected, group);
   }
+  const linuxFiles = Object.entries(plan.groups)
+    .filter(([group]) => group !== 'scanner-macos')
+    .flatMap(([, files]) => files);
+  assert.equal(new Set(linuxFiles).size, linuxFiles.length, 'Test file assigned to multiple jobs');
+  const deferred = plan.deferredSystemTests ?? [];
+  assert.equal(new Set(deferred).size, deferred.length, 'Duplicate out-of-scope test');
+  assert(!deferred.some((file) => linuxFiles.includes(file)), 'Scheduled test marked out of scope');
+  if (plan.scope === 'system')
+    assert.deepEqual(deferred, [], 'Full system scope must not defer system tests');
+  if (plan.groups['scanner-macos'])
+    assertFiles(
+      plan.groups['scanner-macos'],
+      plan.groups['scanner-linux'] ?? [],
+      'macOS scanner parity'
+    );
+  const dedicatedFiles = [...(plan.groups.sqlite ?? []), ...(plan.groups['scanner-linux'] ?? [])];
   for (const [name, suite] of Object.entries(plan.suites)) {
     assert(Object.hasOwn(plan.groups, suite.group), `Unknown test group: ${name}`);
     assert(suite.files.length > 0, `Empty test shard: ${name}`);
     assert(!suite.files.some(isPluginPath), `Plugin test in system plan: ${name}`);
+    if (suite.group.startsWith('backend-') && (!plan.scope || plan.scope === 'system'))
+      assertFiles(suite.excludeFiles ?? [], dedicatedFiles, `Dedicated job exclusions: ${name}`);
   }
 }
 
-export function createPlan(directory, destination, macos = false) {
-  const suites = suiteDefinitions(directory, macos);
+export function validateScopePlan(plan, directory = root, macos = false) {
+  const expected = suiteDefinitions(directory, macos, plan.scope);
+  assert.deepEqual(
+    Object.keys(plan.suites).sort(),
+    Object.keys(expected).sort(),
+    'Incomplete test plan'
+  );
+  for (const [name, definition] of Object.entries(expected)) {
+    const { files, ...actual } = plan.suites[name];
+    assert.deepEqual(actual, definition, `Suite selection changed: ${name}`);
+  }
+  if (plan.scope === 'client' || plan.scope === 'client-docs') {
+    const selected = expected['backend-serial-1'].args.filter((arg) => !arg.startsWith('--'));
+    const actual = Object.values(plan.suites)
+      .filter((suite) => suite.group.startsWith('backend-'))
+      .flatMap((suite) => suite.files);
+    assertFiles(actual, selected, 'All client boundary tests');
+  }
+  validatePlan(plan);
+  validateCriticalPlan(plan);
+}
+
+export function createPlan(directory, destination, macos = false, scope = 'system') {
+  assert(scopePolicy(scope).prepare, 'Plugin-only changes do not need a test plan');
+  const suites = suiteDefinitions(directory, macos, scope);
+  // Discover each project/filter combination once, then ask its configured
+  // Vitest sequencer for every shard and retain the full coverage comparison.
+  const batches = new Map();
+  for (const [name, suite] of Object.entries(suites)) {
+    const key = discoveryKey(suite);
+    if (!batches.has(key)) batches.set(key, {});
+    const batch = batches.get(key);
+    batch[name] = suite;
+    batch[`${suite.group}.all`] = {
+      ...suite,
+      args: suite.args.filter((arg) => !arg.startsWith('--shard='))
+    };
+  }
+  const discovery = {};
+  for (const batch of batches.values()) {
+    Object.assign(
+      discovery,
+      discoverBatch(directory, batch, join(destination, `${Object.keys(batch)[0]}.discovery.json`))
+    );
+  }
   const groups = {};
   for (const [name, suite] of Object.entries(suites)) {
-    suite.files = discover(directory, suite, join(destination, `${name}.discovery.json`));
+    suite.files = discovery[name];
     if (name === 'sqlite') assertFiles(suite.files, sqliteFiles, 'SQLite contracts');
-    if (!Object.hasOwn(groups, suite.group)) {
-      const whole = { ...suite, args: suite.args.filter((arg) => !arg.startsWith('--shard=')) };
-      groups[suite.group] = discover(
-        directory,
-        whole,
-        join(destination, `${suite.group}.all.json`)
-      );
-    }
+    groups[suite.group] = discovery[`${suite.group}.all`];
   }
-  // Independently account for the full local discovery. Every omitted file must
-  // have a known plugin owner, even if it lives outside the plugin workspace.
+  // Independently account for full local discovery. Omitted tests must either
+  // have a known plugin owner or be outside the selected UI-only impact scope.
   const deferredPluginTests = [];
+  const deferredSystemTests = [];
   for (const [name, cwd, included] of [
     [
       'backend',
       '.',
       Object.entries(groups)
-        .filter(([group]) => group.startsWith('backend-'))
+        .filter(
+          ([group]) =>
+            group.startsWith('backend-') || group === 'sqlite' || group === 'scanner-linux'
+        )
         .flatMap(([, files]) => files)
     ],
     ['client', 'src/client', groups.client]
-  ]) {
+  ].filter(() => scope !== 'docs')) {
     const all = discover(
       directory,
       { cwd, args: [] },
       join(destination, `${name}.all.json`),
       false
     );
-    assertFiles(
-      included,
-      all.filter((file) => !isPluginPath(file)),
-      `All ${name} system tests`
-    );
+    const systemFiles = all.filter((file) => !isPluginPath(file));
+    const selected =
+      name === 'backend' && scope !== 'system'
+        ? systemFiles.filter((file) => suites['backend-serial-1'].args.includes(file))
+        : systemFiles;
+    assertFiles(included, selected, `All ${name} ${scope} tests`);
+    deferredSystemTests.push(...systemFiles.filter((file) => !selected.includes(file)));
     deferredPluginTests.push(...all.filter(isPluginPath));
   }
   const plan = {
     version: 1,
     ...identity(directory),
-    scope: 'system',
+    scope,
     suites,
     groups,
-    deferredPluginTests: deferredPluginTests.sort()
+    deferredPluginTests: deferredPluginTests.sort(),
+    deferredSystemTests: deferredSystemTests.sort()
   };
-  validatePlan(plan);
-  validateCriticalPlan(plan);
+  validateScopePlan(plan, directory, macos);
   writeJson(join(destination, 'plan.json'), plan);
   return plan;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  createPlan(root, join(ciDirectory, 'plan'), process.env.ENABLE_MACOS_SCANNER === 'true');
+  createPlan(
+    root,
+    join(ciDirectory, 'plan'),
+    process.env.ENABLE_MACOS_SCANNER === 'true',
+    process.env.CI_SCOPE || 'system'
+  );
 }

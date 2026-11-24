@@ -1492,6 +1492,15 @@
       "browser": "./src/modules/klein/client/trialPresentation.ts",
       "import": "./src/modules/klein/client/trialPresentation.ts"
     },
+    "./klein/client": {
+      "types": "./src/modules/klein/client/index.tsx",
+      "browser": "./src/modules/klein/client/index.tsx",
+      "import": "./src/modules/klein/client/index.tsx"
+    },
+    "./klein/projection": {
+      "types": "./dist/modules/klein/projection.d.ts",
+      "import": "./dist/modules/klein/projection.js"
+    },
     "./automation/client/sessionApproval": {
       "types": "./src/modules/automation/client/sessionApproval.ts",
       "browser": "./src/modules/automation/client/sessionApproval.ts",

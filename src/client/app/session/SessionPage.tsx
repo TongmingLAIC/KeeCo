@@ -1865,6 +1865,7 @@ function SessionPageContent() {
                     ) : showStart ? null : (
                       <SessionTimeline
                         backgroundRunIds={contributionUI.backgroundRunIds}
+                        callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
                         agentProfile={
                           state.session?.externalAgent
                             ? externalAgentProfile(state.session.externalAgent.provider)

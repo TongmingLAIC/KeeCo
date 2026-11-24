@@ -30,6 +30,7 @@ import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client'
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
+import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -86,7 +87,8 @@ export function createApplicationUI(
           })
       }
     ],
-    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }]
+    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }],
+    ['keeco.klein', { versions: ['0.1.0'], create: createKleinUIPlugin }]
   ]);
   const fibers = new Map<
     string,

@@ -4,9 +4,9 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { assertIdentity, ciDirectory, digest, identity, readJson } from './common.mjs';
-import { suiteDefinitions, validatePlan } from './test-plan.mjs';
+import { validatePlan, validateScopePlan } from './test-plan.mjs';
 import { validateResult } from './run-tests.mjs';
-import { validateCriticalPlan } from './critical-tests.mjs';
+import { scopePolicy } from './impact.mjs';
 
 export const requiredJobs = [
   'prepare',
@@ -22,13 +22,9 @@ export const requiredJobs = [
 export function verifyJobs(jobs, macos) {
   assert.equal(jobs.scope?.result, 'success', 'Required job scope');
   const scope = jobs.scope.outputs?.scope;
-  assert(['system', 'plugins'].includes(scope), 'Missing or invalid verification scope');
+  const policy = scopePolicy(scope);
   for (const name of requiredJobs)
-    assert.equal(
-      jobs[name]?.result,
-      scope === 'system' ? 'success' : 'skipped',
-      `Required job ${name}`
-    );
+    assert.equal(jobs[name]?.result, policy[name] ? 'success' : 'skipped', `Required job ${name}`);
   const result = jobs['external-content-scanner-macos']?.result;
   assert.equal(result, macos && scope === 'system' ? 'success' : 'skipped', 'macOS scanner result');
   return scope;
@@ -74,17 +70,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   const planPath = join(ciDirectory, 'plan/plan.json');
   const plan = readJson(planPath);
-  assert.equal(plan.scope, 'system', 'Expected a system test plan');
-  assert.deepEqual(
-    Object.keys(plan.suites).sort(),
-    Object.keys(suiteDefinitions(undefined, macos)).sort(),
-    'Incomplete test plan'
-  );
-  assert.equal(Object.hasOwn(plan.suites, 'scanner-macos'), macos, 'Scanner configuration changed');
-  validateCriticalPlan(plan);
-  const reports = globSync('**/report.json', { cwd: join(ciDirectory, 'reports') }).map((file) =>
-    readJson(join(ciDirectory, 'reports', file))
-  );
+  assert.equal(plan.scope, scope, 'Plan scope does not match the changed paths');
+  validateScopePlan(plan, undefined, macos);
+  const reports = (
+    scope === 'docs' ? [] : globSync('**/report.json', { cwd: join(ciDirectory, 'reports') })
+  ).map((file) => readJson(join(ciDirectory, 'reports', file)));
   const results = verifyReports(
     plan,
     digest(readFileSync(planPath)),
@@ -93,7 +83,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     Number(process.env.GITHUB_RUN_ATTEMPT || 1)
   );
   const lines = [
-    `System verification. ${plan.deferredPluginTests.length} plugin-owned test files deferred before execution.`,
+    `${scope} verification. ${plan.deferredPluginTests.length} plugin-owned test files deferred; ${plan.deferredSystemTests?.length || 0} system test files outside this impact scope.`,
     '',
     '| Suite | Passed | Skipped | Todo | Minutes |',
     '| --- | ---: | ---: | ---: | ---: |'

@@ -145,6 +145,8 @@ interface SessionTimelineProps {
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
   renderInteraction?: (itemId: string) => ReactNode;
+  /** Whether plugins may show their own view below a call row. */
+  callExtensions?: boolean;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
@@ -1184,6 +1186,7 @@ export default function SessionTimeline({
   supplementalEntries = [],
   processDefinitions,
   renderInteraction,
+  callExtensions,
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -1889,6 +1892,7 @@ export default function SessionTimeline({
           <Fragment key={item.itemId}>
             <RunTree
               renderInteraction={renderInteraction}
+              callExtensions={callExtensions && presentation !== 'assistant'}
               executionRelation
               key={item.itemId}
               item={item}

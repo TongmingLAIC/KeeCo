@@ -119,6 +119,17 @@ export function SlotOutlet<N extends SlotName>({
         bundledPluginKey,
         eligible: (entry) => {
           if (entry.value.signal.aborted) return false;
+          // Installed call views may inspect only their own receipts, including during matching.
+          if (name === 'session.call' && 'itemId' in owner && !entry.source?.bundledPluginKey) {
+            const source = entry.source?.installationId;
+            if (
+              !source ||
+              (owner.installationId
+                ? owner.installationId !== source
+                : owner.tool !== `plugin.native-${source}`)
+            )
+              return false;
+          }
           const matches = entry.value.matches as ((props: object) => boolean) | undefined;
           return !matches || matches(owner);
         }
@@ -141,7 +152,10 @@ export function SlotOutlet<N extends SlotName>({
       ? [owner.scopeKey]
       : 'project' in owner
         ? [owner.project.id]
-        : [owner.sessionId, owner.resourceId, owner.versionRef, owner.description.digest]
+        : 'itemId' in owner
+          ? // Each conversation item is its own place, such as every tool call row.
+            [owner.sessionId, owner.itemId]
+          : [owner.sessionId, owner.resourceId, owner.versionRef, owner.description.digest]
   );
   return (
     <>

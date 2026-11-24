@@ -32,18 +32,65 @@ export function isPluginPath(path) {
 
 export function classifyPaths(paths) {
   const sources = paths.filter((path) => path !== 'release-manifest.json');
-  return sources.length > 0 && sources.every(isPluginPath) ? 'plugins' : 'system';
+  if (!sources.length) return 'system';
+  if (sources.every(isPluginPath)) return 'plugins';
+  const kinds = new Set(sources.map(pathScope));
+  if (kinds.has('system')) return 'system';
+  // A product change mixed with host UI may alter their integration contract.
+  if (kinds.has('plugins') && kinds.has('client')) return 'system';
+  if (kinds.has('client')) return kinds.has('docs') ? 'client-docs' : 'client';
+  return 'docs';
 }
 
-export function changedScope(eventName, event, cwd = process.cwd()) {
+export function isDocumentationPath(path) {
+  return (
+    /^(?:README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)(?:\.[a-z-]+)?\.md$/i.test(path) ||
+    /^docs\/.*\.mdx?$/.test(path) ||
+    /^src\/documentation\/content\/.*\.mdx?$/.test(path)
+  );
+}
+
+function pathScope(path) {
+  if (path.includes('..') || path.includes('\\') || path.startsWith('/')) return 'system';
+  if (isPluginPath(path)) return 'plugins';
+  if (isDocumentationPath(path)) return 'docs';
+  // Shared API/auth/host code, components reused by docs, entry configuration,
+  // dependencies and unknown extensions keep the full gate in this first tier.
+  if (/auth|permission|identity|credential|security|api-?key|token/i.test(path)) return 'system';
+  if (/(?:^|\/)(?:[^/]*\.config\.[^/]+|tsconfig[^/]*|package[^/]*|\.env[^/]*)$/.test(path))
+    return 'system';
+  if (/^src\/client\/(?:app|admin)\/.*\.(?:tsx?|jsx?|css|svg|png|jpe?g|webp)$/.test(path))
+    return 'client';
+  return 'system';
+}
+
+export function changedScope(
+  eventName,
+  event,
+  cwd = process.cwd(),
+  { fetchMissingBase = false } = {}
+) {
   const base = {
     pull_request: event.pull_request?.base?.sha,
     push: event.before,
     merge_group: event.merge_group?.base_sha
   }[eventName];
   if (!/^[a-f0-9]{40}$/.test(base ?? '') || /^0+$/.test(base)) return 'system';
-  // A shallow checkout may lack an old push base. Missing history must run the system gate.
+  // A PR must account for its complete branch delta, including after a rerun or
+  // when the target branch advances. Pushes compare their exact before/after.
+  // Fetch only that commit, with a bounded wait. Never guess a narrower scope.
   try {
+    if (fetchMissingBase) {
+      try {
+        execFileSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd, stdio: 'ignore' });
+      } catch {
+        execFileSync(
+          'git',
+          ['fetch', '--no-tags', '--no-recurse-submodules', '--depth=1', 'origin', base],
+          { cwd, stdio: 'ignore', timeout: 60_000 }
+        );
+      }
+    }
     const diff = execFileSync(
       'git',
       ['diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--'],
@@ -64,8 +111,29 @@ export function changedScope(eventName, event, cwd = process.cwd()) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const scope = changedScope(
     process.env.GITHUB_EVENT_NAME,
-    JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
+    JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')),
+    process.cwd(),
+    { fetchMissingBase: true }
   );
   console.log(`Verification scope: ${scope}`);
-  appendFileSync(process.env.GITHUB_OUTPUT, `scope=${scope}\n`);
+  const { backendMatrix, buildTargets, scopePolicy } = await import('./impact.mjs');
+  const policy = scopePolicy(scope);
+  appendFileSync(
+    process.env.GITHUB_OUTPUT,
+    [
+      `scope=${scope}`,
+      `backend-matrix=${JSON.stringify({ include: backendMatrix(scope) })}`,
+      `build-targets=${JSON.stringify(buildTargets(scope))}`,
+      ...Object.entries(policy).map(([name, enabled]) => `${name}=${enabled}`)
+    ].join('\n') + '\n'
+  );
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `CI impact scope: **${scope}**.\n\nRequired jobs: ${
+        Object.keys(policy)
+          .filter((name) => policy[name])
+          .join(', ') || 'source manifest only'
+      }.\n`
+    );
 }

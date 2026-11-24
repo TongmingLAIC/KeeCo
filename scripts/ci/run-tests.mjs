@@ -79,6 +79,7 @@ export function runSuite(
       ...suite.args,
       '--reporter=default',
       '--reporter=json',
+      `--reporter=${join(root, 'scripts/ci/failure-reporter.mjs')}`,
       `--outputFile.json=${output}`
     ],
     { cwd, env: suiteEnvironment(suite), stdio: 'inherit' }

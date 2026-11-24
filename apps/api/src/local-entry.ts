@@ -81,6 +81,7 @@ import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { NativeRunningAgents, codexSkillFramework } from '@keeco/plugins/external-agents';
 import { GenuiInteractions } from '@keeco/plugins/interactions';
 import { createKleinPlugin } from '@keeco/plugins/klein';
+import { kleinProjection } from '@keeco/plugins/klein/projection';
 import { KleinPluginHost, type KleinToolchain } from '@keeco/plugins/klein/host/generated-plugins';
 import { kleinTools } from '@keeco/plugins/klein/host/tools';
 import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
@@ -3948,6 +3949,8 @@ export async function startPersonalLocal(
       await runtime.composition.mountAll([
         {
           name: bundle.supply.packageKey,
+          // Klein also owns the browser view of the workflows it compiles.
+          ...(name === 'klein' ? { projection: kleinProjection } : {}),
           plugin: createPlugin(
             tools.map((tool) => tool.id),
             new TextDecoder().decode(guide.content),
@@ -9181,6 +9184,16 @@ export async function startPersonalLocal(
       routeRun: async (run) => (await bridge?.router.route(run.id)) ?? 'unrouted',
       ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
       bridgedApprovals: new SqliteRunToolApprovalPort(database),
+      callProgress: ({ run, callId, principal }) =>
+        run.sessionId
+          ? kleinWorkflows.state(
+              principal.tenantId,
+              principal.subject.id,
+              run.sessionId,
+              run.id,
+              callId
+            )
+          : null,
       ...(localPermissions ? { capabilityPermissions: localPermissions } : {})
     });
   }
