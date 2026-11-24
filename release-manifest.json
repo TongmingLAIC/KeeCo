@@ -1,6 +1,6 @@
 {
-  "release": "keeco-c2a7849140ab",
-  "sourceDigest": "c2a7849140ab0cc0ef5eba4b4e11867e2e4007ede39ff44de322e4c6fee457e9",
+  "release": "keeco-0661b8572939",
+  "sourceDigest": "0661b85729399058f32dc251585437f04dfe3cfddfc457a9e62c739ac91ffc0b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -21844,7 +21844,7 @@
     },
     {
       "file": "src/client/app/App.tsx",
-      "sha256": "2a12c5174355285faf3e34b16c953111caf1c52890b7c61bd97538e381fd2ecc"
+      "sha256": "1305ea150f1ba8cc0848342f40dcc5d3f7da5255986ebd4e2468caffd8440fe0"
     },
     {
       "file": "src/client/app/adminConsoleRedirect.test.ts",
