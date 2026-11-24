@@ -130,6 +130,21 @@ describe('personal-local HTTP base', () => {
     expect((await app.inject({ url, headers: { host: HOST } })).statusCode).toBe(401);
   });
 
+  it('serves the SPA with the same defensive headers as the Web entry', async () => {
+    // Without helmet the loopback origin answered every page with no CSP, no
+    // MIME-sniffing guard and no frame policy. These headers are the baseline
+    // the Web composition root (app.ts) already ships.
+    const page = await app.inject({ url: '/', headers: { host: HOST } });
+    expect(page.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    expect(page.headers['content-security-policy']).not.toContain("'unsafe-eval'");
+    expect(page.headers['x-content-type-options']).toBe('nosniff');
+    expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(page.headers['referrer-policy']).toBe('no-referrer');
+    // HSTS is intentionally absent: the Node origin is plain HTTP.
+    expect(page.headers['strict-transport-security']).toBeUndefined();
+  });
+
   it('opens local Web directly with the same owner and session contract as desktop', async () => {
     const bootstrap = await app.inject({
       method: 'POST',

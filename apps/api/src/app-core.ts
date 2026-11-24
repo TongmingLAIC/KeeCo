@@ -1,10 +1,15 @@
 import { PluginUnavailableError } from './plugin-errors.js';
-import { downloadPublisherPath, type DownloadPublisher } from '@keeco/contracts/download-publisher';
+import {
+  desktopDownloadRoot,
+  downloadPublisherPath,
+  type DownloadPublisher
+} from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { registerHtmlRenderer } from './html-renderer.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
+import helmet from '@fastify/helmet';
 import { existsSync, createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { newEntityId } from '@keeco/ids';
@@ -100,6 +105,35 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
+  });
+  // The personal-local entry serves the same built SPA as the Web composition
+  // root, so it carries the same defensive headers. Without this the loopback
+  // origin answered every page with no CSP, no MIME-sniffing guard and no frame
+  // policy, leaving the trusted local page one injected <script> away from
+  // arbitrary code execution. Helmet's HTTPS-only defaults (HSTS and
+  // upgrade-insecure-requests) are dropped: the Node origin is plain HTTP and a
+  // TLS edge may add them. Mirrors apps/api/src/app.ts.
+  const devUi = options.devUi ? new URL(options.devUi.upstream) : undefined;
+  app.register(helmet, {
+    strictTransportSecurity: false,
+    contentSecurityPolicy: {
+      directives: {
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+        fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        // The SPA reads the public release catalog without credentials.
+        connectSrc: [
+          "'self'",
+          ...(options.downloadPublisher ? [desktopDownloadRoot(options.downloadPublisher)] : []),
+          ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
+        ],
+        workerSrc: ["'self'", 'blob:'],
+        // Shiki compiles its bundled WebAssembly in a worker. This permits WASM
+        // only; JavaScript eval remains forbidden in both profiles.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(devUi ? ["'unsafe-inline'"] : [])],
+        upgradeInsecureRequests: null
+      }
+    }
   });
   app.get(downloadPublisherPath, async () => ({ publisher: options.downloadPublisher ?? null }));
   app.decorateRequest('localActor', null);

@@ -166,7 +166,12 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/market/agents/detail', element: <LegacyCapabilityDetail kind="agent" /> },
   { path: '/market/workflows/detail', element: <LegacyCapabilityDetail kind="workflow" /> },
   { path: '/market/models/detail', element: <Navigate to="/market/models" replace /> },
-  { path: marketModelsPath, element: <CapabilitiesPage /> },
+  // The marketplace has no model catalog of its own; "models" is the model
+  // authorization/settings surface. Rendering CapabilitiesPage here had no
+  // matching capability section, so it fell through to its plugins fallback and
+  // silently sent "去授权模型" links to the plugin directory. Keep the legacy
+  // /market/models address but land on the real model settings page.
+  { path: marketModelsPath, element: <Navigate to="/settings/models" replace /> },
   { path: '/market/skills', element: <CapabilitiesPage /> },
   { path: '/market/genui', element: <Navigate to="/settings" replace /> },
   { path: marketWorkflowsPath, element: <CapabilitiesPage /> },
