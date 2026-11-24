@@ -1,6 +1,6 @@
 {
-  "release": "keeco-2badf1fd5e0e",
-  "sourceDigest": "2badf1fd5e0ecb7d6daeb3ddcf312d50883ae51071cefb097dd61e9fb9e9e3c4",
+  "release": "keeco-c2a7849140ab",
+  "sourceDigest": "c2a7849140ab0cc0ef5eba4b4e11867e2e4007ede39ff44de322e4c6fee457e9",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -10324,7 +10324,7 @@
     },
     {
       "file": "packages/plugins/documentation/office/README.md",
-      "sha256": "825f885ebad89e849d53feb4411e39541382bb68c663b18a43755bc59bb2487b"
+      "sha256": "aea8009b2f4b2f4ef9b52ddfdb1cc10831da59e7a8c90ec81144ddf4870320cd"
     },
     {
       "file": "packages/plugins/documentation/office/configuration.md",
