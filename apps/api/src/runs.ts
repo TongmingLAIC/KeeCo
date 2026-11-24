@@ -55,6 +55,15 @@ export interface RunRoutesOptions {
    */
   principalOf?: (request: import('fastify').FastifyRequest) => ExecutionPrincipal | null;
   /**
+   * Live progress of one tool call that has not returned yet, for the conversation waiting on
+   * it. The host does not interpret it: the plugin executing the call describes its own state.
+   */
+  callProgress?: (input: {
+    run: RunRecord;
+    callId: string;
+    principal: ExecutionPrincipal;
+  }) => unknown | null | Promise<unknown | null>;
+  /**
    * B08 single-loop routing: called after a durable accept. 'bridge' → the
    * orchestrator's DSH loop advances this run (the ledger dispatch loop
    * excludes it); 'legacy' → the ledger loop as before (I-12 either/or);
@@ -387,6 +396,23 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         restorable: isDriverState(checkpoint.state)
       }))
     };
+  });
+
+  app.get('/api/v1/runs/:runId/calls/:callId/progress', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const { runId, callId } = request.params as { runId: string; callId: string };
+    const principal = principalOf?.(request);
+    const run = await store.getRun(runId);
+    const progress =
+      run && principal?.subject.kind === 'user' && visible(request, run)
+        ? await options.callProgress?.({ run, callId, principal })
+        : null;
+    if (progress == null) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    return { progress };
   });
 
   app.get('/api/v1/runs/:runId/approvals', async (request, reply) => {

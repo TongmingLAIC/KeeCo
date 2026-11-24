@@ -105,6 +105,7 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -4035,313 +4036,357 @@ export function OfficeSheetEditor({
           }
         }}
       >
-        <table
-          className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
-          role="grid"
-          aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
-          aria-multiselectable="true"
-          style={sheetZoom === 100 ? undefined : { zoom: sheetZoom / 100 }}
+        <div
+          className="office-sheet-canvas"
+          style={{
+            position: 'relative',
+            width: 'max-content',
+            zoom: sheetZoom === 100 ? undefined : sheetZoom / 100
+          }}
         >
-          <colgroup>
-            <col style={{ width: 44 }} />
-            {visibleColumns.map((column) => (
-              <col
-                key={column}
-                style={{
-                  width: Math.max(
-                    40,
-                    (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ?? 8.54) *
-                      7 +
-                      5
-                  )
-                }}
-              />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <th />
-              <>
-                {visibleColumns.map((column) => (
-                  <th key={column} scope="col">
-                    {columnName(columnStart + column)}
-                  </th>
-                ))}
-              </>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: rows }, (_, index) => {
-              const row = start + index + 1;
-              return (
-                <tr
-                  key={row}
+          <table
+            className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
+            role="grid"
+            aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
+            aria-multiselectable="true"
+          >
+            <colgroup>
+              <col style={{ width: 44 }} />
+              {visibleColumns.map((column) => (
+                <col
+                  key={column}
                   style={{
-                    height: sheetWindow.sheet?.rowHeights?.[row]
-                      ? `${sheetWindow.sheet.rowHeights[row]}pt`
-                      : undefined,
-                    position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
-                    top:
-                      row <= (sheetWindow.sheet?.frozenRows ?? 0)
-                        ? 27 +
-                          Array.from(
-                            { length: row - 1 },
-                            (_, index) =>
-                              ((sheetWindow.sheet?.rowHeights?.[index + 1] ?? 16.8) * 4) / 3
-                          ).reduce((sum, height) => sum + height, 0)
-                        : undefined,
-                    zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
+                    width: Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    )
                   }}
-                >
-                  <th scope="row">{row}</th>
-                  {visibleColumns.map((column) => {
-                    const cell = `${columnName(columnStart + column)}${row}`,
-                      value = cells.get(cell);
-                    const style = cellFormat(cell);
-                    const cellKey = `cell:${sheet.sheetId}:${cell}`;
-                    const merge = merged.find((area) => inRange(cell, area));
-                    const fullMerge =
-                      merge &&
-                      merge.left > columnStart &&
-                      merge.right <= columnStart + columns &&
-                      merge.top > start &&
-                      merge.bottom <= start + rows;
-                    const mergeColumns = fullMerge
-                      ? visibleColumns.filter(
-                          (c) =>
-                            columnStart + c + 1 >= merge.left && columnStart + c + 1 <= merge.right
-                        )
-                      : [];
-                    if (fullMerge && (row !== merge.top || column !== mergeColumns[0])) return null;
-                    const multiline = Boolean(
-                      style.wrapText ||
-                      /[\r\n]/.test(valueOf(cell)) ||
-                      (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
-                    );
-                    const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
-                    const displayValue =
-                      session.values[`cell:${sheet.sheetId}:${cell}`] ??
-                      (value?.calculation === 'deferred'
-                        ? '待重算'
-                        : (value?.displayValue ?? value?.value ?? ''));
-                    const textStyle: CSSProperties = {
-                      fontWeight: style.bold ? 700 : 400,
-                      fontStyle: style.italic ? 'italic' : 'normal',
-                      textDecoration: style.underline ? 'underline' : undefined,
-                      fontFamily: style.fontName,
-                      fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                      color: style.textColor,
-                      textAlign: style.align as CSSProperties['textAlign']
-                    };
-                    return (
-                      <td
-                        key={cell}
-                        style={{
-                          backgroundColor: style.fillColor,
-                          verticalAlign:
-                            style.vertical === 'center'
-                              ? 'middle'
-                              : style.vertical === 'top'
-                                ? 'top'
-                                : 'bottom',
-                          boxShadow:
-                            style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
-                        }}
-                        tabIndex={activeCell === cell ? 0 : -1}
-                        role="gridcell"
-                        aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {
-                          v0: sheet.name,
-                          v1: cell
-                        })}
-                        aria-selected={hasCellSelection && inRange(cell)}
-                        data-focus-cell={cell}
-                        data-editing={
-                          (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
-                          undefined
-                        }
-                        onFocus={(event) => {
-                          if (event.target === event.currentTarget && !hasCellSelection)
-                            setViewport({
-                              hasCellSelection: true,
-                              activeCell: cell,
-                              selectedRange: cell
-                            });
-                        }}
-                        onPointerDown={(event) => {
-                          if (
-                            (event.target as HTMLElement).closest('button') ||
-                            event.button !== 0 ||
-                            (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
+                />
+              ))}
+            </colgroup>
+            <thead>
+              <tr>
+                <th />
+                <>
+                  {visibleColumns.map((column) => (
+                    <th key={column} scope="col">
+                      {columnName(columnStart + column)}
+                    </th>
+                  ))}
+                </>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: rows }, (_, index) => {
+                const row = start + index + 1;
+                return (
+                  <tr
+                    key={row}
+                    style={{
+                      height: sheetWindow.sheet?.rowHeights?.[row]
+                        ? `${sheetWindow.sheet.rowHeights[row]}pt`
+                        : undefined,
+                      position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
+                      top:
+                        row <= (sheetWindow.sheet?.frozenRows ?? 0)
+                          ? 27 +
+                            Array.from(
+                              { length: row - 1 },
+                              (_, index) =>
+                                ((sheetWindow.sheet?.rowHeights?.[index + 1] ?? 16.8) * 4) / 3
+                            ).reduce((sum, height) => sum + height, 0)
+                          : undefined,
+                      zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
+                    }}
+                  >
+                    <th scope="row">{row}</th>
+                    {visibleColumns.map((column) => {
+                      const cell = `${columnName(columnStart + column)}${row}`,
+                        value = cells.get(cell);
+                      const style = cellFormat(cell);
+                      const cellKey = `cell:${sheet.sheetId}:${cell}`;
+                      const merge = merged.find((area) => inRange(cell, area));
+                      const fullMerge =
+                        merge &&
+                        merge.left > columnStart &&
+                        merge.right <= columnStart + columns &&
+                        merge.top > start &&
+                        merge.bottom <= start + rows;
+                      const mergeColumns = fullMerge
+                        ? visibleColumns.filter(
+                            (c) =>
+                              columnStart + c + 1 >= merge.left &&
+                              columnStart + c + 1 <= merge.right
                           )
-                            return;
-                          if (event.pointerType !== 'touch') event.preventDefault();
-                          const anchor = event.shiftKey ? activeCell : cell;
-                          draggingCells.current =
-                            event.pointerType === 'touch'
-                              ? undefined
-                              : { pointerId: event.pointerId, anchor };
-                          if (sheetPainter) {
-                            paintGesture.current = {
-                              pointerId: event.pointerId,
-                              target: event.shiftKey
-                                ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
-                                : cell,
-                              patch: sheetPainter
-                            };
-                          }
-                          selectCell(cell, event.shiftKey, anchor);
-                        }}
-                        onPointerEnter={(event) => {
-                          const drag = draggingCells.current;
-                          if (!event.buttons) {
-                            draggingCells.current = undefined;
-                            return;
-                          }
-                          if (drag && event.pointerId === drag.pointerId) {
-                            selectCell(cell, true, drag.anchor, false);
-                            if (paintGesture.current)
-                              paintGesture.current.target =
-                                sheetReferenceRange(`${drag.anchor}:${cell}`)?.address ?? cell;
-                          }
-                        }}
-                        onDoubleClick={(event) => {
-                          if (!(event.target as HTMLElement).closest('button')) beginCellEdit(cell);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.target !== event.currentTarget || event.nativeEvent.isComposing)
-                            return;
-                          if (event.key === 'F2') {
-                            event.preventDefault();
-                            beginCellEdit(activeCell);
-                            return;
-                          }
-                          if (event.altKey || event.metaKey || event.ctrlKey) return;
-                          if (
-                            [
-                              'Enter',
-                              'Tab',
-                              'ArrowUp',
-                              'ArrowDown',
-                              'ArrowLeft',
-                              'ArrowRight'
-                            ].includes(event.key)
-                          ) {
-                            event.preventDefault();
-                            moveCell(event.key, event.shiftKey);
-                          } else if (event.key === 'Delete') {
-                            event.preventDefault();
-                            clearSelectedCells();
-                          } else if (event.key === 'Backspace') {
-                            event.preventDefault();
-                            beginCellEdit(activeCell, '');
-                          } else if (event.key.length === 1) {
-                            event.preventDefault();
-                            beginCellEdit(activeCell, event.key);
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            if (sheetPainter) {
-                              setSheetPainter(undefined);
-                              paintGesture.current = undefined;
-                            } else selectCell(activeCell);
-                          }
-                        }}
-                        colSpan={fullMerge ? mergeColumns.length : undefined}
-                        rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
-                        data-in-range={inRange(cell) || undefined}
-                        className={`${activeCell === cell ? 'is-active' : ''}${
-                          proposalKeys.includes(cellKey) ||
-                          proposalRanges.some((area) => inRange(cell, area))
-                            ? ' has-ai-proposal'
-                            : ''
-                        }`}
-                      >
-                        {inlineProposal && proposalKeys.includes(cellKey) ? (
-                          <OfficeInlineProposalReview
-                            key={`${inlineProposal.proposalId}:${cellKey}`}
-                            changeKey={cellKey}
-                            label={interfaceCopy('{{v0}} {{v1}} 单元格', {
-                              v0: sheet.name,
-                              v1: cell
-                            })}
-                            compact
-                            proposal={inlineProposal}
-                          />
-                        ) : null}
-                        {rotating ? (
-                          <OfficeSheetCellText
-                            text={displayValue}
-                            rotation={style.textRotation!}
-                            style={textStyle}
-                          />
-                        ) : null}
-                        <DocumentCellInput
-                          multiline={multiline}
-                          hidden={rotating}
-                          data-cell={cell}
-                          tabIndex={-1}
-                          readOnly={
-                            editingCell?.sheetId !== sheet.sheetId || editingCell.cell !== cell
-                          }
-                          {...(multiline ? { rows: 1 } : {})}
-                          aria-label={`${sheet.name} ${cell}`}
-                          disabled={cellLocked || value?.truncated || Boolean(merge && !fullMerge)}
-                          value={
-                            (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
-                            session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined
-                              ? valueOf(cell)
-                              : value?.calculation === 'deferred'
-                                ? '待重算'
-                                : (value?.displayValue ?? value?.value ?? '')
-                          }
-                          title={
-                            value?.formula
-                              ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
-                              : undefined
-                          }
-                          style={rotating ? { ...textStyle, display: 'none' } : textStyle}
-                          onFocus={() => {
-                            // Only F2/double-click/programmatic editing focuses the inner input.
-                            if (editingCell?.cell !== cell || editingCell.sheetId !== sheet.sheetId)
-                              beginCellEdit(cell);
+                        : [];
+                      if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
+                        return null;
+                      const multiline = Boolean(
+                        style.wrapText ||
+                        /[\r\n]/.test(valueOf(cell)) ||
+                        (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
+                      );
+                      const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
+                      const displayValue =
+                        session.values[`cell:${sheet.sheetId}:${cell}`] ??
+                        (value?.calculation === 'deferred'
+                          ? '待重算'
+                          : (value?.displayValue ?? value?.value ?? ''));
+                      const textStyle: CSSProperties = {
+                        fontWeight: style.bold ? 700 : 400,
+                        fontStyle: style.italic ? 'italic' : 'normal',
+                        textDecoration: style.underline ? 'underline' : undefined,
+                        fontFamily: style.fontName,
+                        fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+                        color: style.textColor,
+                        textAlign: style.align as CSSProperties['textAlign']
+                      };
+                      return (
+                        <td
+                          key={cell}
+                          style={{
+                            backgroundColor: style.fillColor,
+                            verticalAlign:
+                              style.vertical === 'center'
+                                ? 'middle'
+                                : style.vertical === 'top'
+                                  ? 'top'
+                                  : 'bottom',
+                            boxShadow:
+                              style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
                           }}
-                          onBlur={() => setEditingCell(undefined)}
-                          onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing) return;
-                            if (event.key === 'Escape') {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              if (editingCell) change(cell, editingCell.before);
-                              selectCell(cell);
-                            } else if (
-                              ['Enter', 'Tab'].includes(event.key) &&
-                              !event.altKey &&
-                              !event.ctrlKey &&
-                              !event.metaKey
-                            ) {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              moveCell(event.key, event.shiftKey);
+                          tabIndex={activeCell === cell ? 0 : -1}
+                          role="gridcell"
+                          aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                            v0: sheet.name,
+                            v1: cell
+                          })}
+                          aria-selected={hasCellSelection && inRange(cell)}
+                          data-focus-cell={cell}
+                          data-editing={
+                            (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
+                            undefined
+                          }
+                          onFocus={(event) => {
+                            if (event.target === event.currentTarget && !hasCellSelection)
+                              setViewport({
+                                hasCellSelection: true,
+                                activeCell: cell,
+                                selectedRange: cell
+                              });
+                          }}
+                          onPointerDown={(event) => {
+                            if (
+                              (event.target as HTMLElement).closest('button') ||
+                              event.button !== 0 ||
+                              (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
+                            )
+                              return;
+                            if (event.pointerType !== 'touch') event.preventDefault();
+                            const anchor = event.shiftKey ? activeCell : cell;
+                            draggingCells.current =
+                              event.pointerType === 'touch'
+                                ? undefined
+                                : { pointerId: event.pointerId, anchor };
+                            if (sheetPainter) {
+                              paintGesture.current = {
+                                pointerId: event.pointerId,
+                                target: event.shiftKey
+                                  ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
+                                  : cell,
+                                patch: sheetPainter
+                              };
+                            }
+                            selectCell(cell, event.shiftKey, anchor);
+                          }}
+                          onPointerEnter={(event) => {
+                            const drag = draggingCells.current;
+                            if (!event.buttons) {
+                              draggingCells.current = undefined;
+                              return;
+                            }
+                            if (drag && event.pointerId === drag.pointerId) {
+                              selectCell(cell, true, drag.anchor, false);
+                              if (paintGesture.current)
+                                paintGesture.current.target =
+                                  sheetReferenceRange(`${drag.anchor}:${cell}`)?.address ?? cell;
                             }
                           }}
-                          onChange={(event) => change(cell, event.target.value)}
-                        />
-                        {annotations?.some(
-                          (item) =>
-                            item.status === 'open' &&
-                            item.selection.sheetId === sheet.sheetId &&
-                            (item.selection.cell === cell ||
-                              item.selection.range?.split(':')[0] === cell)
-                        ) ? (
-                          <span className="office-grid-cell-note" aria-hidden />
-                        ) : null}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                          onDoubleClick={(event) => {
+                            if (!(event.target as HTMLElement).closest('button'))
+                              beginCellEdit(cell);
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target !== event.currentTarget ||
+                              event.nativeEvent.isComposing
+                            )
+                              return;
+                            if (event.key === 'F2') {
+                              event.preventDefault();
+                              beginCellEdit(activeCell);
+                              return;
+                            }
+                            if (event.altKey || event.metaKey || event.ctrlKey) return;
+                            if (
+                              [
+                                'Enter',
+                                'Tab',
+                                'ArrowUp',
+                                'ArrowDown',
+                                'ArrowLeft',
+                                'ArrowRight'
+                              ].includes(event.key)
+                            ) {
+                              event.preventDefault();
+                              moveCell(event.key, event.shiftKey);
+                            } else if (event.key === 'Delete') {
+                              event.preventDefault();
+                              clearSelectedCells();
+                            } else if (event.key === 'Backspace') {
+                              event.preventDefault();
+                              beginCellEdit(activeCell, '');
+                            } else if (event.key.length === 1) {
+                              event.preventDefault();
+                              beginCellEdit(activeCell, event.key);
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              if (sheetPainter) {
+                                setSheetPainter(undefined);
+                                paintGesture.current = undefined;
+                              } else selectCell(activeCell);
+                            }
+                          }}
+                          colSpan={fullMerge ? mergeColumns.length : undefined}
+                          rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
+                          data-in-range={inRange(cell) || undefined}
+                          className={`${activeCell === cell ? 'is-active' : ''}${
+                            proposalKeys.includes(cellKey) ||
+                            proposalRanges.some((area) => inRange(cell, area))
+                              ? ' has-ai-proposal'
+                              : ''
+                          }`}
+                        >
+                          {inlineProposal && proposalKeys.includes(cellKey) ? (
+                            <OfficeInlineProposalReview
+                              key={`${inlineProposal.proposalId}:${cellKey}`}
+                              changeKey={cellKey}
+                              label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                                v0: sheet.name,
+                                v1: cell
+                              })}
+                              compact
+                              proposal={inlineProposal}
+                            />
+                          ) : null}
+                          {rotating ? (
+                            <OfficeSheetCellText
+                              text={displayValue}
+                              rotation={style.textRotation!}
+                              style={textStyle}
+                            />
+                          ) : null}
+                          <DocumentCellInput
+                            multiline={multiline}
+                            hidden={rotating}
+                            data-cell={cell}
+                            tabIndex={-1}
+                            readOnly={
+                              editingCell?.sheetId !== sheet.sheetId || editingCell.cell !== cell
+                            }
+                            {...(multiline ? { rows: 1 } : {})}
+                            aria-label={`${sheet.name} ${cell}`}
+                            disabled={
+                              cellLocked || value?.truncated || Boolean(merge && !fullMerge)
+                            }
+                            value={
+                              (editingCell?.sheetId === sheet.sheetId &&
+                                editingCell.cell === cell) ||
+                              session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined
+                                ? valueOf(cell)
+                                : value?.calculation === 'deferred'
+                                  ? '待重算'
+                                  : (value?.displayValue ?? value?.value ?? '')
+                            }
+                            title={
+                              value?.formula
+                                ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
+                                : undefined
+                            }
+                            style={rotating ? { ...textStyle, display: 'none' } : textStyle}
+                            onFocus={() => {
+                              // Only F2/double-click/programmatic editing focuses the inner input.
+                              if (
+                                editingCell?.cell !== cell ||
+                                editingCell.sheetId !== sheet.sheetId
+                              )
+                                beginCellEdit(cell);
+                            }}
+                            onBlur={() => setEditingCell(undefined)}
+                            onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing) return;
+                              if (event.key === 'Escape') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                if (editingCell) change(cell, editingCell.before);
+                                selectCell(cell);
+                              } else if (
+                                ['Enter', 'Tab'].includes(event.key) &&
+                                !event.altKey &&
+                                !event.ctrlKey &&
+                                !event.metaKey
+                              ) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                moveCell(event.key, event.shiftKey);
+                              }
+                            }}
+                            onChange={(event) => change(cell, event.target.value)}
+                          />
+                          {annotations?.some(
+                            (item) =>
+                              item.status === 'open' &&
+                              item.selection.sheetId === sheet.sheetId &&
+                              (item.selection.cell === cell ||
+                                item.selection.range?.split(':')[0] === cell)
+                          ) ? (
+                            <span className="office-grid-cell-note" aria-hidden />
+                          ) : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <OfficeSheetCharts
+            sheet={sheetWindow.sheet ?? sheet}
+            rowStart={start + 1}
+            columnStart={columnStart + 1}
+            onDelete={
+              !cellLocked && !session.busy && xlsxCommands?.includes('deleteChart')
+                ? (chartId) =>
+                    session.run('transact', {
+                      commands: [{ type: 'deleteChart', sheetId: sheet.sheetId, chartId }]
+                    })
+                : undefined
+            }
+            onMove={
+              !cellLocked && !session.busy && xlsxCommands?.includes('moveChart')
+                ? (chartId, deltaX, deltaY) =>
+                    session.run('transact', {
+                      commands: [
+                        { type: 'moveChart', sheetId: sheet.sheetId, chartId, deltaX, deltaY }
+                      ]
+                    })
+                : undefined
+            }
+          />
+        </div>
       </div>
       <div
         className="office-sheet-tabs tm-option-switch"

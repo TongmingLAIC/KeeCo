@@ -120,6 +120,9 @@ it.skipIf(!workflowRoot)(
         selectionToken: chosen.selection.token,
         commandKey: 'source'
       });
+      expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
+        expect.objectContaining({ pluginKey: 'keeco.klein', active: true })
+      );
       const { selection: author } = await plugin('klein');
       const { installationId } = await hostPluginBinding(runtime, 'klein');
       let sessionId: string | undefined;
@@ -256,6 +259,7 @@ it.skipIf(!workflowRoot)(
         url
       });
       const target = '/api/v1/interactions/' + tab.resourceId;
+      let consumerRunId: string | undefined;
       const run = (args: object) =>
         invokeNativePeerTool(
           {
@@ -265,12 +269,19 @@ it.skipIf(!workflowRoot)(
             plugins: [{ ...selection, operations: ['run_workflow'] }]
           },
           'plugin.native-' + selection.installationId,
-          { operation: 'run_workflow', arguments: args }
+          { operation: 'run_workflow', arguments: args },
+          (id) => {
+            consumerRunId = id;
+          }
         ).catch((error: unknown) => {
           throw new Error('Workflow call failed for ' + JSON.stringify(args), { cause: error });
         });
       await api(target + '/resume', {});
+      const graph = {
+        nodes: [{ id: 'record', type: 'form', tool: 'create', depends_on: [], verify: 'read' }]
+      };
       expect(await run({ action: 'start', input: {} })).toMatchObject({
+        graph,
         status: 'waiting_user',
         handoff: { missing: ['title'] }
       });
@@ -327,8 +338,46 @@ it.skipIf(!workflowRoot)(
       try {
         const active = run({ action: 'start', input: { title: 'Reviewed record' } });
         await Promise.race([entered.promise, active]);
+        const { items } = await api(
+          '/api/v1/sessions/' + consumer.sessionId + '/items?conversation=1'
+        );
+        const running = items.find(
+          (item: { payload: { runId?: string; tool?: string; status?: string } }) =>
+            item.payload.runId === consumerRunId &&
+            item.payload.tool === 'plugin.native-' + selection.installationId &&
+            item.payload.status === 'running'
+        );
+        expect(running).toBeDefined();
+        const progressUrl =
+          '/api/v1/runs/' +
+          running.payload.runId +
+          '/calls/' +
+          encodeURIComponent(running.payload.callId) +
+          '/progress';
+        const progress = await runtime.app.inject({ url: progressUrl, headers });
+        expect(progress.statusCode).toBe(200);
+        expect(progress.headers['cache-control']).toBe('private, no-store');
+        expect(progress.json()).toEqual({
+          progress: {
+            state: 'RUNNING',
+            steps: {},
+            graph,
+            lastEvent: { type: 'mcp.read' }
+          }
+        });
+        const otherCall = '/api/v1/runs/' + running.payload.runId + '/calls/other/progress';
+        expect((await runtime.app.inject({ url: otherCall, headers })).statusCode).toBe(404);
+        expect(
+          (await runtime.app.inject({ url: progressUrl, headers: { host: headers.host } }))
+            .statusCode
+        ).toBeGreaterThanOrEqual(400);
         const [state] = await Promise.all([active, api(target + '/takeover', {})]);
-        expect(state).toMatchObject({ status: 'waiting_user', handoff: { reason: 'requested' } });
+        expect(state).toMatchObject({
+          graph,
+          status: 'waiting_user',
+          handoff: { reason: 'requested' }
+        });
+        expect((await runtime.app.inject({ url: progressUrl, headers })).statusCode).toBe(404);
         expect(records).toHaveLength(3);
         await api(target + '/resume', {});
         expect(await run({ action: 'resume' })).toMatchObject({

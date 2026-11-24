@@ -321,5 +321,3 @@ export default function AppRoot() {
     </ConfigProvider>
   );
 }
-
-// Temporary UI CI scope validation; this probe PR will not be merged.

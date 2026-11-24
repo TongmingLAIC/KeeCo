@@ -106,7 +106,9 @@ export class UISurfaceRegistry extends Service {
         name: 'resource.viewer',
         kind: 'keyed',
         scope: 'session'
-      }).handle
+      }).handle,
+      'session.call': this.core.declare({ name: 'session.call', kind: 'list', scope: 'session' })
+        .handle
     };
     this.core.subscribe(() => {
       this.legacyEntries = this.core

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-24T01:41:07.240Z",
+  "updatedAt": "2026-11-24T07:54:34.619Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -11341,7 +11341,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionMedia.tsx",
-          "line": 34,
+          "line": 35,
           "group": "literal:comparison"
         }
       ],
@@ -17740,7 +17740,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:516",
+        "locator": "apps/api/src/runs.ts:542",
         "route": "POST /api/v1/genui/runs/:runId/connection-requests/:requestId"
       },
       "evidence": [
@@ -28664,7 +28664,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:227",
+        "locator": "apps/api/src/runs.ts:236",
         "route": "GET /api/v1/runs/:runId/approval-mode"
       },
       "evidence": [
@@ -28703,7 +28703,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:241",
+        "locator": "apps/api/src/runs.ts:250",
         "route": "POST /api/v1/runs/:runId/approval-mode"
       },
       "evidence": [
@@ -28742,7 +28742,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:392",
+        "locator": "apps/api/src/runs.ts:418",
         "route": "GET /api/v1/runs/:runId/approvals"
       },
       "evidence": [
@@ -28849,7 +28849,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:545",
+        "locator": "apps/api/src/runs.ts:571",
         "route": "GET /api/v1/runs/:runId/approvals/:callId/persistent-offer"
       },
       "evidence": [],
@@ -28879,8 +28879,38 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:593",
+        "locator": "apps/api/src/runs.ts:619",
         "route": "POST /api/v1/runs/:runId/approvals/:callId/remember"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/runs/{}/calls/{}/progress",
+      "method": "GET",
+      "path": "/api/v1/runs/{param}/calls/{param}/progress",
+      "matchPath": "/api/v1/runs/{}/calls/{}/progress",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "runs",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/klein/client/WorkflowCallCard.tsx",
+          "line": 34,
+          "group": "useWorkflowProgress",
+          "anchor": "/api/v1/runs/"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/runs.ts:401",
+        "route": "GET /api/v1/runs/:runId/calls/:callId/progress"
       },
       "evidence": [],
       "status": "implemented-unverified",
@@ -30930,7 +30960,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:461",
+        "locator": "apps/api/src/runs.ts:487",
         "route": "GET /api/v1/sessions/:sessionId/connection-requests"
       },
       "evidence": [
@@ -35941,7 +35971,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3161",
+        "locator": "apps/api/src/local-entry.ts:3162",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -36503,7 +36533,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/plugins/runtime.tsx",
-          "line": 411,
+          "line": 413,
           "group": "query",
           "anchor": "/api/v1/ui-plugins"
         }
@@ -36516,6 +36546,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/klein-installation.test.ts"
         },
         {
           "kind": "test-locator",
@@ -47223,49 +47257,49 @@
       "method": "POST",
       "path": "/api/v1/runs",
       "matchPath": "/api/v1/runs",
-      "locator": "apps/api/src/runs.ts:274"
+      "locator": "apps/api/src/runs.ts:283"
     },
     {
       "method": "GET",
       "path": "/api/v1/runs",
       "matchPath": "/api/v1/runs",
-      "locator": "apps/api/src/runs.ts:326"
+      "locator": "apps/api/src/runs.ts:335"
     },
     {
       "method": "GET",
       "path": "/api/v1/runs/:runId",
       "matchPath": "/api/v1/runs/{}",
-      "locator": "apps/api/src/runs.ts:342"
+      "locator": "apps/api/src/runs.ts:351"
     },
     {
       "method": "GET",
       "path": "/api/v1/runs/:runId/events",
       "matchPath": "/api/v1/runs/{}/events",
-      "locator": "apps/api/src/runs.ts:353"
+      "locator": "apps/api/src/runs.ts:362"
     },
     {
       "method": "GET",
       "path": "/api/v1/runs/:runId/checkpoints",
       "matchPath": "/api/v1/runs/{}/checkpoints",
-      "locator": "apps/api/src/runs.ts:370"
+      "locator": "apps/api/src/runs.ts:379"
     },
     {
       "method": "GET",
       "path": "/api/v1/runs/:runId/connection-requests",
       "matchPath": "/api/v1/runs/{}/connection-requests",
-      "locator": "apps/api/src/runs.ts:488"
+      "locator": "apps/api/src/runs.ts:514"
     },
     {
       "method": "POST",
       "path": "/api/v1/runs/:runId/cancel",
       "matchPath": "/api/v1/runs/{}/cancel",
-      "locator": "apps/api/src/runs.ts:727"
+      "locator": "apps/api/src/runs.ts:753"
     },
     {
       "method": "POST",
       "path": "/api/v1/runs/:runId/rewind",
       "matchPath": "/api/v1/runs/{}/rewind",
-      "locator": "apps/api/src/runs.ts:770"
+      "locator": "apps/api/src/runs.ts:796"
     },
     {
       "method": "POST",

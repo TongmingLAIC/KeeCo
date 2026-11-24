@@ -488,16 +488,24 @@ it('restores each worksheet range, distant window and scroll without leaking to 
     }),
     '75%'
   );
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.75'
-  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.75');
   fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '显示比例' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '25%' }));
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.25'
-  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
   const toggleGridlines = async (label: string) => {
     fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
@@ -510,7 +518,13 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   mounted.unmount();
   mounted = mount('sheets:b');
   await screen.findByRole('textbox', { name: '明细 A1' });
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe('');
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('');
   expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
     'is-gridlines-hidden'
   );
@@ -524,9 +538,13 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   await waitFor(() =>
     expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
   );
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.25'
-  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
   expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
     'is-gridlines-hidden'
   );

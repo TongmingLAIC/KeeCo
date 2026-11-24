@@ -87,3 +87,5 @@ export { standardizeCommands } from './standardize-commands.js';
 export type { DeckTheme, SlideLayout } from './templates.js';
 
 export { pngDimensions, jpegDimensions } from './picture.js';
+
+export { renderStoredChart } from './render-svg.js';

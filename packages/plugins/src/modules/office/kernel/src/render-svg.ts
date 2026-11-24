@@ -1,3 +1,5 @@
+import { parseChart } from './render-chart.js';
+import { parseXml } from './xml.js';
 import { renderText } from './text-svg.js';
 import { chartLayout } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
@@ -394,4 +396,20 @@ export function renderSvg(list: DisplayList): string {
 
 export function emitSvg(list: DisplayList): string {
   return renderSvg(list);
+}
+
+/** Render a stored OOXML chart with the same renderer used by Office slides. */
+export function renderStoredChart(xml: Uint8Array, width = 560, height = 300): string {
+  const chart = parseChart(parseXml(xml));
+  if (!chart) return '';
+  const item: DisplayItem = {
+    elementId: 'chart',
+    kind: 'graphicFrame',
+    name: '',
+    x: 0,
+    y: 0,
+    width,
+    height
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/>${renderChart(item, chart)}</svg>`;
 }

@@ -298,6 +298,18 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(await input.inputValue()).toBe('保留原草稿');
   expect(await input.isEditable()).toBe(true);
   report.checks.push('account_login_shared_composer_microphone_transcript_and_draft');
+  await vi.waitFor(
+    async () =>
+      expect((await read()).digest?.notes).toEqual(
+        expect.arrayContaining([expect.objectContaining({ text: '先完成统一会话验收' })])
+      ),
+    { timeout: 30000 }
+  );
+  // Recording opens on the live transcript. Select the summary before asserting it.
+  await page
+    .locator('.sess-meeting-pane')
+    .getByRole('tab', { name: 'AI 整理', exact: true })
+    .click();
   await page
     .locator('.sess-meeting-pane')
     .getByText('先完成统一会话验收', { exact: true })

@@ -413,6 +413,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         ? nativeOutput.value
         : nativeOutput.content;
   }
+  const callResult = output;
   let surfaceStreams: string[] | undefined;
   let surfaceActions: { label: string; ttlMs?: number }[] | undefined;
   if (identity === 'session.surface.publish') {
@@ -701,6 +702,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     input,
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,
+    callResult,
     documentFacts,
     documentText,
     surfaceStreams,

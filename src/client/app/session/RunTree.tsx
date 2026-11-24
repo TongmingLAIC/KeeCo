@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
 import { useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import type { SessionCallOwner } from '@keeco/client-ui';
 import type { SessionItemView } from './types';
 import {
   callFamily,
@@ -43,6 +45,9 @@ interface RunTreeProps {
   /** Sub-tasks running side by side; only their steps branch off the baseline. */
   parallel?: ReadonlySet<string>;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
+  /** Plugins may show their own view below a call row. The page turns this off like its other
+   * plugin contributions, for remote sessions and revoked connections. */
+  callExtensions?: boolean;
 }
 
 export default function RunTree(props: RunTreeProps): JSX.Element | null {
@@ -92,7 +97,8 @@ function ToolCallTree({
   parallel,
   renderInteraction,
   executionRelation,
-  onOpenArtifact
+  onOpenArtifact,
+  callExtensions
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
   const { i18n } = useTranslation();
@@ -203,6 +209,21 @@ function ToolCallTree({
     );
   }
   const payload = record(item.payload) ?? {};
+  const installationId = record(record(view.technical)?.plugin)?.installationId;
+  const callOwner: SessionCallOwner | undefined =
+    callExtensions && item.sessionId
+      ? {
+          sessionId: item.sessionId,
+          itemId: item.itemId,
+          ...(typeof payload.runId === 'string' ? { runId: payload.runId } : {}),
+          ...(typeof payload.callId === 'string' ? { callId: payload.callId } : {}),
+          ...(typeof payload.tool === 'string' ? { tool: payload.tool } : {}),
+          ...(typeof installationId === 'string' ? { installationId } : {}),
+          identity: view.identity,
+          status: view.status,
+          ...(view.callResult != null ? { result: view.callResult } : {})
+        }
+      : undefined;
   const pending = hasPendingApproval(item.payload);
   const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
   const activity = view.activity;
@@ -296,6 +317,7 @@ function ToolCallTree({
           ) : undefined
         }
       />
+      {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
       <div hidden={!expanded}>
         <ApprovalResult item={item} items={descendants} />
       </div>
@@ -446,6 +468,7 @@ function ToolCallTree({
               )}
               descendants={descendants}
               renderInteraction={renderInteraction}
+              callExtensions={callExtensions}
               executionRelation={executionRelation}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}

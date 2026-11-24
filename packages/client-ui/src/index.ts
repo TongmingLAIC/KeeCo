@@ -82,6 +82,34 @@ export interface ResourceViewerOwner {
   readOfficeSnapshot: ReadOfficeSnapshot;
 }
 
+/**
+ * What a conversation already knows about one tool call when its row is rendered.
+ * It carries durable facts only; a view reads anything else through its own plugin.
+ */
+export interface SessionCallOwner {
+  sessionId: string;
+  itemId: string;
+  runId?: string;
+  callId?: string;
+  /** Plugin installation recorded by the host's tool binding, when present. */
+  installationId?: string;
+  /** The recorded tool, for example `plugin.native-<installationId>`. */
+  tool?: string;
+  /** The operation inside a plugin tool, such as `run_workflow`; otherwise the tool itself. */
+  identity: string;
+  status:
+    | 'running'
+    | 'succeeded'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+    | 'unknown'
+    | 'waiting'
+    | 'superseded';
+  /** The structured result, once the call has one. */
+  result?: unknown;
+}
+
 /** Augment this module directly to describe additional extension points. */
 export interface SlotMap {
   'application.runtime': { kind: 'list'; scope: 'root'; owner: { scopeKey: string } };
@@ -90,6 +118,8 @@ export interface SlotMap {
   'plugin.model': { kind: 'keyed'; scope: 'root'; owner: PluginModelOwner };
   'project.panel': { kind: 'list'; scope: 'root'; owner: ProjectPanelOwner };
   'resource.viewer': { kind: 'keyed'; scope: 'session'; owner: ResourceViewerOwner };
+  /** Below a tool call's own row, where the conversation shows what the call did. */
+  'session.call': { kind: 'list'; scope: 'session'; owner: SessionCallOwner };
 }
 
 export type SlotName = keyof SlotMap & string;

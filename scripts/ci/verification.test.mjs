@@ -97,7 +97,7 @@ test('historical plugin-only and mixed PRs select the intended system scope', ()
     'packages/plugin-platform/src/index.ts',
     'packages/plugins/src/builtin/office/kernel/package.json',
     'package-lock.json',
-    '.github/workflows/check.yml',
+    '.github/workflows/verify.yml',
     'scripts/ci/plugin-test-owners.json',
     'tests/api-authz.test.ts'
   ])
@@ -183,7 +183,7 @@ test('impact selection narrows content and UI changes but shared and unknown cha
     'migrations-sqlite/next.sql',
     'tests/helpers/files-native-model.ts',
     'tests/example.test.ts',
-    '.github/workflows/check.yml',
+    '.github/workflows/verify.yml',
     'scripts/ci/impact.mjs',
     'package-lock.json',
     'docs/runtime/fixture.json',
@@ -761,7 +761,7 @@ test('packing rejects symbolic links that could expose files outside generated o
 });
 
 test('workflow matrices and final needs cover the registered suites', () => {
-  const workflow = parse(readFileSync(join(root, '.github/workflows/check.yml'), 'utf8'));
+  const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');

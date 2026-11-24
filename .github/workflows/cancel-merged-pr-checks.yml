@@ -7,9 +7,9 @@ on:
 
 permissions: {}
 
-# Match the PR group in check.yml only when the PR has been merged.
+# Match the PR group in verify.yml only when the PR has been merged.
 concurrency:
-  group: ${{ github.event.pull_request.merged && format('Foundation checks-pull_request-{0}', github.event.number) || format('unmerged-close-{0}', github.run_id) }}
+  group: ${{ github.event.pull_request.merged && format('KeeCo verification-pull_request-{0}', github.event.number) || format('unmerged-close-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:

@@ -1,4 +1,4 @@
-name: Foundation checks
+name: KeeCo verification
 on:
   push:
     branches: [dev, release, master]
