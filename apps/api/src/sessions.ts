@@ -1164,7 +1164,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       historyFromInputSeq: position.historyFromInputSeq,
       pendingOnly: query['pendingOnly'] === 'true',
       ...(Number.isInteger(afterSeq) && afterSeq >= 0 ? { afterSeq } : {}),
-      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+      withAuthorityCeiling: true
     });
     const liveRun = await admission.liveRootRun(scope, sessionId);
     const origin = await forkOriginOf(scope, actor, session, position);
@@ -1199,7 +1200,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const [lastAuthorityInput] = await admission.listInputs(scope, sessionId, {
       afterSeq: session.nextInputSeq - 2,
       historyFromInputSeq: position.historyFromInputSeq,
-      limit: 1
+      limit: 1,
+      withAuthorityCeiling: true
     });
     const sessionPreset = await recordedSessionPreset(
       admission,

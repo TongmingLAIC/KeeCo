@@ -26,6 +26,9 @@ export async function knowledgeRegistration({
       crawlerRoot: await realpath(crawlerRoot),
       workerSha256: await sha256(join(root, 'python/knowledge_subscription/worker.py')),
       adapterSha256: await sha256(join(root, 'python/knowledge_subscription/adapter.py')),
+      sourceWorkerSha256: await sha256(
+        join(root, 'python/knowledge_subscription/source_worker.py')
+      ),
       ...(video
         ? {
             videoRoot: await realpath(video.root),

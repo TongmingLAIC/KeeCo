@@ -54,7 +54,7 @@ spec:
       description: 查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、标识和版本。创建或修改方案前可先查询。
       availability: host
       input:
-        $ref: schemas/operations.json#/$defs/knowledge.video
+        $ref: schemas/operations.json#/$defs/knowledge.plans.list
       permissions:
         knowledge-subscription:
           resourceType: knowledge-subscription

@@ -8,7 +8,7 @@ flowchart LR
   M --> B[逐调用宿主引擎桥]
   B --> P[固定上游 Python 执行器]
   P --> W[原 Web / robots / 正文提取]
-  P --> A[原 run_agent / 来源校验]
+  P --> A[固定 collect / 单次摘要 / 来源校验]
   P --> R[原 save_images / render]
   W --> N[宿主安全网络及代理]
   A --> G[当前会话模型网关]
@@ -34,7 +34,7 @@ flowchart LR
 
 ## 对上游的改动
 
-科技爬虫没有源码补丁。Python 进程注入模型对象，并把原 `PublicConnection` 的连接边界替换成宿主 RPC；原 `Web.request`、robots、检索、日期窗口、正文提取、来源引用校验、配图选择与 Markdown 渲染继续执行。关闭依赖环境密钥的 Brave 路径，使用原订阅页发现。
+科技爬虫没有源码补丁。Python 进程把原 `PublicConnection` 的连接边界替换成宿主 RPC；原 `Web.request`、robots、检索、日期窗口、正文提取、`collect`、来源引用校验、配图选择与 Markdown 渲染继续执行。关闭依赖环境密钥的 Brave 路径，使用原订阅页发现。适配层先按来源轮询并确定性抓取正文、探测合法配图，再把固定证据交给当前会话模型做一次摘要；模型不选择搜索词、URL 或抓取顺序。自定义来源只把同域名且仅末尾 `/` 不同的规范跳转视为同一篇文章，跨域跳转仍需显式授权。模型若返回无效来源结构，适配层交付逐篇、带原文引用的确定性摘录而不是丢弃已抓取结果。
 
 VideoAgent 保留一份小补丁，给 `make_toutiao_video` 增加可选 `prepared_media`。宿主模式使用已经授权的 MP3、真实时间戳 SRT 和标题；不调用 Demo 内的 Qwen、豆包或其他模型客户端，也不调用会尝试网盘上传的批处理包装。原模式保持原行为，宿主模式先跳过存在隐式模型调用的 Cover-Maker。
 

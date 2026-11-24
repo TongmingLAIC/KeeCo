@@ -2,11 +2,9 @@
 import json
 import socket
 import sys
-from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from http.client import HTTPException
-from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
@@ -23,7 +21,19 @@ class Column(upstream.Source):
     articles: dict = field(default_factory=dict, compare=False)
 
     def matches(self, url):
-        return url in self.articles
+        key = article_key(url)
+        return any(key == article_key(candidate) for candidate in self.articles)
+
+
+def article_key(url):
+    """Compare only safe, same-resource URL variants discovered in a column.
+
+    A terminal slash is routinely added by 301/308 canonical redirects. Keep
+    the host and query exact so this does not broaden a subscription's network
+    scope or treat genuinely different article URLs as equivalent.
+    """
+    parts = urlsplit(upstream.public_url(url))
+    return parts.hostname, parts.path.removesuffix('/'), parts.query
 
 
 def feed_links(raw):
@@ -91,12 +101,6 @@ class ColumnWeb(adapter.HostWeb):
                     self.warnings.append(f"{source.name} 订阅页不可用")
         return super().fetch(url)
 
-    def search(self, query):
-        groups = defaultdict(list)
-        for item in super().search(query):
-            groups[item['source']].append(item)
-        return [item for group in zip_longest(*groups.values()) for item in group if item]
-
 
 def main():
     initial = json.loads(sys.stdin.readline(100000))
@@ -137,7 +141,7 @@ def main():
     # This disposable process uses the column-aware discovery adapter for this brief only.
     adapter.HostWeb = ColumnWeb
     brief = adapter.generate_brief(host, sources, args['request'], now=datetime.now(upstream.ZONE),
-                                   days=args.get('days', 3), rounds=4, max_fetches=max(3, len(sources)))
+                                   days=args.get('days', 3), max_fetches=max(5, len(sources)))
     emit({'result': asdict(brief)})
 
 

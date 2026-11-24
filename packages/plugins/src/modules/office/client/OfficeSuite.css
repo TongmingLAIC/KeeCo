@@ -699,6 +699,10 @@
 /* File actions, editing commands and reading status share one stable row that
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
+  box-sizing: border-box;
+  height: 34px;
+  max-height: 34px;
+  white-space: nowrap;
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
@@ -709,6 +713,8 @@
   font-size: 12px;
 }
 .office-document-statusbar-row {
+  box-sizing: border-box;
+  min-height: 0;
   display: flex;
   flex: 1;
   min-width: 0;

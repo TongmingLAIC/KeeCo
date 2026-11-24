@@ -142,9 +142,21 @@ it.skipIf(!workflowRoot)(
           }
         );
 
-      expect(await invoke('klein.inspect', { discover: true })).toMatchObject({
-        tools: expect.any(Array),
-        coverage: expect.any(Object)
+      const extracted = (await invoke('klein.inspect', { discover: true })) as {
+        tools: { name: string; runtime: unknown }[];
+      };
+      expect(extracted).toMatchObject({
+        coverage: expect.any(Object),
+        interfaces: expect.arrayContaining([
+          expect.objectContaining({ method: 'GET', path: '/me', status: 'callable' })
+        ])
+      });
+      // The compiler's tool reaches the author with the entry the runtime accepts.
+      expect(extracted.tools[0]!.runtime).toEqual({
+        entry: { name: extracted.tools[0]!.name, request: { method: 'GET', path: '/me' } },
+        reads: true,
+        blocking: [],
+        compatible: true
       });
       const { resourceId } = await api('/api/v1/interactions/resources', {
         kind: 'browser',
@@ -153,6 +165,13 @@ it.skipIf(!workflowRoot)(
       });
       const route = '/api/v1/interactions/' + resourceId;
       await api(route + '/resume', {});
+      // A session with a single open website tab does not have to name it. Without reads the
+      // observation is the page evidence item itself.
+      expect(await invoke('klein.observe', { nodeId: 'record' })).toMatchObject({
+        id: 'page-record',
+        kind: 'page',
+        node_id: 'record'
+      });
       const observed = (await invoke('klein.observe', {
         nodeId: 'record',
         resourceId,
@@ -224,16 +243,57 @@ it.skipIf(!workflowRoot)(
           record: ['source', 'page-record', 'network-read']
         }
       };
-      const candidate = (await invoke('klein.compile', {
-        workflow,
-        catalog,
-        evidence,
-        proposal
-      })) as { compiledPluginId: string; artifactDigest: string };
+      // A Coding session keeps the task in the project and converges with klein.validate.
+      const directory = join(source, 'klein', 'records');
+      await mkdir(join(directory, 'evidence'), { recursive: true });
+      const save = (name: string, value: unknown) =>
+        writeFile(join(directory, name), JSON.stringify(value, null, 2));
+      const validate = () => invoke('klein.validate', { workflowDirectory: 'klein/records' });
+
+      const unverified = JSON.parse(JSON.stringify(workflow)) as {
+        nodes: Record<string, unknown>[];
+      };
+      delete unverified.nodes[0]!.verify;
+      await save('workflow.json', unverified);
+      await save('catalog.json', catalog);
+      await save('evidence/evidence.json', evidence);
+      expect(await validate()).toMatchObject({
+        status: 'invalid',
+        errors: expect.arrayContaining([
+          expect.objectContaining({ stage: 'graph', code: 'VERIFICATION_REQUIRED' })
+        ])
+      });
+
+      await save('workflow.json', workflow);
+      expect(await validate()).toMatchObject({ status: 'awaiting_proposal' });
+      const unobserved = JSON.parse(JSON.stringify(proposal)) as typeof proposal;
+      unobserved.bindings.nodes.record.fields.title.selector = 'input[name="missing"]';
+      await save('evidence/proposal.json', unobserved);
+      expect(await validate()).toMatchObject({
+        status: 'invalid',
+        errors: expect.arrayContaining([
+          expect.objectContaining({ stage: 'evidence', code: 'FIELD_EVIDENCE_MISSING' })
+        ])
+      });
+      await save('evidence/proposal.json', proposal);
+      expect(await validate()).toMatchObject({ status: 'valid', errors: [], missing: [] });
+
+      const compile = () =>
+        invoke('klein.compile', { workflowDirectory: 'klein/records' }) as Promise<{
+          compiledPluginId: string;
+          artifactDigest: string;
+          proposal: unknown;
+        }>;
+      const candidate = await compile();
       expect(candidate).toMatchObject({
         tools: ['run_workflow'],
-        validation: 'requires_live_acceptance'
+        validation: 'requires_live_acceptance',
+        proposal
       });
+      // The saved proposal rebuilds the same package without another model call.
+      const replay = await compile();
+      expect(replay.artifactDigest).toBe(candidate.artifactDigest);
+      expect(replay.compiledPluginId).not.toBe(candidate.compiledPluginId);
       expect(
         await invoke('klein.install', { compiledPluginId: candidate.compiledPluginId, resourceId })
       ).toMatchObject({ state: 'active', artifactDigest: candidate.artifactDigest });
@@ -395,5 +455,5 @@ it.skipIf(!workflowRoot)(
       await rm(root, { recursive: true, force: true });
     }
   },
-  180000
+  300000
 );

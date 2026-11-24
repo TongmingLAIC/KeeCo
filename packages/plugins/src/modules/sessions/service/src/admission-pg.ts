@@ -17,6 +17,7 @@ import type {
   ClaimQueuedInput,
   DraftCredential,
   InputEvidenceStep,
+  ListInputsOptions,
   SessionAdmissionStore,
   SessionInputRecord,
   SubmissionReceipt,
@@ -63,6 +64,10 @@ interface InputRow extends QueryResultRow {
   actor_type: string;
   actor_id: string;
   authority_ceiling: unknown;
+  authority_continuation_run_id?: string | null;
+  authority_task_mode?: string | null;
+  authority_question_response_mode?: string | null;
+  authority_trigger?: string | null;
   kind: string;
   target_run_id: string | null;
   expected_control_revision: string | number | null;
@@ -75,7 +80,36 @@ interface InputRow extends QueryResultRow {
   updated_at: Date;
 }
 
-function mapInput(row: InputRow): SessionInputRecord {
+const INPUT_COLUMNS = `id, session_id, tenant_id, input_seq, actor_type, actor_id, kind,
+  target_run_id, expected_control_revision, content, attachment_version_ids, status,
+  claim, blocked_reason, created_at, updated_at`;
+
+type InputCeilingMode = 'full' | 'continuation' | 'detail' | 'none';
+
+function detailCeiling(row: InputRow): unknown {
+  const ceiling: Record<string, unknown> = {};
+  if (row.authority_task_mode) ceiling['executionOptions'] = { taskMode: row.authority_task_mode };
+  if (row.authority_continuation_run_id)
+    ceiling['continuationRunId'] = row.authority_continuation_run_id;
+  if (row.authority_question_response_mode)
+    ceiling['questionResponseMode'] = row.authority_question_response_mode;
+  if (row.authority_trigger) ceiling['trigger'] = row.authority_trigger;
+  return Object.keys(ceiling).length > 0 ? ceiling : null;
+}
+
+function inputCeilingColumns(mode: InputCeilingMode): string {
+  if (mode === 'full') return 'authority_ceiling';
+  if (mode === 'continuation')
+    return `authority_ceiling->>'continuationRunId' AS authority_continuation_run_id`;
+  if (mode === 'detail')
+    return `authority_ceiling->'executionOptions'->>'taskMode' AS authority_task_mode,
+    authority_ceiling->>'continuationRunId' AS authority_continuation_run_id,
+    authority_ceiling->>'questionResponseMode' AS authority_question_response_mode,
+    authority_ceiling->>'trigger' AS authority_trigger`;
+  return 'NULL AS authority_ceiling';
+}
+
+function mapInput(row: InputRow, ceiling: InputCeilingMode = 'full'): SessionInputRecord {
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -83,7 +117,16 @@ function mapInput(row: InputRow): SessionInputRecord {
     inputSeq: Number(row.input_seq),
     actorType: row.actor_type as PrincipalType,
     actorId: row.actor_id,
-    authorityCeiling: row.authority_ceiling,
+    authorityCeiling:
+      ceiling === 'full'
+        ? row.authority_ceiling
+        : ceiling === 'continuation'
+          ? row.authority_continuation_run_id
+            ? { continuationRunId: row.authority_continuation_run_id }
+            : null
+          : ceiling === 'detail'
+            ? detailCeiling(row)
+            : null,
     kind: row.kind as SessionInputKind,
     targetRunId: row.target_run_id,
     expectedControlRevision:
@@ -1069,17 +1112,19 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const ceiling: InputCeilingMode =
+      options?.withAuthorityCeiling === false
+        ? 'none'
+        : options?.withContinuationRunId
+          ? 'continuation'
+          : options?.withDetailCeiling
+            ? 'detail'
+            : 'full';
     const result = await this.pool.query<InputRow>(
-      `SELECT * FROM session_inputs
+      `SELECT ${INPUT_COLUMNS},${inputCeilingColumns(ceiling)} FROM session_inputs
        WHERE session_id = $1 AND tenant_id = $2 AND input_seq > $3
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE((
          SELECT e.payload->'recovery'->'ranges' FROM session_events e WHERE e.session_id=session_inputs.session_id
@@ -1100,7 +1145,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         ...(options?.historyFromInputSeq ? [options.historyFromInputSeq] : [])
       ]
     );
-    return result.rows.map(mapInput);
+    return result.rows.map((row) => mapInput(row, ceiling));
   }
 
   async withdrawQueuedInput(

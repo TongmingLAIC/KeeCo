@@ -8,8 +8,10 @@ from unittest.mock import patch
 
 from knowledge_subscription.adapter import (
     Artifact, Brief, CapabilityUnavailable, FetchResult, HostWeb,
-    generate_brief, generate_video, upstream_renderer,
+    discovery_query, generate_brief, generate_video, relevant_articles,
+    retain_downloaded_images, upstream_renderer,
 )
+from knowledge_subscription.source_worker import Column
 from tech_news.web import Source, ZONE
 
 NOW = datetime(2026, 11, 11, 8, tzinfo=ZONE)
@@ -19,22 +21,14 @@ PAGE = ('<meta property="article:published_time" content="2026-11-11T07:00:00+08
         '<h1>智能体工具</h1><article><p>' + '有来源的正文。' * 40 + '</p></article>').encode()
 WORK_ID = "019a7000-0000-7000-8000-000000000001"
 
-
-def call(name, arguments):
-    return {"tool_calls": [{"id": name, "type": "function", "function": {
-        "name": name, "arguments": json.dumps(arguments),
-    }}]}
-
-
 class ContractHost:
     """Deterministic test authority with in-memory artifacts, not a host implementation."""
     def __init__(self):
         self.denied = set()
         self.calls = []
+        self.model_options = []
         self.artifacts = {}
         self.answers = [
-            call("web_search", {"query": "智能体"}),
-            call("web_fetch", {"url": URL}),
             {"content": json.dumps({"title": "简报", "items": [
                 {"title": "工具更新", "text": "有出处的简报。", "sources": ["S1"]},
             ]})},
@@ -56,6 +50,7 @@ class ContractHost:
 
     def chat(self, messages, max_tokens, **options):
         self.calls.append(("model", max_tokens))
+        self.model_options.append(options)
         return self.answers.pop(0)
 
     def put_artifact(self, name, mime, data):
@@ -77,18 +72,82 @@ class ContractHost:
 
 
 class AdapterTests(unittest.TestCase):
-    def test_text_checkpoint_survives_later_image_failure(self):
+    def test_discovery_query_ranks_with_short_chinese_topic_terms(self):
+        query = discovery_query("整理最近三天医疗大模型的重要进展，生成图文简报")
+        self.assertIn("医疗", query.split())
+        self.assertIn("大模型", query.split())
+        self.assertNotIn("生成", query.split())
+
+    def test_explicit_topic_excludes_weakly_related_collected_articles(self):
+        articles = [
+            {"title": "医疗健康大模型发布"},
+            {"title": "数据复合增长推动算力存储经济性"},
+            {"title": "AI 公司资本市场动态"},
+        ]
+        selected = relevant_articles(articles, "AI芯片、算力基础设施和数据中心")
+        self.assertEqual(selected, [articles[1]])
+
+    def test_failed_images_are_not_rendered_as_empty_credit_blocks(self):
+        articles = [{"images": [
+            {"url": "https://cdn.example/blocked.png", "credit": "blocked"},
+            {"url": "https://cdn.example/ok.png", "credit": "ok", "file": "S1.png"},
+        ]}]
+        retain_downloaded_images(articles)
+        self.assertEqual(articles[0]["images"], [{
+            "url": "https://cdn.example/ok.png", "credit": "ok", "file": "S1.png",
+        }])
+
+    def test_custom_source_accepts_only_terminal_slash_redirect_equivalence(self):
+        source = Column("OpenAI", "https://openai.com/news.xml")
+        source.articles["https://openai.com/index/example"] = "Example"
+        self.assertTrue(source.matches("https://openai.com/index/example/"))
+        self.assertFalse(source.matches("https://openai.com/index/example//"))
+        self.assertFalse(source.matches("https://openai.com/index/example?view=full"))
+        self.assertFalse(source.matches("https://blog.google/index/example/"))
+
+    def test_search_results_are_interleaved_across_sources(self):
+        host = ContractHost()
+        grouped = [
+            {"url": "https://a.example/1", "title": "A1", "source": "A"},
+            {"url": "https://a.example/2", "title": "A2", "source": "A"},
+            {"url": "https://b.example/1", "title": "B1", "source": "B"},
+            {"url": "https://b.example/2", "title": "B2", "source": "B"},
+        ]
+        with patch("tech_news.web.Web.search", return_value=grouped):
+            results = HostWeb(host, [], 3, 3, NOW).search("智能体")
+        self.assertEqual([item["title"] for item in results], ["A1", "B1", "A2", "B2"])
+
+    def test_text_checkpoint_survives_final_publication_failure(self):
         host = ContractHost()
         stages = []
         host.progress = lambda stage, message: stages.append(stage)
-        with patch('knowledge_subscription.adapter.save_images', side_effect=OSError('image service unavailable')):
-            with self.assertRaises(OSError):
-                generate_brief(host, [SOURCE], '简报', now=NOW)
+        original = host.put_artifact
+
+        def fail_evidence(name, mime, data):
+            if name == "evidence.json":
+                raise OSError("artifact service unavailable")
+            return original(name, mime, data)
+
+        host.put_artifact = fail_evidence
+        with self.assertRaises(OSError):
+            generate_brief(host, [SOURCE], '简报', now=NOW)
         self.assertEqual(len(host.artifacts), 1)
         checkpoint = next(iter(host.artifacts.values())).decode()
         self.assertIn('部分结果', checkpoint)
         self.assertIn(URL, checkpoint)
-        self.assertIn('images', stages)
+        self.assertIn('deliver', stages)
+
+    def test_text_checkpoint_survives_interrupted_image_processing(self):
+        host = ContractHost()
+        host.progress = lambda *args: None
+        with patch("knowledge_subscription.adapter.save_images", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                generate_brief(host, [SOURCE], "简报", now=NOW)
+        self.assertEqual(len(host.artifacts), 1)
+        checkpoint = next(iter(host.artifacts.values())).decode()
+        self.assertIn(URL, checkpoint)
+        self.assertIn("有来源的正文", checkpoint)
+        self.assertNotIn("![", checkpoint)
 
     def test_original_search_fetch_and_citations_use_only_host_ports(self):
         host = ContractHost()
@@ -102,7 +161,12 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(evidence["articles"][0]["url"], URL)
         self.assertIn(URL, host.artifacts[result.markdown.id].decode())
         self.assertEqual([kind for kind, _ in host.calls],
-                         ["model", "fetch", "model", "fetch", "model"])
+                         ["fetch", "fetch", "model"])
+
+    def test_summary_model_never_receives_crawl_tools(self):
+        host = ContractHost()
+        generate_brief(host, [SOURCE], "生成简报", now=NOW)
+        self.assertEqual(host.model_options, [{}])
 
     def test_missing_host_capability_fails_before_any_effect(self):
         host = ContractHost()
@@ -112,27 +176,32 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(host.calls, [])
         self.assertEqual(host.artifacts, {})
 
-    def test_model_revocation_is_checked_between_rounds(self):
+    def test_model_revocation_is_checked_after_crawl_before_summary(self):
         host = ContractHost()
-        original = host.chat
+        original = host.fetch_public
 
-        def revoke(*args, **kwargs):
-            result = original(*args, **kwargs)
-            host.denied.add("model.chat")
+        def revoke(url, **kwargs):
+            result = original(url, **kwargs)
+            if url == URL:
+                host.denied.add("model.chat")
             return result
 
-        host.chat = revoke
+        host.fetch_public = revoke
         with self.assertRaises(CapabilityUnavailable):
             generate_brief(host, [SOURCE], "简报", now=NOW)
-        self.assertEqual(sum(kind == "model" for kind, _ in host.calls), 1)
+        self.assertEqual(sum(kind == "model" for kind, _ in host.calls), 0)
         self.assertEqual(host.artifacts, {})
 
-    def test_invalid_citations_do_not_produce_a_deliverable(self):
+    def test_invalid_model_citations_fall_back_to_cited_extracts(self):
         host = ContractHost()
         host.answers[-1]["content"] = host.answers[-1]["content"].replace("S1", "S99")
-        with self.assertRaisesRegex(ValueError, "有效来源"):
-            generate_brief(host, [SOURCE], "简报", now=NOW)
-        self.assertEqual(host.artifacts, {})
+        brief = generate_brief(host, [SOURCE], "简报", now=NOW)
+        self.assertEqual(brief.report["items"][0]["sources"], ["S1"])
+        self.assertTrue(any("确定性摘录" in warning for warning in brief.warnings))
+        self.assertIn(URL, brief.content)
+        self.assertNotIn("抓取说明", brief.content)
+        evidence = json.loads(host.artifacts[brief.evidence.id])
+        self.assertTrue(any("确定性摘录" in warning for warning in evidence["warnings"]))
 
     def test_out_of_scope_host_response_is_rejected(self):
         host = ContractHost()

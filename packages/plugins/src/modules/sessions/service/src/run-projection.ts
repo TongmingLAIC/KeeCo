@@ -55,7 +55,11 @@ export class SessionRunProjection {
     const inputs: import('./admission.js').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: false
+      });
       inputs.push(...page);
       if (page.length < 1000) return inputs;
       afterSeq = page[page.length - 1]!.inputSeq;
@@ -71,13 +75,16 @@ export class SessionRunProjection {
     inputs: readonly import('./admission.js').SessionInputRecord[],
     now: Date
   ): Promise<void> {
-    for (const input of inputs) {
-      const claim = input.claim as { claimedByRun?: string } | null;
+    for (const listed of inputs) {
+      const claim = listed.claim as { claimedByRun?: string } | null;
       if (
         claim?.claimedByRun !== runId ||
-        !['runtime_received', 'applied', 'processed', 'failed', 'canceled'].includes(input.status)
+        !['runtime_received', 'applied', 'processed', 'failed', 'canceled'].includes(listed.status)
       )
         continue;
+      // The event identity reads the ceiling's continuation/greeting markers;
+      // hydrate the full row only for the inputs this run actually claimed.
+      const input = (await this.admission.getInput(scope, sessionId, listed.id)) ?? listed;
       const eventId = `input:${input.id}:delivered`;
       await this.store.appendEvents(scope, sessionId, [
         {

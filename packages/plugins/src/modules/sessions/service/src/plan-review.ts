@@ -22,7 +22,8 @@ export async function readPlanForReview(
   if (!role || !roleAllows(role, 'input.submit') || !position) return null;
   const [input] = await deps.admission.listInputs(scope, sessionId, {
     afterSeq: session.nextInputSeq - 2,
-    limit: 1
+    limit: 1,
+    withAuthorityCeiling: true
   });
   if (
     !input ||

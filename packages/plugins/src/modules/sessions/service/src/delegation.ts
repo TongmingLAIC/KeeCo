@@ -1213,7 +1213,8 @@ export class SessionDelegation {
       for (;;) {
         const page = await this.admission.listInputs(scope, sessionId, {
           afterSeq,
-          limit: 1000
+          limit: 1000,
+          withAuthorityCeiling: true
         });
         candidates.push(...page);
         if (page.length < 1000) break;
@@ -1820,7 +1821,8 @@ export class SessionDelegation {
       for (;;) {
         const page = await this.admission.listInputs(scope, question.sessionId, {
           afterSeq,
-          limit: 1000
+          limit: 1000,
+          withAuthorityCeiling: true
         });
         const record = page.find((entry) => entry.inputSeq === question.sourceInputSeq);
         if (record) {

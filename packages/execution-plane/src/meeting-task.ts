@@ -150,7 +150,8 @@ export function createMeetingTaskPort(options: {
     async pendingInput(actor, sessionId, runId, modelBoundary = -1) {
       const queued = await options.admission.listInputs({ tenantId: actor.tenantId }, sessionId, {
         pendingOnly: true,
-        limit: 1000
+        limit: 1000,
+        withAuthorityCeiling: false
       });
       if (
         queued.some(

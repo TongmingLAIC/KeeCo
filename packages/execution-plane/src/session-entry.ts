@@ -142,7 +142,8 @@ export class BoundSessionEntry {
     for (;;) {
       const inputs = await this.options.admission.listInputs(scope, sessionId, {
         afterSeq,
-        limit: 1000
+        limit: 1000,
+        withContinuationRunId: true
       });
       for (const input of inputs) {
         const id = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;

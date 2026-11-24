@@ -677,7 +677,8 @@ export async function workerCommand(
             (
               await admission.listInputs(scope, sessionId, {
                 pendingOnly: true,
-                limit: 1
+                limit: 1,
+                withAuthorityCeiling: true
               })
             )[0];
           if (input?.kind !== 'queue') return null;

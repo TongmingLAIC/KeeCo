@@ -490,7 +490,8 @@ export class WorkManagement {
         const pending = await this.admission.listInputs(scope, sessionId, {
           pendingOnly: true,
           afterSeq: Math.max(0, position.historyFromInputSeq - 1),
-          limit: 100
+          limit: 100,
+          withAuthorityCeiling: false
         });
         const questions = await this.questions.listQuestions(scope, sessionId, { status: 'asked' });
         const latest = await this.reader.latestRun(

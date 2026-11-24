@@ -25,7 +25,7 @@ spec:
       entry: keeco-klein
       version: 2.0.0
       title: klein.inspect
-      description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow.
+      description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow, including request sites the compiler could not resolve and the data flows between requests. query narrows tools and interfaces; compiler supplies options for sources the analyzer cannot resolve alone. Each tool carries runtime, its entry under the runtime contract; an unresolved call may carry draft, a ready catalog entry.
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/klein.inspect
@@ -46,6 +46,19 @@ spec:
         klein:
           resourceType: klein
           action: klein.observe
+    klein.validate:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.validate
+      description: Validate catalog entries, a task graph, bindings and evidence without calling a model or building a package. Reads a project-relative workflowDirectory or inline documents and reports each stage error and every missing evidence item.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.validate
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.validate
     klein.compile:
       kind: session
       entry: keeco-klein

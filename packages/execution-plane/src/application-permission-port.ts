@@ -23,7 +23,7 @@ export const applicationDomains = {
     'knowledge.sources.preview',
     'knowledge.sources.add'
   ],
-  klein: ['klein.inspect', 'klein.compile', 'klein.observe', 'klein.install'],
+  klein: ['klein.inspect', 'klein.validate', 'klein.compile', 'klein.observe', 'klein.install'],
   appweave: [
     'appweave.setup',
     'appweave.skills.install',

@@ -15,6 +15,7 @@ import type {
   ClaimQueuedInput,
   DraftCredential,
   InputEvidenceStep,
+  ListInputsOptions,
   SessionAdmissionStore,
   SessionInputRecord,
   SubmissionReceipt,
@@ -76,6 +77,62 @@ const EVIDENCE_ALLOWED: Record<InputEvidenceStep, readonly SessionInputStatus[]>
   rejected: ['accepted', 'queued', 'attached', 'runtime_received'],
   blocked: ['attached', 'runtime_received', 'applied']
 };
+
+function projectInput(row: SessionInputRecord, options?: ListInputsOptions): SessionInputRecord {
+  // Mirror the SQLite/PG projection priority: an explicit opt-out wins, then
+  // continuation, then detail, then the default full ceiling. `detail` keeps
+  // only the four facts conversation views read, so a session whose ceilings
+  // embed a large execution binding stays inside the owner's result budget.
+  if (
+    options?.withAuthorityCeiling !== false &&
+    !options?.withContinuationRunId &&
+    !options?.withDetailCeiling
+  )
+    return { ...row };
+  const ceiling = row.authorityCeiling;
+  const field = (key: string): string | null =>
+    typeof ceiling === 'object' &&
+    ceiling !== null &&
+    typeof (ceiling as Record<string, unknown>)[key] === 'string'
+      ? ((ceiling as Record<string, unknown>)[key] as string)
+      : null;
+  if (options?.withContinuationRunId) {
+    const continuationRunId = field('continuationRunId');
+    return { ...row, authorityCeiling: continuationRunId ? { continuationRunId } : null };
+  }
+  if (options?.withDetailCeiling) {
+    const executionOptions =
+      typeof ceiling === 'object' && ceiling !== null
+        ? (ceiling as { executionOptions?: unknown }).executionOptions
+        : undefined;
+    const taskMode =
+      typeof executionOptions === 'object' &&
+      executionOptions !== null &&
+      typeof (executionOptions as { taskMode?: unknown }).taskMode === 'string'
+        ? (executionOptions as { taskMode: string }).taskMode
+        : null;
+    const continuationRunId = field('continuationRunId');
+    const questionResponseMode = field('questionResponseMode');
+    const trigger = field('trigger');
+    if (
+      taskMode === null &&
+      continuationRunId === null &&
+      questionResponseMode === null &&
+      trigger === null
+    )
+      return { ...row, authorityCeiling: null };
+    return {
+      ...row,
+      authorityCeiling: {
+        ...(taskMode !== null ? { executionOptions: { taskMode } } : {}),
+        ...(continuationRunId !== null ? { continuationRunId } : {}),
+        ...(questionResponseMode !== null ? { questionResponseMode } : {}),
+        ...(trigger !== null ? { trigger } : {})
+      }
+    };
+  }
+  return { ...row, authorityCeiling: null };
+}
 
 export class InMemorySessionAdmission implements SessionAdmissionStore {
   recoverConversation(command: RecoverConversationCommand) {
@@ -868,13 +925,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const from = options?.historyFromInputSeq ?? 0;
@@ -911,7 +962,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           ['queued', 'accepted', 'attached', 'runtime_received', 'applied'].includes(row.status)
       )
       .slice(0, limit)
-      .map((row) => ({ ...row }));
+      .map((row) => projectInput(row, options));
   }
 
   async withdrawQueuedInput(

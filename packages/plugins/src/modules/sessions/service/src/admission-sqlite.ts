@@ -38,6 +38,7 @@ import {
   type ClaimQueuedInput,
   type DraftCredential,
   type InputEvidenceStep,
+  type ListInputsOptions,
   type SessionAdmissionStore,
   type SessionControlIntent,
   type SessionControlReceipt,
@@ -128,7 +129,52 @@ const json = (value: SessionSqlValue | undefined): unknown => {
 
 const PENDING_STATUSES = ['queued', 'accepted', 'attached', 'blocked'] as const;
 
-function mapInput(row: Row): SessionInputRecord {
+const INPUT_COLUMNS = `id,session_id,tenant_id,input_seq,actor_type,actor_id,kind,
+  target_run_id,expected_control_revision,content,attachment_version_ids,status,
+  claim,blocked_reason,created_at,updated_at`;
+
+type InputCeilingMode = 'full' | 'continuation' | 'detail' | 'none';
+
+const continuationCeiling = (value: SessionSqlValue | undefined): unknown =>
+  value === null || value === undefined || value === ''
+    ? null
+    : { continuationRunId: String(value) };
+
+function detailCeiling(row: Row): unknown {
+  const present = (value: SessionSqlValue | undefined): value is SessionSqlValue =>
+    value !== null && value !== undefined;
+  const taskMode = row['authority_task_mode'];
+  const continuationRunId = row['authority_continuation_run_id'];
+  const questionResponseMode = row['authority_question_response_mode'];
+  const trigger = row['authority_trigger'];
+  if (
+    !present(taskMode) &&
+    !present(continuationRunId) &&
+    !present(questionResponseMode) &&
+    !present(trigger)
+  )
+    return null;
+  const ceiling: Record<string, unknown> = {};
+  if (present(taskMode)) ceiling['executionOptions'] = { taskMode: String(taskMode) };
+  if (present(continuationRunId)) ceiling['continuationRunId'] = String(continuationRunId);
+  if (present(questionResponseMode)) ceiling['questionResponseMode'] = String(questionResponseMode);
+  if (present(trigger)) ceiling['trigger'] = String(trigger);
+  return ceiling;
+}
+
+function inputCeilingColumns(mode: InputCeilingMode): string {
+  if (mode === 'full') return 'authority_ceiling';
+  if (mode === 'continuation')
+    return `json_extract(authority_ceiling,'$.continuationRunId') AS authority_continuation_run_id`;
+  if (mode === 'detail')
+    return `json_extract(authority_ceiling,'$.executionOptions.taskMode') AS authority_task_mode,
+    json_extract(authority_ceiling,'$.continuationRunId') AS authority_continuation_run_id,
+    json_extract(authority_ceiling,'$.questionResponseMode') AS authority_question_response_mode,
+    json_extract(authority_ceiling,'$.trigger') AS authority_trigger`;
+  return 'NULL AS authority_ceiling';
+}
+
+function mapInput(row: Row, ceiling: InputCeilingMode = 'full'): SessionInputRecord {
   return {
     id: text(row['id']),
     sessionId: text(row['session_id']),
@@ -136,7 +182,14 @@ function mapInput(row: Row): SessionInputRecord {
     inputSeq: num(row['input_seq']),
     actorType: text(row['actor_type']) as PrincipalType,
     actorId: text(row['actor_id']),
-    authorityCeiling: json(row['authority_ceiling']),
+    authorityCeiling:
+      ceiling === 'full'
+        ? json(row['authority_ceiling'])
+        : ceiling === 'continuation'
+          ? continuationCeiling(row['authority_continuation_run_id'])
+          : ceiling === 'detail'
+            ? detailCeiling(row)
+            : null,
     kind: text(row['kind']) as SessionInputKind,
     targetRunId: (row['target_run_id'] as string | null) ?? null,
     expectedControlRevision:
@@ -1188,18 +1241,20 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const ceiling: InputCeilingMode =
+      options?.withAuthorityCeiling === false
+        ? 'none'
+        : options?.withContinuationRunId
+          ? 'continuation'
+          : options?.withDetailCeiling
+            ? 'detail'
+            : 'full';
     const rows = (
       await this.database.query(
-        `SELECT * FROM session_inputs
+        `SELECT ${INPUT_COLUMNS},${inputCeilingColumns(ceiling)} FROM session_inputs
          WHERE session_id=? AND tenant_id=? AND input_seq>?
            AND NOT EXISTS (
              SELECT 1 FROM json_each(COALESCE((SELECT e.payload FROM session_events e
@@ -1227,7 +1282,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         ]
       )
     ).rows;
-    return rows.map(mapInput);
+    return rows.map((row) => mapInput(row, ceiling));
   }
 
   async withdrawQueuedInput(

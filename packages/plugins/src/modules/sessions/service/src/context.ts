@@ -954,7 +954,15 @@ export class SessionContextService {
         afterSeq: afterInput,
         ...(afterEventSeq === undefined ? {} : { afterEventSeq }),
         ...(historyFromInputSeq ? { historyFromInputSeq } : {}),
-        limit: 1000
+        limit: 1000,
+        // A conversation projection reads only `trigger` off the ceiling (the
+        // companion-greeting filter below); every other consumer of these rows
+        // ignores it. The full ceiling embeds `executionBinding.tools`, which
+        // for a broad catalog is ~250 KiB per input — the whole session then
+        // exceeds the owner's 16 MiB per-result budget and every delivery
+        // fails with `sqlite_result_limit`. Detail projects just the four
+        // fields conversation views need, keeping the read well inside it.
+        withDetailCeiling: true
       });
       bytes += utf8ByteLength(canonical(page));
       inputs.push(...page);

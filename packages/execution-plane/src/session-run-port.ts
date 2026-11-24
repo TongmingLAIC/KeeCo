@@ -1035,7 +1035,7 @@ export function createAgentRunSessionExecutionPort(options: {
             await options.session.admission.listInputs(
               { tenantId: principal.tenantId },
               input.sessionId,
-              { afterSeq: sequence - 1, limit: 1 }
+              { afterSeq: sequence - 1, limit: 1, withAuthorityCeiling: true }
             )
           )[0];
           if (recorded?.inputSeq === sequence)

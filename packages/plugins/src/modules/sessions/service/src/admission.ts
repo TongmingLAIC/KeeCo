@@ -249,6 +249,28 @@ export interface SessionInputRecord {
   updatedAt: Date;
 }
 
+export interface ListInputsOptions {
+  afterSeq?: number;
+  limit?: number;
+  pendingOnly?: boolean;
+  afterEventSeq?: number;
+  historyFromInputSeq?: number;
+  /**
+   * Defaults to `true`: the full `authorityCeiling` is materialized. Pass
+   * `false` only when the caller never reads `authorityCeiling`; the column is
+   * then projected away so large ceilings are not hydrated.
+   */
+  withAuthorityCeiling?: boolean;
+  /** Project only `authorityCeiling.continuationRunId` instead of the full ceiling. */
+  withContinuationRunId?: boolean;
+  /**
+   * Project only the ceiling facts detail surfaces read: `executionOptions.taskMode`,
+   * `continuationRunId`, `questionResponseMode` and `trigger`. Use for conversation
+   * projections and session detail, which never read the rest of the ceiling.
+   */
+  withDetailCeiling?: boolean;
+}
+
 export interface DraftCredential {
   draftId: string;
   submissionToken: string;
@@ -353,13 +375,7 @@ export interface SessionAdmissionStore {
   listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]>;
 
   withdrawQueuedInput(

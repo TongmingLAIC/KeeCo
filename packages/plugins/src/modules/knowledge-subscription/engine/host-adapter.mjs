@@ -191,10 +191,14 @@ export async function createPluginEngine({ configuration }) {
         if (digest(await readFile(join(root, file))) !== expected)
           throw Error('knowledge_video_adapter_changed');
     }
-    for (const name of ['worker', 'adapter']) {
+    for (const [name, expected] of [
+      ['worker', configuration.workerSha256],
+      ['adapter', configuration.adapterSha256],
+      ['source_worker', configuration.sourceWorkerSha256]
+    ]) {
       if (
         digest(await readFile(join(root, 'python/knowledge_subscription', name + '.py'))) !==
-        configuration[name + 'Sha256']
+        expected
       )
         throw Error('knowledge_adapter_changed');
     }

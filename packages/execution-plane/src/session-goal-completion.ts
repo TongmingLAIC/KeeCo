@@ -52,7 +52,8 @@ export async function reconcileSessionGoalCompletion(options: {
     return;
   const [input] = await admission.listInputs(scope, sessionId, {
     afterSeq: run.answeringInputSeq - 1,
-    limit: 1
+    limit: 1,
+    withAuthorityCeiling: true
   });
   const claim = input?.claim as { claimedByRun?: unknown } | undefined;
   const fence = (

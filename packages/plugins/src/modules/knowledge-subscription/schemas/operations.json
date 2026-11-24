@@ -36,6 +36,12 @@
       "properties": {},
       "required": []
     },
+    "knowledge.plans.list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
     "knowledge.plans.save": {
       "type": "object",
       "additionalProperties": false,

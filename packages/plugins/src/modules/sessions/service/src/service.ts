@@ -1192,7 +1192,11 @@ export class SessionService {
     let afterSeq = 0;
     let options: SessionExecutionOptions | undefined;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: true
+      });
       for (const input of page)
         options = (input.authorityCeiling as { executionOptions?: SessionExecutionOptions } | null)
           ?.executionOptions;
@@ -1211,7 +1215,8 @@ export class SessionService {
   ): Promise<void> {
     const [input] = await this.admission.listInputs(scope, sessionId, {
       afterSeq: source.inputSeq - 1,
-      limit: 1
+      limit: 1,
+      withAuthorityCeiling: false
     });
     if (
       actor.type !== 'human' ||

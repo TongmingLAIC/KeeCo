@@ -70,7 +70,8 @@ export function createRequestedSessionCompaction(options: {
           const page = await options.admission.listInputs(scope, input.sessionId, {
             afterSeq,
             pendingOnly: true,
-            limit: 100
+            limit: 100,
+            withAuthorityCeiling: false
           });
           if (page.some((row) => row.kind !== 'context' || row.status !== 'attached')) throw busy();
           if (page.length < 100) break;

@@ -821,7 +821,11 @@ export class SessionAdvance {
     const runIds = new Set<string>();
     let afterSeq = 0;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: false
+      });
       for (const input of page) {
         // An adoption may have committed before its Session ACK. Include its
         // target even after the mainline moved on, so terminal receipts recover.
@@ -1365,7 +1369,11 @@ export class SessionAdvance {
     const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: false
+      });
       inputs.push(...page);
       if (page.length < 1000) return inputs;
       afterSeq = page[page.length - 1]!.inputSeq;

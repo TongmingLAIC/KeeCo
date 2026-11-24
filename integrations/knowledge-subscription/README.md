@@ -10,7 +10,7 @@
 
 桌面版随包交付固定提交的 MIT 采集器、Pyodide 解释器和 Python 依赖。量子位、机器之心和 InfoQ 中文站的 AI 新闻目录来自采集器自带的来源文件。启用和保存方案只处理本地数据。生成简报时，经宿主授权端口访问来源域名、调用会话模型并交付附件。
 
-- [插件包](../../packages/plugins/src/modules/knowledge-subscription/package.json)及[上游锁](../../packages/plugins/src/modules/knowledge-subscription/upstream.lock.json)
+- [插件包](../../packages/plugins/src/modules/knowledge-subscription/plugin.package.json)及[上游锁](../../packages/plugins/src/modules/knowledge-subscription/upstream.lock.json)
 - [采集器及许可证](../../packages/plugins/src/modules/knowledge-subscription/python/tech_news/LICENSE)
 - [桌面执行入口](../../packages/plugins/src/modules/knowledge-subscription/engine/portable-worker.mjs)和[宿主适配器](../../packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs)
 - Python 依赖按上游发布的 wheel 原样分发，各包包含许可证；文件校验值见[归档清单](../../scripts/public-archive-checksums.json)。
@@ -36,7 +36,7 @@ python3.12 -m venv /absolute/path/knowledge-venv
 /absolute/path/knowledge-venv/bin/python -m pip install /absolute/path/tech-news-crawler
 ```
 
-调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出可作为本机 `knowledgeSubscription` 覆盖配置，包含采集器路径、适配器摘要和允许的来源域名。应用默认最近 3 天，内部限制 4 轮、3 次正文抓取、4 分钟执行时间；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，同一轮失败不自动重新抓取。配置应写入忽略的本机配置目录，凭据仅保存在本机。
+调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出可作为本机 `knowledgeSubscription` 覆盖配置，包含采集器路径、适配器摘要和允许的来源域名。应用默认最近 3 天；内置来源按来源轮询，固定最多 5 次正文抓取；含自定义来源时正文预算为 5 与所选来源数的较大值，最多 12 次。同域名文章地址允许仅末尾 `/` 不同的规范跳转，跨域跳转仍需单独授权。采集和合法配图探测完成后只调用 1 次模型生成带来源 ID 的摘要；模型格式无效时交付确定性摘录。整体执行上限 4 分钟；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，失败不自动重新抓取。配置应写入忽略的本机配置目录，凭据仅保存在本机。
 
 保留虚拟环境的 Python 入口路径，不将其符号链接展开为系统解释器。源码、适配器或自定义订阅文件有变化时需重新生成摘要。默认保留上游订阅；[TechCrunch AI 示例](examples/sources-techcrunch.json)展示原 `load_sources` 支持的可选订阅格式，并不修改上游默认源。
 
@@ -54,7 +54,7 @@ python3.12 -m venv /absolute/path/knowledge-venv
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 \
-PYTHONPATH=integrations/knowledge-subscription/python:/absolute/path/tech-news-crawler \
+PYTHONPATH=packages/plugins/src/modules/knowledge-subscription/python:/absolute/path/tech-news-crawler \
 VIDEO_AGENT_CHECKOUT=/absolute/path/video-agent-content \
 /absolute/path/knowledge-venv/bin/python -m unittest discover \
   -s integrations/knowledge-subscription/tests -v
