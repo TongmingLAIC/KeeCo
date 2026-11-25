@@ -585,6 +585,7 @@ import { cordisInventory } from './cordis-inventory.js';
 import { WebsiteAdmissionError, registerNativeCapability } from './cordis-native-services.js';
 import { withSessionExecutions } from './cordis-plugin-views.js';
 import {
+  oncePerComposition,
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
@@ -8576,8 +8577,16 @@ export async function startPersonalLocal(
     // lane) consumes this same instance. Single process, so the plain hub
     // suffices (the API lane's Redis-relay subclass is cross-process only).
     const previewHub = new SessionPreviewHub();
-    const loadLocalSessionComposition = (binding: Parameters<typeof sessionPluginComposition>[0]) =>
-      sessionPluginComposition(
+    const loadLocalSessionComposition = (binding: Parameters<typeof sessionPluginComposition>[0]) => {
+      // Every entry of this composition shares one actor, so the discovery
+      // catalog is projected once for the composition, not once per plugin.
+      const catalogOnce = oncePerComposition(() =>
+        readLocalCordisCatalog({
+          tenantId: binding.principal.tenantId,
+          userId: binding.principal.subject.id
+        })
+      );
+      return sessionPluginComposition(
         binding,
         [
           ...(localTools ? [localTools] : []),
@@ -8625,10 +8634,7 @@ export async function startPersonalLocal(
             });
           }
           const registration = await resolveSealedSessionModule(entry, runtime.composition, null);
-          const documents = await readLocalCordisCatalog({
-            tenantId: binding.principal.tenantId,
-            userId: binding.principal.subject.id
-          });
+          const documents = await catalogOnce();
           const current = documents.find(
             (document) => document.sessionModule?.entryId === entry.entry.id
           );
@@ -8638,6 +8644,7 @@ export async function startPersonalLocal(
         },
         withLocalBindingCommitGuard
       );
+    };
     localGraphCompositions = new GraphSessionCompositions({
       owner: runtime.context,
       plugins: loadLocalSessionComposition,

@@ -59,6 +59,19 @@ export async function resolveSealedSessionModule(
   return registration;
 }
 
+/**
+ * Read an expensive projection once per composition.
+ *
+ * `sessionPluginComposition` resolves one selected plugin at a time, so a
+ * discovery catalog read placed in the entry resolver would run once per
+ * plugin even though every entry shares the same actor. One composition bound
+ * to one run is the intended lifetime: the next run projects again.
+ */
+export function oncePerComposition<T>(read: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () => (pending ??= read());
+}
+
 /** Resolve a session composition independently from its optional tool projection. */
 export async function resolveSessionPluginComposition(
   options: NativeTextOptions | null,

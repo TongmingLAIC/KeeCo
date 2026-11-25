@@ -258,6 +258,7 @@ import {
 import { CordisNativeManagement } from './cordis-native-management.js';
 import { nativeHostServices, registerNativeCapability } from './cordis-native-services.js';
 import {
+  oncePerComposition,
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
@@ -1986,8 +1987,16 @@ async function buildAppCore(
         }
       }
     : null;
-  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) =>
-    sessionPluginComposition(
+  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => {
+    // Every entry of this composition shares one actor, so the discovery
+    // catalog is projected once for the composition, not once per plugin.
+    const catalogOnce = oncePerComposition(() =>
+      readCordisCatalog({
+        tenantId: binding.principal.tenantId,
+        userId: binding.principal.subject.id
+      })
+    );
+    return sessionPluginComposition(
       binding,
       targets,
       nativeRunResolver,
@@ -2012,10 +2021,7 @@ async function buildAppCore(
           composition,
           nativeTextOptions
         );
-        const documents = await readCordisCatalog({
-          tenantId: binding.principal.tenantId,
-          userId: binding.principal.subject.id
-        });
+        const documents = await catalogOnce();
         const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
         if (
           !registration ||
@@ -2030,6 +2036,7 @@ async function buildAppCore(
         return authority.withBindingCommitGuard(sealed, task, options);
       }
     );
+  };
   const graphSessionCompositions = new GraphSessionCompositions({
     owner: runtime.context,
     plugins: loadSessionComposition,

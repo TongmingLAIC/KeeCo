@@ -6,7 +6,10 @@ import { runBudgetSchema } from '@keeco/contracts';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { ExecutionBinding, BoundSessionPlugin } from '@keeco/agent-runtime';
-import { resolveSessionPluginComposition } from '../apps/api/src/cordis-session-binding.js';
+import {
+  oncePerComposition,
+  resolveSessionPluginComposition
+} from '../apps/api/src/cordis-session-binding.js';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { withSessionExecutions, cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
 import { z } from 'zod';
@@ -450,4 +453,27 @@ describe('Cordis session composition (no tool projection)', () => {
       await root.fiber.dispose();
     }
   });
+});
+
+// #442: the entry resolver of sessionPluginComposition runs once per selected
+// plugin, but its discovery catalog read only depends on the actor.
+it('projects the discovery catalog once per composition, not once per plugin entry', async () => {
+  const read = vi.fn(async () => ['plugin-a', 'plugin-b']);
+  const catalogOnce = oncePerComposition(read);
+  const projected = await Promise.all([catalogOnce(), catalogOnce(), catalogOnce()]);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(projected.every((rows) => rows.length === 2)).toBe(true);
+  // The memo belongs to one composition: the next run projects again.
+  await oncePerComposition(read)();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('does not let every plugin entry retry a failed catalog read', async () => {
+  const read = vi.fn(async () => {
+    throw new Error('catalog unavailable');
+  });
+  const catalogOnce = oncePerComposition(read);
+  await expect(catalogOnce()).rejects.toThrow('catalog unavailable');
+  await expect(catalogOnce()).rejects.toThrow('catalog unavailable');
+  expect(read).toHaveBeenCalledTimes(1);
 });
