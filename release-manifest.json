@@ -1,6 +1,6 @@
 {
-  "release": "keeco-cddce996b2bb",
-  "sourceDigest": "cddce996b2bb827bba5282dbc60cbd2ce54dc3bc34715368b0a333483c478a1c",
+  "release": "keeco-974ec2c77c39",
+  "sourceDigest": "974ec2c77c39b7ac53d16f70e9b2aa8b4b2d60361eb642e579fd550397826e8a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -128,7 +128,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "4bd7880a14dcab24502c25ebf75ef5cc588b4ba54166c56689edc048120015e2"
+      "sha256": "b9d464cf68fe733747de0a8546361534c3cb94e89fcde54f1b37588878ec4fd2"
     },
     {
       "file": "apps/api/src/application-host-speech.ts",
@@ -5076,11 +5076,11 @@
     },
     {
       "file": "packages/artifacts/src/memory.ts",
-      "sha256": "f7a2707a50fa79ddeefdabc7b18b54626c57fd802011198cab468f5dddb54401"
+      "sha256": "bdc346c0b40158c50a5075674abce0f4de335c4bbc1da2a575d4ee215e714c37"
     },
     {
       "file": "packages/artifacts/src/pg.ts",
-      "sha256": "66e9b3abc4dbf8ad95e50bc61c330f2d3fcaf9725bbc9640904c0bfabb1b7f10"
+      "sha256": "789203a2a1ae169e854edbe200b1792d12ce313d217f1e7f4fc8a906f910bf79"
     },
     {
       "file": "packages/artifacts/src/portable.ts",
@@ -5100,15 +5100,15 @@
     },
     {
       "file": "packages/artifacts/src/service.ts",
-      "sha256": "ee26640ea175c82f7a7a3e584a433b4be9f3e68bd0991ebc300df6a1b5d40434"
+      "sha256": "6d9ddda2a6c2996e5c278e4128c4d58e1ed8adce381b9bcecf5ada9849a6af82"
     },
     {
       "file": "packages/artifacts/src/sqlite.ts",
-      "sha256": "1042527a03f0a18463f91290d86e86da13cdb0c0230dc06a087f3e31343281db"
+      "sha256": "e4097fbec5a926e0baaa010b50008199fc9800812fad3de1a0e84dc5b522f258"
     },
     {
       "file": "packages/artifacts/src/store.ts",
-      "sha256": "15912e7185d92fdedbb70329bce91a63c58b2083d75667b3da2c84b0e19e12ed"
+      "sha256": "ad453306f58722b4f694db2da1e15be8348acaa9e6ffb03d774194a81e59ea06"
     },
     {
       "file": "packages/artifacts/src/types.ts",
@@ -9504,7 +9504,7 @@
     },
     {
       "file": "packages/plugin-platform/src/memory.ts",
-      "sha256": "d7a3b2fb7afcdb34e120cbc074616e32fed86eb2af5ba9ce7274ff26156b0a9d"
+      "sha256": "c17f9e32235d03e62bc98f383e531356a106c26f876574f9813bc8d08bb7b420"
     },
     {
       "file": "packages/plugin-platform/src/owners.ts",
@@ -9516,7 +9516,7 @@
     },
     {
       "file": "packages/plugin-platform/src/pg.ts",
-      "sha256": "cae34f478bc0422812cae48858573ac8df58455e5d07565b8193ee7eca228bf0"
+      "sha256": "b9112ecd60bb81e403d62531d7f04bed5686c0ea8bfb5dee872e92d04b11897f"
     },
     {
       "file": "packages/plugin-platform/src/port.ts",
@@ -9748,19 +9748,19 @@
     },
     {
       "file": "packages/plugin-platform/src/standard-pg.ts",
-      "sha256": "a956aa40790cbede2df68cf11a5187fa9fc59bfc69e40a67feaf8d62f0d72ebb"
+      "sha256": "5172d1ac0d9461b6b99f7597612665cda62b08d6730d7dab74f33260252276e4"
     },
     {
       "file": "packages/plugin-platform/src/standard-service.ts",
-      "sha256": "82b0001075cd7fd6bd8452bc8410d8ee0c9af719023bdc064df64e5e70e67ed1"
+      "sha256": "55484844cb8a9c1eeff19d9e7f7c1b7309f58ba410f78daca1d848e73190980c"
     },
     {
       "file": "packages/plugin-platform/src/standard-sqlite.ts",
-      "sha256": "92c28838948d8a543ccac6acc50390b204766bdaf8064188c6f44b2b732c22ff"
+      "sha256": "ce9d10709ca8ef84035ae32c2f90dd75a02d17fa2bbb1dc4d927e0f9a6d76788"
     },
     {
       "file": "packages/plugin-platform/src/standard-types.ts",
-      "sha256": "bf47d055325d08073be84ada97394999e894b71accc252fd39e973a59ad88b7c"
+      "sha256": "03abdd4c074772ea1ad7678cac1c74b3311711e62254ca18efd8de5084a17238"
     },
     {
       "file": "packages/plugin-platform/src/trusted-service-owner.ts",
@@ -14980,7 +14980,7 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/README.md",
-      "sha256": "ce566bcc83fd8ae959d84c023129903d308b3697a6b96fae5b31ce21ee6ca9b6"
+      "sha256": "7e9eb883e04ce0130ff1eca2e446e1b0764bc0a09f71d90206f4f1a795eb70fb"
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/catalog-display.json",

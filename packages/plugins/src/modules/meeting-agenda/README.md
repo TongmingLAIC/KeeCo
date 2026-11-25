@@ -26,7 +26,7 @@ Google、Outlook、钉钉、企业微信及系统日历已从产品入口、HTTP
 
 腾讯 CLI 固定为官方 npm `@tencentcloud/tmeet@1.0.19`，首次授权时校验包和二进制摘要后安装，保留许可文件。配置和加密凭据按 KeeCo 账号及后端分配的连接 ID 隔离；macOS 钥匙串保护 CLI 主密钥。KeeCo Connections 只授予会议读取操作，腾讯 OAuth 本身仍包含更广权限。官方列表附带的录制与纪要字段被丢弃，周期实例按稳定外部标识转换为卡片。断开撤销 KeeCo 连接并删除本连接加密文件，不宣称撤销腾讯服务器端的完整授权。
 
-腾讯官方 CLI／MCP 与飞书原生 OAuth 的授权接入及实机证据见 [范围和授权设计](../../../../../docs/plans/2026-10-24-meeting-agenda-scope-design.md)。当前只验证 macOS Apple Silicon；不宣称 Windows、Intel Mac、Linux 或在线 Web 已通过。
+腾讯官方 CLI／MCP 与飞书原生 OAuth 的授权接入及实机证据记录在内部授权设计材料中，不随本仓库发布。当前只验证 macOS Apple Silicon；不宣称 Windows、Intel Mac、Linux 或在线 Web 已通过。
 
 ## 验证
 
