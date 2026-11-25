@@ -16,6 +16,7 @@ import {
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { installFeishuTestSource } from './helpers/installed-feishu.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
   // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
@@ -173,7 +174,9 @@ it('persists a builtin application declaration only for the original live prepar
     const approve = createRunToolApprovalPolicyCore(
       store,
       { waiver: async () => null },
-      permissions
+      permissions,
+      undefined,
+      permissionControl
     );
     expect(
       await approve({

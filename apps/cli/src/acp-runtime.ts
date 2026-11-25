@@ -50,6 +50,7 @@ import { Context, type Fiber } from '@keeco/cordis';
 import { createSqlRateWindows } from '@keeco/quota';
 import { SqlUsageOutbox, WebUsageLedger } from '@keeco/usage';
 import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
+import { permissionControl } from '@keeco/plugins/permission-control';
 import {
   SqlModelCatalogStore,
   ProviderCredentialResolver,
@@ -358,7 +359,8 @@ export async function createAcpCliRuntime(
                         postgresEngine(stores.pool, { detached: true })
                       )
                     }),
-                    new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list)
+                    new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list),
+                    permissionControl
                   )
                 }
               }

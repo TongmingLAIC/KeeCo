@@ -20,6 +20,7 @@ import {
 import { createLocalSnapshotSandbox } from '../packages/execution-plane/src/local-snapshot-sandbox.js';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { capabilityDiscoveryTool } from '../packages/plugins/src/modules/sessions/capability-discovery.js';
+import { permissionControl } from './helpers/permission-policy.js';
 vi.mock('../packages/execution-plane/src/local-snapshot-sandbox.js', () => ({
   createLocalSnapshotSandbox: vi.fn(async () => {
     throw new Error('fixture-container-boundary');
@@ -287,7 +288,9 @@ it('projects readiness independently of the sealed binding and policy revocation
   const approve = createRunToolApprovalPolicyCore(
     { getRun: async () => run, revalidateSessionRun: async () => ({ ok: true }) } as never,
     { waiver: async () => null },
-    permissions
+    permissions,
+    undefined,
+    permissionControl
   );
   const input = {
     runId: run.id,

@@ -12,6 +12,7 @@ import {
   createRunToolApprovalPolicy
 } from '@keeco/execution-plane';
 import { registerNativeTools } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const definition = (name: string): ToolDefinition => ({
   name,
@@ -251,7 +252,8 @@ describe('one capability plugin registration and permission boundary', () => {
     const policy = createRunToolApprovalPolicy(
       { getRun: async () => run as never },
       { waiver: async () => null },
-      { definition: () => registry.live as never, offer: offer as never, allows: async () => true }
+      { definition: () => registry.live as never, offer: offer as never, allows: async () => true },
+      permissionControl
     );
     const input = {
       runId: 'run',

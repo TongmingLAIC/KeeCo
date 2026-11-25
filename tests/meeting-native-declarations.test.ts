@@ -31,6 +31,7 @@ import { SqliteApplicationPermissionDeclarations } from '../packages/execution-p
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 import { createSqliteMeetingStore } from './helpers/local-stores.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['organizer', 'research'])(
   'checks original %s producer, Session admission, declaration, native dispatch and meeting policy',
@@ -290,7 +291,9 @@ it.each(['organizer', 'research'])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({

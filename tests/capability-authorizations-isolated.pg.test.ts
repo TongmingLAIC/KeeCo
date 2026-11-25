@@ -35,6 +35,7 @@ import { KnowledgeService, FakeKnowledgeEngine } from '@keeco/knowledge';
 import { SqlKnowledgeRepository } from '../packages/plugins/src/modules/knowledge/sql-repository.js';
 import { standardMcpPluginKey, type InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import { buildApp } from '../apps/api/src/app.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -201,7 +202,8 @@ suite('unified capability authorization, isolated database', () => {
       const policy = createRunToolApprovalPolicy(
         { getRun: async () => run },
         { waiver: async () => null },
-        permissions
+        permissions,
+        permissionControl
       );
       const decision = () =>
         policy({
@@ -516,7 +518,8 @@ suite('unified capability authorization, isolated database', () => {
       const pluginPolicy = createRunToolApprovalPolicy(
         { getRun: async () => pluginRun },
         { waiver: async () => null },
-        pluginPermissions
+        pluginPermissions,
+        permissionControl
       );
       const pluginInput = {
         runId: run.id,
@@ -627,7 +630,8 @@ suite('unified capability authorization, isolated database', () => {
       const mcpPolicy = createRunToolApprovalPolicy(
         { getRun: async () => mcpRun },
         { waiver: async () => null },
-        pluginPermissions
+        pluginPermissions,
+        permissionControl
       );
       const checkInstance = (instance: InstalledMcpReadyComponent) => {
         mcpRun = mcpRunFor(instance);
