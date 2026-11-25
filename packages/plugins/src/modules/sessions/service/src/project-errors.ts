@@ -25,9 +25,10 @@ export class ProjectError extends Error {
       | 'project_file_edit_ambiguous'
       | 'project_file_too_large'
       | 'project_file_quota',
-    message: string
+    message: string,
+    options?: ErrorOptions
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -43,4 +44,17 @@ export class ProjectFilePreconditionError extends ProjectError {
   constructor() {
     super('project_file_version_conflict', '文件已被其他操作修改，请重新读取后再编辑。');
   }
+}
+
+/** A local mutation started applying and then failed; its target must be inspected before a retry. */
+export class ProjectEffectUnconfirmedError extends ProjectError {}
+
+/** Wraps a failure raised after a mutation began applying, keeping its code and message. */
+export function unconfirmedEffect(reason: unknown): ProjectEffectUnconfirmedError {
+  if (reason instanceof ProjectEffectUnconfirmedError) return reason;
+  return new ProjectEffectUnconfirmedError(
+    reason instanceof ProjectError ? reason.code : 'project_conflict',
+    reason instanceof Error ? reason.message : '操作已开始但未能完成，请检查项目文件后再试。',
+    { cause: reason }
+  );
 }

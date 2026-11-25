@@ -22,7 +22,9 @@ export { openSqliteProjects, sqliteProjects } from './projects-sqlite.js';
 export {
   ProjectError,
   ProjectFilePreconditionError,
-  ProjectGitPreconditionError
+  ProjectGitPreconditionError,
+  ProjectEffectUnconfirmedError,
+  unconfirmedEffect
 } from './project-errors.js';
 export {
   setDefaultSessionsHash,
