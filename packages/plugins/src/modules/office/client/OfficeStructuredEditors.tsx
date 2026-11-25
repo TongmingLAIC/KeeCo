@@ -306,7 +306,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
-  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentWordColors([]);
+    setRecentWordShading([]);
+  }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
   const toolbarSelection = useRef<Range | null>(null);
@@ -1244,7 +1248,7 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
       )
     ) {
       setRun(change);
@@ -1804,7 +1808,22 @@ export function OfficeTextEditor({
           </TextButton>
         }
       />
-      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="shading"
+        value={format.shading}
+        recent={recentWordShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordShading((previous) =>
+              [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
+                0,
+                10
+              )
+            );
+          setFormat({ shading: color });
+        }}
+      />
       <OfficeWordColorTool
         kind="text"
         value={format.textColor}

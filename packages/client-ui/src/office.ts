@@ -124,6 +124,8 @@ export interface DocxBlock {
     underline?: boolean;
     strike?: boolean;
     highlight?: string;
+    /** Character background fill as #RRGGBB; absent when the run has none. */
+    shading?: string;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

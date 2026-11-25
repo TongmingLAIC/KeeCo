@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0833abd891da",
-  "sourceDigest": "0833abd891da7f14cdf2e8d41ca6d10157fcec92c1e2026d42dae177a5eb23a7",
+  "release": "keeco-776f9c99a479",
+  "sourceDigest": "776f9c99a479e92f4aa7ce8ef7e73ed846d48aff6b3058e883b95d683ba76e22",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5448,7 +5448,7 @@
     },
     {
       "file": "packages/client-ui/src/office.ts",
-      "sha256": "f02b5f02531bd5994c3541d3eaf1d78792baa02712180bc237376ac1adc135b3"
+      "sha256": "6c5e51ff5772d8628fea61dffd3aa510c358a5ce5065bb54c7af58621431ebca"
     },
     {
       "file": "packages/client-ui/tsconfig.json",
@@ -16148,7 +16148,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "1a049f8b95c8ae56957f0d02c47281f7c0440eda4b4a08ddcc4faab8073fa159"
+      "sha256": "2f41d8d292dbf8cd93cb8889972812520da8719ca8a3587b25f4c90be40d8d82"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16200,11 +16200,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordColorTools.test.tsx",
-      "sha256": "e5befb97876f1189b5e0623d161c3e7e52a6cd658c46ba665183d13e0bed81d5"
+      "sha256": "96b9d700cf5d41d0c02acd830306482244582bc34a44daf7dc36ccc476c245d9"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordColorTools.tsx",
-      "sha256": "23d263977d21c39264f1f9e3e68334b4f3daae4e9cb550cbe7be1669b07d786d"
+      "sha256": "f682f3be832353e92c0486c4ae7a354510a46b90aa5d0c61d489c91746527cf1"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordCompactOverflow.test.tsx",
@@ -16288,7 +16288,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordStyle.ts",
-      "sha256": "5e5c35b17f305c706ab9a456ea9795238f9cff6b07a984fe8aa36b354060fcc8"
+      "sha256": "f74e9a7d2ba974ed7108ac89c1112910d95b8af69e10e860d1704ef4212e6501"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordStyleMenus.test.tsx",
@@ -16308,7 +16308,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordText.tsx",
-      "sha256": "49c4ee54c459f1421c7831f1e7e0af7d70c8db18b3117227acc3b4a1324d3f62"
+      "sha256": "00829e53fc961616be43825c154e203198205bab7d39671bfdf7def76faf2f72"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordTools.tsx",
@@ -17324,7 +17324,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-format.ts",
-      "sha256": "a2845fa2f243787d8e5255f414945697fa28c2cbcf88336b24c13b56fbc6f5f7"
+      "sha256": "459c01161e1efd8cce75ff8ad654176a92268356088490c4462a92efe35b1487"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-hyperlinks.ts",
@@ -30072,11 +30072,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "c3c6e534568a8048a46951177de68616e51645fc640a5bb95d01ea83e10ca992"
+      "sha256": "a0abbcc62e1279fb27e693c663cfa9f115f775cbe17471ac5337263d37e186d8"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "7ec57a8e5be1ef510c7c32417a776b7f9a517e5099cf356866ccf779e859f6f4"
+      "sha256": "7c5f3ea8542a2831af10b298a34fa1236e3e2f988635b887633a99a401fd265a"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

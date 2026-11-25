@@ -12,6 +12,7 @@ const CHARACTER_FIELDS = [
   'underline',
   'strike',
   'highlight',
+  'shading',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
@@ -102,7 +103,13 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : format.verticalAlign === 'subscript'
           ? 'sub'
           : format.verticalAlign,
-    backgroundColor: format.highlight ? WORD_HIGHLIGHT_COLORS[format.highlight] : undefined,
+    // Character shading wins over highlight: it is an explicit fill the user
+    // picked from the shading palette, while highlight is the named palette.
+    backgroundColor: format.shading
+      ? format.shading
+      : format.highlight
+        ? WORD_HIGHLIGHT_COLORS[format.highlight]
+        : undefined,
     color: format.textColor,
     letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
     fontFamily: wordFontFamily(format)

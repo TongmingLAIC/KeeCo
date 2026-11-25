@@ -232,6 +232,11 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
     format['highlight'] = attribute(highlight, 'val');
+  // Character shading is a solid `w:shd` fill, distinct from highlight (which
+  // is a named palette entry) and from paragraph shading in `pPr`.
+  const shading = child(props, 'shd');
+  const fill = shading ? attribute(shading, 'fill') : undefined;
+  if (fill && /^[0-9a-fA-F]{6}$/.test(fill)) format['shading'] = `#${fill.toUpperCase()}`;
   const verticalAlign = child(props, 'vertAlign');
   if (
     verticalAlign &&
@@ -1006,6 +1011,8 @@ interface RunStyleFields {
   /** Expanded (positive) or condensed (negative) character spacing in points. */
   charSpacingPt?: number;
   characterScale?: number;
+  /** Character background fill as #RRGGBB; 'none' clears it. */
+  shading?: string;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1068,6 +1075,9 @@ const HIGHLIGHT_COLORS = [
   'lightGray'
 ];
 
+/** Character shading accepts one fill color or `none` to remove the fill. */
+const SHADING_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
+
 const RUN_STYLE_FIELDS = [
   'fontLatin',
   'fontEa',
@@ -1080,11 +1090,12 @@ const RUN_STYLE_FIELDS = [
   'verticalAlign',
   'textColor',
   'charSpacingPt',
-  'characterScale'
+  'characterScale',
+  'shading'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1128,6 +1139,9 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     return false;
   const color = command['textColor'];
   if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+    return false;
+  const shading = command['shading'];
+  if (shading !== undefined && !(typeof shading === 'string' && SHADING_VALUES.test(shading)))
     return false;
   const charSpacing = command['charSpacingPt'];
   const validSpacing =
@@ -1451,7 +1465,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'strike',
             'highlight',
             'verticalAlign',
-            'textColor'
+            'textColor',
+            'shading'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -2465,6 +2480,15 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     });
   if (command.characterScale !== undefined)
     properties.push({ localName: 'w', values: { val: String(command.characterScale) } });
+  if (command.shading !== undefined) {
+    // Word writes character shading as a solid fill with no pattern; `none`
+    // clears it by writing an explicit `auto` fill, matching Word's own XML.
+    const fill = command.shading === 'none' ? 'auto' : command.shading.slice(1).toUpperCase();
+    properties.push({
+      localName: 'shd',
+      values: { val: 'clear', color: 'auto', fill }
+    });
+  }
   return properties;
 }
 
@@ -3525,7 +3549,8 @@ export class DocxFormatEngine {
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
-            textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+            textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+            shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
         setRunStyle: {
@@ -3551,6 +3576,7 @@ export class DocxFormatEngine {
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
             textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+            shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
             fontEa: { type: 'string', minLength: 1, maxLength: 64 },

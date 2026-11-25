@@ -88,6 +88,7 @@ const RUN_FORMAT_FIELDS = [
   'underline',
   'strike',
   'highlight',
+  'shading',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
