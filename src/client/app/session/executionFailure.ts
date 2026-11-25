@@ -439,6 +439,10 @@ export function knownFailureText(
 ): string | undefined {
   if (isToolRecoveryExhausted(payload))
     return interfaceCopy('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
+  if (payload.failure?.code === 'unknown_side_effect')
+    return interfaceCopy(
+      '这次任务没有记为完成：有一项操作执行后没能确认结果。请先核对这项操作，再决定是否重试。'
+    );
   const executionFailure =
     toolFailureText(payload.failure?.message) ?? toolFailureText(payload.failure?.code);
   if (executionFailure) return executionFailure;
