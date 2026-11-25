@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7da4ca2d881e",
-  "sourceDigest": "7da4ca2d881ef192acb73cdfdaa67137424a546e5fabff4547773a15d2aaab94",
+  "release": "keeco-2eca4f44cb7e",
+  "sourceDigest": "2eca4f44cb7ed40ec57e761f7b76c7eb7460ca270c734c8afa3614ce3c9a6dcb",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -13120,7 +13120,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/tencent-meeting/caldav-api.ts",
-      "sha256": "3f0a829972174d4e430fa46dacb3b6ebe30fd60880e563f71f024d0e19060b74"
+      "sha256": "9a7203b87a8ee90dd63d9768d84a7716b87843e28c42e9cfc584b511b3aef884"
     },
     {
       "file": "packages/plugins/src/modules/connections/tencent-meeting/caldav-auth.ts",
@@ -17736,7 +17736,7 @@
     },
     {
       "file": "packages/plugins/src/modules/project-files/local-changes.ts",
-      "sha256": "8704626c886832abefd123bf9bfa8558b85a10104aa9cf3d6909bd75ac844e71"
+      "sha256": "65829895ecf71557a8f6cc59c5beec9f943b9c1a72819b0efdc1f0609af8208e"
     },
     {
       "file": "packages/plugins/src/modules/project-files/local-environments.ts",
