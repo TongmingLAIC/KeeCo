@@ -267,6 +267,56 @@ describe('ModelDetailPage', () => {
     expect(screen.queryByText('Token 价格')).toBeNull();
   });
 
+  it('keeps configured retry settings when the strategy or attempt count changes', async () => {
+    const configured = {
+      version: 1 as const,
+      strategy: 'priority' as const,
+      maxAttempts: 2,
+      retryStatuses: [429],
+      requiredTags: ['gpu'],
+      cooldownMs: 5_000
+    };
+    (protocolRouteGraphData as { routing?: unknown }).routing = configured;
+    try {
+      renderWithQueryClient(
+        <AntdApp>
+          <MemoryRouter
+            initialEntries={['/tenant/models?tid=Tenant123456&id=model-1&section=protocol']}
+          >
+            <Routes>
+              <Route path="/tenant/models" element={<ModelDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AntdApp>
+      );
+      // The three controls are initialised from the stored graph.
+      expect(screen.getByRole('spinbutton', { name: '通道冷却' })).toHaveProperty('value', '5000');
+      expect(screen.getByText('gpu')).toBeTruthy();
+      expect(screen.getByText('仅在供应商返回 429 且尚未输出内容时切换通道；每次调用分别计量。')).toBeTruthy();
+
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: '路由策略' }));
+      fireEvent.click(screen.getByText('同优先级按权重分配'));
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: '最大尝试次数' }));
+      fireEvent.click(screen.getByText('3', { selector: '.ant-select-item-option-content' }));
+      fireEvent.click(screen.getByRole('button', { name: '保存路由' }));
+      await waitFor(() =>
+        expect(saveGraph).toHaveBeenCalledWith(
+          expect.objectContaining({
+            routing: expect.objectContaining({
+              strategy: 'weighted',
+              maxAttempts: 3,
+              retryStatuses: [429],
+              requiredTags: ['gpu'],
+              cooldownMs: 5_000
+            })
+          })
+        )
+      );
+    } finally {
+      delete (protocolRouteGraphData as { routing?: unknown }).routing;
+    }
+  });
+
   it('saves weighted routing and retry limits through the existing graph management API', async () => {
     renderWithQueryClient(
       <AntdApp>

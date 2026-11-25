@@ -18,6 +18,7 @@ import {
   Space,
   Tag,
   Tooltip,
+  UnitInputNumber,
   Typography,
   useHighImpactConfirm
 } from '@keeco/components/basic';
@@ -137,6 +138,12 @@ export interface ModelDetailPageProps {
   onExit?: () => void;
 }
 
+function retryNote(statuses: number[]): string {
+  if (statuses.length === 0)
+    return '未配置重试状态码：通道被拒绝时不会自动切换（当前通道仍会按供应商策略重试）；每次调用分别计量。';
+  return `仅在供应商返回 ${statuses.join(' 或 ')} 且尚未输出内容时切换通道；每次调用分别计量。`;
+}
+
 export default function ModelDetailPage({
   modelId: modelIdProp,
   onExit
@@ -211,6 +218,29 @@ export default function ModelDetailPage({
     (!protocolRouteGraphEdgesEqual(draftGraph.edges, savedGraph?.edges ?? []) ||
       JSON.stringify(draftGraph.routing) !== JSON.stringify(savedGraph?.routing));
   useManagementDraft(routeGraphDirty, updateProtocolRouteGraph.isPending);
+
+  /** Routing edits keep every field they do not touch: the retry policy is
+   * independent from the strategy and the attempt count. */
+  const patchRouting = (
+    graph: ProtocolRouteGraph,
+    patch: Partial<NonNullable<ProtocolRouteGraph['routing']>>
+  ) => {
+    verifyGenerationRef.current += 1;
+    setDraftGraph({
+      ...graph,
+      routing: {
+        version: 1,
+        strategy: 'priority',
+        maxAttempts: 1,
+        retryStatuses: [429, 503],
+        requiredTags: [],
+        cooldownMs: 30_000,
+        ...graph.routing,
+        ...patch
+      }
+    });
+    setRouteVerifyResult(null);
+  };
   const codingAgentNativeGaps = useMemo(() => {
     const hasEnabledChannel = (routesQuery.data ?? []).some(
       (route) => !route.status || route.status === 'enabled'
@@ -848,22 +878,9 @@ export default function ModelDetailPage({
                                 { value: 'priority', label: '优先级' },
                                 { value: 'weighted', label: '同优先级按权重分配' }
                               ]}
-                              onChange={(strategy: 'priority' | 'weighted') => {
-                                verifyGenerationRef.current += 1;
-                                setDraftGraph({
-                                  ...graph,
-                                  routing: {
-                                    version: 1,
-                                    maxAttempts: 1,
-                                    retryStatuses: [429, 503],
-                                    requiredTags: [],
-                                    cooldownMs: 30_000,
-                                    ...graph.routing,
-                                    strategy
-                                  }
-                                });
-                                setRouteVerifyResult(null);
-                              }}
+                              onChange={(strategy: 'priority' | 'weighted') =>
+                                patchRouting(graph, { strategy })
+                              }
                             />
                             <Select
                               aria-label="最大尝试次数"
@@ -873,32 +890,67 @@ export default function ModelDetailPage({
                                 value: i + 1,
                                 label: String(i + 1)
                               }))}
-                              onChange={(maxAttempts: number) => {
-                                verifyGenerationRef.current += 1;
-                                setDraftGraph({
-                                  ...graph,
-                                  routing: {
-                                    version: 1,
-                                    strategy: 'priority',
-                                    retryStatuses: [429, 503],
-                                    requiredTags: [],
-                                    cooldownMs: 30_000,
-                                    ...graph.routing,
-                                    maxAttempts
-                                  }
-                                });
-                                setRouteVerifyResult(null);
-                              }}
+                              onChange={(maxAttempts: number) =>
+                                patchRouting(graph, { maxAttempts })
+                              }
                             />
-                            {(graph.routing?.maxAttempts ?? 1) > 1 ? (
-                              <Alert
-                                className="model-detail-route-note"
-                                type="info"
-                                showIcon
-                                title="仅在供应商返回 429 或 503 且尚未输出内容时切换通道；每次调用分别计量。"
-                              />
-                            ) : null}
                           </div>
+                          <div className="model-detail-route-row">
+                            <Tooltip title="这三个字段落在同一份路由配置里：重试状态码决定哪些拒绝会换通道，冷却时间限制同一通道再次被选中的间隔，必需标签用于把回退通道限定在打了标签的供应商上">
+                              <Text type="secondary" className="model-detail-row-tag">
+                                重试策略
+                              </Text>
+                            </Tooltip>
+                            <Select
+                              aria-label="重试状态码"
+                              mode="multiple"
+                              allowClear
+                              placeholder="不自动切换"
+                              disabled={updateProtocolRouteGraph.isPending}
+                              value={graph.routing?.retryStatuses ?? [429, 503]}
+                              options={[
+                                { value: 429, label: '429' },
+                                { value: 503, label: '503' }
+                              ]}
+                              onChange={(retryStatuses: number[]) =>
+                                patchRouting(graph, {
+                                  retryStatuses: retryStatuses as Array<429 | 503>
+                                })
+                              }
+                            />
+                            <UnitInputNumber
+                              aria-label="通道冷却"
+                              unit="毫秒"
+                              min={0}
+                              max={300_000}
+                              step={1_000}
+                              disabled={updateProtocolRouteGraph.isPending}
+                              value={graph.routing?.cooldownMs ?? 30_000}
+                              onChange={(cooldownMs) =>
+                                patchRouting(graph, { cooldownMs: Number(cooldownMs ?? 0) })
+                              }
+                            />
+                            <Select
+                              aria-label="必需标签"
+                              mode="tags"
+                              allowClear
+                              placeholder="不限标签"
+                              disabled={updateProtocolRouteGraph.isPending}
+                              value={graph.routing?.requiredTags ?? []}
+                              options={[]}
+                              onChange={(requiredTags: string[]) =>
+                                patchRouting(graph, { requiredTags })
+                              }
+                            />
+                          </div>
+                          {(graph.routing?.maxAttempts ?? 1) > 1 ? (
+                            <Alert
+                              className="model-detail-route-note"
+                              type="info"
+                              showIcon
+                              title={retryNote(graph.routing?.retryStatuses ?? [429, 503])}
+                            />
+                          ) : null}
                           <ProtocolRouteTableEditor
                             edges={graph.edges}
                             disabled={
