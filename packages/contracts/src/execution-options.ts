@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { toolApprovalModes } from './permission-control-policy.js';
 export {
-  allowedToolEffectsForMode,
   modeRequiresToolApproval,
   permissionDisposition,
   taskDraftCoversOperation,

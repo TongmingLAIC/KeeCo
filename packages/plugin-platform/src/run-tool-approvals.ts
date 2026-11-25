@@ -120,7 +120,7 @@ async function liveRun(tx: StorageTransaction, runId: string): Promise<LiveRun |
   try {
     const [held] = await tx.guard([
       {
-        sql: 'SELECT status, input, approval_policy, barrier FROM agent_runs WHERE id = ?',
+        sql: 'SELECT status, approval_policy, barrier FROM agent_runs WHERE id = ?',
         params: [runId],
         expectRows: 1
       }
@@ -134,12 +134,8 @@ async function liveRun(tx: StorageTransaction, runId: string): Promise<LiveRun |
   if (!row) return undefined;
   const revision = jsonField(row['approval_policy'], 'revision');
   return {
-    mode: (jsonText(jsonField(row['approval_policy'], 'mode')) ??
-      jsonText(jsonField(row['input'], 'approvalMode')) ??
-      'on_demand') as LiveApprovalPolicy['mode'],
     revision: Number(revision ?? 0),
     revisionText: jsonText(revision) ?? '0',
-    actor: jsonText(jsonField(row['approval_policy'], 'updatedBy')),
     status: String(row['status']),
     stopped: jsonField(row['barrier'], 'active') !== false
   };

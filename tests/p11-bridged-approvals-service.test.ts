@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { automationCreatorTools } from '@keeco/automation/creator';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { Agent } from '@keeco/harness/runtime/agent';
@@ -466,6 +467,72 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     caller.abort();
     expect(callerWaiter.aborted).toBe(true);
     await expect(steered).resolves.toBe('cancelled');
+  });
+});
+
+describe('P11 BridgeApprovalService — cards nobody waits on', () => {
+  /** A port holding one card a former holder left pending, recording every policy decision. */
+  function decidingPort() {
+    const decided: unknown[] = [];
+    const port: RunToolApprovalPort = {
+      recordPendingApproval: async () => ({ outcome: 'recorded', record: recordOf('pending') }),
+      awaitApproval: async () => 'approved',
+      decideApproval: async (input) => {
+        decided.push(input);
+        return { outcome: 'decided', record: recordOf('approved') };
+      },
+      listApprovals: async () => [recordOf('pending')],
+      cancelPendingApprovals: async () => 0
+    };
+    return { port, decided };
+  }
+
+  const execFor = (callId = 'call-p11s') =>
+    ({
+      agent: { id: SessionId('sess-p11s') } as unknown as Agent,
+      name: 'p11.tool',
+      callId: ToolCallId(callId),
+      arguments: { path: '/tmp/p11', force: true },
+      signal: new AbortController().signal
+    }) as never;
+  const facts = { parameters: {}, sideEffect: 'none' } as never;
+  // A holder that took the run over after the card was raised.
+  const holds = new Map([['sess-p11s', makeHold('run-p11s', 'sess-p11s')]]);
+
+  it('closes a pending card once the live policy allows the same call', async () => {
+    const { port, decided } = decidingPort();
+    const service = new BridgeApprovalService(holds, {
+      port,
+      policy: async () => ({ kind: 'allow', approvalRevision: 3 })
+    });
+
+    expect(await service.check(execFor(), facts)).toMatchObject({ kind: 'allow' });
+    expect(await service.check(execFor(), facts)).toMatchObject({ kind: 'allow' });
+    expect(decided).toHaveLength(1);
+    expect(decided[0]).toMatchObject({
+      runId: 'run-p11s',
+      callId: 'call-p11s',
+      decision: 'approved',
+      decidedBy: 'policy:recheck:3',
+      requestDigest: sha256Hex(JSON.stringify({ path: '/tmp/p11', force: true }))
+    });
+    // A call that never asked is not touched.
+    await service.check(execFor('call-other'), facts);
+    expect(decided).toHaveLength(1);
+  });
+
+  it('leaves the card to a person while the policy still asks, and without a policy', async () => {
+    const { port, decided } = decidingPort();
+    const asking = new BridgeApprovalService(holds, {
+      port,
+      policy: async () => ({ kind: 'ask' })
+    });
+    expect(await asking.check(execFor(), facts)).toMatchObject({ kind: 'ask' });
+    expect(await new BridgeApprovalService(holds, { port }).check(execFor(), facts)).toEqual({
+      kind: 'deny',
+      reason: 'approval_policy_unavailable'
+    });
+    expect(decided).toHaveLength(0);
   });
 });
 

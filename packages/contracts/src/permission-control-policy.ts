@@ -60,13 +60,6 @@ export function permissionDisposition(
   }
 }
 
-/** The storage transaction applies this same decision to pending calls in bulk. */
-export function allowedToolEffectsForMode(mode: ToolApprovalMode) {
-  return (['none', 'idempotent', 'external-unknown'] as const).filter(
-    (sideEffect) => toolPermissionRule({ mode, sideEffect }) === 'allow'
-  );
-}
-
 /** Audit identity for a host-reviewed exact call; never impersonates a human approver. */
 export const toolReviewApprovalPrefix = (revision: number, authorityDigest: string) =>
   `policy:tool-review:${revision}:${authorityDigest}:`;

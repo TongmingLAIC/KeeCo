@@ -254,9 +254,20 @@ for (const backend of ['memory', 'pg'] as const) {
     });
 
     if (backend === 'pg')
-      it('releases native policy waiters and closes check-to-record races without waiving explicit asks', async () => {
+      it('leaves native policy cards to the live recheck without waiving explicit asks', async () => {
         const { runId } = await waiting('on_demand');
         const port = new SqlRunToolApprovalPort(postgresEngine(pool!));
+        const recheck = (callId: string, revision: number) =>
+          port.decideApproval({
+            runId,
+            callId,
+            decision: 'approved',
+            requestDigest: 'a'.repeat(64),
+            decidedBy: `policy:recheck:${revision}`,
+            now: new Date()
+          });
+        const status = async (callId: string) =>
+          (await port.listApprovals(runId)).find((row) => row.callId === callId)?.status;
         const pending = {
           runId,
           runtimeSessionId: 'policy-session',
@@ -284,15 +295,18 @@ for (const backend of ['memory', 'pg'] as const) {
           principal,
           now: currentTime
         });
+        // The level change decides nothing by itself; the live recheck releases the waiter.
+        expect(await status(pending.callId)).toBe('pending');
+        expect((await recheck(pending.callId, 1)).outcome).toBe('decided');
         expect(await approvalWaiter).toBe('approved-by-policy');
-        expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
-        ).toBe('pending');
+        expect(await status('explicit')).toBe('pending');
+        // An ask decided under the former level and recorded after the change waits as well.
         const racing = await port.recordPendingApproval({ ...pending, callId: 'late-record' });
-        expect(racing.outcome).toBe('recorded');
-        expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
-        ).toBe('approved');
+        expect(racing).toMatchObject({
+          outcome: 'recorded',
+          record: { status: 'pending', decidedBy: null }
+        });
+        expect((await recheck('late-record', 1)).outcome).toBe('decided');
         await store.changeApprovalMode!({
           runId,
           mode: 'always_ask',
@@ -300,9 +314,11 @@ for (const backend of ['memory', 'pg'] as const) {
           principal,
           now: currentTime
         });
+        // A stricter level keeps the released card until the policy asks again.
+        expect(await status('late-record')).toBe('approved');
         expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
-        ).toBe('pending');
+          await port.recordPendingApproval({ ...pending, callId: 'late-record', policyRevision: 2 })
+        ).toMatchObject({ outcome: 'resumed', record: { status: 'pending', decidedBy: null } });
         await port.recordPendingApproval({
           ...pending,
           callId: 'read-only',
@@ -316,19 +332,14 @@ for (const backend of ['memory', 'pg'] as const) {
           principal,
           now: currentTime
         });
-        expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'read-only')?.status
-        ).toBe('approved');
-        expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
-        ).toBe('pending');
-        expect(
-          (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
-        ).toBe('pending');
+        expect(await status('read-only')).toBe('pending');
+        expect((await recheck('read-only', 3)).outcome).toBe('decided');
+        for (const callId of ['late-record', 'explicit'])
+          expect(await status(callId)).toBe('pending');
       });
 
     if (backend === 'pg')
-      it('preserves reviews for writes and releases ordinary reads on switching to on_risk', async () => {
+      it('binds a review to its revision and leaves cards to the live recheck on switching to on_risk', async () => {
         const { runId } = await waiting('on_demand');
         const port = new SqlRunToolApprovalPort(postgresEngine(pool!));
         const base = {
@@ -352,6 +363,15 @@ for (const backend of ['memory', 'pg'] as const) {
         });
         const row = async (callId: string) =>
           (await port.listApprovals(runId)).find((record) => record.callId === callId)!;
+        const recheck = (callId: string, revision: number) =>
+          port.decideApproval({
+            runId,
+            callId,
+            decision: 'approved',
+            requestDigest: base.argumentsDigest,
+            decidedBy: `policy:recheck:${revision}`,
+            now: new Date()
+          });
         await port.recordPendingApproval({
           ...base,
           toolName: 'read',
@@ -360,7 +380,10 @@ for (const backend of ['memory', 'pg'] as const) {
         });
         const change = { runId, principal, now: currentTime };
         await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 0 });
-        expect((await row('read')).status).toBe('approved');
+        // The level change decides nothing; the live recheck releases the read.
+        expect((await row('read')).status).toBe('pending');
+        expect((await recheck('read', 1)).outcome).toBe('decided');
+        expect((await row('read')).decidedBy).toBe('policy:recheck:1');
         expect((await row('policy')).status).toBe('pending');
         expect((await row('policy')).decidedBy).toBeNull();
         expect((await row('explicit')).status).toBe('pending');
@@ -424,11 +447,16 @@ for (const backend of ['memory', 'pg'] as const) {
         await port.recordPendingApproval({ ...base, callId: 'later', policyRevision: 1 });
         expect((await row('later')).status).toBe('pending');
         await store.changeApprovalMode!({ ...change, mode: 'full_access', expectedRevision: 1 });
-        expect((await row('later')).decidedBy).toBe('policy:mode-change:owner');
+        expect((await row('later')).decidedBy).toBeNull();
+        expect((await recheck('later', 2)).outcome).toBe('decided');
         await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 2 });
-        // An unstarted call needs a review for the new revision or a human decision.
-        expect((await row('later')).status).toBe('pending');
-        expect((await row('policy')).status).toBe('pending');
+        // A stricter level keeps released cards; a new ask under them needs a review or a person.
+        expect((await row('later')).decidedBy).toBe('policy:recheck:2');
+        expect((await row('policy')).status).toBe('approved');
+        for (const callId of ['later', 'policy'])
+          expect(
+            await port.recordPendingApproval({ ...base, callId, policyRevision: 3 })
+          ).toMatchObject({ outcome: 'resumed', record: { status: 'pending', decidedBy: null } });
         expect((await row('explicit')).status).toBe('pending');
       });
 
