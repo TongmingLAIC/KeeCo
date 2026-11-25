@@ -24,6 +24,7 @@ import Fastify from 'fastify';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { registerRunRoutes } from '../apps/api/src/runs.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('the real local composition exposes pre-dispatch authorization in session items', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-approval-projection-'));
@@ -197,7 +198,8 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     const policy = createRunToolApprovalPolicy(
       host.runs!.store,
       createSessionApprovalPolicy({ createdInSession: async () => false }),
-      permissions
+      permissions,
+      permissionControl
     );
     const input = {
       runId,

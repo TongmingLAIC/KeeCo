@@ -47,6 +47,7 @@ import {
   fixtureResolver,
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const PRINCIPAL: ExecutionPrincipal = {
   tenantId: 'tenant',
@@ -72,7 +73,12 @@ function swapApprovals(
     throw new Error('Unexpected approval for explicitly authorized swap fixture');
   };
   return {
-    policy: createRunToolApprovalPolicy(runs, { waiver: async () => null }),
+    policy: createRunToolApprovalPolicy(
+      runs,
+      { waiver: async () => null },
+      undefined,
+      permissionControl
+    ),
     port: {
       recordPendingApproval: unexpectedAsk,
       awaitApproval: unexpectedAsk,

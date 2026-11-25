@@ -17,6 +17,7 @@ import {
 import { browserNativeToolSpecs } from '../apps/api/src/interaction-compose.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('opens and reads pages after consecutive answers under the original interactive task permission', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-answer-approval-'));
@@ -70,7 +71,12 @@ it('opens and reads pages after consecutive answers under the original interacti
     ].map((tool) => ({ ...tool, capability: tool.id, title: tool.id, registered: true }));
     const storage = await SqliteCapabilityPermissionStorage.open(db, runs);
     const permissions = new CapabilityPermissions(storage, () => catalog);
-    const policy = createRunToolApprovalPolicy(runs, createSessionApprovalPolicy({}), permissions);
+    const policy = createRunToolApprovalPolicy(
+      runs,
+      createSessionApprovalPolicy({}),
+      permissions,
+      permissionControl
+    );
     const ids = [newEntityId(), newEntityId(), newEntityId()];
     const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 };
     for (const [index, runId] of ids.entries()) {

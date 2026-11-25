@@ -60,6 +60,7 @@ import {
 } from '@keeco/execution-plane';
 import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/browser';
 import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/computer-use';
+import { permissionControl } from '@keeco/plugins/permission-control';
 import {
   isDriverState,
   LiveExecutorRegistry,
@@ -491,7 +492,8 @@ export async function workerCommand(
                           invocation
                         )
                     }),
-                    new CapabilityPermissions(bootstrapPool!, harness.capabilityCatalog.list)
+                    new CapabilityPermissions(bootstrapPool!, harness.capabilityCatalog.list),
+                    permissionControl
                   )
                 }
               }

@@ -1,4 +1,4 @@
-import type { permissionControl } from '@keeco/plugins/permission-control';
+import type { ToolDecisionPolicy } from '@keeco/harness/runtime/tools';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
 
@@ -20,7 +20,7 @@ export function createRunToolApprovalPolicy(
         | 'taskCoversOperation'
       >
     >,
-  policy?: typeof permissionControl
+  policy?: ToolDecisionPolicy
 ) {
   return createRunToolApprovalPolicyCore(store, waivers, permissions, capabilityDefinition, policy);
 }

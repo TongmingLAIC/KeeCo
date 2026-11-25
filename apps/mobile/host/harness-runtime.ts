@@ -14,6 +14,7 @@ import { agentContextPlugin, type AgentContextService } from '@keeco/agent-conte
 import { z } from 'zod';
 import type { ModelClient, ExecutionInstructionProvider } from '@keeco/agent-runtime/portable';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import { permissionControl } from '@keeco/plugins/permission-control';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence,
@@ -201,7 +202,9 @@ export async function openMobileHarness(input: {
           waiver: async ({ capabilityId }) =>
             SESSION_INTERNAL_TOOLS.has(capabilityId) ? 'session-owned' : null
         },
-        input.permissions
+        input.permissions,
+        undefined,
+        permissionControl
       )
     },
     preview: createPersonalLocalSessionPreviewPort({

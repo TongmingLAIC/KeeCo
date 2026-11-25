@@ -27,6 +27,7 @@ import {
   fixtureResolver,
   until
 } from './fixtures/dsh-run-path/helpers.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 /** In-memory approval transport; the real bridge/runtime still decide when
  * requests are required and whether a tool body may run. No network or DB. */
@@ -151,7 +152,7 @@ async function fixture(
     {
       port,
       ...(policyAvailable
-        ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) }
+        ? { policy: createRunToolApprovalPolicy(store, waivers, permissions, permissionControl) }
         : {})
     },
     { publish: preview },

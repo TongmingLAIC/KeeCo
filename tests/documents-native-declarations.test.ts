@@ -25,6 +25,7 @@ import { SqliteApplicationPermissionDeclarations } from '../packages/execution-p
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 import { sqliteEngine } from '@keeco/storage/driver';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
@@ -240,7 +241,9 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
