@@ -105,6 +105,55 @@ export interface CallApproval {
   reason?: 'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
 }
 
+/** The permission policy's answer for one call. A ledger records it and never derives one. */
+export interface AllowVerdict {
+  readonly kind: 'allow';
+}
+export interface AskVerdict {
+  readonly kind: 'ask';
+  readonly reason: NonNullable<CallApproval['reason']>;
+  readonly requiresAuthorization?: boolean;
+}
+export interface DenyVerdict {
+  readonly kind: 'deny';
+  readonly reason: string;
+  /** Machine-readable cause, for the failure record; `reason` is what a person reads. */
+  readonly code?: string;
+}
+export type CallVerdict = AllowVerdict | AskVerdict | DenyVerdict;
+
+export interface CallDecisionInput {
+  readonly runId: string;
+  readonly tenantId: string;
+  readonly capabilityId: string;
+  readonly arguments: Record<string, unknown>;
+  readonly sideEffect: CallRecord['sideEffect'];
+  readonly signal?: AbortSignal;
+}
+
+/** The only source of a call's approval. A host that composes none gets {@link withoutPermissionPolicy}. */
+export interface CallDecisionPolicy {
+  decide(input: CallDecisionInput): Promise<CallVerdict>;
+}
+
+export const APPROVAL_POLICY_UNAVAILABLE = 'approval_policy_unavailable';
+
+/**
+ * Nobody can confirm anything without a permission policy, and no call may be left asking:
+ * a read-only call proceeds, anything else is refused with the reason stated.
+ */
+export function withoutPermissionPolicy(
+  sideEffect: CallRecord['sideEffect']
+): AllowVerdict | DenyVerdict {
+  return sideEffect === 'none'
+    ? { kind: 'allow' }
+    : {
+        kind: 'deny',
+        code: APPROVAL_POLICY_UNAVAILABLE,
+        reason: '未启用权限许可插件，需要确认的操作已被拒绝。'
+      };
+}
+
 export interface ApprovalDecisionInput {
   runId: string;
   callId: string;

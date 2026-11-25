@@ -45,6 +45,8 @@ export interface PlatformRuntime {
   healthIssues(): readonly string[];
   /** True once the foundation effect reported actual release; not a general disposal proof. */
   get released(): boolean;
+  /** False when the composition leaves permission control disabled. */
+  readonly permissionControlEnabled: boolean;
   close(): Promise<void>;
 }
 
@@ -125,13 +127,23 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       }
     };
     foundation.session = { plugin: { ...foundation } };
+    // Permission control is the one platform module a composition may leave disabled.
+    // Nothing asks for confirmation without it; a call that would need any is refused.
+    const permissionControl = profile.entries.find(
+      (entry) => entry.id === 'keeco-permission-control'
+    );
+    const permissionControlEnabled = !!permissionControl && !permissionControl.disabled;
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
-      {
-        name: '@keeco/plugins/permission-control',
-        plugin: permissionControlPlugin,
-        ...(start.local ? { projection: permissionControlProjection } : {})
-      },
+      ...(permissionControlEnabled
+        ? [
+            {
+              name: '@keeco/plugins/permission-control',
+              plugin: permissionControlPlugin,
+              ...(start.local ? { projection: permissionControlProjection } : {})
+            }
+          ]
+        : []),
       agentContextRegistration(start.contextConfig),
       monitorRegistration(start.monitorCapacity),
       ...start.extraModules
@@ -147,6 +159,15 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     const monitor = context.monitor;
     diagnosticMonitor = monitor;
     const agentContext = context.agentContext;
+    if (!permissionControlEnabled)
+      monitor.record({
+        layer: 'L4',
+        level: 'info',
+        component: 'cordis',
+        name: 'permission_control.disabled',
+        message:
+          'Permission control is not enabled: calls that need confirmation are refused with the reason.'
+      });
     // Generation teardown can use the storage and diagnostic services mounted above.
     const harness = new HarnessBootstrap({
       role: 'api',
@@ -170,6 +191,9 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
           'keeco-foundation',
           ...start.extraFiberIds
         ]);
+      },
+      get permissionControlEnabled() {
+        return permissionControlEnabled;
       },
       get released() {
         return released;

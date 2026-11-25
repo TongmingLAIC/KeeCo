@@ -10,7 +10,6 @@ import { permissionControl } from './helpers/permission-policy.js';
 
 // Every authorization card comes from the permission plugin's decision. A host that composes
 // no policy must not fall back to one compiled into its own libraries.
-
 function runWith(mode: string): RunRecord {
   return {
     id: 'run',
@@ -33,28 +32,79 @@ const read = {
 } as const;
 
 describe('the run approval policy takes its decision from a composed permission policy', () => {
+  const write = {
+    ...read,
+    toolName: 'project.files.write',
+    capabilityId: 'project.files.write',
+    sideEffect: 'external-unknown'
+  } as const;
+  const refused = {
+    kind: 'deny',
+    info: { name: 'CapabilityPolicyError', code: 'approval_policy_unavailable' }
+  };
+
+  // Nobody can confirm anything without the plugin, so nothing asks: a read proceeds and
+  // anything else is refused with the reason stated.
   it.each(toolApprovalModes)(
-    'denies every managed call and records nothing without one (%s)',
+    'without one, lets a read through and refuses a write with the reason (%s)',
     async (mode) => {
-      const waiver = vi.fn(async () => null);
-      const permissions = {
-        recordToolDecision: vi.fn(),
-        refreshAvailability: vi.fn(),
-        definition: vi.fn(),
-        offer: vi.fn(),
-        allows: vi.fn()
-      };
       const policy = createRunToolApprovalPolicyCore(
         { getRun: async () => runWith(mode) },
-        { waiver },
-        permissions as never
+        { waiver: async () => null }
       );
-      expect(await policy(read)).toEqual({ kind: 'deny', reason: 'approval_policy_unavailable' });
-      expect(waiver).not.toHaveBeenCalled();
-      expect(permissions.refreshAvailability).not.toHaveBeenCalled();
-      expect(permissions.recordToolDecision).not.toHaveBeenCalled();
+      expect(await policy(read)).toEqual({ kind: 'allow' });
+      expect(await policy(write)).toMatchObject({
+        ...refused,
+        reason: '未启用权限许可插件，需要确认的操作已被拒绝。'
+      });
     }
   );
+
+  it('without one, still refuses what the host itself refuses, and says why', async () => {
+    const store = { getRun: async () => runWith('on_risk') };
+    const missing = createRunToolApprovalPolicyCore(store, {
+      waiver: async () => 'authorization-required'
+    });
+    expect(await missing(read)).toMatchObject({
+      ...refused,
+      reason: '此操作需要获得当前资源的授权。未启用权限许可插件，无法请求授权。'
+    });
+    const denied = createRunToolApprovalPolicyCore(store, {
+      waiver: async () => 'authorization-denied'
+    });
+    expect(await denied(read)).toMatchObject({
+      kind: 'deny',
+      info: { code: 'CAPABILITY_POLICY_DENIED' }
+    });
+    const mandatory = createRunToolApprovalPolicyCore(store, { waiver: async () => null });
+    expect(
+      await mandatory({ ...read, mandatoryReason: '设备任务授权要求逐次批准此操作。' })
+    ).toMatchObject({ ...refused, reason: '此操作必须由你逐次确认，但未启用权限许可插件。' });
+    const finished = createRunToolApprovalPolicyCore(
+      { getRun: async () => ({ ...runWith('on_risk'), status: 'succeeded' }) },
+      { waiver: async () => null }
+    );
+    expect(await finished(read)).toEqual({ kind: 'deny', reason: 'approval_run_unavailable' });
+  });
+
+  it('without one, records no decision', async () => {
+    const permissions = {
+      recordToolDecision: vi.fn(),
+      refreshAvailability: vi.fn(async () => undefined),
+      definition: (id: string) => ({
+        id,
+        sideEffect: id === 'project.files.write' ? 'external-unknown' : 'none'
+      })
+    };
+    const policy = createRunToolApprovalPolicyCore(
+      { getRun: async () => runWith('on_risk') },
+      { waiver: async () => null },
+      permissions as never
+    );
+    expect(await policy(read)).toEqual({ kind: 'allow' });
+    expect(await policy(write)).toMatchObject(refused);
+    expect(permissions.recordToolDecision).not.toHaveBeenCalled();
+  });
 
   it('decides with the policy a host composes', async () => {
     const policy = createRunToolApprovalPolicyCore(

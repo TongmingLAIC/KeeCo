@@ -2,7 +2,12 @@ import { nativeToolParameters } from './tool-parameters.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
 import { operationRisk } from '@keeco/plugins/permission-control';
-import { effectiveApprovalMode, executionValueDigest } from '@keeco/agent-runtime/portable';
+import {
+  APPROVAL_POLICY_UNAVAILABLE,
+  effectiveApprovalMode,
+  executionValueDigest,
+  withoutPermissionPolicy
+} from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type {
   PreToolDecision,
@@ -58,8 +63,6 @@ export function createRunToolApprovalPolicyCore(
 ): RunToolApprovalPolicy {
   const evaluate: RunToolApprovalPolicy = async (input) => {
     input.signal.throwIfAborted();
-    // Without a composed policy no call can be allowed or asked.
-    if (!policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
     const run = await store.getRun(input.runId);
     if (!run || run.tenantId !== input.tenantId || run.status !== 'running' || run.barrier.active)
       return { kind: 'deny', reason: 'approval_run_unavailable' };
@@ -277,6 +280,31 @@ export function createRunToolApprovalPolicyCore(
     input.signal.throwIfAborted();
     if (waiver === 'authorization-required' && !reviewOffer)
       authorization = { kind: 'missing', reason: '此操作需要获得当前资源的授权。' };
+    // Without a composed permission policy nobody can confirm anything, so nothing may ask.
+    // The host's own limits above still apply; only a read that needs no confirmation proceeds.
+    if (!policy) {
+      const refused = (reason: string, code: string): PreToolDecision => ({
+        kind: 'deny',
+        reason,
+        info: { name: 'CapabilityPolicyError', code }
+      });
+      if (authorization.kind === 'denied')
+        return refused(authorization.reason, 'CAPABILITY_POLICY_DENIED');
+      if (authorization.kind === 'missing')
+        return refused(
+          `${authorization.reason}未启用权限许可插件，无法请求授权。`,
+          APPROVAL_POLICY_UNAVAILABLE
+        );
+      if (mandatory || input.mandatoryReason)
+        return refused(
+          '此操作必须由你逐次确认，但未启用权限许可插件。',
+          APPROVAL_POLICY_UNAVAILABLE
+        );
+      const verdict = withoutPermissionPolicy(sideEffect);
+      return verdict.kind === 'allow'
+        ? verdict
+        : refused(verdict.reason, verdict.code ?? APPROVAL_POLICY_UNAVAILABLE);
+    }
     const approvalRevision = run.approvalPolicy?.revision ?? 0;
     let reviewInvalidated = false;
     const verdict = await policy.decide({
