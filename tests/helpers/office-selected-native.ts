@@ -31,6 +31,7 @@ import { startPersonalLocal } from './warm-personal-local.js';
 import { setLocalPluginAvailability } from './local-application-permissions.js';
 import { hostPluginBinding } from './host-plugin.js';
 import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './permission-policy.js';
 
 export type OfficePermissionGroup = 'text' | 'word' | 'spreadsheet' | 'presentation-pdf';
 
@@ -341,7 +342,9 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
             const approve = createRunToolApprovalPolicyCore(
               store,
               { waiver: async () => null },
-              permissions
+              permissions,
+              undefined,
+              permissionControl
             );
             expect(
               await approve({

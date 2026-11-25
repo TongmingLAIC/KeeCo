@@ -1,0 +1,149 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { createExternalResourceApproval } from '../apps/api/src/external-agent-approvals.js';
+import { toolApprovalModes } from '../packages/plugins/src/modules/permission-control/policy/src/index.js';
+import { permissionControl } from './helpers/permission-policy.js';
+
+// Every authorization card comes from the permission plugin's decision. A host that composes
+// no policy must not fall back to one compiled into its own libraries.
+
+function runWith(mode: string): RunRecord {
+  return {
+    id: 'run',
+    tenantId: 'tenant',
+    status: 'running',
+    barrier: { active: false },
+    input: {},
+    approvalPolicy: { mode }
+  } as unknown as RunRecord;
+}
+
+const read = {
+  runId: 'run',
+  tenantId: 'tenant',
+  toolName: 'project.files.read',
+  capabilityId: 'project.files.read',
+  arguments: { path: 'src/index.ts' },
+  sideEffect: 'none',
+  signal: new AbortController().signal
+} as const;
+
+describe('the run approval policy takes its decision from a composed permission policy', () => {
+  it.each(toolApprovalModes)(
+    'denies every managed call and records nothing without one (%s)',
+    async (mode) => {
+      const waiver = vi.fn(async () => null);
+      const permissions = {
+        recordToolDecision: vi.fn(),
+        refreshAvailability: vi.fn(),
+        definition: vi.fn(),
+        offer: vi.fn(),
+        allows: vi.fn()
+      };
+      const policy = createRunToolApprovalPolicyCore(
+        { getRun: async () => runWith(mode) },
+        { waiver },
+        permissions as never
+      );
+      expect(await policy(read)).toEqual({ kind: 'deny', reason: 'approval_policy_unavailable' });
+      expect(waiver).not.toHaveBeenCalled();
+      expect(permissions.refreshAvailability).not.toHaveBeenCalled();
+      expect(permissions.recordToolDecision).not.toHaveBeenCalled();
+    }
+  );
+
+  it('decides with the policy a host composes', async () => {
+    const policy = createRunToolApprovalPolicyCore(
+      { getRun: async () => runWith('on_risk') },
+      { waiver: async () => null },
+      undefined,
+      undefined,
+      permissionControl
+    );
+    expect(await policy(read)).toMatchObject({ kind: 'allow' });
+  });
+
+  it('hands a level it does not recognize to the policy instead of judging it', async () => {
+    const decide = vi.fn(permissionControl.decide);
+    const policy = createRunToolApprovalPolicyCore(
+      { getRun: async () => runWith('yolo') },
+      { waiver: async () => null },
+      undefined,
+      undefined,
+      { decide }
+    );
+    expect(await policy(read)).toMatchObject({ kind: 'ask' });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide.mock.calls[0]?.[0].mode).toBe('yolo');
+  });
+});
+
+describe('no host library carries the plugin’s decision', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const libraries = [
+    'packages/execution-plane/src',
+    'packages/agent-runtime/src',
+    'packages/plugin-platform/src',
+    'packages/harness/src',
+    'apps/api/src/external-agent-approvals.ts',
+    'apps/api/src/external-agent-memory.ts'
+  ];
+
+  function sources(relative: string): string[] {
+    if (/\.(ts|tsx|mts)$/.test(relative))
+      return /\.test\.|\/dist\//.test(relative) ? [] : [relative];
+    return readdirSync(join(root, relative), { withFileTypes: true }).flatMap((entry) =>
+      sources(`${relative}/${entry.name}`)
+    );
+  }
+
+  it('only host composition entries supply it', () => {
+    const offenders = libraries
+      .flatMap(sources)
+      .filter((path) =>
+        /@keeco\/plugins\/permission-control/.test(readFileSync(join(root, path), 'utf8'))
+      );
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('external-agent approvals', () => {
+  it('raises no card without a composed policy and leaves storage untouched', async () => {
+    const untouched = () => {
+      throw new Error('storage must not be touched');
+    };
+    const run = Object.assign(runWith('full_access'), {
+      binding: { closureDigest: 'digest' },
+      budget: { runDeadlineMs: null },
+      leaseGeneration: 1,
+      createdAt: new Date(),
+      input: { sessionContext: { sessionId: 'session' } }
+    });
+    const approve = createExternalResourceApproval(
+      { coordinate: untouched, query: untouched, transaction: untouched } as never,
+      {
+        getRun: async () => run,
+        revalidateSessionRun: async () => ({ ok: true })
+      } as never,
+      undefined
+    );
+    await expect(
+      approve(
+        run,
+        {
+          id: 'approval',
+          externalCallId: 'call',
+          provider: 'codex',
+          toolName: 'external.codex.file.write',
+          arguments: { path: 'src/index.ts' },
+          reason: '仅批准所展示的这一次文件修改；不授予终端或其他目录权限。'
+        },
+        new AbortController().signal
+      )
+    ).resolves.toBe(false);
+  });
+});

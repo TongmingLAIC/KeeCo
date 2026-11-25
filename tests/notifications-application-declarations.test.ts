@@ -26,6 +26,7 @@ import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { openSqliteNotificationStore } from './helpers/local-stores.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([false, true])(
   'validates genuine notifications tool consumers and native declarations with Session binding=%s',
@@ -224,7 +225,9 @@ it.each([false, true])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({

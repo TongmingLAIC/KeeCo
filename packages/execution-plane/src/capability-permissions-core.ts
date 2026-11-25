@@ -458,7 +458,7 @@ export interface ToolPermissionDecision {
   capability: string;
   executorKey: string;
   mode: import('@keeco/contracts').ToolApprovalMode;
-  rule: import('@keeco/plugins/permission-control').PermissionRule;
+  rule: import('@keeco/harness/runtime/tools').ToolDecisionRule;
   decision: 'allow' | 'ask' | 'deny';
   createdAt: string;
 }

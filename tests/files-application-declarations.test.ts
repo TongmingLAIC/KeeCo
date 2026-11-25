@@ -36,6 +36,7 @@ import {
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([
   { sessionBound: false, restart: false },
@@ -310,7 +311,9 @@ it.each([
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -702,7 +705,9 @@ it.each([
             await createRunToolApprovalPolicyCore(
               store,
               { waiver: async () => null },
-              actualPermissions!
+              actualPermissions!,
+              undefined,
+              permissionControl
             )({
               preparation: { ...readPreparation, callId: call.native.callId },
               runId,

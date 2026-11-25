@@ -7,7 +7,8 @@ import {
   sessionActivityActionSchema,
   type AssetLocalization,
   type PluginCapabilityPermission,
-  type SessionActivityAction
+  type SessionActivityAction,
+  type ToolApprovalMode
 } from '@keeco/contracts';
 /**
  * Tool registry and execution pipeline (C07 native capability surface).
@@ -3450,6 +3451,38 @@ type Projector = (
   exec: Readonly<ToolExecution>,
   result: Readonly<ToolExecutionResult>
 ) => ContentBlock[] | undefined;
+
+/** Host-resolved facts of one managed tool call. A level is the policy owner's vocabulary. */
+export interface ToolDecisionFacts {
+  mode: ToolApprovalMode;
+  revision: number;
+  sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  risk: NonNullable<Extract<PreToolDecision, { kind: 'ask' }>['operationRisk']>;
+  authorization: { kind: 'granted' } | { kind: 'missing' | 'denied'; reason: string };
+  delegationKey?: string;
+  mandatoryReason?: string | undefined;
+  sessionOwned?: boolean;
+  taskCoversOperation?: boolean;
+  review?: () => Promise<{ choice: 'allow' | 'ask' | 'deny'; reason: string } | undefined>;
+}
+
+/** Why a verdict came out the way it did. */
+export type ToolDecisionRule =
+  'authority' | 'delegation' | 'mandatory' | 'session-owned' | 'task-grant' | 'mode' | 'review';
+
+export interface ToolDecisionVerdict {
+  rule: ToolDecisionRule;
+  decision: PreToolDecision;
+}
+
+/**
+ * The only source of a managed tool call's verdict. A host composes a permission
+ * policy and gathers the facts; no host library owns a decision, and a host that
+ * composes none can neither allow nor ask.
+ */
+export interface ToolDecisionPolicy {
+  decide(facts: ToolDecisionFacts): Promise<ToolDecisionVerdict>;
+}
 
 export interface ApprovalService {
   authorizeDeclared?(

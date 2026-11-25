@@ -18,6 +18,7 @@ import {
 } from '@keeco/execution-plane';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['on_demand', 'on_risk'] as const)(
   'reuses and refuses task grants only within their current folder or consultation scope in %s',
@@ -124,7 +125,8 @@ it.each(['on_demand', 'on_risk'] as const)(
           allows: permissions.allows.bind(permissions),
           definition: permissions.definition.bind(permissions),
           taskCoversOperation: permissions.taskCoversOperation.bind(permissions)
-        }
+        },
+        permissionControl
       );
       const nextCall = (
         capabilityId: string,
