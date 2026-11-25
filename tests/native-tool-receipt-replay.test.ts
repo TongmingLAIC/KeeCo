@@ -1054,33 +1054,108 @@ describe('native tools use durable intent and receipt under the held writer', ()
     }
   });
 
-  it('keeps an uncertain external effect unresolved and never repeats it', async () => {
-    const h = await fixture();
-    let effects = 0;
-    h.tools.register(
-      definition(async () => {
-        effects += 1;
-        throw new Error('connection lost after effect');
-      }, 'external-unknown')
-    );
-    const call = {
-      callId: 'unknown-call' as never,
-      name: 'write.document',
-      arguments: { text: 'original' },
-      agent: h.run.agent,
-      signal: new AbortController().signal
-    };
-    try {
-      expect((await h.tools.execute(call)).isError).toBe(true);
-      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
-        dispatchState: 'external-unknown'
-      });
-      expect((await h.tools.execute(call)).isError).toBe(true);
-      expect(effects).toBe(1);
-    } finally {
-      await h.close();
+  it.each([
+    {
+      kind: 'a failure the tool reported itself',
+      fail: () => new Error('model fixture-image not found'),
+      dispatchState: 'completed',
+      outcome: 'failed'
+    },
+    {
+      kind: 'an unknown effect the tool declared',
+      fail: () => new HarnessError('connection lost after effect', 'EXTERNAL_UNKNOWN'),
+      dispatchState: 'external-unknown',
+      outcome: 'external-unknown'
     }
-  });
+  ])(
+    'records $kind of an external-effect tool as $outcome and never repeats the call',
+    async ({ fail, dispatchState, outcome }) => {
+      const h = await fixture();
+      let effects = 0;
+      h.tools.register(
+        definition(async () => {
+          effects += 1;
+          throw fail();
+        }, 'external-unknown')
+      );
+      const call = {
+        callId: 'uncertain-call' as never,
+        name: 'write.document',
+        arguments: { text: 'original' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      };
+      try {
+        const first = await h.tools.execute(call);
+        expect(first.isError).toBe(true);
+        expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+          dispatchState,
+          receipt: { outcome }
+        });
+        expect(first.isError ? first.error.info?.code : undefined).toBe(
+          outcome === 'external-unknown' ? 'EXTERNAL_UNKNOWN' : undefined
+        );
+        const replay = await h.tools.execute(call);
+        expect(replay.isError).toBe(true);
+        if (outcome === 'failed') expect(replay).toEqual(first);
+        expect(effects).toBe(1);
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it.each([
+    {
+      sideEffect: 'external-unknown' as const,
+      dispatchState: 'external-unknown',
+      outcome: 'external-unknown'
+    },
+    { sideEffect: 'idempotent' as const, dispatchState: 'completed', outcome: 'cancelled' }
+  ])(
+    'records a $sideEffect tool aborted after its body started as $outcome',
+    async ({ sideEffect, dispatchState, outcome }) => {
+      const h = await fixture();
+      const controller = new AbortController();
+      let started!: () => void;
+      const began = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let effects = 0;
+      h.tools.register(
+        definition(async (_args, context) => {
+          effects += 1;
+          started();
+          await new Promise<void>((_resolve, reject) => {
+            context.signal.addEventListener('abort', () => reject(new Error('write interrupted')), {
+              once: true
+            });
+          });
+          return {};
+        }, sideEffect)
+      );
+      try {
+        const pending = h.tools.execute({
+          callId: 'aborted-call' as never,
+          name: 'write.document',
+          arguments: { text: 'original' },
+          agent: h.run.agent,
+          signal: controller.signal
+        });
+        await began;
+        controller.abort();
+        expect((await pending).isError).toBe(true);
+        expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+          dispatchState,
+          receipt: { outcome }
+        });
+        expect(effects).toBe(1);
+      } finally {
+        controller.abort();
+        await h.close();
+      }
+    }
+  );
 
   it('never borrows a new writer fence when the old holder completes late', async () => {
     const h = await fixture();

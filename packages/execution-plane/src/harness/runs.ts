@@ -2872,15 +2872,20 @@ function attachDurableToolDispatch(
               )
             : await next()
         );
+        // An error the tool body settled on is its own report and stays a known
+        // failure. The effect is unknown only when the tool says so, or when an
+        // external-effect body was interrupted before its report could count.
+        const code = result.isError ? result.error.info?.code : undefined;
+        const refusedBeforeEffect =
+          code === 'ABORTED_BEFORE_DISPATCH' || code === 'DISPATCH_REFUSED';
         const unknown =
           result.isError &&
-          (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
+          (code === 'EXTERNAL_UNKNOWN' ||
             result.error.message.includes('external side effect state unknown') ||
             (!atomicResource &&
+              !refusedBeforeEffect &&
               facts.sideEffect === 'external-unknown' &&
-              !['ABORTED_BEFORE_DISPATCH', 'DISPATCH_REFUSED'].includes(
-                result.error.info?.code ?? ''
-              )));
+              (code === 'ABORTED' || exec.signal.aborted)));
         const outcome: DispatchReceipt['outcome'] = !result.isError
           ? 'succeeded'
           : unknown

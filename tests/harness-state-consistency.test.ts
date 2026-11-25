@@ -7,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
-import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
+import { createUserMessage, HarnessError, ToolCallId } from '@keeco/harness/runtime/types';
 import { foldInputProcessing } from '@keeco/harness';
 import {
   createSessionPersistencePlugin,
@@ -89,7 +89,7 @@ async function loopFixture(callback?: RunSettlementCallback) {
   };
 }
 
-it('unknown side effect with a durable receipt must block successful settlement', async () => {
+it('unknown side effect with a durable receipt never settles as success: the run fails as unknown_side_effect', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-state-audit-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
   try {
@@ -173,13 +173,16 @@ it('unknown side effect with a durable receipt must block successful settlement'
       output: null,
       writerFence: ownership.writerFence
     });
-    expect((await store.getRun(runId))?.status).toBe('running');
+    expect(verdict).toEqual({ settled: true, outcome: 'failed' });
+    expect(await store.getRun(runId)).toMatchObject({
+      status: 'failed',
+      failure: { code: 'unknown_side_effect' }
+    });
     expect(
       (await ledger.loadCorrelations(runId)).filter(
         (c) => c.receipt?.outcome === 'external-unknown'
       )
     ).toHaveLength(1);
-    expect(verdict).toMatchObject({ settled: false, blocked: 'external-unknown' });
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
@@ -391,6 +394,161 @@ it('cancellation routed through another owner must eventually abort the held nat
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it.each([
+  {
+    kind: 'a failure the tool reported itself',
+    fail: () => new Error('model fixture-image not found'),
+    callState: 'completed',
+    callOutcome: 'failed',
+    status: 'succeeded',
+    failure: undefined
+  },
+  {
+    kind: 'a declared unknown effect',
+    fail: () => new HarnessError('connection lost after effect', 'EXTERNAL_UNKNOWN'),
+    callState: 'external-unknown',
+    callOutcome: 'external-unknown',
+    status: 'failed',
+    failure: 'unknown_side_effect'
+  }
+])(
+  'settles a bridged run once after $kind, without waiting or retrying',
+  async ({ fail, callState, callOutcome, status, failure }) => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-outcome-audit-'));
+    const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+    const bootstrap = new HarnessBootstrap({
+      role: 'worker',
+      ownerId: 'holder',
+      sessionPersistence: createSqliteSessionPersistencePlugin(db)
+    });
+    const ledger = new SqliteRunLedgerPort(db);
+    const owner = new AgentRunOrchestrator({ bootstrap, ledger });
+    const client = new GatedGovernedClient([]);
+    try {
+      const store = await SqliteRunStore.open(db);
+      await db.query(
+        'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+      );
+      const runId = newEntityId(),
+        runtimeSessionId = newEntityId(),
+        tenantId = newEntityId(),
+        publicationId = newEntityId();
+      const generation = await bootstrap.mount({
+        role: 'worker',
+        ownerId: 'holder',
+        publicationId,
+        entries: [],
+        moduleResolver: fixtureResolver(new Map())
+      });
+      bootstrap.registerGovernedRoutes({
+        routes: { governed: { name: 'isolated effect request' } },
+        clientFor: () => client,
+        resolveInvocation: async (input) => {
+          const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+          return bound ? invocationFor(bound, input.callId) : null;
+        }
+      });
+      expect(
+        (
+          await store.submitRun({
+            runId,
+            taskId: newEntityId(),
+            tenantId,
+            workspaceId: newEntityId(),
+            authority: 'local',
+            idempotencyKey: 'outcome-audit',
+            idempotencyDigest: 'outcome-audit',
+            prompt: 'work',
+            tools: [],
+            budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+            binding: null,
+            principal: null,
+            history: null,
+            now: new Date()
+          })
+        ).outcome
+      ).toBe('created');
+      const callId = newEntityId();
+      const model = vi.spyOn(client, 'generate').mockResolvedValueOnce({
+        content: '',
+        toolCalls: [{ id: callId, name: 'test.effect', arguments: '{}' }]
+      });
+      let effects = 0;
+      const context = generation.internalContext();
+      context.provide('approval', {
+        check: async (execution) =>
+          execution.name === 'test.effect'
+            ? { kind: 'allow' as const }
+            : { kind: 'deny' as const, reason: 'outside outcome fixture grant' },
+        request: async () => {
+          throw new Error('No approval interaction expected');
+        }
+      });
+      context.tools.register({
+        name: 'test.effect',
+        description: 'Test effect',
+        sideEffect: 'external-unknown',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: { schema: { type: 'null' }, render: () => [] },
+        execute: async () => {
+          effects++;
+          throw fail();
+        }
+      });
+      const verdicts: Awaited<ReturnType<SqliteRunLedgerPort['settleBridgedRun']>>[] = [];
+      const settled = vi.fn(async (id: string, held: { writerFence: string }) => {
+        const result = await ledger.settleBridgedRun(id, {
+          output: null,
+          failureCode: 'bridge_settled_failed',
+          writerFence: held.writerFence
+        });
+        verdicts.push(result);
+        if (!result.settled && result.blocked !== 'run-not-running') throw Error(result.blocked);
+      });
+      const selected = await owner.selectOrCreate(
+        {
+          ownership: {
+            tenantId,
+            conversationId: newEntityId(),
+            runId,
+            runtimeSessionId,
+            publicationId,
+            generationId: generation.id,
+            createdAt: new Date().toISOString()
+          },
+          agentOptions: { provider: 'governed', model: 'audit' },
+          resume: false
+        },
+        settled
+      );
+      if (selected.path !== 'bridge') throw Error('bridge required');
+      await owner.deliver(runId, newEntityId(), 'perform an effect');
+      await until(() => client.inFlight);
+      client.release();
+      await selected.run.whenIdle();
+      await until(() => owner.bridgedRunIds().length === 0, 3000);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(verdicts).toEqual([{ settled: true, outcome: status }]);
+      expect(await store.getRun(runId)).toMatchObject(
+        failure ? { status, failure: { code: failure } } : { status }
+      );
+      expect(
+        (await ledger.loadCorrelations(runId)).find((row) => row.providerOrTool === 'test.effect')
+      ).toMatchObject({ dispatchState: callState, receipt: { outcome: callOutcome } });
+      expect(effects).toBe(1);
+      expect(model).toHaveBeenCalledTimes(2); // The tool request, then the final answer.
+      expect(owner.settlementDiagnostics().size).toBe(0);
+      expect(await ledger.renewWriter(selected.run.ownership)).toBe(false);
+    } finally {
+      client.release();
+      await owner.dispose();
+      await bootstrap.close();
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
 
 it('latches followup at the final turn microtask and whenIdle follows the next turn exactly once', async () => {
   const h = await loopFixture();
