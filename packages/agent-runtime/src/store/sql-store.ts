@@ -9,7 +9,6 @@ import {
 } from '@keeco/storage/driver';
 import type { z } from 'zod';
 import {
-  allowedToolEffectsForMode,
   PeerSessionBindingSchema,
   PeerTaskLimitsSchema,
   type ExecutionCommand,
@@ -85,7 +84,6 @@ import {
   checkApprovalModeChange,
   createCallApproval,
   decideCallApproval,
-  MODE_CHANGE_APPROVER,
   reconcileCallApproval,
   recheckUnstartedCallApproval,
   shouldRecheckCallApproval,
@@ -2893,27 +2891,8 @@ export class SqlRunStore {
             input.now
           );
         }
-        const allowed = allowedToolEffectsForMode(result.mode);
-        const effect = "COALESCE(policy_side_effect, 'external-unknown')";
-        await tx.query(
-          `UPDATE agent_run_tool_approvals SET status = 'approved', decided_at = ?, decided_by = ?
-           WHERE run_id = ? AND policy_revision IS NOT NULL AND status = 'pending' AND expires_at > ?
-             AND COALESCE(reason, '') NOT IN ('mandatory-confirmation', 'delegation-required')
-             AND ${allowed.length ? `${effect} IN (${placeholders(allowed.length)})` : '1 = 0'}`,
-          [now, MODE_CHANGE_APPROVER + input.principal.subject.id, run.id, now, ...allowed]
-        );
-        await tx.query(
-          `UPDATE agent_run_tool_approvals SET status = 'pending', decided_at = NULL, decided_by = NULL,
-             policy_revision = ?
-           WHERE run_id = ? AND policy_revision IS NOT NULL AND status = 'approved'
-             AND (decided_by LIKE 'policy:mode-change:%' OR decided_by LIKE 'policy:recheck:%'
-               OR decided_by LIKE 'policy:tool-review:%')
-             AND expires_at > ?
-             AND ${allowed.length ? `${effect} NOT IN (${placeholders(allowed.length)})` : '1 = 1'}
-             AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c
-               WHERE c.run_id = ? AND c.call_id = 'tool:' || agent_run_tool_approvals.call_id)`,
-          [result.revision, run.id, now, ...allowed, run.id]
-        );
+        // Bridged cards are left alone: a level change never decides one. The permission
+        // policy's live recheck, a review of the exact call, or a person settles them.
         await this.emit(
           tx,
           run.id,
