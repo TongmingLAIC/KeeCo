@@ -1040,55 +1040,115 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     }
   );
 
-  it('settles a finished run with a receipt-backed unknown effect as unknown_side_effect at once (L14)', async () => {
-    const run = await seed({
-      runId: 'run_ku',
-      taskId: 'task_ku',
-      idempotencyKey: 'op-ku',
-      idempotencyDigest: 'd-ku'
-    });
-    const { ownership } = await claimRun(run.id, 'rs-ku');
-    for (const [id, receipt] of [
-      [
-        'lost',
-        {
-          outcome: 'external-unknown',
-          reason: 'connection lost after effect',
-          result: { isError: true }
-        }
-      ],
-      ['answer', { outcome: 'succeeded', result: { text: 'The remaining work is done.' } }]
-    ] as const) {
-      const record = {
-        runId: run.id,
-        callId: id,
-        attemptId: `${id}-attempt`,
-        kind: 'tool' as const,
-        providerOrTool: 'test.effect',
-        writerFence: ownership.writerFence
-      };
-      expect((await ledger.beginDispatch({ ...record, ownership })).state).toBe('new');
-      await ledger.recordReceipt(record, receipt);
+  it.each([
+    {
+      reason: 'an unknown effect',
+      finalization: undefined,
+      options: {},
+      code: 'unknown_side_effect',
+      message:
+        'run run_ku ended with an unconfirmed external effect: test.effect call tool:lost (connection lost after effect)'
+    },
+    {
+      reason: 'a blocked finalization ahead of an unknown effect',
+      finalization: 'blocked' as const,
+      options: {},
+      code: 'task_blocked',
+      message: '已核验的最终答复'
+    },
+    {
+      reason: 'a forced controller failure ahead of an unknown effect',
+      finalization: undefined,
+      options: {
+        failureCode: 'bridge_settled_failed',
+        failureMessage: 'control failed',
+        forceFailure: true
+      },
+      code: 'bridge_settled_failed',
+      message: 'control failed'
     }
-    expect(
-      await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
-    ).toEqual({ settled: true, outcome: 'failed' });
-    const saved = (
-      await database.query('SELECT status, failure FROM agent_runs WHERE id = ?', [run.id])
-    ).rows[0]!;
-    expect(saved.status).toBe('failed');
-    expect(JSON.parse(String(saved.failure))).toMatchObject({ code: 'unknown_side_effect' });
-    expect(
-      (await ledger.loadCorrelations(run.id)).find((call) => call.callId === 'lost')
-    ).toMatchObject({
-      dispatchState: 'external-unknown',
-      receipt: { outcome: 'external-unknown' }
-    });
-    // The verdict is terminal: a later settlement neither retries nor rewrites it.
-    expect(
-      await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
-    ).toEqual({ settled: false, outcome: 'failed', blocked: 'run-not-running' });
-  });
+  ])(
+    'settles a finished run at once and names $reason as why it failed (L14)',
+    async ({ finalization, options, code, message }) => {
+      const run = await seed({
+        runId: 'run_ku',
+        taskId: 'task_ku',
+        idempotencyKey: 'op-ku',
+        idempotencyDigest: 'd-ku'
+      });
+      const { ownership } = await claimRun(run.id, 'rs-ku');
+      const calls = [
+        [
+          'lost',
+          'test.effect',
+          {
+            arguments: {},
+            schemaDigest: 'fixture-schema',
+            sideEffect: 'external-unknown' as const,
+            executionPin: { capability: 'test.effect' }
+          },
+          {
+            outcome: 'external-unknown',
+            reason: 'connection lost after effect',
+            result: { isError: true }
+          }
+        ],
+        [
+          'finish',
+          'agent.finish',
+          {
+            arguments: {},
+            schemaDigest: 'test-finalization',
+            sideEffect: 'none' as const,
+            executionPin: { capability: 'agent.finish' }
+          },
+          {
+            outcome: 'succeeded',
+            result: {
+              isError: false,
+              concludesTurn: true,
+              value: { status: finalization ?? 'completed', summary: '已核验的最终答复' }
+            }
+          }
+        ]
+      ] as const;
+      for (const [id, tool, intent, receipt] of calls) {
+        const record = {
+          runId: run.id,
+          callId: `tool:${id}`,
+          attemptId: `${id}-attempt`,
+          kind: 'tool' as const,
+          providerOrTool: tool,
+          writerFence: ownership.writerFence
+        };
+        expect((await ledger.beginDispatch({ ...record, ownership, intent })).state).toBe('new');
+        await ledger.recordReceipt(record, receipt);
+      }
+      expect(
+        await ledger.settleBridgedRun(run.id, {
+          output: null,
+          writerFence: ownership.writerFence,
+          ...options
+        })
+      ).toEqual({ settled: true, outcome: 'failed' });
+      const saved = (
+        await database.query('SELECT status, failure FROM agent_runs WHERE id = ?', [run.id])
+      ).rows[0]!;
+      expect(saved.status).toBe('failed');
+      // The code and the message name the same reason.
+      expect(JSON.parse(String(saved.failure))).toEqual({ code, message });
+      expect(
+        (await ledger.loadCorrelations(run.id)).find((call) => call.callId === 'tool:lost')
+      ).toMatchObject({
+        dispatchState: 'external-unknown',
+        receipt: { outcome: 'external-unknown' }
+      });
+      // The verdict is terminal: a later settlement neither retries nor rewrites it.
+      expect(
+        await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
+      ).toEqual({ settled: false, outcome: 'failed', blocked: 'run-not-running' });
+    }
+  );
 
   it.each(['completed', 'blocked', 'forced'] as const)(
     'settles a durable %s finalization without another model reply',
