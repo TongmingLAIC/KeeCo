@@ -16,6 +16,7 @@ export const DOCUMENT_APPLICATION_OPERATIONS = {
   compose: 'documents.edit',
   transact: 'documents.edit',
   undo: 'documents.edit',
+  redo: 'documents.edit',
   startgeneration: 'documents.edit',
   generatepage: 'documents.edit',
   updateoutline: 'documents.edit',

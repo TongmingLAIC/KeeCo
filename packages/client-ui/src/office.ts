@@ -426,6 +426,7 @@ export type OfficeOperation =
   | 'confirm'
   | 'reject'
   | 'undo'
+  | 'redo'
   | 'export'
   | 'listproposals'
   | 'listtemplates'

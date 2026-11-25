@@ -951,6 +951,125 @@ describe('16 operations over the Document authority', () => {
     expect(history).toBeTruthy(); // history survives undo
   });
 
+  test('redo restores the undone revision as a new version without deleting history', async () => {
+    const context = await createdDeck();
+    const slideId = await firstSlideId(context);
+    const saved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
+        commands: JSON.stringify([{ type: 'setNotes', slideId, text: '重做我' }])
+      }),
+      'tx-redo'
+    )) as { version: number; digest: string };
+    const undone = (await context.service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: context.documentId,
+        targetVersion: context.version,
+        baseVersion: saved.version,
+        baseDigest: saved.digest
+      }),
+      'undo-for-redo'
+    )) as { version: number; digest: string; restoredVersion: number };
+    const redone = (await context.service.invoke(
+      actor,
+      'redo',
+      JSON.stringify({
+        documentId: context.documentId,
+        targetVersion: saved.version,
+        baseVersion: undone.version,
+        baseDigest: undone.digest
+      }),
+      'redo-1'
+    )) as { version: number; digest: string; restoredVersion: number };
+    expect(redone.version).toBe(undone.version + 1);
+    expect(redone.restoredVersion).toBe(saved.version);
+    expect(redone.digest).toBe(saved.digest);
+    const history = await (
+      context.service as unknown as {
+        options: {
+          store: { readDocument(a: DocumentActor, d: string, v: number): Promise<unknown> };
+        };
+      }
+    ).options.store.readDocument(actor, context.documentId, saved.version);
+    expect(history).toBeTruthy(); // the undone revision survives the redo
+  });
+
+  test('redo requires an explicit target version', async () => {
+    const context = await createdDeck();
+    const slideId = await firstSlideId(context);
+    const saved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
+        commands: JSON.stringify([{ type: 'setNotes', slideId, text: '需要目标版本' }])
+      }),
+      'tx-redo-target'
+    )) as { version: number; digest: string };
+    await expect(
+      context.service.invoke(
+        actor,
+        'redo',
+        JSON.stringify({
+          documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest
+        }),
+        'redo-no-target'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
+
+  test('redo refuses a target at or above the current version and a stale base', async () => {
+    const context = await createdDeck();
+    const slideId = await firstSlideId(context);
+    const saved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
+        commands: JSON.stringify([{ type: 'setNotes', slideId, text: '守卫' }])
+      }),
+      'tx-redo-guard'
+    )) as { version: number; digest: string };
+    await expect(
+      context.service.invoke(
+        actor,
+        'redo',
+        JSON.stringify({
+          documentId: context.documentId,
+          targetVersion: saved.version,
+          baseVersion: saved.version,
+          baseDigest: saved.digest
+        }),
+        'redo-at-head-2'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(
+      context.service.invoke(
+        actor,
+        'redo',
+        JSON.stringify({
+          documentId: context.documentId,
+          targetVersion: 1,
+          baseVersion: context.version - 1,
+          baseDigest: context.digest
+        }),
+        'redo-stale-base'
+      )
+    ).rejects.toMatchObject({ code: 'version_conflict' });
+  });
+
   test('export binds the requested version and publishes a stable artifact id', async () => {
     const context = await createdDeck();
     const exported = (await context.service.invoke(

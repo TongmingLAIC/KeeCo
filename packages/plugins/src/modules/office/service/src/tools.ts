@@ -89,7 +89,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     PPTX_STORY_GUIDANCE,
   transact:
     'Apply an atomic format-specific command batch to the current document. XLSX numeric cell: {type:"setTableCell",sheetId,cell,number:120}; text uses value:"收入" instead of number. Formula: {type:"setFormula",sheetId,cell,formula:"=B2-B3"}. Never pass valueType or numeric value. Discover format commands with capabilities before using an unfamiliar shape.',
-  undo: 'Undo the latest document change without deleting history.',
+  undo: 'Undo the latest document change without deleting history. Optional targetVersion restores that exact saved revision as a new version instead of the previous one.',
+  redo: 'Restore a previously undone revision as a new version without deleting history. Requires targetVersion: use the restoredVersion returned by undo, or a version from the document history. The baseVersion/baseDigest guard refuses a stale document, and a target at or above the current version is refused.',
   updateoutline: 'Edit the current generation outline without rewriting finished pages.',
   previewtemplate:
     'Read page previews for one template the current user can use. Fields: template {templateId, revisionId?}, optional variant. Returns the live revision number and, for a presentation, up to 12 page drawings. A theme file with no content slides is drawn once per layout. variant recolors a shipped theme before drawing. Word and Excel return no drawings. A missing or unconfirmed enterprise template is refused. This does not create a document.',

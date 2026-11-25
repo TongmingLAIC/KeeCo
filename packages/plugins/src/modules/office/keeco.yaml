@@ -250,6 +250,18 @@ spec:
         documents:
           resourceType: documents
           action: documents.edit
+    office.redo:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · redo
+      description: 办公文档 · redo
+      operation: redo
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
     office.startgeneration:
       kind: application
       entry: keeco-office

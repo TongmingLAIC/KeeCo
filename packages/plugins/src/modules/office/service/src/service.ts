@@ -2028,7 +2028,7 @@ export class OfficeService {
       )
         throw conflict('office: 内容核验对应的文档已改变，请重新导出。');
       if (
-        ['confirm', 'transact', 'undo', 'compose'].includes(operation) &&
+        ['confirm', 'transact', 'undo', 'redo', 'compose'].includes(operation) &&
         context.source !== 'model' &&
         this.options.onHumanVersionCommitted &&
         result &&
@@ -2401,9 +2401,10 @@ export class OfficeService {
     const providedBase = parsed.fields.has('baseVersion') || parsed.fields.has('baseDigest');
     const nativeWrite =
       ['docx', 'xlsx', 'pptx', 'pdf'].includes(format) &&
-      ['transact', 'propose', 'compose', 'undo', 'applybrand'].includes(operation);
+      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand'].includes(operation);
     const explicitWrite =
-      providedBase && ['transact', 'propose', 'compose', 'undo', 'applybrand'].includes(operation);
+      providedBase &&
+      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand'].includes(operation);
     if (
       (nativeWrite ||
         (explicitWrite && reviews.length === 0) ||
@@ -2561,12 +2562,15 @@ export class OfficeService {
       if (selected === undefined) throw reviewScope();
       return response(source, format, selected, {});
     }
-    if (format === 'pdf' && (operation === 'undo' || operation === 'confirm')) {
+    if (
+      format === 'pdf' &&
+      (operation === 'undo' || operation === 'redo' || operation === 'confirm')
+    ) {
       const state = await computeForFormat({ operation: 'inspect', content: document.content });
       if (!isPlainObject(state.metadata) || state.metadata['editable'] !== true)
         throw new OfficeServiceError(
           'unsupported_feature',
-          'This PDF is read-only; undo and proposal confirmation are unavailable.'
+          'This PDF is read-only; undo, redo and proposal confirmation are unavailable.'
         );
     }
     if (operation === 'render') {
@@ -2787,10 +2791,18 @@ export class OfficeService {
         computeForFormat
       );
     }
-    if (operation === 'undo') {
+    if (operation === 'undo' || operation === 'redo') {
       if (document.version < 2) throw conflict();
+      // Redo is the explicit-target form of the same restore path: it exists so
+      // an agent can name the undone revision instead of restoring the
+      // previous one and silently picking a different change (#372).
+      if (operation === 'redo' && args['targetVersion'] === undefined)
+        throw new OfficeArgumentError(
+          '重做需要显式 targetVersion：请使用撤销结果中的 restoredVersion 或历史版本号。'
+        );
       let restore = document.version - 1;
       if (args['targetVersion'] !== undefined) restore = Number(args['targetVersion']);
+      if (operation === 'redo' && !Number.isSafeInteger(restore)) throw invalidRequest();
       if (restore < 1 || restore >= document.version) throw invalidRequest();
       const previous = await tx.revision(restore);
       const restored = resolveFormat(previous.content, previous.format as OfficeFormat);

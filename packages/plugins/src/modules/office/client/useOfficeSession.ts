@@ -852,7 +852,7 @@ export function useOfficeSession(source: OfficeSource) {
         documentId: document.documentId,
         ...(operation === 'export' ? { targetVersion: baseline.version } : {}),
         ...extra,
-        ...(['transact', 'propose', 'compose', 'undo', 'confirm'].includes(operation)
+        ...(['transact', 'propose', 'compose', 'undo', 'redo', 'confirm'].includes(operation)
           ? { baseVersion: sourceBaseline.version, baseDigest: sourceBaseline.digest }
           : {})
       },

@@ -62,6 +62,7 @@ const ACTION_VERBS: Record<string, string> = {
   office_transact: '写入',
   office_export: '导出',
   office_undo: '撤销',
+  office_redo: '重做',
   office_capabilities: '查看能力',
   read: '阅读',
   read_file: '阅读',

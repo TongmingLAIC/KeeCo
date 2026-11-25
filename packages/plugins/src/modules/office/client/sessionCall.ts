@@ -96,6 +96,7 @@ export function officeArtifactReceipt(
       'compose',
       'confirm',
       'undo',
+      'redo',
       'startgeneration',
       'generatepage',
       'updateoutline'
