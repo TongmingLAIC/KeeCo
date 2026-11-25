@@ -20,6 +20,37 @@ it('keeps the supplied cell-style control usable alongside table styles', () => 
   expect(screen.getByRole('button', { name: '表格样式' })).toBeTruthy();
 });
 
+it('applies vertical alignment and text rotation from the compact fallbacks', async () => {
+  const onFormat = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      format={{ vertical: 'center', textRotation: 45 }}
+      onFormat={onFormat}
+    />
+  );
+  const vertical = screen.getByRole('button', { name: '垂直对齐' });
+  expect(vertical.closest('.office-pending-command')).toBeNull();
+  fireEvent.click(vertical);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '顶端对齐' }));
+  expect(onFormat).toHaveBeenCalledWith({ vertical: 'top' });
+
+  const rotation = screen.getByRole('button', { name: '文字方向' });
+  fireEvent.click(rotation);
+  // 135° down is stored as textRotation 135 (Excel encodes down as 90 + angle).
+  fireEvent.click(await screen.findByRole('menuitem', { name: '向下旋转 45°' }));
+  expect(onFormat).toHaveBeenLastCalledWith({ textRotation: 135 });
+});
+
+it('disables the fallback format menus while the sheet is locked', () => {
+  render(
+    <OfficeSheetExtendedTools mergeAction={null} format={{}} onFormat={vi.fn()} structureLocked />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '垂直对齐' }));
+  const item = screen.getByRole('menuitem', { name: '顶端对齐' });
+  expect((item as HTMLElement).getAttribute('aria-disabled')).toBe('true');
+});
+
 it('shows the disabled cell-style placeholder when no control is supplied', () => {
   render(<OfficeSheetExtendedTools mergeAction={null} />);
   expect((screen.getByRole('button', { name: '单元格样式' }) as HTMLButtonElement).disabled).toBe(

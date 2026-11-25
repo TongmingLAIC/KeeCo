@@ -24,7 +24,7 @@ import {
   Printer
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
-import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetAutoColumnWidths,
   sheetColumnName,
@@ -65,6 +65,9 @@ export function OfficeSheetTools({
   activeCell,
   range,
   onFormula,
+  format,
+  onFormat,
+  structureLocked,
   formatActions,
   clearFormatAction,
   alignmentAction,
@@ -82,6 +85,9 @@ export function OfficeSheetTools({
   formatPainterAction,
   findAction
 }: {
+  format?: XlsxCellFormat;
+  onFormat?: (patch: Partial<XlsxCellFormat>) => void;
+  structureLocked?: boolean;
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
@@ -519,6 +525,9 @@ export function OfficeSheetTools({
   );
   const extended = (
     <OfficeSheetExtendedTools
+      format={format}
+      onFormat={onFormat}
+      structureLocked={structureLocked}
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}

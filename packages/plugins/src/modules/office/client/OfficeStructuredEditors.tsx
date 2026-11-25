@@ -3609,6 +3609,9 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        format={format}
+        onFormat={setFormat}
+        structureLocked={cellLocked || styleLocked}
         zoom={sheetZoom}
         onZoom={setSheetZoom}
         gridlines={gridlines}
