@@ -6,8 +6,15 @@
  * confirmation, unknown tools and malformed Office input still ask.
  */
 
-import { describe, expect, it } from 'vitest';
-import { createSessionApprovalPolicy } from '@keeco/execution-plane';
+import { describe, expect, it, vi } from 'vitest';
+import { OPERATIONS } from '../../packages/plugins/src/modules/office/service/src/arguments.js';
+
+vi.mock('@keeco/plugins/documents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/documents')>()),
+  isOfficeOperation: (value: string) => (OPERATIONS as readonly string[]).includes(value)
+}));
+
+import { createSessionApprovalPolicy } from '../../packages/execution-plane/src/session-approval-policy.js';
 
 function policy(created: string[] = []) {
   const lookups: string[] = [];
@@ -140,6 +147,16 @@ describe('session approval policy', () => {
           operation: 'revoketemplate',
           arguments: { revisionId: 'rev-1' }
         })
+      )
+    ).toBe('confirmation-required');
+    expect(
+      await subject.waiver(
+        ask('session.office', { operation: 'confirmbrand', arguments: { brandId: 'brand-1' } })
+      )
+    ).toBe('confirmation-required');
+    expect(
+      await subject.waiver(
+        ask('session.office', { operation: 'revokebrand', arguments: { brandId: 'brand-1' } })
       )
     ).toBe('confirmation-required');
     expect(

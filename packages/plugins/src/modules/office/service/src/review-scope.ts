@@ -285,6 +285,8 @@ export function scopeAuthorizeCommand(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;
@@ -425,6 +427,8 @@ export function scopesAuthorize(
       'revoketemplate',
       'listbrands',
       'savebrand',
+      'confirmbrand',
+      'revokebrand',
       'getdefaults',
       'setdefaults'
     ].includes(operation);
@@ -494,6 +498,8 @@ export function scopesAuthorize(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;

@@ -20,7 +20,9 @@ const OFFICE_TOOLS: readonly string[] = [
 const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'confirm',
   'confirmtemplate',
-  'revoketemplate'
+  'revoketemplate',
+  'confirmbrand',
+  'revokebrand'
 ]);
 
 /**

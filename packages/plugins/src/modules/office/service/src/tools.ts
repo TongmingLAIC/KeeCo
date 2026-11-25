@@ -108,6 +108,10 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     'List brand kits the current user can apply. Enterprise kits appear only after they are confirmed.',
   savebrand:
     'Save a personal brand kit. Fields: key, name, and at least one of colors, fonts, attachmentId. colors use #rrggbb slots ink, accent, paper, soft, muted, accent3–accent6. fonts use majorLatin, majorEa, minorLatin, minorEa. attachmentId is an owner-authorized logo.',
+  confirmbrand:
+    'Confirm one pending enterprise brand kit for this tenant with brandId. A person action; after confirmation the kit appears in listbrands and can be applied. Documents already created stay unchanged.',
+  revokebrand:
+    'Withdraw one saved brand kit with brandId so it is no longer listed or applied to new documents. Documents already using the kit stay unchanged. This is a person action.',
   applybrand:
     'Overlay a saved brand kit onto the current presentation, Word document or workbook. Requires documentId, baseVersion, baseDigest and brandId. Colors and fonts are copied into this document; later changes to the kit do not rewrite it. A PNG or JPEG logo is named BrandMark: every slide master, the odd and even Word headers, or the first Excel sheet. Applying again replaces that mark. Other formats are refused. An empty kit, a missing logo file, a color other than #rrggbb, or an invalid font name is refused.',
   getdefaults:

@@ -28,6 +28,8 @@ export const DOCUMENT_APPLICATION_OPERATIONS = {
   confirmtemplate: 'documents.templates',
   revoketemplate: 'documents.templates',
   savebrand: 'documents.templates',
+  confirmbrand: 'documents.templates',
+  revokebrand: 'documents.templates',
   setdefaults: 'documents.defaults'
 } as const satisfies Record<Operation, string>;
 export type DocumentApplicationPermission = (typeof DOCUMENT_APPLICATION_OPERATIONS)[Operation];

@@ -25,6 +25,8 @@ export const officeActions: Record<string, string> = {
   previewtemplate: '预览模板',
   listbrands: '查看品牌',
   savebrand: '保存品牌',
+  confirmbrand: '确认品牌',
+  revokebrand: '撤销品牌',
   applybrand: '应用品牌',
   getdefaults: '查看默认主题和品牌',
   setdefaults: '设置默认主题和品牌'

@@ -42,6 +42,8 @@ export const OPERATIONS = [
   'revoketemplate',
   'listbrands',
   'savebrand',
+  'confirmbrand',
+  'revokebrand',
   'applybrand',
   'getdefaults',
   'setdefaults',
@@ -93,6 +95,8 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   revoketemplate: 'revisionId',
   listbrands: '',
   savebrand: 'key name colors fonts attachmentId',
+  confirmbrand: 'brandId',
+  revokebrand: 'brandId',
   applybrand: 'documentId baseVersion baseDigest brandId',
   getdefaults: '',
   setdefaults: 'themeId brandId format',
@@ -329,6 +333,7 @@ export function officeOperationArgumentSchema(
   if (operation === 'confirm' || operation === 'reject') required.push('proposalId');
   if (operation === 'confirmtemplate') required.push('revisionId', 'purposes');
   if (operation === 'revoketemplate') required.push('revisionId');
+  if (operation === 'confirmbrand' || operation === 'revokebrand') required.push('brandId');
   return {
     type: 'object',
     properties: Object.fromEntries(

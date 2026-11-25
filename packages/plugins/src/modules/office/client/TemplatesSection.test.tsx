@@ -966,6 +966,71 @@ it('saves a brand kit and sets it as the default', async () => {
   expect(screen.getAllByText('当前默认')).toHaveLength(1);
 });
 
+it('confirms a pending enterprise brand and revokes a personal brand from the brand panel', async () => {
+  const enterprise = {
+    brandId: 'brand-ent',
+    key: 'corp',
+    name: '公司品牌',
+    origin: 'enterprise',
+    manifestStatus: 'pending',
+    colors: { accent: '#010203' }
+  };
+  const personal = {
+    brandId: 'brand-personal',
+    key: 'north',
+    name: '北窗',
+    origin: 'personal',
+    manifestStatus: 'confirmed',
+    colors: { accent: '#396fc5' }
+  };
+  const listed = [enterprise, personal];
+  invokeOffice.mockImplementation(async (operation: string, body?: { brandId?: string }) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'listbrands') return { brands: listed };
+    if (operation === 'getdefaults') return { brandId: null };
+    if (operation === 'confirmbrand')
+      return {
+        brands: listed.map((item) =>
+          item.brandId === body?.brandId ? { ...item, manifestStatus: 'confirmed' } : item
+        )
+      };
+    if (operation === 'revokebrand')
+      return { brands: listed.filter((item) => item.brandId !== body?.brandId) };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  const enterpriseRow = (await screen.findByText('公司品牌')).closest('li')!;
+  const personalRow = screen.getByText('北窗').closest('li')!;
+  expect(within(enterpriseRow).queryByRole('button', { name: '撤销品牌' })).toBeNull();
+  expect(within(personalRow).queryByRole('button', { name: '确认品牌' })).toBeNull();
+  fireEvent.click(within(enterpriseRow).getByRole('button', { name: '确认品牌' }));
+  expect(await screen.findByText('已确认品牌，租户成员现在可以使用。')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmbrand',
+    { brandId: 'brand-ent' },
+    expect.any(String)
+  );
+  expect(
+    within(screen.getByText('公司品牌').closest('li')!).queryByRole('button', { name: '确认品牌' })
+  ).toBeNull();
+  fireEvent.click(within(personalRow).getByRole('button', { name: '撤销品牌' }));
+  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
+  expect(await screen.findByText('已撤销品牌，不能再用于新文档。已建文档不受影响。')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'revokebrand',
+    { brandId: 'brand-personal' },
+    expect.any(String)
+  );
+  expect(screen.queryByText('北窗')).toBeNull();
+});
+
 it('keeps purpose drafts with their own template revision across navigation', async () => {
   const pending = { ...theme, kind: 'template', manifestStatus: 'pending' };
   invokeOffice.mockImplementation(async (operation: string) => {

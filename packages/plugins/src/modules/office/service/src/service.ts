@@ -1427,6 +1427,8 @@ export class OfficeService {
     const { actor } = context;
     if (operation === 'confirmtemplate' && context.source !== 'human')
       throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
+    if (operation === 'confirmbrand' && context.source !== 'human')
+      throw new OfficeServiceError('permission_denied', '品牌套件须由本人确认。');
     if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
     if (operation === 'savebrand') {
       if (!invocation.args.key || !invocation.args.name) throw invalidRequest();
@@ -1445,6 +1447,13 @@ export class OfficeService {
       return { brands: [saved] };
     }
     if (operation === 'listbrands') return { brands: await catalog.listBrands(actor) };
+    if (operation === 'confirmbrand' || operation === 'revokebrand') {
+      const brandId = String(invocation.args.brandId ?? '');
+      if (!brandId) throw invalidRequest();
+      if (operation === 'confirmbrand') await catalog.confirmBrand(actor, brandId);
+      else await catalog.revokeBrand(actor, brandId);
+      return { brands: await catalog.listBrands(actor) };
+    }
     if (operation === 'getdefaults') return await catalog.readDefaults(actor);
     if (operation === 'setdefaults') {
       let themeId = invocation.args.themeId;
@@ -1828,6 +1837,8 @@ export class OfficeService {
         operation === 'revoketemplate' ||
         operation === 'listbrands' ||
         operation === 'savebrand' ||
+        operation === 'confirmbrand' ||
+        operation === 'revokebrand' ||
         operation === 'getdefaults' ||
         operation === 'setdefaults' ||
         operation === 'previewtemplate'
@@ -1835,6 +1846,8 @@ export class OfficeService {
         if (!mutation) return await this.templateOperation(context, operation, invocation);
         if (operation === 'confirmtemplate' && context.source !== 'human')
           throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
+        if (operation === 'confirmbrand' && context.source !== 'human')
+          throw new OfficeServiceError('permission_denied', '品牌套件须由本人确认。');
         const catalog = this.templateCatalog(context);
         if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
         return await catalog.mutate(

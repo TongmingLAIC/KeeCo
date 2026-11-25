@@ -394,6 +394,30 @@ spec:
         documents:
           resourceType: documents
           action: documents.templates
+    office.confirmbrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · confirmbrand
+      description: 办公文档 · confirmbrand
+      operation: confirmbrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.revokebrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · revokebrand
+      description: 办公文档 · revokebrand
+      operation: revokebrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
     office.setdefaults:
       kind: application
       entry: keeco-office
