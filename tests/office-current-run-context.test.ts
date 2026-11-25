@@ -50,6 +50,7 @@ import {
   createMemoryPersistencePlugin,
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 async function fixture(native = false, strategy = 'office-current-run-v1') {
   const f = await evidenceFixture('PAYLOAD {{literal}} 😀'.repeat(2000));
@@ -584,6 +585,7 @@ describe('current Run Office working window', () => {
       const seen: ModelGenerateRequest[] = [];
       const principal = f.run.input.principal!;
       const service = new AgentRunService({
+        approvalPolicy: runApproval(store),
         store,
         context: composer,
         scope: { tenantId: 'tenant', workspaceId: 'workspace' },

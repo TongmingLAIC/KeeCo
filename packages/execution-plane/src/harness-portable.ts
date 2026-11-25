@@ -10,7 +10,7 @@ export {
 export { defineNativeToolDefinitions } from './harness/native-tool-bridge.js';
 export { nativeSessionHistoryContext } from './harness/context.js';
 export { nativeCurrentRunContext } from './harness/current-context.js';
-export { createRunToolApprovalPolicyCore } from './harness/approval-core.js';
+export { callDecisionFrom, createRunToolApprovalPolicyCore } from './harness/approval-core.js';
 export { recordSessionDecisions } from './session-decisions.js';
 
 export { createSessionSteerDelivery } from './session-steer.js';

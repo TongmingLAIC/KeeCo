@@ -18,6 +18,7 @@ import type { RepositoryCloneView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
@@ -240,6 +241,7 @@ testPg.each(
       const config = configSchema.parse({ ...world.config, artifacts: null });
       const openWorker = () =>
         composeExecutionWorker({
+          permissionControl,
           context: new Context(),
           config,
           pool: world.pool,

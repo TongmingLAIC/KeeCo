@@ -7,9 +7,11 @@ import { LocalTrustedTarget, type ExecutionPrincipal } from '@keeco/agent-runtim
 import { InMemoryModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
 import {
+  callDecisionFrom,
   CapabilityPermissions,
   createPersonalLocalSubmissionResolver,
   createSessionToolApprovalPolicy,
+  createRunToolApprovalPolicy,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
 import { officeUseAuthorizer } from '@keeco/plugins/documents';
@@ -113,9 +115,21 @@ it('uses current capability authorization for direct local delegation, rechecks 
       monitorCapacity: 100,
       admissionRuns: true,
       harnessExecution: true,
+      // The host bundle owner enables this row in the full personal host.
+      patches: [{ id: 'keeco-permission-control', disabled: false }],
       runScope: async () => scope,
       modelTarget: async () => target,
-      approvalPolicy: { waiver: (input) => policy.waiver(input) },
+      approvalPolicy: {
+        decide: (input) =>
+          callDecisionFrom(
+            createRunToolApprovalPolicy(
+              runtime!.context.personalLocalRuns!.store,
+              policy,
+              undefined,
+              runtime!.context.get('permissionControl')
+            )
+          ).decide(input)
+      },
       submissionResolver: async () =>
         createPersonalLocalSubmissionResolver({
           catalog: new InMemoryModelCatalogStore(),

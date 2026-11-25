@@ -81,17 +81,16 @@ import type {
   TaskRecord
 } from '../domain/state.js';
 import {
+  approvalFromVerdict,
   checkApprovalModeChange,
-  createCallApproval,
   decideCallApproval,
-  reconcileCallApproval,
   recheckUnstartedCallApproval,
   shouldRecheckCallApproval,
   type ApprovalDecisionInput,
   type ApprovalDecisionResult,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
-  type ApprovalWaiver
+  type CallVerdict
 } from '../domain/approval.js';
 import {
   assertTransition,
@@ -1962,10 +1961,6 @@ export class SqlRunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (
-      run: RunRecord,
-      call: CallRecord
-    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     await this.engine.transact((tx) => this.assertCompositionOwner(tx, true));
     const served = this.servedRuns('r.');
@@ -2036,7 +2031,10 @@ export class SqlRunStore {
     }
     // A durable rejection proves this attempt could not cross admission.
     if (call.approval?.status === 'rejected') {
-      const error = { code: 'tool_approval_rejected', message: 'Tool call was rejected' };
+      const error = {
+        code: 'tool_approval_rejected',
+        message: call.approval.refusal ?? 'Tool call was rejected'
+      };
       await tx.query('UPDATE agent_calls SET status = ?, error = ?, updated_at = ? WHERE id = ?', [
         run.status === 'canceling' ? 'canceled' : 'failed',
         json(error),
@@ -2148,7 +2146,7 @@ export class SqlRunStore {
     const now = iso(input.now);
     // The approval recheck may be slow, so it runs before the transaction on the
     // rows as they stand; the transaction refuses it unless they are unchanged.
-    let recheck: { call: Row; run: Row; waiver: ApprovalWaiver | null } | undefined;
+    let recheck: { call: Row; run: Row; verdict: CallVerdict | null } | undefined;
     if (input.recheckApproval) {
       const call = await this.one('SELECT * FROM agent_calls WHERE id = ?', [callId]);
       const run = await this.one('SELECT * FROM agent_runs WHERE id = ?', [runId]);
@@ -2162,7 +2160,7 @@ export class SqlRunStore {
         recheck = {
           call,
           run,
-          waiver: await input.recheckApproval(toRun(run), toCall(call))
+          verdict: await input.recheckApproval(toRun(run), toCall(call))
         };
     }
     return this.transactRun(async (tx) => {
@@ -2203,7 +2201,7 @@ export class SqlRunStore {
       if (
         recheck &&
         shouldRecheckCallApproval(call) &&
-        recheckUnstartedCallApproval(run, call, recheck.waiver, input.now)
+        recheckUnstartedCallApproval(run, call, recheck.verdict, input.now)
       ) {
         await tx.query('UPDATE agent_calls SET approval = ?, updated_at = ? WHERE id = ?', [
           json(call.approval),
@@ -2445,7 +2443,7 @@ export class SqlRunStore {
       );
       return record;
     }
-    record.approval = createCallApproval(run, record, input.approvalWaiver);
+    record.approval = approvalFromVerdict(run, record, input.approvalVerdict);
     if (record.approval) {
       await tx.query('UPDATE agent_calls SET approval = ? WHERE id = ?', [
         json(record.approval),
@@ -2876,26 +2874,8 @@ export class SqlRunStore {
           'UPDATE agent_runs SET approval_policy = ?, driver_version = driver_version + 1, updated_at = ? WHERE id = ?',
           [json(run.approvalPolicy), now, run.id]
         );
-        const calls = (
-          await tx.query('SELECT * FROM agent_calls WHERE run_id = ?', [run.id])
-        ).rows.map(toCall);
-        for (const call of calls) {
-          if (!reconcileCallApproval(run, call, input.now)) continue;
-          const deadline = graphDeadlineAfterApproval(run, call, input.now, calls);
-          await tx.query(
-            'UPDATE agent_calls SET approval = ?, updated_at = ?, deadline_at = ? WHERE id = ?',
-            [json(call.approval), now, deadline ? iso(deadline) : null, call.id]
-          );
-          await this.emit(
-            tx,
-            run.id,
-            'call.approval_decided',
-            { callId: call.id, ...call.approval },
-            input.now
-          );
-        }
-        // Bridged cards are left alone: a level change never decides one. The permission
-        // policy's live recheck, a review of the exact call, or a person settles them.
+        // A level change decides no approval by itself. Queued calls are decided again
+        // when they are claimed; bridged cards are settled by the live policy or a person.
         await this.emit(
           tx,
           run.id,

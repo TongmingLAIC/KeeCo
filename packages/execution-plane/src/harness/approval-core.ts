@@ -6,7 +6,8 @@ import {
   APPROVAL_POLICY_UNAVAILABLE,
   effectiveApprovalMode,
   executionValueDigest,
-  withoutPermissionPolicy
+  withoutPermissionPolicy,
+  type CallDecisionPolicy
 } from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type {
@@ -38,6 +39,39 @@ export type RunToolApprovalPolicy = (input: {
   sideEffect: 'none' | 'idempotent' | 'external-unknown';
   signal: AbortSignal;
 }) => Promise<PreToolDecision>;
+
+/**
+ * The run loop's approval source. It is the same run policy the harness dispatcher
+ * consults, so a call is answered the same way whichever loop executes it.
+ */
+export function callDecisionFrom(policy: RunToolApprovalPolicy): CallDecisionPolicy {
+  return {
+    async decide(input) {
+      const decision = await policy({
+        runId: input.runId,
+        tenantId: input.tenantId,
+        capabilityId: input.capabilityId,
+        arguments: input.arguments,
+        sideEffect: input.sideEffect,
+        signal: input.signal ?? new AbortController().signal
+      });
+      if (decision.kind === 'allow') return { kind: 'allow' };
+      if (decision.kind === 'ask')
+        return {
+          kind: 'ask',
+          reason: decision.approvalReason ?? 'operation-confirmation',
+          ...(decision.requiresAuthorization ? { requiresAuthorization: true } : {})
+        };
+      if (decision.kind === 'cancel')
+        return { kind: 'deny', code: 'CANCELLED', reason: 'cancelled' };
+      return {
+        kind: 'deny',
+        reason: decision.reason,
+        code: decision.info?.code ?? decision.reason
+      };
+    }
+  };
+}
 
 /** Read the persisted Run policy, never an unacknowledged UI choice or model arguments.
  * Every process (including recovery) resolves policy through this same port.

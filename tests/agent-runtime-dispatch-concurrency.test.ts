@@ -16,6 +16,7 @@ import {
   type RunStore,
   type ServiceObservation
 } from '@keeco/agent-runtime';
+import { runApproval } from './helpers/permission-policy.js';
 
 /**
  * O05 bounded dispatch concurrency + lease renewal. Covers:
@@ -123,6 +124,7 @@ function makeService(
 ) {
   const observations: ServiceObservation[] = [];
   const service = new AgentRunService({
+    approvalPolicy: runApproval(handle.store),
     store: handle.store,
     targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
     authority: 'local-test',
@@ -251,6 +253,7 @@ describe('O05 dispatch lease renewal', () => {
     );
     const observations: ServiceObservation[] = [];
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       targets: [target],
       authority: 'local-test',
@@ -304,6 +307,7 @@ describe('O05 dispatch lease renewal', () => {
     ]);
     const observations: ServiceObservation[] = [];
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       targets: [target],
       authority: 'local-test',
@@ -375,6 +379,7 @@ describe('O05 dispatch lease renewal', () => {
       };
     };
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       targets: [target],
       authority: 'local-test',

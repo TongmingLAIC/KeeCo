@@ -32,6 +32,7 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { fixtures } from './helpers/graph-driver-fixtures.js';
 import { graphDigest, graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const WORKFLOW_TASK = 'workflow.task';
 const PIN: BoundWorkflowTask = {
@@ -278,6 +279,7 @@ function unitFixture(overrides?: {
     prepareAgentModel: (...args) => service.prepareGraphAgentModel(...args)
   });
   const service: AgentRunService = new AgentRunService({
+    approvalPolicy: runApproval(store),
     store,
     scope: { tenantId: graphPrincipal.tenantId, workspaceId: graphPrincipal.workspaceId },
     authority: 'unit-task',
