@@ -278,7 +278,7 @@ describe.skipIf(!existsSync(configPath))(
 
     it('never settles a run as success with an unknown receipt: the run fails as unknown_side_effect and the call stays unknown', async () => {
       const ownership = await claimedRun();
-      await recordedEffects(ownership);
+      const unknownCall = await recordedEffects(ownership);
       expect(
         await ledger.settleBridgedRun(ownership.runId, {
           output: null,
@@ -287,7 +287,12 @@ describe.skipIf(!existsSync(configPath))(
       ).toEqual({ settled: true, outcome: 'failed' });
       expect(await store.getRun(ownership.runId)).toMatchObject({
         status: 'failed',
-        failure: { code: 'unknown_side_effect' }
+        failure: {
+          code: 'unknown_side_effect',
+          message: expect.stringContaining(
+            `unconfirmed external effect: test.effect call ${unknownCall} (connection lost after effect)`
+          )
+        }
       });
       const unknown = (await ledger.loadCorrelations(ownership.runId)).filter(
         (call) => call.receipt?.outcome === 'external-unknown'
