@@ -1,6 +1,6 @@
 {
-  "release": "keeco-2eca4f44cb7e",
-  "sourceDigest": "2eca4f44cb7ed40ec57e761f7b76c7eb7460ca270c734c8afa3614ce3c9a6dcb",
+  "release": "keeco-7ece2c82a626",
+  "sourceDigest": "7ece2c82a62698c346d708c1f7d6a8ce11937e2192e8bb029f48c351f4aa27c6",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -10632,7 +10632,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "ffff499e5dbc54132d2e2d15ea093315b05703469c36d757dbb03f1eed2c945c"
+      "sha256": "cec2cb893fb226a7f397a8c11f712e1b399571f707a7d3c28b8b298d0868012d"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
