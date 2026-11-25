@@ -32,6 +32,7 @@ import {
   type CollaborationStore,
   type PublishedAgentResolver
 } from './helpers/retired-collaboration/index.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 /**
  * P06 entry plan store + service contract, run against BOTH backends (the
@@ -82,6 +83,7 @@ async function makeStack(
       })
     : undefined;
   const runs = new AgentRunService({
+    approvalPolicy: runApproval(handle.runs),
     ...(authority ? { resolver: authority, revalidator: authority } : {}),
     store: handle.runs,
     ...(context ? { contextReader: context } : {}),

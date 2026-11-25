@@ -13,7 +13,7 @@ import {
   type SubmissionResolver,
   type DispatchRevalidator,
   type ExecutionInstructionProvider,
-  type ToolApprovalPolicy
+  type CallDecisionPolicy
 } from '@keeco/agent-runtime';
 import type { GraphExecutionPort } from '@keeco/agent-runtime/graph';
 import type { RunSubmit } from '@keeco/contracts';
@@ -209,8 +209,8 @@ export interface PersonalLocalPluginOptions {
   readonly modelTarget?: () => Promise<ExecutionTarget | null>;
   /** Same host-owned tool instances used by the submission authority. */
   readonly toolTargets?: () => readonly ExecutionTarget[];
-  /** Live account grants and session ownership, shared with the host harness. */
-  readonly approvalPolicy?: ToolApprovalPolicy;
+  /** Answers for tool calls in the admission run loop; the host composes it from its permission policy. */
+  readonly approvalPolicy?: CallDecisionPolicy;
   readonly graph?: () => GraphExecutionPort | null;
   /**
    * A04 request 15a (A2 session execution lane, 2026-10-18): LAZY factory for

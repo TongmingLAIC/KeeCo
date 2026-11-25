@@ -18,7 +18,7 @@ import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   PgRunStore,
-  createCallApproval,
+  approvalFromVerdict,
   type RunRecord,
   type CallRecord
 } from '@keeco/agent-runtime';
@@ -260,10 +260,10 @@ suite('unified capability authorization, isolated database', () => {
       const waiver = await legacyPolicy.waiver(legacyInput);
       expect(waiver).toBeNull();
       expect(
-        createCallApproval(
+        approvalFromVerdict(
           { ...run, input: { ...run.input, approvalMode: 'always_ask' } },
           legacyCall,
-          waiver
+          { kind: 'ask', reason: 'operation-confirmation' }
         )
       ).toMatchObject({ status: 'pending', reason: 'operation-confirmation' });
       // Actual knowledge discovery still pages and checks resource ownership.

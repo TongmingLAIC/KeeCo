@@ -174,7 +174,8 @@ import {
   createOfficeUseTarget,
   verifySessionDocumentReferences
 } from '@keeco/plugins/documents';
-import { createSessionToolApprovalPolicy } from './session-approval-policy.js';
+import { sessionOwnershipPolicy } from './session-approval-policy.js';
+import { callDecisionFrom, createRunToolApprovalPolicy } from './harness/approval.js';
 import {
   createDocumentPlugin,
   SqlDocumentStore,
@@ -430,6 +431,11 @@ export interface ExecutionWorkerOptions {
   modelProviderFetch?: typeof fetch;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
+  /**
+   * The permission policy that answers for tool calls in the run loops. The composing host
+   * supplies it; without one nothing asks, a read proceeds and the rest is refused.
+   */
+  permissionControl?: import('@keeco/harness/runtime/tools').ToolDecisionPolicy;
   /** Root Context belongs to application bootstrap, including programmatic hosts. */
   context: Context;
   config: AppConfig;
@@ -2121,16 +2127,22 @@ async function composeExecutionWorkerWithPool(
     ...(catalogStore && modelPolicy
       ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
       : {}),
-    approvalPolicy: createSessionToolApprovalPolicy({
-      runs: new PgRunStore(pool),
-      officeUse: (invocation) =>
-        authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
-      sessionOwnedTools: () => [
-        ...creatorSessionOwnedTools(creatorRegistry),
-        ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
-      ],
-      permissions: new CapabilityPermissions(pool, options.capabilityCatalog)
-    }),
+    approvalPolicy: callDecisionFrom(
+      createRunToolApprovalPolicy(
+        new PgRunStore(pool),
+        sessionOwnershipPolicy({
+          runs: new PgRunStore(pool),
+          officeUse: (invocation) =>
+            authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+          sessionOwnedTools: () => [
+            ...creatorSessionOwnedTools(creatorRegistry),
+            ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+          ]
+        }),
+        new CapabilityPermissions(pool, options.capabilityCatalog),
+        options.permissionControl
+      )
+    ),
     authority: config.runtime.authority,
     scope,
     principalScope: true,
@@ -2566,16 +2578,22 @@ async function composeExecutionWorkerWithPool(
       onDispatchSettled: () => {
         if (interval !== null) kickSession();
       },
-      approvalPolicy: createSessionToolApprovalPolicy({
-        runs: new PgRunStore(pool),
-        officeUse: (invocation) =>
-          authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
-        sessionOwnedTools: () => [
-          ...creatorSessionOwnedTools(creatorRegistry),
-          ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
-        ],
-        permissions: new CapabilityPermissions(pool, options.capabilityCatalog)
-      }),
+      approvalPolicy: callDecisionFrom(
+        createRunToolApprovalPolicy(
+          new PgRunStore(pool),
+          sessionOwnershipPolicy({
+            runs: new PgRunStore(pool),
+            officeUse: (invocation) =>
+              authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+            sessionOwnedTools: () => [
+              ...creatorSessionOwnedTools(creatorRegistry),
+              ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+            ]
+          }),
+          new CapabilityPermissions(pool, options.capabilityCatalog),
+          options.permissionControl
+        )
+      ),
       pool,
       models: catalogStore,
       workspaceId: scope.workspaceId,

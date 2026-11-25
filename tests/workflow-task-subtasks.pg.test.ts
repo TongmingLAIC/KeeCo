@@ -93,6 +93,7 @@ import {
 } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const suite = !existsSync('.local/test-database.yaml') ? describe.skip : describe;
 
@@ -473,6 +474,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
       })
     );
     const runs = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       targets,
       authority: 'workflow-fixture',

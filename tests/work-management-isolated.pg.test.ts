@@ -25,7 +25,7 @@ import {
 import { WorkManagement, workManagementSpecs } from '@keeco/plugins/work-management';
 import { projectManagementTools } from '@keeco/plugins/projects';
 import { sessionManagementTools } from '@keeco/plugins/session-management';
-import { PgRunStore, createCallApproval, type RunRecord } from '@keeco/agent-runtime';
+import { PgRunStore, approvalFromVerdict, type RunRecord } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
 const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
@@ -214,7 +214,10 @@ suite('project/session management through real permissions and MCP in an isolate
       });
       const ledger = new PgRunStore(pool);
       const stored = (await ledger.listCalls(run.id)).find((item) => item.id === confirmedCall)!;
-      const pending = createCallApproval(run, stored, 'confirmation-required')!;
+      const pending = approvalFromVerdict(run, stored, {
+        kind: 'ask',
+        reason: 'mandatory-confirmation'
+      })!;
       await pool.query("UPDATE agent_calls SET status='intended',approval=$2 WHERE id=$1", [
         confirmedCall,
         pending

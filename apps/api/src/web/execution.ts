@@ -7,7 +7,9 @@ import {
   connectionToolPins,
   createAgentDriverPlugin,
   createAgentLoopPlugin,
-  createSessionToolApprovalPolicy,
+  callDecisionFrom,
+  createRunToolApprovalPolicy,
+  sessionOwnershipPolicy,
   createWorkflowRunsPlugin,
   resolveSessionConnectors,
   workflowBindingAuthority,
@@ -330,18 +332,24 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
         : {}),
       ...(pool
         ? {
-            approvalPolicy: createSessionToolApprovalPolicy({
-              runs: new PgRunStore(pool),
-              officeUse: (invocation) =>
-                authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
-              sessionOwnedTools: () => [
-                ...creatorSessionOwnedTools(d.creatorRegistry),
-                ...(d.optimizationServices
-                  ? optimizationSessionOwnedTools(d.optimizationServices)
-                  : [])
-              ],
-              permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
-            })
+            approvalPolicy: callDecisionFrom(
+              createRunToolApprovalPolicy(
+                new PgRunStore(pool),
+                sessionOwnershipPolicy({
+                  runs: new PgRunStore(pool),
+                  officeUse: (invocation) =>
+                    authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+                  sessionOwnedTools: () => [
+                    ...creatorSessionOwnedTools(d.creatorRegistry),
+                    ...(d.optimizationServices
+                      ? optimizationSessionOwnedTools(d.optimizationServices)
+                      : [])
+                  ]
+                }),
+                new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
+                runtime.context.get('permissionControl')
+              )
+            )
           }
         : {}),
       onSessionModelDelta: publishSessionModelDelta,
@@ -453,16 +461,24 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
         onDispatchSettled: () => later.kickSessionLane(),
-        approvalPolicy: createSessionToolApprovalPolicy({
-          runs: new PgRunStore(pool!),
-          officeUse: (invocation) =>
-            authorizeOfficeUse(postgresEngine(pool!, { detached: true }), invocation),
-          sessionOwnedTools: () => [
-            ...creatorSessionOwnedTools(d.creatorRegistry),
-            ...(d.optimizationServices ? optimizationSessionOwnedTools(d.optimizationServices) : [])
-          ],
-          permissions: new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list)
-        }),
+        approvalPolicy: callDecisionFrom(
+          createRunToolApprovalPolicy(
+            new PgRunStore(pool!),
+            sessionOwnershipPolicy({
+              runs: new PgRunStore(pool!),
+              officeUse: (invocation) =>
+                authorizeOfficeUse(postgresEngine(pool!, { detached: true }), invocation),
+              sessionOwnedTools: () => [
+                ...creatorSessionOwnedTools(d.creatorRegistry),
+                ...(d.optimizationServices
+                  ? optimizationSessionOwnedTools(d.optimizationServices)
+                  : [])
+              ]
+            }),
+            new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list),
+            runtime.context.get('permissionControl')
+          )
+        ),
         pool: pool!,
         models: catalogStore!,
         workspaceId: scope.workspaceId,

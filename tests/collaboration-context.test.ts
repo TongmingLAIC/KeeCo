@@ -30,6 +30,7 @@ import {
   type CollaborationStore,
   type OuterRunRecord
 } from './helpers/retired-collaboration/index.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const scope = { tenantId: 'context-tenant', workspaceId: 'default' };
 const principal: ExecutionPrincipal = {
@@ -72,6 +73,7 @@ for (const backend of ['memory', 'pg'] as const) {
       context = new CollaborationContextService(store);
       const echo = new EchoModelAdapter();
       runs = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'context-test',
@@ -286,6 +288,7 @@ for (const backend of ['memory', 'pg'] as const) {
         ).rejects.toThrow();
       }
       const missing = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'unwired',

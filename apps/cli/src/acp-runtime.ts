@@ -25,6 +25,7 @@ import {
   assembleExecutionTargets,
   assembleModelClient,
   AgentRunOrchestrator,
+  callDecisionFrom,
   CapabilityPermissions,
   createRunToolApprovalPolicy,
   sessionOwnershipPolicy,
@@ -520,6 +521,27 @@ export async function createAcpCliRuntime(
     ...(catalogStore && modelPolicy
       ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
       : {}),
+    approvalPolicy: callDecisionFrom(
+      stores.pool
+        ? createRunToolApprovalPolicy(
+            new PgRunStore(stores.pool),
+            sessionOwnershipPolicy({
+              runs: new PgRunStore(stores.pool),
+              officeUse: authorizeOfficeUse.bind(
+                null,
+                postgresEngine(stores.pool, { detached: true })
+              )
+            }),
+            new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list),
+            permissionControl
+          )
+        : createRunToolApprovalPolicy(
+            stores.runStore,
+            { waiver: async () => null },
+            undefined,
+            permissionControl
+          )
+    ),
     defaultExecutionKind: ({ binding }) =>
       orchestrator && binding?.model && harness.durableDefaultConfigured() ? 'harness' : 'legacy',
     // B08 (I-12): the legacy ledger loop serves exactly the runs the bridge

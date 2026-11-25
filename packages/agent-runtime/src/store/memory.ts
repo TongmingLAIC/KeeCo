@@ -55,10 +55,9 @@ import type {
   SubmitRunInput
 } from './port.js';
 import {
-  createCallApproval,
+  approvalFromVerdict,
   decideCallApproval,
   checkApprovalModeChange,
-  reconcileCallApproval,
   recheckUnstartedCallApproval,
   shouldRecheckCallApproval,
   type ApprovalModeChange,
@@ -569,7 +568,7 @@ export class InMemoryRunStore implements RunStore {
           updatedAt: now
         };
         if (!intent.preDispatchError)
-          call.approval = createCallApproval(run, call, intent.approvalWaiver);
+          call.approval = approvalFromVerdict(run, call, intent.approvalVerdict);
         return call;
       });
       const checkpoint: CheckpointRecord | null = input.checkpoint
@@ -703,7 +702,7 @@ export class InMemoryRunStore implements RunStore {
         updatedAt: input.now
       };
       if (!input.preDispatchError)
-        call.approval = createCallApproval(run, call, input.approvalWaiver);
+        call.approval = approvalFromVerdict(run, call, input.approvalVerdict);
       this.calls.set(call.id, call);
       if (call.approval?.status === 'pending')
         this.emit(
@@ -775,19 +774,7 @@ export class InMemoryRunStore implements RunStore {
       };
       run!.driverVersion += 1;
       run!.updatedAt = input.now;
-      for (const call of this.calls.values()) {
-        if (call.runId !== run!.id || !reconcileCallApproval(run!, call, input.now)) continue;
-        call.deadlineAt = graphDeadlineAfterApproval(run!, call, input.now, [
-          ...this.calls.values()
-        ]);
-        call.updatedAt = input.now;
-        this.emit(
-          run!.id,
-          'call.approval_decided',
-          { callId: call.id, ...call.approval },
-          input.now
-        );
-      }
+      // A level change decides no approval by itself; queued calls are decided again when claimed.
       this.emit(run!.id, 'run.approval_mode_changed', { ...run!.approvalPolicy }, input.now);
       return result;
     });
@@ -824,7 +811,7 @@ export class InMemoryRunStore implements RunStore {
     recheckApproval?: (
       run: RunRecord,
       call: CallRecord
-    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    ) => Promise<import('../domain/approval.js').CallVerdict | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -1304,10 +1291,6 @@ export class InMemoryRunStore implements RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (
-      run: RunRecord,
-      call: CallRecord
-    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]> {
     const actions: RecoveryAction[] = [];
     const expired = [...this.attempts.values()]
@@ -1346,7 +1329,10 @@ export class InMemoryRunStore implements RunStore {
         // A worker dying before writing its refusal is not an unknown effect.
         if (call.approval?.status === 'rejected') {
           call.status = run.status === 'canceling' ? 'canceled' : 'failed';
-          call.error = { code: 'tool_approval_rejected', message: 'Tool call was rejected' };
+          call.error = {
+            code: 'tool_approval_rejected',
+            message: call.approval.refusal ?? 'Tool call was rejected'
+          };
           call.updatedAt = input.now;
           this.emit(run.id, 'call.failed', { callId: call.id, code: call.error.code }, input.now);
           if (run.status === 'canceling' && !this.hasInFlight(run.id)) {

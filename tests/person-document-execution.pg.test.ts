@@ -29,6 +29,7 @@ import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
 import { type OfficeHost } from '@keeco/plugins/documents';
 import { buildApp } from '../apps/api/src/app.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -597,6 +598,7 @@ describePg('personal and shared Document execution through production assemblies
       await app.close();
       built = undefined;
       worker = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
@@ -826,6 +828,7 @@ describePg('personal and shared Document execution through production assemblies
       expect(officeFibers.size).toBe(0);
       worker = undefined;
       const noOffice = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config: configSchema.parse({ ...config, artifacts: null })

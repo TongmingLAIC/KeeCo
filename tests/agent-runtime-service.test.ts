@@ -26,6 +26,7 @@ import {
   type ToolCapability
 } from '@keeco/agent-runtime';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 interface StoreHandle {
   store: RunStore;
@@ -62,6 +63,7 @@ async function makeService(
   const observations: ServiceObservation[] = [];
   let idSeq = 0;
   const service = new AgentRunService({
+    approvalPolicy: runApproval(handle.store),
     store: handle.store,
     targets: options.targets ?? [
       new LocalTrustedTarget(model, options.capabilities ?? builtinTestCapabilities())
@@ -169,6 +171,7 @@ function serviceContract(
           staged!.driverState.transcript.some((entry) => entry.content === 'additional requirement')
       ).toBe(false);
       const restarted = new AgentRunService({
+        approvalPolicy: runApproval(handle.store),
         store: handle.store,
         targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
         authority: 'local-test',

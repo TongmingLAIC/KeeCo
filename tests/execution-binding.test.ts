@@ -15,6 +15,7 @@ import {
   type ToolCapability
 } from '@keeco/agent-runtime';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { runApproval } from './helpers/permission-policy.js';
 
 /**
  * E01 execution-binding targeted tests (in-memory only; no PG, no provider).
@@ -163,6 +164,7 @@ function makeService(targets: ExecutionTarget[], resolver?: SubmissionResolver) 
   const store = new InMemoryRunStore();
   const observations: { name: string; message: string }[] = [];
   const service = new AgentRunService({
+    approvalPolicy: runApproval(store),
     store,
     targets,
     authority: 'local-test',

@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { sessionExecutionOptionsSchema } from '@keeco/contracts';
-import { requiresToolApproval } from '@keeco/agent-runtime';
 import { permissionControl } from './helpers/permission-policy.js';
+
+const levels = ['always_ask', 'on_demand', 'on_risk', 'full_access'] as const;
+type Effect = 'none' | 'idempotent' | 'external-unknown';
+
+/** Whether each level asks for an authorized call with this effect, in `levels` order. */
+const asks = async (sideEffect: Effect): Promise<boolean[]> => {
+  const verdicts = await Promise.all(
+    levels.map((mode) =>
+      permissionControl.decide({
+        mode,
+        revision: 0,
+        sideEffect,
+        risk: sideEffect === 'none' ? 'read' : 'modify',
+        authorization: { kind: 'granted' }
+      })
+    )
+  );
+  return verdicts.map(({ decision }) => decision.kind !== 'allow');
+};
 
 describe('four approval levels', () => {
   it('accepts risk-only approval at session admission', () => {
@@ -21,41 +39,29 @@ describe('four approval levels', () => {
     ['shell.run', 'external-unknown', [true, true, true, false]],
     ['plugin.unknown', 'idempotent', [true, true, true, false]],
     ['files.write', 'external-unknown', [true, true, true, false]]
-  ] as const)('applies all levels to %s (%s)', (capabilityId, sideEffect, expected) => {
-    expect(
-      (['always_ask', 'on_demand', 'on_risk', 'full_access'] as const).map((mode) =>
-        requiresToolApproval(mode, { kind: 'tool', capabilityId, sideEffect })
-      )
-    ).toEqual(expected);
+  ] as const)('applies all levels to %s (%s)', async (_capability, sideEffect, expected) => {
+    // The policy sees the effect the host reports; the capability's name plays no part.
+    expect(await asks(sideEffect)).toEqual(expected);
   });
-  it('cannot lower unknown or destructive operation risk with model arguments', () => {
-    for (const capabilityId of ['plugin.unknown', 'files.delete']) {
-      expect(
-        requiresToolApproval('on_risk', {
-          kind: 'tool',
-          capabilityId,
-          sideEffect: 'idempotent',
-          input: { operation: 'update' }
-        })
-      ).toBe(true);
-    }
+  it('judges an unknown or destructive operation by its effect, with no reviewer to lower it', async () => {
+    expect((await asks('idempotent'))[2]).toBe(true);
   });
-  it('never waives explicit authorization or mandatory confirmation', () => {
-    for (const mode of ['always_ask', 'on_demand', 'on_risk', 'full_access'] as const) {
-      expect(
-        requiresToolApproval(mode, {
-          kind: 'tool',
+  it('never waives explicit authorization or mandatory confirmation', async () => {
+    for (const mode of levels) {
+      for (const standing of [
+        { authorization: { kind: 'missing' as const, reason: '尚未授权给当前智能体。' } },
+        { mandatoryReason: '此操作必须由你逐次确认。' }
+      ]) {
+        const { decision } = await permissionControl.decide({
+          mode,
+          revision: 0,
           sideEffect: 'none',
-          approval: {
-            requestDigest: '',
-            status: 'pending',
-            requestedAt: '',
-            decidedAt: null,
-            decidedBy: null,
-            requiresAuthorization: true
-          }
-        })
-      ).toBe(true);
+          risk: 'read',
+          authorization: { kind: 'granted' },
+          ...standing
+        });
+        expect(decision.kind).toBe('ask');
+      }
     }
   });
 });

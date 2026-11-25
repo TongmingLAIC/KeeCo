@@ -47,6 +47,7 @@ import { IsolatedProcessTarget } from '../packages/agent-runtime/src/execution/i
 import { WorkflowGraphExecutionPort, graphRuntimeRequirements } from '@keeco/execution-plane';
 import { fixtures } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const FIXTURES = new URL('./fixtures/isolated/', import.meta.url).pathname;
 const SEATBELT = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
@@ -417,6 +418,7 @@ function laneFixture(options?: { withoutSandboxTarget?: boolean }): LaneFixture 
       service.prepareGraphAgentModel(...(args as Parameters<typeof service.prepareGraphAgentModel>))
   });
   const service: AgentRunService = new AgentRunService({
+    approvalPolicy: runApproval(store),
     store,
     scope: { tenantId: graphPrincipal.tenantId, workspaceId: graphPrincipal.workspaceId },
     authority: 'sandbox-unit',

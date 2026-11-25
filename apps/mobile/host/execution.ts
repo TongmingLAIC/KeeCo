@@ -51,6 +51,7 @@
 import {
   AgentRunService,
   MODEL_CAPABILITY_ID,
+  type CallDecisionPolicy,
   type ExecutionTarget,
   type RunScope
 } from '@keeco/agent-runtime';
@@ -82,6 +83,12 @@ export interface MobileExecutionOptions {
   readonly onError?: (error: unknown, phase: 'recover' | 'dispatch') => void;
   /** Detach the timer from the event loop (default true). */
   readonly unref?: boolean;
+  /**
+   * Answers for tool calls. Composed by the host from its permission policy; this
+   * module stays out of that closure. Without one nothing asks: a read proceeds and
+   * anything else is refused with the reason stated.
+   */
+  readonly approvalPolicy?: CallDecisionPolicy;
 }
 
 export interface MobileExecutionCapabilities {
@@ -137,7 +144,8 @@ export function openMobileExecution(options: MobileExecutionOptions): MobileExec
     scope: options.scope,
     ...(options.leaseTtlMs === undefined ? {} : { leaseTtlMs: options.leaseTtlMs }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.makeId === undefined ? {} : { makeId: options.makeId })
+    ...(options.makeId === undefined ? {} : { makeId: options.makeId }),
+    ...(options.approvalPolicy ? { approvalPolicy: options.approvalPolicy } : {})
   });
 
   const intervalMs = Math.max(1, Math.floor(options.intervalMs ?? 5_000));

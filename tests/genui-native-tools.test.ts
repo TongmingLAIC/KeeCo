@@ -9,7 +9,13 @@ import {
   LocalTrustedTarget,
   buildExecutionBinding
 } from '@keeco/agent-runtime';
-import { NativeAgentTools, createSessionApprovalPolicy } from '@keeco/execution-plane';
+import {
+  NativeAgentTools,
+  callDecisionFrom,
+  createRunToolApprovalPolicy,
+  createSessionApprovalPolicy
+} from '@keeco/execution-plane';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('publishes the model-generated Baidu protocol through the real native tool ledger', async () => {
   const ctx = new Context();
@@ -47,7 +53,14 @@ it('publishes the model-generated Baidu protocol through the real native tool le
     await target.mountOwners(ctx);
     let step = 0;
     const service = new AgentRunService({
-      approvalPolicy: createSessionApprovalPolicy({ createdInSession: async () => false }),
+      approvalPolicy: callDecisionFrom(
+        createRunToolApprovalPolicy(
+          store,
+          createSessionApprovalPolicy({ createdInSession: async () => false }),
+          undefined,
+          permissionControl
+        )
+      ),
       store,
       scope: principal,
       authority: 'test',

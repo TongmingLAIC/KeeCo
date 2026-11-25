@@ -47,6 +47,7 @@ import {
 } from '@keeco/execution-plane';
 import { type HostFacts, sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { graphDigest, graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const TENANT = graphPrincipal.tenantId;
 const USER = graphPrincipal.subject.id;
@@ -878,6 +879,7 @@ function e2eFixture(overrides?: {
         : resolveSessionConnectors(() => f.service, principal, selections)
   });
   const service = new AgentRunService({
+    approvalPolicy: runApproval(store),
     store,
     scope: { tenantId: TENANT, workspaceId: graphPrincipal.workspaceId },
     authority: 'unit-connector',
