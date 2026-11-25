@@ -9,6 +9,7 @@ import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/e
 import type { RunSettlementCallback } from '@keeco/execution-plane';
 import { createUserMessage, HarnessError, ToolCallId } from '@keeco/harness/runtime/types';
 import { foldInputProcessing } from '@keeco/harness';
+import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence
@@ -980,5 +981,192 @@ it('concurrent and repeated run disposal share a single writer release', async (
   } finally {
     release.mockRestore();
     await h.close();
+  }
+});
+
+it('recovers a batch whose later call was aborted before dispatch and never reached the ledger', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-unstarted-audit-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+  const bootstrap = new HarnessBootstrap({
+    role: 'worker',
+    ownerId: 'holder',
+    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+  });
+  const ledger = new SqliteRunLedgerPort(db);
+  const owner = new AgentRunOrchestrator({ bootstrap, ledger });
+  const client = new GatedGovernedClient([]);
+  const firstId = newEntityId();
+  const secondId = newEntityId();
+  const model = vi.spyOn(client, 'generate').mockResolvedValueOnce({
+    content: '',
+    toolCalls: [
+      { id: firstId, name: 'test.first', arguments: '{}' },
+      { id: secondId, name: 'test.second', arguments: '{}' }
+    ]
+  });
+  try {
+    const store = await SqliteRunStore.open(db);
+    await db.query(
+      'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+    );
+    const runId = newEntityId(),
+      runtimeSessionId = newEntityId(),
+      tenantId = newEntityId(),
+      publicationId = newEntityId();
+    const generation = await bootstrap.mount({
+      role: 'worker',
+      ownerId: 'holder',
+      publicationId,
+      entries: [],
+      moduleResolver: fixtureResolver(new Map())
+    });
+    bootstrap.registerGovernedRoutes({
+      routes: { governed: { name: 'isolated unstarted request' } },
+      clientFor: () => client,
+      resolveInvocation: async (input) => {
+        const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+        return bound ? invocationFor(bound, input.callId) : null;
+      }
+    });
+    await store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId,
+      workspaceId: newEntityId(),
+      authority: 'local',
+      idempotencyKey: 'unstarted-audit',
+      idempotencyDigest: 'unstarted-audit',
+      prompt: 'work',
+      tools: [],
+      budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+      binding: null,
+      principal: null,
+      history: null,
+      now: new Date()
+    });
+    const ctx = generation.internalContext();
+    ctx.provide('approval', {
+      check: async () => ({ kind: 'allow' as const }),
+      request: async () => {
+        throw new Error('No approval interaction expected');
+      }
+    });
+    for (const name of ['test.first', 'test.second'])
+      ctx.tools.register({
+        name,
+        description: 'Test read',
+        sideEffect: 'none',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: { schema: { type: 'null' }, render: () => [] },
+        execute: async () => null
+      });
+    const selected = await owner.selectOrCreate({
+      ownership: {
+        tenantId,
+        conversationId: newEntityId(),
+        runId,
+        runtimeSessionId,
+        publicationId,
+        generationId: generation.id,
+        createdAt: new Date().toISOString()
+      },
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: false
+    });
+    if (selected.path !== 'bridge') throw Error('bridge required');
+    await owner.deliver(runId, newEntityId(), 'read two things');
+    await until(() => client.inFlight);
+    client.release();
+    await selected.run.whenIdle();
+    const events = selected.run.agent.session.workingEvents();
+    const rows = await ledger.loadCorrelations(runId);
+    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+    const inputs = (await ledger.loadRunInputs(runId)).map(
+      ({ processedAt: _at, ...input }) => input
+    );
+    expect(
+      events.some((event) => event.type === 'tool/call' && event.data.callId === secondId)
+    ).toBe(true);
+    // The durable state a host disposal leaves behind: every call keeps its result,
+    // the later one says its body never ran, no dispatch intent was written for it,
+    // and the turn ends as a disposal rather than a completion.
+    const lastResult = Math.max(
+      ...[firstId, secondId].map((id) =>
+        events.findIndex(
+          (event) => event.type === 'tool/result' && event.data.message.source.callId === id
+        )
+      )
+    );
+    const batch = events.slice(0, lastResult + 1);
+    const turn = batch.findLast((event) => event.type === 'step/start');
+    if (turn?.type !== 'step/start') throw Error('step expected');
+    const disposed = [
+      ...batch.map((event) =>
+        event.type === 'tool/result' && event.data.message.source.callId === secondId
+          ? {
+              ...event,
+              data: {
+                ...event.data,
+                message: {
+                  ...event.data.message,
+                  isError: true,
+                  content: [
+                    { type: 'text' as const, text: 'Error: tool call aborted before dispatch' }
+                  ]
+                },
+                error: { name: 'AbortError', code: 'ABORTED_BEFORE_DISPATCH' }
+              }
+            }
+          : event
+      ),
+      {
+        type: 'step/end' as const,
+        seq: batch.length,
+        time: batch[batch.length - 1]!.time,
+        data: { turn: turn.data.turn, step: turn.data.step }
+      },
+      {
+        type: 'turn/end' as const,
+        seq: batch.length + 1,
+        time: batch[batch.length - 1]!.time,
+        data: {
+          turn: turn.data.turn,
+          reason: { kind: 'aborted' as const, reason: { kind: 'disposed' as const } }
+        }
+      }
+    ] as unknown as typeof events;
+    // The disposal happened inside the batch: the later call has no dispatch intent,
+    // and the loop never reached its next model request.
+    const assistantSeq = events.find(
+      (event) =>
+        event.type === 'assistant/message' &&
+        event.data.message.content.some(
+          (block) => block.type === 'tool-call' && block.id === secondId
+        )
+    )?.seq;
+    const withoutSecond = rows.filter(
+      (row) =>
+        row.callId !== `tool:${secondId}` &&
+        !(
+          row.kind === 'model' &&
+          Number((row.modelInput?.request.boundary as { seq?: number } | undefined)?.seq) >=
+            Number(assistantSeq)
+        )
+    );
+    expect(foldInputProcessing(disposed).unresolved.size).toBe(inputs.length);
+    const plan = nativeToolRecoveryPlan(ownership, disposed, inputs, withoutSecond, true);
+    expect(plan).toBeDefined();
+    // The aborted call already has a durable no-effect result: nothing is re-dispatched.
+    expect(
+      plan?.pending.some((item) => 'event' in item && item.event.data.callId === secondId)
+    ).toBe(false);
+    expect(plan?.restored.size).toBe(inputs.length);
+  } finally {
+    model.mockRestore();
+    client.release();
+    await owner.dispose();
+    await bootstrap.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
