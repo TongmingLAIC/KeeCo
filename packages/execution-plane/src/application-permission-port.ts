@@ -21,7 +21,9 @@ export const applicationDomains = {
     'knowledge.plans.list',
     'knowledge.plans.save',
     'knowledge.sources.preview',
-    'knowledge.sources.add'
+    'knowledge.sources.add',
+    'knowledge.speech.get',
+    'knowledge.speech.save'
   ],
   klein: ['klein.inspect', 'klein.validate', 'klein.compile', 'klein.observe', 'klein.install'],
   appweave: [

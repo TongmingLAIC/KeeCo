@@ -224,7 +224,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
   open();
-  fireEvent.click(screen.getByRole('option', { name: '追求目标' }));
+  fireEvent.click(screen.getByRole('option', { name: '设定目标' }));
   expect(goal).toHaveBeenCalledOnce();
   rerender(
     <App>

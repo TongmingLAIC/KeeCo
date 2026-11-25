@@ -498,7 +498,17 @@ export function mountLocalSessionRoutes(
     execution,
     ...(options.application ? { application: options.application } : {}),
     ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
-    ...(options.kick === undefined ? {} : { kick: options.kick })
+    ...(options.kick === undefined ? {} : { kick: options.kick }),
+    ...(options.commandPlugins
+      ? {
+          leadingCommands: (actor: { tenantId: string; userId: string }) =>
+            options.commandPlugins!.enabled({
+              tenantId: actor.tenantId,
+              subjectId: actor.userId,
+              subjectKind: 'user'
+            })
+        }
+      : {})
   });
   const routeOptions: import('./sessions.js').SessionRouteOptions = {
     ...(options.scenarioSkills ? { scenarioSkills: options.scenarioSkills } : {}),

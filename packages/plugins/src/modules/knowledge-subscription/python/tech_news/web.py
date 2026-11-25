@@ -10,7 +10,6 @@ from datetime import datetime
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
-from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
@@ -19,6 +18,20 @@ ZONE = ZoneInfo("Asia/Shanghai")
 USER_AGENT = "TechNewsCrawler/0.1"
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "image/gif": ".gif", "image/avif": ".avif"}
+NETWORK_FETCH_ATTEMPTS = 3
+
+
+def network_fetch_retryable(exc):
+    if type(exc) is ValueError:
+        return False
+    message = str(exc)
+    if "app_host_network_scope_denied" in message:
+        return False
+    if "cancelled" in message:
+        return False
+    if isinstance(exc, HTTPError):
+        return exc.code >= 500
+    return isinstance(exc, (OSError, http.client.HTTPException))
 
 
 @dataclass(frozen=True)
@@ -96,58 +109,50 @@ class Web:
         self.now = now
         self.articles = {}
         self.attempted = set()
-        self.robots = {}
         self.listings = {}
         self.brave_key = os.getenv("BRAVE_SEARCH_API_KEY")
         self.warnings = []
 
-    def request(self, url, limit, hosts=None, check_robots=True):
+    def request(self, url, limit, hosts=None):
         for _ in range(4):
             url = public_url(url)
             parts = urlsplit(url)
             if hosts is not None and parts.hostname not in hosts:
                 raise ValueError("跳转超出订阅域名")
-            if check_robots and not self.allowed(url):
-                raise ValueError("robots.txt 禁止抓取")
-            connection = PublicConnection(parts.hostname)
             path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
             if parts.query:
                 path += "?" + quote(parts.query, safe="&=%+/:;?@,-._~")
-            try:
-                connection.request("GET", path, headers={
-                    "User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9",
-                })
-                response = connection.getresponse()
-                if response.status in (301, 302, 303, 307, 308):
-                    url = urljoin(url, response.getheader("Location", ""))
-                    continue
-                if response.status != 200:
-                    raise HTTPError(url, response.status, response.reason, response.headers, None)
-                data = response.read(limit + 1)
-                if len(data) > limit:
-                    raise ValueError("响应超出大小上限")
-                mime = response.headers.get_content_type()
-                return url, mime, response.headers.get_content_charset(), data
-            finally:
-                connection.close()
-        raise ValueError("跳转次数超限")
-
-    def allowed(self, url):
-        host = urlsplit(url).hostname
-        if host not in self.robots:
-            robots = RobotFileParser()
-            try:
-                _, _, _, data = self.request(f"https://{host}/robots.txt", 256_000,
-                                              {host}, check_robots=False)
-                robots.parse(data.decode("utf-8", errors="replace").splitlines())
-            except HTTPError as exc:
-                self.robots[host] = exc.code in (404, 410)
-            except (OSError, ValueError, http.client.HTTPException):
-                self.robots[host] = False
+            error = None
+            redirected = None
+            for _attempt in range(NETWORK_FETCH_ATTEMPTS):
+                connection = PublicConnection(parts.hostname)
+                try:
+                    connection.request("GET", path, headers={
+                        "User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9",
+                    })
+                    response = connection.getresponse()
+                    if response.status in (301, 302, 303, 307, 308):
+                        redirected = urljoin(url, response.getheader("Location", ""))
+                        break
+                    if response.status != 200:
+                        raise HTTPError(url, response.status, response.reason, response.headers, None)
+                    data = response.read(limit + 1)
+                    if len(data) > limit:
+                        raise ValueError("响应超出大小上限")
+                    mime = response.headers.get_content_type()
+                    return url, mime, response.headers.get_content_charset(), data
+                except ValueError:
+                    raise
+                except (OSError, http.client.HTTPException) as exc:
+                    if not network_fetch_retryable(exc):
+                        raise
+                    error = exc
+                finally:
+                    connection.close()
             else:
-                self.robots[host] = robots
-        policy = self.robots[host]
-        return policy if isinstance(policy, bool) else policy.can_fetch(USER_AGENT, url)
+                raise error
+            url = redirected
+        raise ValueError("跳转次数超限")
 
     def listing(self, source):
         if source.host not in self.listings:
@@ -282,7 +287,7 @@ def extract(url, source, data, charset=None):
                      urlsplit(image).path, re.IGNORECASE):
             continue
         images[image] = {"url": image, "credit": source.name}
-        if len(images) >= 4:
+        if len(images) >= 10:
             break
     return {"url": url, "source": source.name, "title": title[:200], "text": content[:20_000],
             "published_at": published.isoformat() if published else None,

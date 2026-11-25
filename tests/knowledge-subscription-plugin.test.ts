@@ -99,7 +99,7 @@ it.each(['unconfigured', 'brief', 'video'])(
       expect(shipped.hostRequirement).toBeUndefined();
       const operations = [
         'knowledge.brief',
-        ...(video ? ['knowledge.video'] : []),
+        'knowledge.video',
         'knowledge.plans.list',
         'knowledge.plans.save',
         'knowledge.sources.preview',

@@ -1728,7 +1728,10 @@
   cursor: text;
 }
 .office-grid-table td[data-focus-cell][aria-selected='true'] {
-  background: color-mix(in srgb, var(--brand-primary, #7c5ac7) 9%, white);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--brand-primary, #7c5ac7) 18%, transparent),
+    color-mix(in srgb, var(--brand-primary, #7c5ac7) 18%, transparent)
+  );
 }
 
 .office-grid-editor {

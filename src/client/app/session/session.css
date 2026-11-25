@@ -846,6 +846,18 @@
 .sess-notice-item {
   white-space: pre-wrap;
 }
+.sess-notice-item > .sess-task-handoff-text,
+.sess-notice-item > .sess-task-handoff-reason {
+  display: block;
+}
+.sess-task-handoff-copy,
+.sess-task-handoff-copy > span {
+  display: block;
+}
+.sess-task-handoff-copy > span + span {
+  margin-top: 2px;
+  white-space: pre-wrap;
+}
 .sess-sr-only {
   position: absolute;
   width: 1px;

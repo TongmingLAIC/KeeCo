@@ -971,8 +971,6 @@ export async function openTrustedChatServices(
         limit,
         withAuthorityCeiling: true
       });
-      // lastTaskMode reads the LAST input's authority ceiling — the same
-      // desktop derivation (the mode the next send continues from).
       const lastAuthorityInput = (
         await admission.listInputs(scope, input.sessionId, {
           afterSeq: record.nextInputSeq - 2,
@@ -992,7 +990,14 @@ export async function openTrustedChatServices(
       return {
         session: {
           id: record.id,
-          lastTaskMode: taskModeOf(lastAuthorityInput?.authorityCeiling) ?? null,
+          // The mode the next send continues from — the same desktop derivation.
+          lastTaskMode: lastAuthorityInput
+            ? ((await service.turnTaskMode(
+                scope,
+                lastAuthorityInput,
+                current.access.historyFromInputSeq
+              )) ?? null)
+            : null,
           sessionPreset: await recordedSessionPreset(
             admission,
             record,

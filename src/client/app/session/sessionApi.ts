@@ -80,7 +80,8 @@ export interface CreateSessionGoalRequest {
   draftId?: string;
   objective: string;
   nextWake?: string;
-  quota: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
+  /** Omitted for a natural goal, which ends when the objective is achieved. */
+  quota?: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
   continuationPolicy?: { intervalMs: number; maxWakes?: number };
 }
 

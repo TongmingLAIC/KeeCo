@@ -1,4 +1,4 @@
-"""User-approved website columns and feeds. All reads use the same host and robots policy as briefs."""
+"""User-approved website columns and feeds. All reads use the same host network policy as briefs."""
 import json
 import socket
 import sys
@@ -115,9 +115,8 @@ def main():
         articles = []
         try:
             candidates = column_links(host.web, source)
-        except (OSError, HTTPException, ValueError) as error:
-            reason = 'access' if 'robots.txt' in str(error) else 'listing'
-            emit({'result': {'articles': [], 'reason': reason}})
+        except (OSError, HTTPException, ValueError):
+            emit({'result': {'articles': [], 'reason': 'listing'}})
             return
         for url, _ in candidates[:5]:
             try:
@@ -141,7 +140,7 @@ def main():
     # This disposable process uses the column-aware discovery adapter for this brief only.
     adapter.HostWeb = ColumnWeb
     brief = adapter.generate_brief(host, sources, args['request'], now=datetime.now(upstream.ZONE),
-                                   days=args.get('days', 3), max_fetches=max(5, len(sources)))
+                                   days=args.get('days', 5), max_fetches=max(5, len(sources)))
     emit({'result': asdict(brief)})
 
 

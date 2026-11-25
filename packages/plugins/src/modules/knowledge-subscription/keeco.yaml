@@ -25,7 +25,7 @@ spec:
       entry: keeco-knowledge-subscription
       version: 0.6.0
       title: 生成新闻简报
-      description: 获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 3 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。
+      description: 获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 5 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.brief
@@ -98,6 +98,32 @@ spec:
         knowledge-subscription:
           resourceType: knowledge-subscription
           action: knowledge.sources.add
+    knowledge.speech.get:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 查看配音设置
+      description: 查看当前用户的视频配音设置（配音方式、语音模型、音色）及可用语音合成模型列表。用户想查看或修改配音时先调用。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.speech.get
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.speech.get
+    knowledge.speech.save:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 保存配音设置
+      description: 保存用户的视频配音设置。语音合成模型需来自 knowledge.speech.get 返回的列表；Mac 原生语音仅 macOS 可用。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.speech.save
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.speech.save
   publicActions:
     knowledge.sources.preview:
       order: 1

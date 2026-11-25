@@ -45,7 +45,7 @@ import {
   type NativeContextOverflow
 } from './context-overflow.js';
 import { isProviderHttpError } from '@keeco/agent-runtime';
-import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
+import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
   initialToolsForSession,
@@ -1045,6 +1045,9 @@ export class AgentRunBridge {
                 ? [
                     input.executionBinding?.sessionPreset?.instruction ?? '',
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
+                    input.sessionContext?.goalContinuation
+                      ? goalRoundInstruction(input.sessionContext.goalContinuation.wake)
+                      : '',
                     SESSION_TOOL_USE_GUIDANCE,
                     canCoordinateMembers
                       ? 'Choose how to divide the work yourself. Handle direct questions, summaries and simple comparisons in this turn. When a decision requires independently solving multiple alternatives under different constraints, delegate the independent analyses as your first action, before calculating an answer. This applies to advice as well as actions. Start local members with session.delegate even if the agent catalog is empty. Use tools.load only for a missing definition. Put independent calls in one response. Give each member a short context.role, the necessary facts from the user or supplied attachments, and a concrete question. Use sources for project files or Office documents. Retrieve settled results with session.delegations, reconcile discrepancies, then decide.'

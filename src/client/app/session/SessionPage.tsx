@@ -1605,6 +1605,7 @@ function SessionPageContent() {
             role={state.role}
             revision={state.eventHead}
             paused={state.session?.dispatchPaused ?? false}
+            budgeted={state.session?.personalCompanion === true}
           />
         </div>
       );

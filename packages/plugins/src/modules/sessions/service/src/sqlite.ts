@@ -2087,6 +2087,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         sets.push('attention=?');
         params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
       }
+      if (patch.stopEpoch !== undefined) {
+        sets.push('stop_epoch=?');
+        params.push(patch.stopEpoch);
+      }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
       const fence = patch.sessionFence;
       const condition = fence

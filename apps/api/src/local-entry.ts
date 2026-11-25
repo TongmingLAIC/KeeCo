@@ -152,6 +152,7 @@ import { registerNativeMediaRoutes } from './gateway-native.js';
 import { installGeneratedBundle } from './generated-bundle.js';
 import { hostManagementAuthentication } from './host-management-authentication.js';
 import { registerKnowledgePlanRoutes } from './knowledge-subscription-routes.js';
+import { registerKnowledgeTtsModelsRoute } from './knowledge-subscription-routes.js';
 import { localAgendaAuthority } from './local-agenda-authority.js';
 import { LocalArtifactHandoff } from './local-artifact-handoff.js';
 import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
@@ -549,6 +550,21 @@ import {
   type LocalActor
 } from './app-core.js';
 import { synthesizeApplicationSpeech } from './application-host-speech.js';
+import { gatewayTtsSynthesize, resolveGatewayTts } from './gateway-tts.js';
+import {
+  renderHostVideo,
+  type HostVideoRenderInput,
+  type HostVideoRenderResult
+} from './host-video-render.js';
+
+function renderHostVideoInput(value: unknown): HostVideoRenderInput {
+  const parsed = value as Partial<HostVideoRenderInput>;
+  return {
+    images: Array.isArray(parsed?.images) ? parsed.images : [],
+    audio: typeof parsed?.audio === 'string' ? parsed.audio : '',
+    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : ''
+  };
+}
 import {
   initializeHostBundle,
   readHostBundle,
@@ -713,7 +729,7 @@ import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
-import { CatalogSpeechModels } from './speech-models.js';
+import { CatalogSpeechModels, listTtsSpeechModels } from './speech-models.js';
 import { registerSyncTransportRoutes } from './sync-transport.js';
 import { mountTencentMeetingConnection } from './tencent-meeting-connection.js';
 import { registerUserTerminalRoutes } from './user-terminals.js';
@@ -1902,6 +1918,11 @@ export async function startPersonalLocal(
       }
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
+  let ttsSpeechList:
+    | ((actor: LocalActor) => Promise<
+        Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
+      >)
+    | undefined;
   const lingjiPlugin = localHostPlugin('@keeco/plugins/lingji-community');
   const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
     request
@@ -3244,6 +3265,17 @@ export async function startPersonalLocal(
       policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
     });
+    const ttsList = (actor: LocalActor) =>
+      listTtsSpeechModels(
+        {
+          store: speechCatalog,
+          policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [
+            principal
+          ])
+        },
+        { tenantId: actor.tenantId, userId: actor.userId }
+      );
+    ttsSpeechList = ttsList;
     await mountLocalAsr(app, {
       validateLegacyStream: async (actor) => {
         if (
@@ -3637,17 +3669,118 @@ export async function startPersonalLocal(
                     return knowledgePlans.preview(owner, input.arguments, input.signal);
                   if (operation === 'knowledge.sources.add')
                     return knowledgePlans.addSource(owner, input.arguments);
+                  if (operation === 'knowledge.speech.get')
+                    return Promise.all([
+                      knowledgePlans.speechPrefs(owner),
+                      Promise.resolve(
+                        ttsSpeechList
+                          ? ttsSpeechList(owner)
+                          : Promise.resolve([] as { modelId: string; name: string; source: string; upstreamModelId: string }[])
+                      ),
+                      Promise.resolve(knowledgePlans.speechDefaults()),
+                      Promise.resolve(process.platform === 'darwin')
+                    ]).then(([prefs, models, defaults, macSupported]) => ({
+                      current: prefs,
+                      models,
+                      defaults,
+                      macSupported
+                    }));
+                  if (operation === 'knowledge.speech.save')
+                    return knowledgePlans.saveSpeechPrefs(owner, input.arguments);
                   const { planId, ...fields } = input.arguments;
                   return knowledgePlans.save(owner, fields, z.uuidv7().optional().parse(planId));
                 },
                 artifactContext: () => briefContext.context(),
                 readArtifact: (id) => briefContext.read(id),
-                speech: (value) =>
-                  synthesizeApplicationSpeech(value, {
-                    configuration: registration.configuration,
+                videoRender: (value) => {
+                  const { ffmpeg, ffprobe } = registration.configuration;
+                  if (!ffmpeg || !ffprobe) throw new Error('app_host_video_unavailable');
+                  return renderHostVideo({
+                    ffmpeg,
+                    ffprobe,
+                    input: renderHostVideoInput(value),
                     signal: input.signal,
                     assertCurrent: input.assertCurrent
-                  }),
+                  }) as Promise<HostVideoRenderResult>;
+                },
+                speech: async (value) => {
+                  // User preference (plugin page) wins over the operator config;
+                  // neither present falls back to the operator default below.
+                  const prefs = knowledgePlans
+                    ? await knowledgePlans.speechPrefs(owner).catch(() => null)
+                    : null;
+                  const provider = prefs?.provider ?? registration.configuration['speechProvider'];
+                  const ttsModel =
+                    provider === 'gateway-tts'
+                      ? (prefs?.modelId ?? registration.configuration['speechTtsModel'])
+                      : undefined;
+                  const voice =
+                    prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+                  // An explicitly saved-but-empty voice means the user reset it
+                  // by switching provider/model and has not picked a new one.
+                  if (prefs && !voice) {
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
+                    });
+                  }
+                  const effectiveVoice =
+                    voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
+                  let gatewayTts;
+                  if (provider === 'gateway-tts' && ttsModel && secrets && catalogServices.get()?.catalog) {
+                    const resolved = await resolveGatewayTts(
+                      {
+                        store: catalogServices.get()!.catalog,
+                        credentials: new ProviderCredentialResolver(await secrets.box()),
+                        principal: { tenantId: owner.tenantId, userId: owner.userId }
+                      },
+                      ttsModel
+                    );
+                    if (resolved)
+                      gatewayTts = {
+                        modelId: resolved.binding.route.upstreamModelId,
+                        voice: effectiveVoice,
+                        synthesize: gatewayTtsSynthesize(
+                          {
+                            store: catalogServices.get()!.catalog,
+                            credentials: new ProviderCredentialResolver(await secrets.box()),
+                            principal: { tenantId: owner.tenantId, userId: owner.userId }
+                          },
+                          resolved.binding
+                        )
+                      };
+                    else {
+                      // A selected model that no longer resolves must surface as an
+                      // actionable speech error, not a generic backend failure.
+                      throw Object.assign(
+                        new Error('app_host_speech_route_changed'),
+                        {
+                          userGuidance:
+                            '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
+                        }
+                      );
+                    }
+                  }
+                  if (provider === 'gateway-tts' && !ttsModel) {
+                    throw Object.assign(
+                      new Error('app_host_speech_unavailable'),
+                      {
+                        userGuidance:
+                          '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
+                      }
+                    );
+                  }
+                  return synthesizeApplicationSpeech(value, {
+                    configuration: {
+                      ...registration.configuration,
+                      speechProvider: provider ?? 'macos-speech',
+                      speechVoice: effectiveVoice || 'Tingting'
+                    },
+                    signal: input.signal,
+                    assertCurrent: input.assertCurrent,
+                    ...(gatewayTts ? { gatewayTts } : {})
+                  });
+                },
                 projectSource: async (value) => {
                   if (
                     !kleinPlugins ||
@@ -3985,8 +4118,13 @@ export async function startPersonalLocal(
       (listing, actor, check, signal) =>
         knowledgeHost.preview(listing, pluginNetwork, actor.tenantId, check, signal)
     );
+    // Voice-model saves must reference an authorized TTS route (selection,
+    // not free text). Same resolver the tts-models listing route uses.
+    if (ttsSpeechList) knowledgePlans.ttsModelIds = async (actor) =>
+      (await ttsSpeechList(actor)).map((model) => model.modelId);
     await knowledgePlans.initialize();
     registerKnowledgePlanRoutes(app, knowledgePlans);
+    if (ttsSpeechList) registerKnowledgeTtsModelsRoute(app, ttsSpeechList);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({
         installGenerated: (input) => {

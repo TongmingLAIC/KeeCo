@@ -144,17 +144,43 @@
   font-size: 12px;
 }
 
+/* Include the edge gutter in the popup bounds used for overflow positioning. */
+.office-sheet-find-popover {
+  padding-inline: 18px;
+}
+.office-sheet-find-popover .ant-popover-content {
+  width: fit-content;
+  max-width: calc(100vw - 48px);
+}
 .office-sheet-find {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px;
+  justify-content: start;
+  gap: var(--keeco-space-2);
+  width: min(220px, calc(100vw - 64px));
+}
+.office-sheet-find-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 8px;
-  min-width: 280px;
+}
+.office-sheet-find-row > button {
+  justify-content: flex-start;
+  text-align: start;
 }
 .office-sheet-find .keeco-input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
-.office-sheet-find [role='status'] {
-  font-size: 12px;
+.office-sheet-find-row > [role='status']:empty {
+  display: none;
+}
+.office-sheet-find-row > [role='status'] {
+  grid-column: 1 / -1;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
 }

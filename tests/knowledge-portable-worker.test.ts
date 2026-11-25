@@ -88,19 +88,14 @@ it('runs the shipped crawler over the host protocol without a system Python or o
             };
           case 'network.request': {
             accessed.push(input.url!);
-            const robots = input.url === 'https://www.qbitai.com/robots.txt';
             const listing = input.url === 'https://www.qbitai.com/';
-            if (!robots && !listing && input.url !== url) throw Error('Unexpected source');
+            if (!listing && input.url !== url) throw Error('Unexpected source');
             return {
               status: 200,
-              contentType: robots ? 'text/plain' : 'text/html;charset=utf-8',
-              body: Buffer.from(
-                robots
-                  ? 'User-agent: *\nAllow: /'
-                  : listing
-                    ? `<a href="${url}">测试文章</a>`
-                    : article
-              ).toString('base64')
+              contentType: 'text/html;charset=utf-8',
+              body: Buffer.from(listing ? `<a href="${url}">测试文章</a>` : article).toString(
+                'base64'
+              )
             };
           }
           case 'artifacts.write': {
@@ -119,7 +114,7 @@ it('runs the shipped crawler over the host protocol without a system Python or o
       }
     }
   });
-  expect(accessed).toEqual(['https://www.qbitai.com/robots.txt', 'https://www.qbitai.com/', url]);
+  expect(accessed).toEqual(['https://www.qbitai.com/', url]);
   expect(modelCalls).toBe(1);
   expect(result.isError).toBe(false);
   expect(result.structuredContent.content).toContain('协议验证简报');
@@ -136,7 +131,6 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
   const a = origin + '/story-a',
     b = origin + '/story-b';
   const pages: Record<string, string> = {
-    '/robots.txt': 'User-agent: *\nAllow: /',
     '/a.xml': `<rss><channel><item><title>A</title><link>${a}</link></item></channel></rss>`,
     '/b.xml': `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>B</title><link href="${b}"/></entry></feed>`,
     '/news': `<article><h2><a href="/story-a">A</a></h2></article><a href="https://elsewhere.example.com/x">outside</a>`
@@ -158,11 +152,7 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
     expect(pages[path]).toBeDefined();
     return {
       status: 200,
-      contentType: path.endsWith('.xml')
-        ? 'application/xml'
-        : path === '/robots.txt'
-          ? 'text/plain'
-          : 'text/html',
+      contentType: path.endsWith('.xml') ? 'application/xml' : 'text/html',
       body: Buffer.from(pages[path]!).toString('base64')
     };
   };

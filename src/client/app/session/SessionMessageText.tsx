@@ -133,18 +133,18 @@ export default function SessionMessageText({
             </PickerPopover>
           );
         const id = attachmentLinkId(href);
-        if (id && downloadFile?.artifactId === id)
+        if (id)
           return (
             <AttachmentDownload
               id={id}
-              {...(downloadFile.fileName ? { name: downloadFile.fileName } : {})}
+              {...(downloadFile?.artifactId === id && downloadFile.fileName
+                ? { name: downloadFile.fileName }
+                : {})}
             >
               {children}
             </AttachmentDownload>
           );
-        return remote && id ? (
-          <AttachmentDownload id={id}>{children}</AttachmentDownload>
-        ) : (
+        return (
           <a
             href={href}
             target={href?.startsWith('/session') ? undefined : '_blank'}

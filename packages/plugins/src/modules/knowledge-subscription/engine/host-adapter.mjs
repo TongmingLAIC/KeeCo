@@ -14,7 +14,7 @@ const digest = (data) => createHash('sha256').update(data).digest('hex');
 const errorCode = (error) => {
   if (!(error instanceof Error)) return 'unknown';
   const code = error.message.split(':', 1)[0];
-  return /^(?:knowledge|app_host)_[a-z_]+$/.test(code) ? code : error.name;
+  return /^(?:knowledge|app_host)_[a-z0-9_]+$/.test(code) ? code : error.name;
 };
 async function runWorker({
   configuration,
@@ -167,30 +167,8 @@ export async function createPluginEngine({ configuration }) {
     ]);
     if (revision.trim() !== lock.crawler.commit || status.trim())
       throw Error('knowledge_upstream_changed');
-    if (configuration.videoRoot) {
-      const video = await exec('/usr/bin/git', [
-        '-C',
-        configuration.videoRoot,
-        'rev-parse',
-        'HEAD'
-      ]);
-      const state = await exec('/usr/bin/git', [
-        '-C',
-        configuration.videoRoot,
-        'status',
-        '--porcelain',
-        '--untracked-files=all'
-      ]);
-      if (video.stdout.trim() !== lock.video.commit || state.stdout.trim())
-        throw Error('knowledge_video_upstream_changed');
-      for (const [file, expected] of [
-        ['engine/video.mjs', configuration.videoAdapterSha256],
-        ['python/knowledge_subscription/video_worker.py', configuration.videoWorkerSha256],
-        ['patches/video-host-media.patch', configuration.videoPatchSha256]
-      ])
-        if (digest(await readFile(join(root, file))) !== expected)
-          throw Error('knowledge_video_adapter_changed');
-    }
+    // The video pipeline renders through the host's FFmpeg capability; no
+    // Python renderer checkout is involved anymore.
     for (const [name, expected] of [
       ['worker', configuration.workerSha256],
       ['adapter', configuration.adapterSha256],
@@ -216,7 +194,9 @@ export async function createPluginEngine({ configuration }) {
         toolName === 'knowledge.plans.list' ||
         toolName === 'knowledge.plans.save' ||
         toolName === 'knowledge.sources.preview' ||
-        toolName === 'knowledge.sources.add'
+        toolName === 'knowledge.sources.add' ||
+        toolName === 'knowledge.speech.get' ||
+        toolName === 'knowledge.speech.save'
       ) {
         await assertCurrent();
         callerSignal.throwIfAborted();
@@ -228,30 +208,57 @@ export async function createPluginEngine({ configuration }) {
       await assertCurrent();
       callerSignal.throwIfAborted();
       if (toolName === 'knowledge.video') {
-        if (!configuration.videoRoot) throw Error('knowledge_video_host_unavailable');
         const key = runId + ':video';
         if (failures.get(key)?.expires > Date.now()) return failures.get(key).result;
-        const { generateVideo } = await import('./video.mjs');
         try {
+          if (!configuration.ffmpeg) throw Error('knowledge_video_host_unavailable');
+          const { generateVideo } = await import('./video.mjs');
           return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
         } catch (error) {
           if (callerSignal.aborted) throw error;
           await assertCurrent();
+          const code = errorCode(error);
+          // Trusted host errors may attach concrete next-step guidance; that
+          // wins over the generic per-code fallbacks below.
+          const attached =
+            error instanceof Error && typeof error.userGuidance === 'string'
+              ? error.userGuidance
+              : undefined;
+          const guidance =
+            attached ??
+            (code === 'knowledge_video_host_unavailable' ||
+            code === 'app_host_video_unavailable' ||
+            code === 'host_video_paths_invalid'
+              ? '本机未配置 FFmpeg，无法生成视频。请管理员在宿主配置中提供 ffmpeg 与 ffprobe 的绝对路径后重试。'
+              : code === 'app_host_speech_unavailable' || code === 'app_host_speech_route_changed'
+                ? '视频配音尚未配置或所选语音模型不可用。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色后重试。'
+                : code.startsWith('app_host_speech_upstream_')
+                  ? '语音供应商拒绝了这次配音。请到「能力 → 插件 → 知识订阅」的“视频配音”里换成该模型支持的音色后再试。本机 FFmpeg 已配置，不是这次失败的原因。'
+                  : code === 'app_host_brief_context_missing' ||
+                      code === 'knowledge_video_script_invalid'
+                    ? '当前对话还没有可用的图文简报。请先生成一份简报，再说“把这份简报做成视频”。'
+                    : '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。');
           const result = {
             isError: true,
             content: [
               {
                 type: 'text',
-                text: '本次视频未完成。请检查当前对话是否已有图文简报及宿主语音、渲染能力。本轮不自动重试。'
+                text: guidance
               }
             ],
-            structuredContent: { status: 'incomplete', code: 'knowledge_video_incomplete' }
+            // The host only forwards structuredContent to the model. The reason
+            // must live here, or the reply collapses to the opaque status code.
+            structuredContent: {
+              status: 'incomplete',
+              code: 'knowledge_video_incomplete',
+              message: guidance
+            }
           };
           if (failures.size >= 128) failures.delete(failures.keys().next().value);
           failures.set(key, { expires: Date.now() + 600000, result });
           await host.call('progress.report', {
             stage: 'failed',
-            message: '视频制作未完成，已停止本轮重试。'
+            message: guidance
           });
           // Preserve bounded diagnostics in the trusted host log, not user-visible provider output.
           console.error('knowledge video failed:', errorCode(error));

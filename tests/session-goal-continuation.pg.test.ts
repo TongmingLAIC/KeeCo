@@ -431,7 +431,7 @@ describePg('US06 goal continuation', () => {
     const pool = await freshSchema('goal_backoff');
     const c = ctx(pool);
     const sessionId = await seedSession(c);
-    const goal = await seedGoal(c, sessionId, 'paused');
+    const goal = await seedGoal(c, sessionId, 'paused', { quota: { maxWakes: 1 } });
     await pool.query('UPDATE sessions SET dispatch_paused=true WHERE id=$1', [sessionId]);
     expect((await c.continuation.wakeDue())[0]?.outcome).toBe('skipped_lifecycle');
     expect((await c.store.getGoal(scope, sessionId, goal.id))!.nextWake!.getTime()).toBeGreaterThan(
@@ -446,6 +446,60 @@ describePg('US06 goal continuation', () => {
       nextWake: null,
       attention: { kind: 'admission_refused' }
     });
+  });
+
+  it('a natural goal waits out a paused session and a refused admission until an explicit continue', async () => {
+    const pool = await freshSchema('goal_natural_pause');
+    const c = ctx(pool);
+    const sessionId = await seedSession(c);
+    const goal = await seedGoal(c, sessionId, 'natural');
+    expect(goal).toMatchObject({ status: 'active', quota: null, continuationPolicy: null });
+
+    await pool.query('UPDATE sessions SET dispatch_paused=true WHERE id=$1', [sessionId]);
+    expect(await c.continuation.wakeDue()).toEqual([
+      { goalId: goal.id, outcome: 'skipped_lifecycle' }
+    ]);
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      attention: null
+    });
+    expect(
+      (await eventsOf(c, sessionId)).filter((event) => event.type === 'goal.stopped')
+    ).toHaveLength(0);
+
+    // Resuming the session alone does not restart the goal.
+    await pool.query('UPDATE sessions SET dispatch_paused=false WHERE id=$1', [sessionId]);
+    c.advanceClock(3_600_000);
+    expect(await c.continuation.wakeDue()).toEqual([]);
+    const resumed = await c.continuation.controlGoal(scope, actor, sessionId, goal.id, {
+      expectedRevision: goal.revision + 1,
+      status: 'active'
+    });
+    expect(resumed).toMatchObject({ status: 'active', nextWake: new Date(BASE_MS + 3_600_000) });
+
+    c.port.refuseNextPreflight = true;
+    expect((await c.continuation.wakeDue())[0]?.outcome).toBe('submit_refused');
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'admission_refused' }
+    });
+    c.advanceClock(3_600_000);
+    expect(await c.continuation.wakeDue()).toEqual([]);
+    const retried = await c.continuation.controlGoal(scope, actor, sessionId, goal.id, {
+      expectedRevision: resumed.revision + 1,
+      status: 'active'
+    });
+    expect(retried.attention).toBeNull();
+    expect(await c.continuation.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
+    const woken = (await eventsOf(c, sessionId)).filter((event) => event.type === 'goal.woken');
+    expect(woken).toHaveLength(1);
+    expect(woken[0]?.payload).toMatchObject({ goalId: goal.id, wake: 1 });
+    // A natural goal waits for its round to settle, not for a paced interval.
+    expect((await c.store.getGoal(scope, sessionId, goal.id))?.nextWake?.getTime()).toBe(
+      BASE_MS + 7_200_000 + 300_000
+    );
   });
   it('consumes a real draft credential with goal creation and replays without duplicating it', async () => {
     const c = ctx(await freshSchema('goal_draft'));
@@ -681,7 +735,7 @@ describePg('US06 goal continuation', () => {
     const pool = await freshSchema('us06goal');
     const c = ctx(pool);
     const sessionId = await seedSession(c);
-    await seedGoal(c, sessionId, 'g1');
+    await seedGoal(c, sessionId, 'g1', { quota: { maxWakes: 5 } });
 
     // A stop/continue cycle bumped the session's epoch after the goal was carved.
     const bumped = await c.store.bumpStopEpoch(scope, sessionId, 0, new Date(c.clockMs));
@@ -700,6 +754,43 @@ describePg('US06 goal continuation', () => {
     // The wake never reached admission.
     const inputs = await c.admission.listInputs(scope, sessionId, { limit: 100 });
     expect(inputs.filter((row) => row.actorId === 'goal-continuation')).toHaveLength(0);
+  });
+
+  it('a pre-stop natural goal pauses when the epoch advanced and resumes under the new one', async () => {
+    const c = ctx(await freshSchema('goal_natural_epoch'));
+    const sessionId = await seedSession(c);
+    const goal = await seedGoal(c, sessionId, 'natural');
+    expect((await c.store.bumpStopEpoch(scope, sessionId, 0, new Date(c.clockMs))).outcome).toBe(
+      'bumped'
+    );
+
+    expect(await c.continuation.wakeDue()).toEqual([
+      { goalId: goal.id, outcome: 'skipped_stop_epoch' }
+    ]);
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'paused',
+      stopEpoch: 0,
+      nextWake: null,
+      attention: null
+    });
+    expect(
+      (await eventsOf(c, sessionId)).filter((event) => event.type === 'goal.stopped')
+    ).toHaveLength(0);
+    expect(await c.continuation.wakeDue()).toEqual([]);
+
+    const resumed = await c.continuation.controlGoal(scope, actor, sessionId, goal.id, {
+      expectedRevision: goal.revision + 1,
+      status: 'active'
+    });
+    expect(resumed).toMatchObject({
+      status: 'active',
+      stopEpoch: 1,
+      nextWake: new Date(c.clockMs)
+    });
+    expect(resumed.authorization).not.toHaveProperty('round');
+    expect(await c.continuation.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
+    const inputs = await c.admission.listInputs(scope, sessionId, { limit: 100 });
+    expect(inputs.filter((row) => row.actorId === 'goal-continuation')).toHaveLength(1);
   });
 
   it('heals a crash between submit and wake-fact: the deterministic token replays the same input', async () => {
@@ -755,7 +846,10 @@ describePg('US06 goal continuation', () => {
     const pool = await freshSchema('us06goal');
     const c = ctx(pool);
     const sessionId = await seedSession(c);
-    await seedGoal(c, sessionId, 'g1', { continuationPolicy: { intervalMs: 60_000 } });
+    await seedGoal(c, sessionId, 'g1', {
+      quota: { maxWakes: 5 },
+      continuationPolicy: { intervalMs: 60_000 }
+    });
 
     c.port.refuseNextPreflight = true;
     const refused = await c.continuation.wakeDue();

@@ -910,7 +910,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         inputId: result.inputId,
         inputSeq: result.inputSeq,
         disposition: result.disposition,
-        eventCursor: result.cursor
+        eventCursor: result.cursor,
+        ...(result.goalId ? { goalId: result.goalId } : {})
       });
     // onSend hooks can still be flushing when dispatch completes.
     let acknowledged = false;
@@ -1210,9 +1211,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       position.historyFromInputSeq,
       lastAuthorityInput
     );
-    const lastTaskMode = (
-      lastAuthorityInput?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
-    )?.executionOptions?.taskMode;
+    const lastTaskMode = lastAuthorityInput
+      ? await service.turnTaskMode(scope, lastAuthorityInput, position.historyFromInputSeq)
+      : undefined;
     // Complete-projection recheck after all awaits (D14): inputs, native
     // history, fork origin, companion state and last-task facts were all
     // hydrated across awaited reads before this fence.

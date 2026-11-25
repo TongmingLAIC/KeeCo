@@ -233,3 +233,19 @@ it('waits for a delegated question and its continuation even when the scheduled 
   vi.spyOn(ledger, 'getRun').mockResolvedValue(resumed);
   await expect(entry.outcome(root)).resolves.toEqual({ status: 'succeeded' });
 });
+
+const LONE_SURROGATE = /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+it('stores scheduled titles without splitting a surrogate pair at the limit', async () => {
+  const { entry, principal, store } = fixture();
+  const prefix = '进度'.repeat(59) + 'x';
+  const sessionId = await entry.open({
+    ...principal,
+    ownerUserId: principal.subject.id,
+    sourceId: newEntityId(),
+    title: `${prefix}🚀定时巡检`
+  });
+  const session = await store.getSession({ tenantId: principal.tenantId }, sessionId);
+  expect(session?.title).toBe(prefix);
+  expect(LONE_SURROGATE.test(session?.title ?? '')).toBe(false);
+});

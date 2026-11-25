@@ -7,6 +7,7 @@ import {
   ArrowUpAZ,
   Sigma,
   TableCellsMerge,
+  Table2,
   UnfoldHorizontal,
   Menu,
   ChevronDown,
@@ -23,7 +24,7 @@ import {
   Printer
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
-import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetAutoColumnWidths,
   sheetColumnName,
@@ -50,6 +51,7 @@ import {
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
   officeSheetRowsHidden,
+  SHEET_TABLE_STYLES,
   sheetResizeDisabled,
   type SheetChartType,
   type SheetResizeKind
@@ -63,6 +65,9 @@ export function OfficeSheetTools({
   activeCell,
   range,
   onFormula,
+  format,
+  onFormat,
+  structureLocked,
   formatActions,
   clearFormatAction,
   alignmentAction,
@@ -80,6 +85,9 @@ export function OfficeSheetTools({
   formatPainterAction,
   findAction
 }: {
+  format?: XlsxCellFormat;
+  onFormat?: (patch: Partial<XlsxCellFormat>) => void;
+  structureLocked?: boolean;
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
@@ -309,15 +317,25 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const selectedTables = (sheet.tables ?? []).filter((table) => {
+    const area = sheetReferenceRange(table.ref);
+    return (
+      area &&
+      selected &&
+      area.left <= selected.right &&
+      area.right >= selected.left &&
+      area.top <= selected.bottom &&
+      area.bottom >= selected.top
+    );
+  });
+  const selectedTable = selectedTables.length === 1 ? selectedTables[0] : undefined;
   const tableDisabled = Boolean(
-    locked || !selected || !commands.includes('setTable') || selected.bottom === selected.top
+    locked ||
+    !selected ||
+    !commands.includes('setTable') ||
+    selected.bottom === selected.top ||
+    selectedTables.length > 0
   );
-  const insertTable = () => {
-    if (tableDisabled || !selected) return;
-    void session.run('transact', {
-      commands: [{ type: 'setTable', sheetId: sheet.sheetId, range: selected.address }]
-    });
-  };
   // A custom sort names the header cell of each column so the reader can pick
   // the key without counting offsets; the index is relative to the selection.
   // The entries stay flat because a third menu level is hard to reach with a
@@ -448,11 +466,72 @@ export function OfficeSheetTools({
       <Icon size={14} />
     </TextButton>
   );
+  const tableStyleDisabled =
+    locked ||
+    (selectedTable
+      ? !commands.includes('setTableStyle')
+      : tableDisabled || selectedTables.length > 0);
+  const tableStyleAction = (
+    <OfficeSheetMenuButton
+      label={interfaceCopy('表格样式')}
+      icon={Table2}
+      items={[
+        ...SHEET_TABLE_STYLES.map((style) => ({
+          key: `table-style:${selectedTable?.name ?? 'selection'}:${style}`,
+          label: selectedTable
+            ? `${selectedTable.name} · ${style}${style === selectedTable.style ? ' ✓' : ''}`
+            : style,
+          disabled: tableStyleDisabled,
+          onClick: () => {
+            if (tableStyleDisabled || !selected) return;
+            void session.run('transact', {
+              commands: [
+                selectedTable
+                  ? {
+                      type: 'setTableStyle',
+                      sheetId: sheet.sheetId,
+                      tableName: selectedTable.name,
+                      styleName: style
+                    }
+                  : {
+                      type: 'setTable',
+                      sheetId: sheet.sheetId,
+                      range: selected.address,
+                      styleName: style
+                    }
+              ]
+            });
+          }
+        })),
+        ...(selectedTable
+          ? [
+              {
+                key: 'table-style:remove',
+                label: interfaceCopy('取消表格样式并转换为普通区域'),
+                disabled: locked || !commands.includes('removeTable'),
+                onClick: () => {
+                  if (locked || !commands.includes('removeTable')) return;
+                  void session.run('transact', {
+                    commands: [
+                      { type: 'removeTable', sheetId: sheet.sheetId, tableName: selectedTable.name }
+                    ]
+                  });
+                }
+              }
+            ]
+          : [])
+      ]}
+    />
+  );
   const extended = (
     <OfficeSheetExtendedTools
+      format={format}
+      onFormat={onFormat}
+      structureLocked={structureLocked}
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}
+      tableStyleAction={tableStyleAction}
       numberFormatAction={numberFormatAction}
       textRotationAction={textRotationAction}
       percentAction={percentAction}
@@ -529,8 +608,7 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart,
-                  tableDisabled ? undefined : insertTable
+                  chartDisabled ? undefined : insertChart
                 )
               },
               {
@@ -687,7 +765,6 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
-          insertTable={tableDisabled ? undefined : insertTable}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -821,12 +898,10 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart,
-  insertTable
+  insertChart
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType) => void;
-  insertTable?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -838,7 +913,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, insertTable),
+        items: officeSheetInsertItems(range, true, insertChart),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

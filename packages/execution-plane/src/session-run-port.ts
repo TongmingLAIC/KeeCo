@@ -40,6 +40,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   SessionContextService,
+  goalAdmissionFence,
   isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
@@ -2219,6 +2220,7 @@ export function createAgentRunSessionExecutionPort(options: {
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
+        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
         const initial = executionOptions.initialTools ?? [];
         if (
           currentAttachmentPartial &&
@@ -2256,6 +2258,9 @@ export function createAgentRunSessionExecutionPort(options: {
                 questionResponseMode,
                 ...(continuedToolNames.length ? { continuedToolNames } : {})
               }
+            : {}),
+          ...(goalFence
+            ? { goalContinuation: { goalId: goalFence.goalId, wake: goalFence.wake } }
             : {}),
           executionOptions,
           digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
@@ -2453,7 +2458,13 @@ export function createAgentRunSessionExecutionPort(options: {
             ...(run.input.sessionContext
               ? {
                   sessionId: run.input.sessionContext.sessionId,
-                  sourceInputSeq: run.input.sessionContext.sourceInputSeq
+                  sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                  ...(run.input.sessionContext.answeringInputSeq !== undefined
+                    ? { answeringInputSeq: run.input.sessionContext.answeringInputSeq }
+                    : {}),
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal ? { principalId: run.input.principal.subject.id } : {})

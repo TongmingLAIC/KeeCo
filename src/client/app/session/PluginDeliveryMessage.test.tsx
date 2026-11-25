@@ -97,7 +97,7 @@ it('shows a standalone article link without fetching a remote cover or turning a
   expect(container.querySelector('img, video, audio, iframe')).toBeNull();
 });
 
-it('downloads only the authorized Markdown brief and keeps evidence and article links viewable', () => {
+it('downloads authorized brief and evidence attachments while keeping article links viewable', () => {
   const briefId = '01900000-0000-7000-8000-000000000001';
   const evidenceId = '01900000-0000-7000-8000-000000000002';
   const base = '/api/v1/agent-attachments/download?attachmentId=';
@@ -118,15 +118,14 @@ it('downloads only the authorized Markdown brief and keeps evidence and article 
   expect(brief.getAttribute('href')).toBe(base + briefId);
   expect(brief.getAttribute('download')).toBe('工程周报.md');
   expect(brief.hasAttribute('target')).toBe(false);
-  for (const [name, href] of [
-    ['来源证据', base + evidenceId],
-    ['原文', external]
-  ] as const) {
-    const view = screen.getByRole('link', { name });
-    expect(view.getAttribute('href')).toBe(href);
-    expect(view.getAttribute('target')).toBe('_blank');
-    expect(view.hasAttribute('download')).toBe(false);
-  }
+  const evidence = screen.getByRole('link', { name: '来源证据' });
+  expect(evidence.getAttribute('href')).toBe(base + evidenceId);
+  expect(evidence.hasAttribute('download')).toBe(true);
+  expect(evidence.hasAttribute('target')).toBe(false);
+  const article = screen.getByRole('link', { name: '原文' });
+  expect(article.getAttribute('href')).toBe(external);
+  expect(article.getAttribute('target')).toBe('_blank');
+  expect(article.hasAttribute('download')).toBe(false);
 });
 
 it('uses host audio metadata for playback, download and evidence without duplicating the generated footer', () => {

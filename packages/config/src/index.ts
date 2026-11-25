@@ -1449,8 +1449,15 @@ function upgradeRetiredHostAdapters(value: unknown): unknown {
       'progress.report',
       'artifacts.deliver'
     ];
-    if (adapter.configuration.videoRoot)
-      required.push('artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate');
+    if (adapter.configuration.ffmpeg)
+      required.push(
+        'artifacts.context',
+        'artifacts.read',
+        'speech.synthesize',
+        'video.render',
+        'ids.allocate',
+        'network.request'
+      );
     // A customized, restricted legacy grant cannot imply the full set of Bundle host operations.
     if (
       !Array.isArray(capabilities) ||

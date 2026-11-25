@@ -16,8 +16,13 @@ export async function knowledgeRegistration({
   sourcesPath,
   networkHosts,
   defaultSources,
-  video
+  video,
+  speech
 }) {
+  // Two speech backends: 'gateway-tts' resolves an openai.audio.speech route
+  // from the personal model catalog (DashScope compatible-mode qwen3-tts …);
+  // 'macos-speech' keeps the local OS voice. Mac hosts may pick either.
+  const speechProvider = speech?.provider ?? (video ? 'macos-speech' : undefined);
   return {
     networkHosts,
     configuration: {
@@ -29,18 +34,17 @@ export async function knowledgeRegistration({
       sourceWorkerSha256: await sha256(
         join(root, 'python/knowledge_subscription/source_worker.py')
       ),
+      // The video pipeline renders through the host's own FFmpeg capability:
+      // no Python renderer checkout, no fused-repository commit pinning.
       ...(video
         ? {
-            videoRoot: await realpath(video.root),
-            videoCommit: JSON.parse(await readFile(join(root, 'upstream.lock.json'), 'utf8')).video
-              .commit,
-            videoAdapterSha256: await sha256(join(root, 'engine/video.mjs')),
-            videoWorkerSha256: await sha256(
-              join(root, 'python/knowledge_subscription/video_worker.py')
-            ),
-            videoPatchSha256: await sha256(join(root, 'patches/video-host-media.patch')),
-            speechProvider: 'macos-speech',
-            speechVoice: video.voice ?? 'Tingting',
+            speechProvider: speechProvider ?? 'macos-speech',
+            speechVoice:
+              speech?.voice ??
+              (speechProvider === 'gateway-tts' ? 'Cherry' : (video.voice ?? 'Tingting')),
+            ...(speechProvider === 'gateway-tts' && speech?.model
+              ? { speechTtsModel: speech.model }
+              : {}),
             ffmpeg: await realpath(video.ffmpeg),
             ffprobe: await realpath(video.ffprobe)
           }

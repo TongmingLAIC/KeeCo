@@ -42,8 +42,7 @@ const chartTypes: Array<[SheetChartType, string]> = [
 export function officeSheetInsertItems(
   range: string,
   quick = false,
-  insertChart?: (chartType: SheetChartType) => void,
-  insertTable?: () => void
+  insertChart?: (chartType: SheetChartType) => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -77,11 +76,6 @@ export function officeSheetInsertItems(
         }))
       }
     : pending('insert-chart', interfaceCopy('图表'));
-  // An Excel table needs a header row plus at least one data row.
-  const tableItem =
-    insertTable && selected && selected.bottom > selected.top
-      ? { key: 'insert-table', label: interfaceCopy('表格'), onClick: insertTable }
-      : pending('insert-table', interfaceCopy('表格'));
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
@@ -111,7 +105,6 @@ export function officeSheetInsertItems(
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
     return [
-      tableItem,
       {
         key: 'insert-image',
         label: interfaceCopy('图片'),
@@ -125,7 +118,6 @@ export function officeSheetInsertItems(
       cells
     ];
   return [
-    tableItem,
     pivot,
     rowItems,
     cells,
@@ -133,6 +125,16 @@ export function officeSheetInsertItems(
     pending('insert-floating-image', interfaceCopy('浮动图片'))
   ];
 }
+
+/** Built-in Excel table styles the engine accepts without a workbook definition. */
+export const SHEET_TABLE_STYLES = [
+  'TableStyleMedium2',
+  'TableStyleMedium4',
+  'TableStyleMedium9',
+  'TableStyleMedium11',
+  'TableStyleLight1',
+  'TableStyleDark1'
+] as const;
 
 const commonFunctions = [
   ['SUM', '求和'],

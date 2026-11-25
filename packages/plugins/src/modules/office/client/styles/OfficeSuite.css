@@ -17,7 +17,7 @@
 }
 
 /* Bottom controls need an explicit affordance on dark as well as light surfaces. */
-:is(.office-document-statusbar, .office-sheet-range-navigation)
+:is(.office-document-statusbar, .office-sheet-range-navigation, .office-sheet-find)
   .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(
     .ant-btn-disabled
   ):is(:hover, :focus-visible) {
@@ -25,7 +25,7 @@
   background: var(--keeco-color-primary-soft, var(--ant-color-primary-bg));
   box-shadow: none;
 }
-:is(.office-document-statusbar, .office-sheet-range-navigation)
+:is(.office-document-statusbar, .office-sheet-range-navigation, .office-sheet-find)
   .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(
     .ant-btn-disabled
   ):focus-visible {

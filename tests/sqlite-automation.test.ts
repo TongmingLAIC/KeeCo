@@ -10,6 +10,9 @@ import {
   type TaskCommand
 } from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
+import { truncateText } from '@keeco/contracts/utf8';
+
+const LONE_SURROGATE = /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
 
 it('persists owner-scoped commands and missed occurrences, fences recovery and preserves frozen input', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-contract-'));
@@ -141,7 +144,7 @@ it('shows the frozen task name for legacy prompt titles and preserves renamed se
     task_name: '工程简报',
     scheduled_at: '2026-11-17T11:30:00.000Z',
     entry_prompt: prompt,
-    title: prompt.slice(0, 120),
+    title: truncateText(prompt, 120),
     title_source: null
   };
   expect(automationSessionProjection(row)).toEqual({
@@ -157,4 +160,21 @@ it('shows the frozen task name for legacy prompt titles and preserves renamed se
     scheduledTask: true,
     scheduledAt: row.scheduled_at
   });
+});
+
+it('never yields a title ending in a lone surrogate when an emoji straddles the limit', () => {
+  const prefix = '进展'.repeat(59) + 'x';
+  const row = {
+    task_name: `${prefix}🚀定时任务`,
+    scheduled_at: '2026-11-17T11:30:00.000Z',
+    entry_prompt: `${prefix}🚀以及后续内容`,
+    title: truncateText(`${prefix}🚀以及后续内容`, 120),
+    title_source: null
+  };
+  expect(automationSessionProjection(row)).toEqual({
+    scheduledTask: true,
+    scheduledAt: row.scheduled_at,
+    title: prefix
+  });
+  expect(LONE_SURROGATE.test(row.title)).toBe(false);
 });

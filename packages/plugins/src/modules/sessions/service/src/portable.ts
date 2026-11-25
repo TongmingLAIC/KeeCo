@@ -96,7 +96,15 @@ export {
   type SessionTitlesOptions
 } from './title.js';
 export { inputExcerptOf } from './admission.js';
-export { goalWakeText, type SessionGoalStore } from './goal-continuation.js';
+export {
+  goalWakeText,
+  recordGoalRound,
+  settleNaturalGoalAfterTurn,
+  isNaturalGoal,
+  goalRefusalReason,
+  NATURAL_GOAL_DELEGATION_WAIT_MS,
+  type SessionGoalStore
+} from './goal-continuation.js';
 export type { SessionDelegationStore } from './delegation.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';

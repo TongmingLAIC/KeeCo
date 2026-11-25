@@ -1,7 +1,12 @@
 import type { PersonalDataOwner } from '@keeco/identity/portable';
 import { inputEventIdentity } from './input-event-identity.js';
-import { readPlanForReview, reviewedPlanPrompt } from './plan-review.js';
-import type { SessionPlanReference, SessionPlanReview } from '@keeco/contracts';
+import { readPlanForReview, reviewedPlanPrompt, turnTaskModeOf } from './plan-review.js';
+import { parseLeadingSessionCommand, type SessionCommandDefinition } from '@keeco/contracts';
+import type {
+  SessionGoalExecution,
+  SessionPlanReference,
+  SessionPlanReview
+} from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf } from './admission.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
@@ -135,6 +140,8 @@ export interface SessionExecutionPort {
     status: string;
     sessionId?: string;
     sourceInputSeq?: number;
+    /** The input a continuation run answers. */
+    answeringInputSeq?: number;
     principalId?: string;
     output?: unknown;
     failure?: { code: string; message: string } | null;
@@ -185,7 +192,37 @@ export interface SessionServiceOptions {
     sessionId: string,
     hint: { inputId: string; mainlineRunId: string }
   ) => Promise<void>;
+  /** Session commands enabled for a human submitter. When supplied by the
+   *  host, a leading enabled command routes the input (see
+   *  `parseLeadingSessionCommand`); a host without session commands leaves the
+   *  text untouched. */
+  leadingCommands?: (actor: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<readonly SessionCommandDefinition[]>;
 }
+
+/** What the goal engine supplies to submission: a natural goal starts from the person's accepted text. */
+export interface SessionGoalHooks {
+  refuseLaunch(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string
+  ): Promise<string | null>;
+  launchGoal(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    source: { inputId: string; inputSeq: number },
+    objective: string,
+    execution: SessionGoalExecution
+  ): Promise<{ id: string }>;
+  pauseForStop(scope: { tenantId: string }, sessionId: string): Promise<void>;
+}
+
+type RoutedSubmission =
+  | { input: SubmitBody; goal?: undefined }
+  | { input: SubmitBody; goal: { objective: string; hooks: SessionGoalHooks } };
 
 export type SubmitBody = {
   retryRunId?: string | undefined;
@@ -239,6 +276,8 @@ export type ServiceSubmitResult =
       /** True when this token was seen before: the stored receipt replayed
        * (US11 channel entry maps it to created=false, legacy redelivery). */
       replayed: boolean;
+      /** The natural goal this input started, when a leading /goal carried it. */
+      goalId?: string;
     }
   | { ok: false; code: string; status: number; message: string };
 
@@ -268,6 +307,8 @@ export class SessionService {
   private readonly onInputAccepted: SessionServiceOptions['onInputAccepted'];
   private readonly application: SessionServiceOptions['application'];
   private readonly onDeliveryError: SessionServiceOptions['onDeliveryError'];
+  private readonly leadingCommands: SessionServiceOptions['leadingCommands'];
+  private goals: SessionGoalHooks | undefined;
 
   constructor(options: SessionServiceOptions) {
     this.store = options.store;
@@ -280,6 +321,80 @@ export class SessionService {
     this.onInputAccepted = options.onInputAccepted;
     this.application = options.application;
     this.onDeliveryError = options.onDeliveryError;
+    this.leadingCommands = options.leadingCommands;
+  }
+
+  attachGoals(goals: SessionGoalHooks): void {
+    this.goals = goals;
+  }
+
+  /** A goal round that is due again needs the pump now; a host tick alone would keep it waiting. */
+  nudge(): void {
+    this.kick();
+  }
+
+  /** Top-level routing: a leading enabled session command decides how a fresh human turn is carried out; the receipt digest stays over the request as sent, so a retry replays the same admission. */
+  private async routeLeadingCommand(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    body: SubmitBody
+  ): Promise<RoutedSubmission | Extract<ServiceSubmitResult, { ok: false }> | undefined> {
+    if (
+      !this.leadingCommands ||
+      actor.type !== 'human' ||
+      (body.kind !== 'advance' && body.kind !== 'queue') ||
+      typeof body.text !== 'string' ||
+      !mirrorsOwnText(body) ||
+      body.reviewedPlan ||
+      body.discussionReference ||
+      body.retryRunId
+    )
+      return undefined;
+    const command = parseLeadingSessionCommand(
+      body.text,
+      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id })
+    );
+    if (!command) return undefined;
+    if (command.type === 'task-mode') {
+      if (!command.argument)
+        return argumentRequired('请在命令后写下要处理的内容，例如“/plan 梳理登录流程”。');
+      return { input: routedInput(body, body.kind, command.argument, command.mode) };
+    }
+    // Local commands and goal controls create no input; the composer carries them out.
+    if (command.type !== 'goal' || command.control || !this.goals)
+      return {
+        ok: false,
+        code: 'session_command_client_required',
+        status: 422,
+        message: '此命令需要在输入框中发送才能执行。'
+      };
+    if (!command.argument)
+      return argumentRequired('请在命令后写下要达成的目标，例如“/goal 完成登录页并通过自测”。');
+    if (
+      body.externalAgent ||
+      body.externalProjectGrantId ||
+      body.agentDebug ||
+      body.agents?.length ||
+      body.documentReferences?.length
+    )
+      return {
+        ok: false,
+        code: 'session_command_incompatible_selection',
+        status: 422,
+        message: '目标请使用原生助手或智能体；文档修改选区和外部智能体请先单独发送。'
+      };
+    if (body.sessionId) {
+      const session = await this.store.getSession(scope, body.sessionId);
+      const refusal =
+        session?.lifecycle === 'open' && session.dispatchPaused
+          ? '会话已暂停，请先继续会话再设置目标。'
+          : await this.goals.refuseLaunch(scope, actor, body.sessionId);
+      if (refusal) return { ok: false, code: 'goal_launch_refused', status: 422, message: refusal };
+    }
+    return {
+      input: routedInput(body, 'context', command.argument, 'execute'),
+      goal: { objective: command.argument, hooks: this.goals }
+    };
   }
 
   private async withApplication<T>(
@@ -378,6 +493,16 @@ export class SessionService {
         actor,
         sessionId
       )
+    );
+  }
+
+  /** Task mode of the turn an input opens or continues; an answer keeps the mode of the turn that asked. */
+  turnTaskMode(scope: { tenantId: string }, input: SessionInputRecord, historyFromInputSeq = 0) {
+    return turnTaskModeOf(
+      { admission: this.admission, execution: this.execution },
+      scope,
+      input,
+      historyFromInputSeq
     );
   }
 
@@ -507,7 +632,6 @@ export class SessionService {
         message: '参与方发言需要已打开的共同会话。'
       };
     }
-    let prompt = promptOf(body);
     const submissionFacts = {
       token: body.submissionToken,
       sessionId: body.sessionId ?? null,
@@ -556,6 +680,12 @@ export class SessionService {
       actor.id,
       body.submissionToken
     );
+    const routed =
+      prior?.status === 'accepted' ? undefined : await this.routeLeadingCommand(scope, actor, body);
+    if (routed && 'ok' in routed) return routed;
+    const input = routed?.input ?? body;
+    const goalLaunch = routed?.goal;
+    let prompt = promptOf(input);
     const admit = <T>(task: () => Promise<T>) =>
       prior?.status === 'accepted'
         ? task()
@@ -636,7 +766,7 @@ export class SessionService {
         ...(reviewedPlan ? { reviewedPlan } : {})
       }
     };
-    if (body.kind !== 'context' && prior?.status !== 'accepted') {
+    if (input.kind !== 'context' && prior?.status !== 'accepted') {
       const continuationRunId = (acceptedActor.authorityCeiling as { continuationRunId?: string })
         .continuationRunId;
       const preflight = await admit(() =>
@@ -654,7 +784,7 @@ export class SessionService {
           ...(body.connectors?.length ? { connectors: body.connectors } : {}),
           ...(body.skills?.length ? { skills: body.skills } : {}),
           ...(body.sessionId ? { sessionId: body.sessionId } : {}),
-          ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
+          ...(input.executionOptions ? { executionOptions: input.executionOptions } : {}),
           ...(body.modelId ? { modelId: body.modelId } : {}),
           ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
           ...(body.externalProjectGrantId
@@ -796,8 +926,8 @@ export class SessionService {
           // ceiling (S04/S13 fidelity: the queued input keeps the actor's
           // original authority shape) — an omitted selection stays omitted,
           // exactly like executionBinding below.
-          ...(preflight.executionOptions || body.executionOptions
-            ? { executionOptions: preflight.executionOptions ?? body.executionOptions }
+          ...(preflight.executionOptions || input.executionOptions
+            ? { executionOptions: preflight.executionOptions ?? input.executionOptions }
             : {}),
           ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
           ...(body.externalProjectGrantId
@@ -849,7 +979,7 @@ export class SessionService {
           : {}),
         ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
         ...(body.projectId ? { projectId: body.projectId } : {}),
-        kind: body.kind,
+        kind: input.kind,
         ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
         ...(body.discussionReference ? { discussionReference: body.discussionReference } : {}),
         ...(body.discussionPolicyRevision !== undefined
@@ -864,7 +994,7 @@ export class SessionService {
         ...(body.expectedControlRevision === undefined
           ? {}
           : { expectedControlRevision: body.expectedControlRevision }),
-        content: body.content ?? body.text ?? null,
+        content: input.content ?? input.text ?? null,
         ...(body.attachmentVersionIds === undefined
           ? {}
           : { attachmentVersionIds: body.attachmentVersionIds }),
@@ -872,7 +1002,10 @@ export class SessionService {
       })
     );
     const mapped = this.mapAccept(accepted);
-    if (!mapped.ok || accepted.outcome === 'replay') return mapped;
+    if (!mapped.ok) return mapped;
+    if (accepted.outcome === 'replay') return this.replayedGoal(scope, actor, body, mapped);
+    if (goalLaunch)
+      return this.startGoal(scope, actor, mapped, goalLaunch.hooks, goalLaunch.objective, body);
     if (!debugAgentOf(acceptedActor.authorityCeiling) && !isCompanionGreetingActor(acceptedActor))
       this.onInputAccepted?.(scope, mapped.sessionId, {
         inputId: mapped.inputId,
@@ -893,13 +1026,67 @@ export class SessionService {
           sessionId: mapped.sessionId,
           inputId: mapped.inputId,
           prompt,
-          kind: body.kind,
+          kind: input.kind,
           ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
         },
         application
       );
     }
     return mapped;
+  }
+
+  /** A retry answers with the stored receipt; a goal it should have started is healed here. */
+  private async replayedGoal(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    body: SubmitBody,
+    receipt: Extract<ServiceSubmitResult, { ok: true }>
+  ): Promise<ServiceSubmitResult> {
+    const goals = this.goals;
+    if (!goals || !this.leadingCommands || actor.type !== 'human' || typeof body.text !== 'string')
+      return receipt;
+    const command = parseLeadingSessionCommand(
+      body.text,
+      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id })
+    );
+    if (command?.type !== 'goal' || command.control) return receipt;
+    const stored = await this.admission.getInput(scope, receipt.sessionId, receipt.inputId);
+    // Text accepted before this command could route it stays an ordinary turn.
+    if (stored?.kind !== 'context') return receipt;
+    return this.startGoal(scope, actor, receipt, goals, command.argument, body);
+  }
+
+  /** The objective already sits in the session as context; a failed launch leaves it there for the retry. */
+  private async startGoal(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    receipt: Extract<ServiceSubmitResult, { ok: true }>,
+    hooks: SessionGoalHooks,
+    objective: string,
+    body: SubmitBody
+  ): Promise<ServiceSubmitResult> {
+    try {
+      const { id } = await hooks.launchGoal(
+        scope,
+        actor,
+        receipt.sessionId,
+        { inputId: receipt.inputId, inputSeq: receipt.inputSeq },
+        objective,
+        goalExecutionOf(body)
+      );
+      this.kick();
+      return { ...receipt, goalId: id };
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'goal_launch_failed',
+        status: 409,
+        message:
+          error instanceof SessionError
+            ? error.message
+            : '任务内容已保存，但目标没有启动。请重试原提交。'
+      };
+    }
   }
 
   /**
@@ -1185,9 +1372,12 @@ export class SessionService {
    * Terminal-hook: claim the next queued input (if any) and deliver it as
    * the continuation run. Called by the pump after a mainline run settles.
    */
+  /** With a person: the options they last sent with a turn, since a note or a
+   * service input records no choice of its own. Without one: the last input's. */
   async recordedExecutionOptions(
     scope: { tenantId: string },
-    sessionId: string
+    sessionId: string,
+    actorId?: string
   ): Promise<SessionExecutionOptions | undefined> {
     let afterSeq = 0;
     let options: SessionExecutionOptions | undefined;
@@ -1197,9 +1387,14 @@ export class SessionService {
         limit: 1000,
         withAuthorityCeiling: true
       });
-      for (const input of page)
-        options = (input.authorityCeiling as { executionOptions?: SessionExecutionOptions } | null)
-          ?.executionOptions;
+      for (const input of page) {
+        if (actorId !== undefined && (input.actorType !== 'human' || input.actorId !== actorId))
+          continue;
+        const recorded = (
+          input.authorityCeiling as { executionOptions?: SessionExecutionOptions } | null
+        )?.executionOptions;
+        if (actorId === undefined || recorded) options = recorded;
+      }
       if (page.length < 1000) return options;
       afterSeq = page[page.length - 1]!.inputSeq;
     }
@@ -1425,6 +1620,7 @@ export class SessionService {
           occurredAt: intent.now
         }
       ]);
+      if (intent.action === 'stop') await this.pauseGoalsForStop(scope, intent.sessionId);
     }
     await this.admission.settleControl(
       intent.tenantId,
@@ -1438,6 +1634,15 @@ export class SessionService {
       this.now()
     );
     if (accepted && intent.action === 'continue') await this.resumeSession(scope, intent.sessionId);
+  }
+
+  /** A stop also pauses natural goals, also between rounds; it must never hold back the stop itself. */
+  private async pauseGoalsForStop(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    try {
+      await this.goals?.pauseForStop(scope, sessionId);
+    } catch (error) {
+      this.onDeliveryError?.(error, { tenantId: scope.tenantId, sessionId, inputId: '' });
+    }
   }
 
   // ---- Helpers -------------------------------------------------------------------------
@@ -1570,6 +1775,52 @@ function digestOf(value: unknown): string {
 
 function cursorOf(eventSeq: number): string {
   return encodeBase64UrlText(`seq:${eventSeq}`);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function argumentRequired(message: string): Extract<ServiceSubmitResult, { ok: false }> {
+  return { ok: false, code: 'session_command_argument_required', status: 422, message };
+}
+
+/** The HTTP route repeats the human text inside the content object; other shapes are not routed. */
+function mirrorsOwnText(body: SubmitBody): boolean {
+  const content = body.content;
+  return content === undefined || (isRecord(content) && content.text === body.text);
+}
+
+function routedInput(
+  body: SubmitBody,
+  kind: SubmitBody['kind'],
+  text: string,
+  taskMode: SessionExecutionOptions['taskMode']
+): SubmitBody {
+  const content = body.content;
+  return {
+    ...body,
+    kind,
+    text,
+    ...(isRecord(content) ? { content: { ...content, text } } : {}),
+    ...(kind === 'context' ? { targetRunId: undefined } : {}),
+    executionOptions: { ...body.executionOptions, taskMode }
+  };
+}
+
+function goalExecutionOf(body: SubmitBody): SessionGoalExecution {
+  return {
+    plugins: body.plugins ?? [],
+    connectors: body.connectors ?? [],
+    attachmentVersionIds: body.attachmentVersionIds ?? [],
+    ...(body.modelId ? { modelId: body.modelId } : {}),
+    ...(body.agentId ? { agentId: body.agentId } : {}),
+    ...(body.skills?.length ? { skills: body.skills } : {}),
+    ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
+    ...(body.resourceReferences?.length ? { resourceReferences: body.resourceReferences } : {}),
+    ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
+    executionOptions: { ...body.executionOptions, taskMode: 'execute' as const }
+  };
 }
 
 function promptOf(body: SubmitBody): string {

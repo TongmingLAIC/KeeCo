@@ -110,7 +110,9 @@ export type KnowledgeSettingsOperation =
   | 'knowledge.plans.list'
   | 'knowledge.plans.save'
   | 'knowledge.sources.preview'
-  | 'knowledge.sources.add';
+  | 'knowledge.sources.add'
+  | 'knowledge.speech.get'
+  | 'knowledge.speech.save';
 
 export function createPluginHostCapabilities(options: {
   input: PluginEngineCall;
@@ -139,6 +141,7 @@ export function createPluginHostCapabilities(options: {
   artifactContext?(): Promise<unknown>;
   readArtifact?(id: string): Promise<unknown>;
   speech?(value: unknown): Promise<unknown>;
+  videoRender?(value: unknown): Promise<unknown>;
   publish(input: {
     name: string;
     mime: string;
@@ -151,6 +154,7 @@ export function createPluginHostCapabilities(options: {
   const { input, registration } = options;
   let modelCalls = 0,
     speechCalls = 0,
+    videoRenderCalls = 0,
     artifactCalls = 0,
     artifactBytes = 0;
   const allowed = new Set(registration.capabilities ?? []);
@@ -197,7 +201,9 @@ export function createPluginHostCapabilities(options: {
               operation === 'knowledge.plans.list' ||
               operation === 'knowledge.plans.save' ||
               operation === 'knowledge.sources.preview' ||
-              operation === 'knowledge.sources.add'
+              operation === 'knowledge.sources.add' ||
+              operation === 'knowledge.speech.get' ||
+              operation === 'knowledge.speech.save'
             ) {
               if (
                 input.executableId !== 'bundle.knowledge-subscription' ||
@@ -218,6 +224,11 @@ export function createPluginHostCapabilities(options: {
             if (operation === 'speech.synthesize' && options.speech) {
               if (++speechCalls > 1) throw new Error('app_host_speech_budget_exhausted');
               return options.speech(value);
+            }
+            if (operation === 'video.render' && options.videoRender) {
+              // One render per invocation; the renderer owns its own deadlines.
+              if (++videoRenderCalls > 1) throw new Error('app_host_video_budget_exhausted');
+              return options.videoRender(value);
             }
             if (operation === 'artifacts.deliver' && options.deliver) {
               const delivery = z

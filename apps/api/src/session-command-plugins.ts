@@ -272,6 +272,18 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     }
     return sessionCommandDefinitions.flatMap((d) => result.filter((r) => r.id === d.id));
   }
+  /** Enabled commands without mounting a plugin: enough to route a leading command. */
+  async enabled(actor: StandardActor) {
+    try {
+      const rows = await this.rows(actor);
+      return sessionCommandDefinitions.filter((definition) =>
+        rows.some((row) => row.revision.components.some((c) => c.name === definition.id))
+      );
+    } catch (error) {
+      if (!(error instanceof StandardPluginError)) throw error;
+      return [];
+    }
+  }
   async execute(id: string, input: CommandCompactionInput, ports: SessionCommandPorts) {
     const actor: StandardActor = {
       tenantId: input.tenantId,

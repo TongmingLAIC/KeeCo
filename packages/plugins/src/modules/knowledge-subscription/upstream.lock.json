@@ -7,10 +7,9 @@
     "license": "MIT"
   },
   "video": {
-    "repository": "https://gitee.com/WEB-05/video-agent-content.git",
-    "commit": "62c4f62c986ffd7173a0fbcf3436e95dd7a03528",
+    "repository": "https://gitee.com/WEB-05/knowledge-subscription-video.git",
+    "commit": "cb94b9dd8a01eeb55d9ab710b72efbc7755f0079",
     "entry": "creater.toutiao.make_toutiao_video",
-    "patches": ["patches/video-host-media.patch"],
-    "redistributionLicense": "not_verified"
+    "license": "MIT"
   }
 }

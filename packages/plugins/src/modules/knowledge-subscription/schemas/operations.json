@@ -25,7 +25,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 30,
-          "default": 3
+          "default": 5
         }
       },
       "required": ["request"]
@@ -106,6 +106,34 @@
         }
       },
       "required": ["listing", "name"]
+    },
+    "knowledge.speech.get": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "knowledge.speech.save": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["gateway-tts", "macos-speech"],
+          "description": "配音提供商，必须从 knowledge.speech.get 的可选项中选择"
+        },
+        "modelId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "语音合成模型标识，必须从 knowledge.speech.get 返回的 models 列表中选择"
+        },
+        "voice": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "用户刚填写的音色。要恢复该模型已记住的音色时传空字符串，不要填写其他模型的音色"
+        }
+      },
+      "required": ["provider", "voice"]
     }
   }
 }

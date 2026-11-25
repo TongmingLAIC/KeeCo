@@ -1359,6 +1359,7 @@ export class InMemorySessionStore
       if (patch.authorization !== undefined)
         record.authorization = structuredClone(patch.authorization);
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;
+      if (patch.stopEpoch !== undefined) record.stopEpoch = patch.stopEpoch;
       record.updatedAt = patch.now;
       for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {
         const session = this.require(scope, sessionId);

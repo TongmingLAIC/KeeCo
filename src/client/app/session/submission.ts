@@ -1,13 +1,10 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
+import { parseLeadingSessionCommand } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 
-import { sessionGoalOptionsSchema } from '@keeco/contracts';
-
 import {
   createSessionDraft,
-  createSessionGoal,
-  listSessionGoals,
   getSessionSubmissionStatus,
   submitSessionInput,
   type SessionSubmitInputRequest
@@ -15,17 +12,27 @@ import {
 
 import type { SessionSubmissionAccepted, SessionSubmissionStatus } from './types';
 
-export type ComposerGoalOptions = import('@keeco/contracts').SessionGoalOptions;
+type Body = Omit<SessionSubmitInputRequest, 'submissionToken'>;
 
-type Body = Omit<SessionSubmitInputRequest, 'submissionToken'> & { goal?: ComposerGoalOptions };
+type PendingSubmission = { text: string; goalLaunch?: true; goalLaunchFailed?: true };
 
 type Attempt = {
   body: string;
   token: string;
   unknownOutcome?: boolean;
   recoveredSessionId?: string;
-  goal?: { creationToken: string; draftId: string; nextWake: string };
+  /** The server stored the objective but did not start the goal; the same credential retries the launch. */
+  goalLaunchFailed?: true;
 };
+
+const GOAL_LAUNCH_COMMAND = [{ id: 'goal', command: '/goal', action: { type: 'goal' } }] as const;
+
+/** The objective of a request as sent, or undefined for an ordinary turn. */
+function goalObjective(text: string): string | undefined {
+  const command = parseLeadingSessionCommand(text, GOAL_LAUNCH_COMMAND);
+  if (command?.type !== 'goal' || command.control) return undefined;
+  return command.argument || undefined;
+}
 
 const attempts = new Map<string, Attempt>();
 
@@ -41,21 +48,13 @@ export class AcceptedSessionSubmissionError extends Error {
 const defaultSubmissionApi = {
   createSessionDraft: (...args: Parameters<typeof createSessionDraft>) =>
     createSessionDraft(...args),
-  createSessionGoal: (...args: Parameters<typeof createSessionGoal>) => createSessionGoal(...args),
-  listSessionGoals: (...args: Parameters<typeof listSessionGoals>) => listSessionGoals(...args),
   getSessionSubmissionStatus: (...args: Parameters<typeof getSessionSubmissionStatus>) =>
     getSessionSubmissionStatus(...args),
   submitSessionInput: (...args: Parameters<typeof submitSessionInput>) =>
     submitSessionInput(...args)
 };
 export function createSessionSubmission(api = defaultSubmissionApi) {
-  const {
-    createSessionDraft,
-    createSessionGoal,
-    listSessionGoals,
-    getSessionSubmissionStatus,
-    submitSessionInput
-  } = api;
+  const { createSessionDraft, getSessionSubmissionStatus, submitSessionInput } = api;
 
   function readAttempt(key: string): Attempt | undefined {
     const cached = attempts.get(key);
@@ -86,24 +85,12 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         !['advance', 'steer', 'queue', 'context'].includes(String(body.kind))
       )
         return undefined;
-      const goal = 'goal' in saved ? saved.goal : undefined;
-      if (
-        'goal' in body &&
-        (!goal ||
-          typeof goal !== 'object' ||
-          !('creationToken' in goal) ||
-          typeof goal.creationToken !== 'string' ||
-          !('draftId' in goal) ||
-          typeof goal.draftId !== 'string' ||
-          !('nextWake' in goal) ||
-          typeof goal.nextWake !== 'string')
-      )
-        return undefined;
+      const goalLaunchFailed = 'goalLaunchFailed' in saved && saved.goalLaunchFailed === true;
       const attempt: Attempt = {
         token: saved.token,
         body: saved.body,
         unknownOutcome: true,
-        ...(goal ? { goal: goal as NonNullable<Attempt['goal']> } : {})
+        ...(goalLaunchFailed ? { goalLaunchFailed: true as const } : {})
       };
       attempts.set(key, attempt);
       return attempt;
@@ -130,11 +117,18 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
     }
   }
 
-  function pendingSessionSubmission(key: string): { text: string } | null {
+  function pendingSessionSubmission(key: string): PendingSubmission | null {
     const attempt = readAttempt(key);
     if (!attempt) return null;
     try {
-      return { text: (JSON.parse(attempt.body) as Body).text };
+      const { text } = JSON.parse(attempt.body) as Body;
+      const objective = goalObjective(text);
+      if (objective === undefined) return { text };
+      return {
+        text: objective,
+        goalLaunch: true,
+        ...(attempt.goalLaunchFailed ? { goalLaunchFailed: true as const } : {})
+      };
     } catch {
       return null;
     }
@@ -149,14 +143,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       // Older in-flight attempts may already have been accepted. Resolve that
       // receipt before migrating or discarding the original credential.
       const status = await submissionStatus(attempt.token, attempt);
-      if (
-        status.sessionId &&
-        (status.status === 'accepted' ||
-          (status.status === 'pending' &&
-            attempt.goal &&
-            Array.isArray(body.applications) &&
-            body.applications.length))
-      ) {
+      if (status.sessionId && status.status === 'accepted') {
         attempt.recoveredSessionId = status.sessionId;
         saveAttempt(key, attempt);
         throw new AcceptedSessionSubmissionError(status.sessionId);
@@ -201,15 +188,6 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       if (error instanceof ApiError && error.status === 404) return { status: 'not_found' };
       throw error;
     }
-    if (status.status === 'accepted' && status.sessionId && attempt?.goal) {
-      const { goals } = await listSessionGoals(status.sessionId);
-      if (!goals.some((goal) => goal.id === attempt.goal!.draftId))
-        return {
-          ...status,
-          status: 'pending',
-          reason: '任务内容已保存，目标配置待确认，请重试原提交。'
-        };
-    }
     if (status.status === 'accepted' && attempt) {
       try {
         if ((JSON.parse(attempt.body) as Body).kind === 'advance')
@@ -221,73 +199,8 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
     return status;
   }
 
-  async function completeGoalLaunch(
-    key: string,
-    body: Body,
-    attempt: Attempt,
-    accepted: SessionSubmissionAccepted
-  ) {
-    if (!attempt.goal || !body.goal) throw new Error('目标创建凭据不可用，请恢复原提交。');
-    const options = body.goal;
-    const existing = async () =>
-      (await listSessionGoals(accepted.sessionId)).goals.some(
-        (goal) => goal.id === attempt.goal!.draftId
-      );
-    if (await existing()) return;
-    const create = () =>
-      createSessionGoal(accepted.sessionId, {
-        ...attempt.goal!,
-        ...options,
-        objective: body.text.trim(),
-        sourceInput: { inputId: accepted.inputId, inputSeq: accepted.inputSeq },
-        execution: {
-          plugins: body.plugins ?? [],
-          connectors: body.connectors ?? [],
-          attachmentVersionIds: body.attachmentVersionIds ?? [],
-          ...(body.modelId ? { modelId: body.modelId } : {}),
-          ...(body.agentId ? { agentId: body.agentId } : {}),
-          ...(body.skills ? { skills: body.skills } : {}),
-          ...(body.knowledgeBaseIds ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
-          ...(body.resourceReferences ? { resourceReferences: body.resourceReferences } : {}),
-          ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
-          ...(body.executionOptions ? { executionOptions: body.executionOptions } : {})
-        }
-      });
-    try {
-      await create();
-    } catch (error) {
-      // Expiration proves only the unconsumed goal credential is replaceable.
-      // The accepted context and any acknowledged goal keep their identities.
-      if (!(error instanceof ApiError) || error.status !== 410) throw error;
-      if (await existing()) return;
-      const draft = await createSessionDraft();
-      attempt.goal = {
-        ...attempt.goal,
-        creationToken: draft.submissionToken,
-        draftId: draft.draftId
-      };
-      saveAttempt(key, attempt);
-      await create();
-    }
-  }
-
-  async function admitInput(
-    key: string,
-    body: Body,
-    attempt: Attempt
-  ): Promise<SessionSubmissionAccepted> {
-    const { goal, ...input } = body;
-    const result = await submitSessionInput({
-      ...input,
-      ...(goal ? { kind: 'context' as const } : {}),
-      submissionToken: attempt.token
-    });
-    if (goal) {
-      // Do not acknowledge a launch while only its non-executing context exists.
-      attempt.unknownOutcome = true;
-      saveAttempt(key, attempt);
-      await completeGoalLaunch(key, body, attempt, result);
-    }
+  async function admitInput(body: Body, attempt: Attempt): Promise<SessionSubmissionAccepted> {
+    const result = await submitSessionInput({ ...body, submissionToken: attempt.token });
     if (body.kind === 'advance') productMeasurements.firstMessageAccepted();
     return result;
   }
@@ -338,6 +251,15 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         return '这份文档已不可访问，请检查文件权限。修改要求已保留。';
       if (refusalCode(error) === 'steer_not_supported')
         return '当前执行流程无法在运行中接收补充。请改为下一轮发送，输入内容已保留。';
+      if (refusalCode(error) === 'session_command_argument_required')
+        return '请在命令后写下要处理的内容，例如“/plan 梳理登录流程”。';
+      if (refusalCode(error) === 'session_command_client_required')
+        return '此命令需要在输入框中发送才能执行。';
+      if (refusalCode(error) === 'goal_launch_failed') return '任务内容已保存，但目标没有启动。';
+      if (refusalCode(error) === 'goal_launch_refused')
+        return '目标没有启动：会话暂停时不能设置目标；分身会话请改用带预算的目标。';
+      if (refusalCode(error) === 'session_command_incompatible_selection')
+        return '目标请使用原生助手或智能体；文档修改选区和外部智能体请先单独发送。任务内容已保留。';
       if (
         ['model_parameters_invalid', 'model_parameter_profile_drift'].includes(
           refusalCode(error) ?? ''
@@ -365,8 +287,6 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
 
   async function sendSessionInput(key: string, body: Body): Promise<SessionSubmissionAccepted> {
     if (inFlight.has(key)) throw new Error('上一次发送仍在进行，请稍候。');
-    if (body.goal && !sessionGoalOptionsSchema.safeParse(body.goal).success)
-      throw new Error('请填写有效的目标预算后发送。');
     inFlight.add(key);
     try {
       const serialized = JSON.stringify(body);
@@ -374,17 +294,25 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       if (previous && previous.body !== serialized) {
         const status = await submissionStatus(previous.token, previous);
         if (status.status === 'accepted') {
-          if (status.sessionId) {
+          if (previous.goalLaunchFailed) {
+            // The saved objective stays in the session; a launch the user moved past is not retried.
+            forgetAttempt(key);
+            previous = undefined;
+          } else if (status.sessionId) {
             previous.recoveredSessionId = status.sessionId;
             saveAttempt(key, previous);
             throw new AcceptedSessionSubmissionError(status.sessionId);
+          } else {
+            throw new Error('上一次内容已发送，正在等待会话凭据恢复，请稍后重试。');
           }
-          throw new Error('上一次内容已发送，正在等待会话凭据恢复，请稍后重试。');
-        }
-        if (!['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status))
+        } else if (
+          !['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status)
+        )
           throw new Error('上一次发送结果仍待确认，请保留原内容后重试。');
-        forgetAttempt(key);
-        previous = undefined;
+        if (previous) {
+          forgetAttempt(key);
+          previous = undefined;
+        }
       }
       if (!previous) {
         const draft = await createSessionDraft(
@@ -395,30 +323,10 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
               : undefined
         );
         previous = { body: serialized, token: draft.submissionToken };
-        if (body.goal) {
-          if (
-            body.kind !== 'advance' ||
-            body.externalAgent ||
-            body.externalProjectGrantId ||
-            body.agentDebug ||
-            body.agents?.length ||
-            body.documentReferences?.length ||
-            body.reviewedPlan
-          )
-            throw new Error(
-              '持续目标请使用原生助手或智能体，文档修改选区和已审阅方案请先单独发送。'
-            );
-          const goal = await createSessionDraft();
-          previous.goal = {
-            creationToken: goal.submissionToken,
-            draftId: goal.draftId,
-            nextWake: new Date().toISOString()
-          };
-        }
         saveAttempt(key, previous);
       }
       try {
-        const result = await admitInput(key, body, previous);
+        const result = await admitInput(body, previous);
         forgetAttempt(key);
         return result;
       } catch (error) {
@@ -437,6 +345,8 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
           throw error;
         }
         previous.unknownOutcome = true;
+        if (error instanceof ApiError && refusalCode(error) === 'goal_launch_failed')
+          previous.goalLaunchFailed = true;
         saveAttempt(key, previous);
         // A bridge deadline can arrive after the durable commit. Look up the
         // original credential without submitting the body a second time.
@@ -470,7 +380,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
               unknownOutcome: true
             };
             saveAttempt(key, previous);
-            const result = await admitInput(key, body, previous);
+            const result = await admitInput(body, previous);
             forgetAttempt(key);
             return result;
           }

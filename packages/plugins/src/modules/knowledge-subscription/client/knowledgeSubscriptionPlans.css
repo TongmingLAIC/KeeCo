@@ -111,6 +111,33 @@
   padding-inline-start: var(--keeco-space-5);
   overflow-wrap: anywhere;
 }
+.knowledge-speech-settings {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.knowledge-speech-title {
+  margin: 0;
+  font-size: var(--keeco-font-size-lg, 1.125rem);
+  font-weight: 600;
+}
+.knowledge-speech-settings .knowledge-speech-form {
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeko-radius-lg, 12px);
+  padding: var(--keeco-space-4);
+  background: var(--keeco-color-bg-container, transparent);
+}
+.knowledge-speech-form {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.knowledge-speech-field {
+  display: grid;
+  gap: var(--keeco-space-1);
+  max-width: 26rem;
+}
+.knowledge-speech-form small {
+  color: var(--keeco-color-text-tertiary);
+}
 .knowledge-plans-heading {
   flex-wrap: wrap;
 }

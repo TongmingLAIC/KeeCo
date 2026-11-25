@@ -37,27 +37,57 @@ def link(url):
     return quote(url, safe=":/?&=%#@!+,;~-._")
 
 
-def save_images(web, articles, folder):
+def save_images(web, articles, folder, publish_limit=13, per_article=None):
+    """Download candidate images across articles within the host budget.
+
+    Each article keeps its candidates in discovery order; ``publish_limit``
+    bounds successfully downloaded images across all articles because the host
+    allows at most 16 ``artifacts.write`` calls per invocation and the partial
+    checkpoint, the evidence JSON and the final brief each consume one (16-3).
+    ``per_article`` further caps how many images a single article contributes
+    during this pass (the brief pass uses 1; the video pass re-downloads the
+    remaining candidates through the evidence's pending URL list). Articles
+    are visited round-robin over their candidate lists so one image-heavy
+    article cannot consume the whole budget before other articles get their
+    first usable picture.
+    """
     seen = {}
-    for article in articles:
-        for image in article["images"][:1]:
-            url = image["url"]
-            if url not in seen:
-                try:
-                    _, mime, _, data = web.request(url, 4_000_000)
-                    suffix = IMAGE_TYPES.get(mime)
-                    if suffix is None:
-                        raise ValueError("非受支持的图片类型")
-                    path = Path("images") / f"{article['id']}{suffix}"
-                    (folder / path).parent.mkdir(exist_ok=True)
-                    (folder / path).write_bytes(data)
-                    seen[url] = path.as_posix()
-                except (OSError, ValueError, http.client.HTTPException) as exc:
-                    reason = str(exc) if type(exc) is ValueError else type(exc).__name__
-                    web.warnings.append(f"{article['id']} 图片下载失败（{reason}）")
-                    seen[url] = None
-            if seen[url]:
-                image["file"] = seen[url]
+    per_article_count = {}
+    downloaded = 0
+    for article, image in round_robin_images(articles):
+        if downloaded >= publish_limit:
+            return
+        if per_article is not None and per_article_count.get(article["id"], 0) >= per_article:
+            continue
+        url = image["url"]
+        if url not in seen:
+            try:
+                _, mime, _, data = web.request(url, 4_000_000)
+                suffix = IMAGE_TYPES.get(mime)
+                if suffix is None:
+                    raise ValueError("非受支持的图片类型")
+                name = f"{article['id']}-{len(seen):03d}{suffix}"
+                path = Path("images") / name
+                (folder / path).parent.mkdir(exist_ok=True)
+                (folder / path).write_bytes(data)
+                seen[url] = path.as_posix()
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+                web.warnings.append(f"{article['id']} 图片下载失败（{reason}）")
+                seen[url] = None
+        if seen[url]:
+            image["file"] = seen[url]
+            downloaded += 1
+            per_article_count[article["id"]] = per_article_count.get(article["id"], 0) + 1
+
+
+def round_robin_images(articles):
+    """Yield (article, image) pairs, cycling one candidate per article."""
+    queues = [(article, list(article["images"])) for article in articles]
+    while any(queue for _, queue in queues):
+        for article, queue in queues:
+            if queue:
+                yield article, queue.pop(0)
 
 
 def render(report, articles):
@@ -69,8 +99,11 @@ def render(report, articles):
         ids = list(dict.fromkeys(item["sources"]))
         output.extend(["来源 " + " · ".join(f"[{i}]({link(lookup[i]['url'])})" for i in ids), ""])
         used.update((i, lookup[i]) for i in ids)
-        images = [lookup[i]["images"][0] for i in ids if lookup[i]["images"]]
-        image = next((image for image in images if image.get("file")), images[0] if images else None)
+        candidates = [image for i in ids for image in lookup[i]["images"]]
+        image = next(
+            (image for image in candidates if image.get("file")),
+            candidates[0] if candidates else None,
+        )
         if image:
             if image.get("file"):
                 output.extend([f"![来源配图]({image['file']})", ""])
@@ -170,7 +203,7 @@ def main():
         command.add_argument("--sources", type=Path, help="自定义订阅 JSON")
         command.add_argument("--output", type=Path, default=Path("output"))
         command.add_argument("--max-fetches", type=bounded(1, 12), default=6)
-        command.add_argument("--days", type=bounded(1, 30), default=3)
+        command.add_argument("--days", type=bounded(1, 30), default=5)
         command.add_argument("--download-images", action="store_true")
         if name == "collect":
             command.add_argument("--query", default="AI 智能体 Agent 大模型")

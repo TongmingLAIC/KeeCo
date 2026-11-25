@@ -375,6 +375,9 @@
   outline: 2px solid var(--kee-ink);
   outline-offset: 2px;
 }
+.kee-home .kee-home-composer .agent-composer__input:focus-visible {
+  outline: none;
+}
 .kee-home .kee-home-nav a:focus-visible {
   outline-offset: -4px;
 }

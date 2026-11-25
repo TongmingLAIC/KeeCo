@@ -1,4 +1,5 @@
 import type { RunSubmit } from '@keeco/contracts';
+import { truncateText } from '@keeco/contracts/utf8';
 import type { ExecutionBinding, RunRecord, RunStore } from '@keeco/agent-runtime';
 import type {
   SessionService,
@@ -43,7 +44,7 @@ export class BoundSessionEntry {
       sourceId: input.sourceId,
       ownerType: 'human',
       ownerId: input.ownerUserId,
-      title: input.title.slice(0, 120),
+      title: truncateText(input.title, 120),
       now: new Date()
     });
     if (

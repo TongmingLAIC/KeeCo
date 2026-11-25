@@ -270,28 +270,6 @@ it('keeps the chart entry as a pending leaf without a handler', () => {
   expect(chart.children).toBeUndefined();
 });
 
-it('offers the table entry when a handler and a multi-row selection are present', () => {
-  const insertTable = vi.fn();
-  const items = officeSheetInsertItems('A1:B3', false, undefined, insertTable) as Array<{
-    key?: string;
-    disabled?: boolean;
-    onClick?: () => void;
-  }>;
-  const table = items.find((item) => item.key === 'insert-table')!;
-  expect(table.disabled).not.toBe(true);
-  table.onClick!();
-  expect(insertTable).toHaveBeenCalled();
-});
-
-it('keeps the table entry pending for a single-row selection', () => {
-  const items = officeSheetInsertItems('A1:B1', false, undefined, vi.fn()) as Array<{
-    key?: string;
-    disabled?: boolean;
-  }>;
-  const table = items.find((item) => item.key === 'insert-table')!;
-  expect(table.disabled).toBe(true);
-});
-
 it.each(['A1:A3', 'A1:C1', 'invalid'])(
   'disables all chart types for an incompatible range %s',
   (range) => {

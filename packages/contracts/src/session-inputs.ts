@@ -290,7 +290,9 @@ export const sessionSubmissionAcceptedSchema = z.strictObject({
   commandReceiptId: z.string().min(1),
   /** Event-stream cursor the client should subscribe from. */
   eventCursor: z.string().min(1),
-  runId: sessionRunRefSchema.optional()
+  runId: sessionRunRefSchema.optional(),
+  /** Present when a leading `/goal` started a goal for this input. */
+  goalId: z.string().min(1).optional()
 });
 export type SessionSubmissionAccepted = z.infer<typeof sessionSubmissionAcceptedSchema>;
 

@@ -8,14 +8,14 @@ export const goalCommandDefinition: SessionCommandDefinition = {
   command: '/goal',
   ...assetLocalization({
     name: '目标',
-    description: '设置预算，持续实施并验证结果',
+    description: '持续推进直到目标达成并验证结果',
     i18n: {
       defaultLocale: 'zh-CN',
       translations: {
-        'zh-CN': { name: '目标', description: '设置预算，持续实施并验证结果' },
+        'zh-CN': { name: '目标', description: '持续推进直到目标达成并验证结果' },
         en: {
           name: 'Goal',
-          description: 'Set a budget, then work toward the goal and verify results'
+          description: 'Keep working until the objective is achieved and verified'
         }
       }
     }

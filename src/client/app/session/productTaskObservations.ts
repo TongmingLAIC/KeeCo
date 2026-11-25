@@ -51,9 +51,13 @@ export function observeProductTasks(
     } | null;
     const child = typeof value?.runId === 'string' ? value.runId : value?.targetRunId;
     if (
-      ['goal-continuation', 'meeting-organizer', 'companion-greeting', 'meeting-research'].includes(
-        String(value?.origin)
-      )
+      [
+        'goal-continuation',
+        'meeting-organizer',
+        'companion-greeting',
+        'meeting-research',
+        'task-handoff'
+      ].includes(String(value?.origin))
     ) {
       backgroundInputIds.add(item.itemId.slice('input:'.length));
       if (typeof child === 'string') backgroundRuns.add(child);

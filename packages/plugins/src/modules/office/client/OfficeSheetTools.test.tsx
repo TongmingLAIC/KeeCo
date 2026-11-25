@@ -1,9 +1,62 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetExtendedTools } from './OfficeSheetExtendedTools';
 import type { OfficeSession } from './useOfficeSession';
 
 afterEach(cleanup);
+
+it('keeps the supplied cell-style control usable alongside table styles', () => {
+  const onClick = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      tableStyleAction={<button type="button">表格样式</button>}
+      cellStyleAction={<button onClick={onClick}>单元格样式</button>}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '单元格样式' }));
+  expect(onClick).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: '表格样式' })).toBeTruthy();
+});
+
+it('applies vertical alignment and text rotation from the compact fallbacks', async () => {
+  const onFormat = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      format={{ vertical: 'center', textRotation: 45 }}
+      onFormat={onFormat}
+    />
+  );
+  const vertical = screen.getByRole('button', { name: '垂直对齐' });
+  expect(vertical.closest('.office-pending-command')).toBeNull();
+  fireEvent.click(vertical);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '顶端对齐' }));
+  expect(onFormat).toHaveBeenCalledWith({ vertical: 'top' });
+
+  const rotation = screen.getByRole('button', { name: '文字方向' });
+  fireEvent.click(rotation);
+  // 135° down is stored as textRotation 135 (Excel encodes down as 90 + angle).
+  fireEvent.click(await screen.findByRole('menuitem', { name: '向下旋转 45°' }));
+  expect(onFormat).toHaveBeenLastCalledWith({ textRotation: 135 });
+});
+
+it('disables the fallback format menus while the sheet is locked', () => {
+  render(
+    <OfficeSheetExtendedTools mergeAction={null} format={{}} onFormat={vi.fn()} structureLocked />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '垂直对齐' }));
+  const item = screen.getByRole('menuitem', { name: '顶端对齐' });
+  expect((item as HTMLElement).getAttribute('aria-disabled')).toBe('true');
+});
+
+it('shows the disabled cell-style placeholder when no control is supplied', () => {
+  render(<OfficeSheetExtendedTools mergeAction={null} />);
+  expect((screen.getByRole('button', { name: '单元格样式' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
 
 function renderTools(clearFormatAction?: React.ReactNode) {
   return render(
@@ -748,7 +801,7 @@ it('unmerges every merged block a selection spans', async () => {
   });
 });
 
-it('turns the selection into an Excel table from the insert menu', async () => {
+it('omits the table command from the nested insert menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -780,10 +833,8 @@ it('turns the selection into an Excel table from the insert menu', async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '表格' }));
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'setTable', sheetId: 's1', range: 'A1:B3' }]
-  });
+  expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
+  expect(run).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
 
@@ -892,4 +943,178 @@ it('splits the selected column on the chosen delimiter from the data menu', asyn
     ]
   });
   vi.unstubAllGlobals();
+});
+
+it('restyles an existing table from the table-style menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [],
+        tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+      }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '汇总表 · TableStyleLight1' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setTableStyle',
+        sheetId: 's1',
+        tableName: '汇总表',
+        styleName: 'TableStyleLight1'
+      }
+    ]
+  });
+  vi.unstubAllGlobals();
+});
+it('marks the selected table style and disables creation without the setTable capability', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 3,
+    cells: [],
+    tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+  };
+  const view = render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={sheet}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  // The style in use is marked so the reader can see the current one.
+  expect(
+    await screen.findByRole('menuitem', { name: '汇总表 · TableStyleMedium2 ✓' })
+  ).toBeTruthy();
+  view.unmount();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 3, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  const empty = await screen.findByRole('menuitem', { name: 'TableStyleMedium2' });
+  expect(empty.getAttribute('aria-disabled')).toBe('true');
+  vi.unstubAllGlobals();
+});
+
+it('creates a styled table directly from a plain selection and converts a selected table back to cells', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: {
+        formatCapabilities: [
+          { format: 'xlsx', commands: ['setTable', 'setTableStyle', 'removeTable'] }
+        ]
+      },
+      run
+    } as unknown as OfficeSession;
+    const props = {
+      session,
+      activeCell: 'A1',
+      range: 'A1:B3',
+      onRange: vi.fn(),
+      onFormula: vi.fn()
+    };
+    const plain = { sheetId: 's1', name: '数据', rowCount: 3, cells: [] };
+    const view = render(<OfficeSheetTools {...props} sheet={plain} />);
+    fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'TableStyleMedium4' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3', styleName: 'TableStyleMedium4' }
+      ]
+    });
+    view.rerender(
+      <OfficeSheetTools
+        {...props}
+        sheet={{ ...plain, tables: [{ name: 'Sales', ref: 'A1:B3', style: 'TableStyleMedium4' }] }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '取消表格样式并转换为普通区域' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'removeTable', sheetId: 's1', tableName: 'Sales' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

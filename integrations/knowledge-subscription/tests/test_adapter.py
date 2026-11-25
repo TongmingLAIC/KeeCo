@@ -45,7 +45,6 @@ class ContractHost:
         return FetchResult(url, "text/html", "utf-8", body)
 
     def assert_policy(self, policy):
-        assert policy["robots"] is True
         assert policy["hosts"] == {"example.org"}
 
     def chat(self, messages, max_tokens, **options):

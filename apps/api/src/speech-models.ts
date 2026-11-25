@@ -38,6 +38,39 @@ const unavailable = () =>
 
 export { guardSpeechStream } from '@keeco/asr/portable';
 
+export const TTS_SPEECH_PROTOCOL = 'openai.audio.speech';
+
+/** Authorized TTS routes for the knowledge-subscription voice picker. */
+export async function listTtsSpeechModels(
+  deps: { store: ModelCatalogStore; policy: ModelAccessPolicy },
+  actor: ModelPrincipal
+): Promise<Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>> {
+  const subjects = (await deps.policy.subjects?.(actor)) ?? [actor];
+  const result: Array<{ modelId: string; name: string; source: string; upstreamModelId: string }> = [];
+  for (const tenantId of new Set(subjects.map((subject) => subject.tenantId))) {
+    for (const model of await deps.store.listModels(tenantId, {})) {
+      try {
+        const binding = await resolveAuthorizedModel(
+          deps.store,
+          deps.policy,
+          actor,
+          model.id,
+          TTS_SPEECH_PROTOCOL
+        );
+        result.push({
+          modelId: model.id,
+          name: model.name ?? model.modelId,
+          source: binding.provider.name,
+          upstreamModelId: binding.route.upstreamModelId
+        });
+      } catch {
+        /* An unavailable resource cannot remove the person's other choices. */
+      }
+    }
+  }
+  return result;
+}
+
 /** Catalog and enterprise policy own selection; only this trusted boundary sees credentials. */
 export class CatalogSpeechModels implements SpeechModelResources {
   constructor(

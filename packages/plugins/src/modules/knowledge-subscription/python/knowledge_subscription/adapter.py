@@ -48,9 +48,9 @@ class Host(Protocol):
         """Check support and current authority; fail without fallback."""
         ...
 
-    def fetch_public(self, url: str, *, limit: int, hosts: set[str] | None,
-                     robots: bool) -> FetchResult:
-        """Enforce robots, DNS pinning, redirect scopes, limits and cancellation."""
+    def fetch_public(self, url: str, *, limit: int,
+                     hosts: set[str] | None) -> FetchResult:
+        """Enforce DNS pinning, redirect scopes, limits and cancellation."""
         ...
 
     def chat(self, messages: list[dict], max_tokens: int, **options: Any) -> dict:
@@ -93,14 +93,12 @@ class HostWeb(Web):
         self.host_port = host
         self.brave_key = None
 
-    def request(self, url, limit, hosts=None, check_robots=True):
+    def request(self, url, limit, hosts=None):
         url = public_url(url)
         progress(self.host_port, "fetch", f"正在读取 {urlsplit(url).hostname} 的公开资料。")
         self.host_port.require("network.public-fetch")
         try:
-            result = self.host_port.fetch_public(
-                url, limit=limit, hosts=hosts, robots=check_robots,
-            )
+            result = self.host_port.fetch_public(url, limit=limit, hosts=hosts)
         except ValueError as exc:
             if "跳转" in str(exc) and "域名" in str(exc):
                 raise ValueError(
@@ -158,8 +156,23 @@ def relevant_articles(articles: list[dict], request: str) -> list[dict]:
 
 
 def retain_downloaded_images(articles: list[dict]) -> None:
+    """Keep published images for the brief and record the rest as pending URLs.
+
+    Published images keep their ``file``/``artifact_id`` references. Remaining
+    candidates move to ``pending`` URL lists on the article so the video pass
+    can re-download them through the host network port under the same CDN
+    allowlist instead of spending brief artifact budget.
+    """
     for article in articles:
-        article["images"] = [image for image in article["images"] if image.get("file")]
+        published = [image for image in article["images"] if image.get("file")]
+        pending = [
+            image["url"]
+            for image in article["images"]
+            if not image.get("file") and image.get("url")
+        ]
+        article["images"] = published
+        if pending:
+            article["pending_images"] = pending[:9]
 
 
 @dataclass(frozen=True)
@@ -234,7 +247,7 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
 
 def generate_brief(host: Host, sources: list[Source], request: str, *,
                    now: datetime, mode: str = "brief", slot: str = "日报",
-                   max_fetches: int = 6, days: int = 3) -> Brief:
+                   max_fetches: int = 6, days: int = 5) -> Brief:
     if now.tzinfo is None or not 1 <= max_fetches <= 12:
         raise ValueError("需要带时区的时间及有效的执行预算")
     if not 1 <= days <= 30 or not 1 <= len(sources) <= 12:
@@ -262,10 +275,10 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     # whether a legal source image exists. It still cannot choose crawl targets.
     with TemporaryDirectory(prefix="keeco-brief-images-") as folder:
         progress(host, "images", "正文采集已完成，正在按来源规则处理配图。")
-        save_images(web, articles, Path(folder))
-        # Upstream keeps failed image candidates so it can print their credit.
-        # In a delivered brief that looks like a broken image block; warnings
-        # already retain the failure reason, so render only published images.
+        # Brief pass: one image per article. The remaining candidates stay in
+        # the evidence as pending URLs; the video pass downloads them again
+        # through the host network port under the same CDN allowlist.
+        save_images(web, articles, Path(folder), per_article=1)
         retain_downloaded_images(articles)
         report, used_fallback = summarize_articles(
             host, articles, request, mode=mode, slot=slot, now=now, days=days

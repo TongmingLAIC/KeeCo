@@ -4,7 +4,7 @@
 
 在桌面端打开「能力 → 插件 → 知识订阅」，点击「启用知识订阅」。在同一页新建方案，选择新闻来源，填写关注点并保存。点击「在会话中使用」会打开已选中该方案的会话草稿，发送后开始采集。
 
-点击「添加来源」，粘贴公开 HTTPS 栏目、RSS 或 Atom 地址。预览会按网站的 robots 规则读取同站文章，显示能提取正文和发布日期的样例。确认来源名称后可与内置来源一起使用，每个方案最多选择 12 个来源。添加或使用自定义来源无需重启。
+点击「添加来源」，粘贴公开 HTTPS 栏目、RSS 或 Atom 地址。预览会读取同站文章，显示能提取正文和发布日期的样例。确认来源名称后可与内置来源一起使用，每个方案最多选择 12 个来源。添加或使用自定义来源无需重启。
 
 也可以点击「在会话中配置」，直接告诉 KeeCo “把量子位和机器之心保存为 AI 观察，关注模型发布”。会话用同一个方案目录查询来源和版本，保存后可在插件页继续编辑。定时运行由用户在方案的「设置定时任务」中指定时间。
 
@@ -21,7 +21,7 @@
 
 每次模型、网络和附件操作重新检查原应用调用，并重新进入其数据库提交保护。模型复用本机受治理网关或已连接的模型服务，保留父任务预算、独立推理审计身份和撤权检查。上游 `max_tokens` 作为已验证提示接受，实际输出上限使用宿主配置；不拿它虚构输入 token 预算。
 
-网络复用 `SafeWebTransport`、宿主代理及 DNS 配置。操作员配置精确域名范围；只支持公开 HTTPS，不把 cookies 或任意请求头交给爬虫。跳转与 robots 决策仍由上游执行。桌面内置来源的图片 CDN 已列入允许范围，自定义来源的图片 CDN 需包含在其域名配置中；403、robots 拒绝或图片缺失会保留警告，不自动绕过。
+网络复用 `SafeWebTransport`、宿主代理及 DNS 配置。操作员配置精确域名范围；只支持公开 HTTPS，不把 cookies 或任意请求头交给爬虫。跳转仍由上游逐跳复核。桌面内置来源的图片 CDN 已列入允许范围，自定义来源的图片 CDN 需包含在其域名配置中；403 或图片缺失会保留警告。
 
 附件经当前用户的文件应用策略与现有 Artifact 存储发布，使用宿主 UUID v7，通过鉴权附件地址访问。宿主只允许交付本次调用已发布的 Markdown 或 MP4，沿用共享 Session 事件与结果展示，保留正文、图片、播放器和下载链接。外层模型的收尾总结不会覆盖应用结果。
 
@@ -36,17 +36,17 @@ python3.12 -m venv /absolute/path/knowledge-venv
 /absolute/path/knowledge-venv/bin/python -m pip install /absolute/path/tech-news-crawler
 ```
 
-调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出可作为本机 `knowledgeSubscription` 覆盖配置，包含采集器路径、适配器摘要和允许的来源域名。应用默认最近 3 天；内置来源按来源轮询，固定最多 5 次正文抓取；含自定义来源时正文预算为 5 与所选来源数的较大值，最多 12 次。同域名文章地址允许仅末尾 `/` 不同的规范跳转，跨域跳转仍需单独授权。采集和合法配图探测完成后只调用 1 次模型生成带来源 ID 的摘要；模型格式无效时交付确定性摘录。整体执行上限 4 分钟；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，失败不自动重新抓取。配置应写入忽略的本机配置目录，凭据仅保存在本机。
+调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出可作为本机 `knowledgeSubscription` 覆盖配置，包含采集器路径、适配器摘要和允许的来源域名。应用默认最近 5 天；内置来源按来源轮询，固定最多 5 次正文抓取；含自定义来源时正文预算为 5 与所选来源数的较大值，最多 12 次。同域名文章地址允许仅末尾 `/` 不同的规范跳转，跨域跳转仍需单独授权。采集和合法配图探测完成后只调用 1 次模型生成带来源 ID 的摘要；模型格式无效时交付确定性摘录。整体执行上限 4 分钟；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，失败不自动重新抓取。配置应写入忽略的本机配置目录，凭据仅保存在本机。
 
 保留虚拟环境的 Python 入口路径，不将其符号链接展开为系统解释器。源码、适配器或自定义订阅文件有变化时需重新生成摘要。默认保留上游订阅；[TechCrunch AI 示例](examples/sources-techcrunch.json)展示原 `load_sources` 支持的可选订阅格式，并不修改上游默认源。
 
 ## 视频运行环境
 
-向 `knowledgeRegistration` 传入可选 `video: { root, ffmpeg, ffprobe, voice }`，分别为固定提交的视频源码 checkout、宿主可执行 FFmpeg/FFprobe 绝对路径和已安装的中文语音（默认 `Tingting`）。Python 环境还需 Pillow、opencv-python-headless 和 tqdm；FFmpeg 需要 libx264、libmp3lame、libass，原项目已有 CPU 编码回退。
+向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass。操作员只需在本机配置 ffmpeg 与 ffprobe 的绝对路径即可启用视频。
 
-当前接入 macOS 宿主原生语音，不要求 Demo 的语音服务或密钥。口播使用当前任务绑定的宿主模型，配音使用显式配置的宿主语音，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。启用视频后单次模型请求上限为两分钟。画面复用简报来源配图，调用上游 `make_toutiao_video` 剪辑合成；这不是文生视频模型生成新画面。其他宿主没有该语音后端时明确报告不可用。
+配音支持两种后端：`gateway-tts` 从个人模型目录解析任意 `openai.audio.speech` 路由（DashScope 兼容模式 qwen3-tts、OpenRouter 等），凭据保留在宿主可信边界内，请求只携带模型、文本、音色和 `response_format`；`macos-speech` 保留 macOS 系统语音。口播使用当前任务绑定的宿主模型，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。语音模型与音色可在插件页「视频配音」区域或会话中直接配置；音色按「供应商+模型」记忆，未配置 FFmpeg 时配音工具不可用。
 
-视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。原代码的可选 `prepared_media` 入口跳过 Demo 的模型请求，其余合成路径保留。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
+视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
 
 ## 验证
 
@@ -55,7 +55,6 @@ python3.12 -m venv /absolute/path/knowledge-venv
 ```sh
 PYTHONDONTWRITEBYTECODE=1 \
 PYTHONPATH=packages/plugins/src/modules/knowledge-subscription/python:/absolute/path/tech-news-crawler \
-VIDEO_AGENT_CHECKOUT=/absolute/path/video-agent-content \
 /absolute/path/knowledge-venv/bin/python -m unittest discover \
   -s integrations/knowledge-subscription/tests -v
 
@@ -78,7 +77,7 @@ node --import tsx scripts/acceptance/knowledge-subscription-real.mjs \
   --evidence .local/knowledge-subscription/real
 ```
 
-可选参数 `--video-root /absolute/path/video-agent-content --ffmpeg /absolute/path/ffmpeg --ffprobe /absolute/path/ffprobe` 启用同一对话的视频验收：脚本只发送“把这份简报做成视频”，检查宿主结果事件、鉴权成片下载、H.264/AAC 与真实时长。
+可选参数 `--ffmpeg /absolute/path/ffmpeg --ffprobe /absolute/path/ffprobe` 启用同一对话的视频验收：脚本只发送“把这份简报做成视频”，检查宿主结果事件、鉴权成片下载、H.264/AAC 与真实时长。
 
 报告和样本仅写入 `.local`，验收结束后销毁隔离宿主。完整提交检查仍按 `CONTRIBUTING.md` 在隔离 checkout 和专用测试数据库中运行 `npm run check`。
 

@@ -39,10 +39,10 @@ class Host:
         if any(aliases.get(c, c) not in supported for c in capabilities):
             raise CapabilityUnavailable("所需能力尚未由宿主提供")
 
-    def fetch_public(self, url, *, limit, hosts, robots):
-        # Keep upstream robots, 4-hop redirect and scope logic unchanged.
+    def fetch_public(self, url, *, limit, hosts):
+        # Keep upstream 4-hop redirect and scope logic unchanged.
         self.limit = limit
-        result = self.web.request(url, limit, hosts, check_robots=robots)
+        result = self.web.request(url, limit, hosts)
         return FetchResult(*result)
 
     def chat(self, messages, max_tokens, **options):
@@ -64,8 +64,7 @@ class Host:
                     raise ValueError("只支持 GET")
                 self.url = f"https://{hostname}{path}"
             def getresponse(self):
-                # robots recursion may change the current limit; the upper bound
-                # is host enforced and the original Web.request checks its own limit.
+                # The upper bound is host enforced and Web.request checks its own limit.
                 raw = host.call("network.request", {"url": self.url, "limit": 4_000_000})
                 class Response:
                     status = raw["status"]
@@ -100,7 +99,7 @@ def main():
     if selected:
         sources = [s for s in sources if s.name in selected]
     brief = generate_brief(host, sources, args["request"], now=datetime.now(upstream.ZONE),
-                           days=args.get("days", 3), max_fetches=5)
+                           days=args.get("days", 5), max_fetches=5)
     emit({"result": asdict(brief)})
 
 

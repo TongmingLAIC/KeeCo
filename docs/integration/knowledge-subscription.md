@@ -1,20 +1,24 @@
 # 知识订阅应用的宿主集成
 
-本集成以个人本地 desktop 和 SQLite 为首轮环境。桌面插件内置固定提交的科技采集器、Pyodide 和 Python 依赖。启用插件后，可以在插件页预览并添加公开网站栏目、RSS 或 Atom。每个订阅方案可组合最多 12 个来源。点击「在会话中配置」也可以让 KeeCo 预览网址、添加来源并保存方案。视频使用单独配置的原生运行环境。操作说明见 [集成目录](../../integrations/knowledge-subscription/README.md)。
+本集成以个人本地 desktop 和 SQLite 为首轮环境。桌面插件内置固定提交的科技采集器、Pyodide 和 Python 依赖。启用插件后，可以在插件页预览并添加公开网站栏目、RSS 或 Atom。每个订阅方案可组合最多 12 个来源。点击「在会话中配置」也可以让 KeeCo 预览网址、添加来源并保存方案。视频在本机配置 ffmpeg 与 ffprobe 的绝对路径后启用，配音可使用任意 `openai.audio.speech` 兼容模型。操作说明见 [集成目录](../../integrations/knowledge-subscription/README.md)。
 
 ```mermaid
 flowchart LR
   S[KeeCo 会话及应用授权] --> M[MCP knowledge.brief]
   M --> B[逐调用宿主引擎桥]
-  B --> P[固定上游 Python 执行器]
-  P --> W[原 Web / robots / 正文提取]
+  B --> P[便携 Pyodide 采集器快照]
+  P --> W[原 Web / 正文提取]
   P --> A[固定 collect / 单次摘要 / 来源校验]
-  P --> R[原 save_images / render]
+  P --> I[原 save_images / 候选图 URL 入证据]
   W --> N[宿主安全网络及代理]
   A --> G[当前会话模型网关]
-  R --> F[宿主附件与所有权]
+  I --> F[宿主附件与所有权]
   F --> D[Markdown / 配图 / 来源证据]
   D --> S
+  D --> V[知识订阅视频工具]
+  V --> T[gateway-tts 或系统语音配音]
+  V --> R[宿主 video.render：FFmpeg 合成]
+  R --> S
 ```
 
 ## 已连接的边界
@@ -22,11 +26,11 @@ flowchart LR
 | 边界       | 实现与约束                                                                                                                                                                   |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 应用定义   | 桌面内置包 `@keeco/plugins/knowledge-subscription`，复用标准插件安装和启停流程                                                                                               |
-| MCP        | 会话工具 `knowledge.brief`、`knowledge.plans.list`、`knowledge.plans.save`、`knowledge.sources.preview`、`knowledge.sources.add`，原生视频环境就绪时还提供 `knowledge.video` |
+| MCP        | 会话工具 `knowledge.brief`、`knowledge.plans.list`、`knowledge.plans.save`、`knowledge.sources.preview`、`knowledge.sources.add`；配置 FFmpeg 后提供 `knowledge.video` 及配音配置工具 |
 | 引擎授权   | 复用 `ApplicationEngineBridge`，保留默认浏览器模式，增加宿主端口模式；一次性凭证绑定原调用                                                                                   |
 | 模型       | 取原调用封存的模型标识及语义摘要；本机模型经受治理的 ad-hoc 网关，连接模型复用已有连接实现；不生成虚假 native dispatch                                                       |
 | 预算与审计 | 每次辅助推理分配独立审计 ID，归属父任务预算；输出容量由宿主控制；应用不取得 API Key                                                                                          |
-| 网络       | `SafeWebTransport` 的公共地址检查、宿主代理和精确域名范围；保留原 robots 与每跳校验                                                                                          |
+| 网络       | `SafeWebTransport` 的公共地址检查、宿主代理和精确域名范围；保留每跳校验                                                                                                      |
 | 附件       | 原调用提交保护、当前用户文件应用策略、Artifact 存储；使用宿主分配的 UUID v7 和鉴权下载地址                                                                                   |
 | 交付       | MCP 结果包含原渲染 Markdown、来源、图片资源、警告及下载链接，进入原 Session 流程                                                                                             |
 
@@ -34,16 +38,14 @@ flowchart LR
 
 ## 对上游的改动
 
-科技爬虫没有源码补丁。Python 进程把原 `PublicConnection` 的连接边界替换成宿主 RPC；原 `Web.request`、robots、检索、日期窗口、正文提取、`collect`、来源引用校验、配图选择与 Markdown 渲染继续执行。关闭依赖环境密钥的 Brave 路径，使用原订阅页发现。适配层先按来源轮询并确定性抓取正文、探测合法配图，再把固定证据交给当前会话模型做一次摘要；模型不选择搜索词、URL 或抓取顺序。自定义来源只把同域名且仅末尾 `/` 不同的规范跳转视为同一篇文章，跨域跳转仍需显式授权。模型若返回无效来源结构，适配层交付逐篇、带原文引用的确定性摘录而不是丢弃已抓取结果。
+科技爬虫没有源码补丁。Python 进程把原 `PublicConnection` 的连接边界替换成宿主 RPC；原 `Web.request`、检索、日期窗口、正文提取、`collect`、来源引用校验、配图选择与 Markdown 渲染继续执行。关闭依赖环境密钥的 Brave 路径，使用原订阅页发现。适配层先按来源轮询并确定性抓取正文、探测合法配图，再把固定证据交给当前会话模型做一次摘要；模型不选择搜索词、URL 或抓取顺序。自定义来源只把同域名且仅末尾 `/` 不同的规范跳转视为同一篇文章，跨域跳转仍需显式授权。模型若返回无效来源结构，适配层交付逐篇、带原文引用的确定性摘录而不是丢弃已抓取结果。
 
-VideoAgent 保留一份小补丁，给 `make_toutiao_video` 增加可选 `prepared_media`。宿主模式使用已经授权的 MP3、真实时间戳 SRT 和标题；不调用 Demo 内的 Qwen、豆包或其他模型客户端，也不调用会尝试网盘上传的批处理包装。原模式保持原行为，宿主模式先跳过存在隐式模型调用的 Cover-Maker。
-
-视频模型、配音、字幕和未来的图片生成均应接到宿主的相应媒体能力。桌面内置环境提供新闻简报，视频工具由具有相应媒体能力的原生环境提供。
+VideoAgent 的 `prepared_media` 补丁与 Python 渲染路径已移除：视频画面合成、配音拼接与字幕烧制全部由宿主的 `video.render` 能力（Node 直接调用 FFmpeg）完成，不再打包或校验 VideoAgent 源码。配音经 `gateway-tts` 从个人模型目录解析 `openai.audio.speech` 路由（或在 macOS 使用系统语音），凭据保留在宿主可信边界内。视频模型、配音、字幕和未来的图片生成均应接到宿主的相应媒体能力。
 
 ## 验收范围
 
 真实脚本从正式应用安装和 Session 提交开始，使用已配置模型及真实来源，验证简报、证据和图片的宿主所有权与读取、最终回复中的图片及下载引用。所有测试会话、cookies 和附件采用隔离存储；测试适配器仅用于协议、权限和存储行为。
 
-来源服务器拒绝 robots 或图片时，保留原警告并允许文字简报返回，但不能把该次运行算作图文验收通过。量子位的图片 CDN 在本次联调中有防盗链拒绝；可选来源示例用于验证相同上游流程，不以关闭访问检查解决。
+来源服务器拒绝图片时，保留原警告并允许文字简报返回，但不能把该次运行算作图文验收通过。量子位的图片 CDN 在本次联调中有防盗链拒绝；可选来源示例用于验证相同上游流程。
 
-还需独立验证周期订阅及重启恢复、真实视频产物、Web/PostgreSQL 多用户部署和更多来源的长期质量。视频上游的再分发授权也需单独确认；当前集成不把其源码打包进 KeeCo。
+还需独立验证周期订阅及重启恢复、真实视频产物、Web/PostgreSQL 多用户部署和更多来源的长期质量。

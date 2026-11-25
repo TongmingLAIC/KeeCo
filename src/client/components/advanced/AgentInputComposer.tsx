@@ -717,7 +717,7 @@ export function AgentInputComposer({
       } else if (action.type === 'goal') {
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
-          : interfaceCopy('当前输入不支持持续目标');
+          : interfaceCopy('当前输入不支持目标');
         selected = Boolean(taskMode?.goal?.active);
         execute = () => taskMode?.goal?.onSelect();
       } else if (action.type === 'compact') {
@@ -1475,7 +1475,7 @@ export function AgentInputComposer({
           },
           {
             id: 'goal',
-            label: interfaceCopy('追求目标'),
+            label: interfaceCopy('设定目标'),
             icon: Target,
             selected: Boolean(taskMode.goal?.active),
             disabled:
@@ -1880,7 +1880,7 @@ export function AgentInputComposer({
           type="button"
           className="agent-home-command-selection"
           aria-label={
-            taskMode.goal?.active ? interfaceCopy('取消追求目标') : interfaceCopy('取消方案模式')
+            taskMode.goal?.active ? interfaceCopy('取消设定目标') : interfaceCopy('取消方案模式')
           }
           disabled={inputDisabled || Boolean(taskMode.disabledReason)}
           onClick={() => {
@@ -1894,7 +1894,7 @@ export function AgentInputComposer({
             <ListTodo size={16} aria-hidden />
           )}
           <span>
-            {taskMode.goal?.active ? interfaceCopy('追求目标') : interfaceCopy('方案模式')}
+            {taskMode.goal?.active ? interfaceCopy('设定目标') : interfaceCopy('方案模式')}
           </span>
           <X size={12} aria-hidden />
         </button>
