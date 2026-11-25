@@ -1,5 +1,8 @@
 import { HarnessError } from '@keeco/harness/runtime/types';
-import { ProjectFilePreconditionError } from '@keeco/session/portable';
+import {
+  ProjectEffectUnconfirmedError,
+  ProjectFilePreconditionError
+} from '@keeco/session/portable';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -50,8 +53,11 @@ export function createProjectFileToolsAccess(
     } catch (error) {
       if (error instanceof ProjectError) {
         const message = `${error.code}: ${error.message}`;
-        // These checks happen before staging or replacing a file. A disk error
-        // after a rename must retain the ledger's unknown-outcome handling.
+        // A mutation that began applying and then failed leaves its effect
+        // unconfirmed; the ledger must keep that uncertainty.
+        if (error instanceof ProjectEffectUnconfirmedError)
+          throw new HarnessError(message, 'EXTERNAL_UNKNOWN', { cause: error });
+        // These checks happen before staging or replacing a file.
         if (
           error instanceof ProjectFilePreconditionError ||
           error.code === 'project_file_edit_no_match' ||

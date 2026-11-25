@@ -19,7 +19,7 @@ import type { ProjectActor } from './project-store.js';
 import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
 export { listProjectFilePaths } from './project-file-paths.js';
-export { ProjectError } from './project-errors.js';
+export { ProjectEffectUnconfirmedError, ProjectError } from './project-errors.js';
 export { lineChangeStat } from './project-line-changes.js';
 export type FileWrite = ReturnType<typeof projectFileWriteSchema.parse>;
 export type FileEdit = ReturnType<typeof projectFileEditSchema.parse>;
