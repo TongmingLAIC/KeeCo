@@ -328,16 +328,17 @@ identities:
 | `connector`、`service`、`operation` | 按实现填写 | 分别定位连接器、服务及其操作或方法。                                                  |
 | `availability`                      | 可选       | 当前支持 `host`，表示该能力依赖宿主环境。                                             |
 
-插件可以在 `spec.permissions` 按 ID 声明宿主权限面板中的条目。每项必须给出 `resourceType`、`title`、`description`、`group`、`effect`。`hosts` 可选，按需填写 `desktop`、`web`、`mobile`，省略表示适用于所有宿主。多项权限各写唯一的整数 `order` 决定展示顺序。权限 ID 可以对应宿主已有的授权项。操作执行所需的资源权限仍在该操作的 `permissions` 中逐项声明，实际授权由宿主核验。[文件插件完整示例](../../../../packages/plugins/src/modules/files/keeco.yaml)
+插件可以在 `spec.permissions` 按 ID 声明宿主权限面板中的条目。每项必须给出 `resourceType`、`title`、`description`、`group`、`effect`。`hosts` 可选，按需填写 `desktop`、`web`、`mobile`，省略表示适用于所有宿主。多项权限各写唯一的整数 `order` 决定展示顺序。权限 ID 可以对应宿主已有的授权项。操作执行所需的资源权限仍在该操作的 `permissions` 中逐项声明，实际授权由宿主核验。[Office 插件完整示例](../../../../packages/plugins/src/modules/office/keeco.yaml)
 
 ```yaml
 permissions:
-  files.import:
-    resourceType: files
-    title: 导入会话附件
-    description: 将选择的附件保存到当前本机所有者，供会话引用。
-    group: 文件
-    effect: external-unknown
+  documents.create:
+    order: 2
+    resourceType: documents
+    title: 新建和导入文档
+    description: 新建和导入文档
+    group: 文档
+    effect: idempotent
     hosts:
       - desktop
 ```

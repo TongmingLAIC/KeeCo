@@ -10,7 +10,7 @@
 
 移动宿主只加载明确支持当前系统的 Bundle；未声明移动平台的插件不注册、不激活，也不列入可用目录。旧移动宿主未提供系统身份时，只允许同时声明 iOS 和 Android 的公共部分。旧桌面和 Web 包可保留原运行时声明；新增系统限制后按清单执行。系统支持不代表系统版本、设备硬件或权限已经满足，例如 Android 的照片保存仍需检查原生设施提供的操作。
 
-内置原生 Bundle 构建时必须随包发布根目录的 `keeco.yaml`。文件插件用 `spec.permissions` 声明各宿主的权限面板条目，用操作内的 `permissions` 指定调用所需的资源权限。发布目录可供标准安装器直接重新导入。[文件插件清单](../../../../packages/plugins/src/modules/files/keeco.yaml)
+内置原生 Bundle 构建时必须随包发布根目录的 `keeco.yaml`。插件用 `spec.permissions` 声明各宿主的权限面板条目，用操作内的 `permissions` 指定调用所需的资源权限。发布目录可供标准安装器直接重新导入。[Office 插件清单](../../../../packages/plugins/src/modules/office/keeco.yaml)
 
 创作插件用 `spec.contains.skills` 关联随包的 `Skill` 文档。具有普通 npm `package.json` 的 Agent Plugins 包可以同时发布 `plugin.json`，其名称、版本和已声明的技能与 MCP 进入内容安装目标。应用预装的 Cordis 执行代码仍由对应宿主管理。[智能体创建插件清单](../../../../packages/plugins/src/modules/authoring/agent-creator/keeco.yaml)
 
