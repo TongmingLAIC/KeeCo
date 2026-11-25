@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7da4ca2d881e",
-  "sourceDigest": "7da4ca2d881ef192acb73cdfdaa67137424a546e5fabff4547773a15d2aaab94",
+  "release": "keeco-a71393d1f58f",
+  "sourceDigest": "a71393d1f58fc71280675bc0ca7a3e11ed4be46e31628bc9fe22d5739596a5a0",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16924,7 +16924,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/drawing-kinds.ts",
-      "sha256": "63803f74305a43bcd60f9b6073a99b1861b94e008302be5845d271da3e91aacf"
+      "sha256": "f46592fab8e961e17003d41ea8359bc93cbaa596a4834eb5384a2f0c4c571f10"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/drawing.ts",
