@@ -59,6 +59,8 @@ import {
 import {
   cleanupProjectSandboxes,
   createProjectSandbox,
+  createProjectSandboxSession,
+  type ProjectSandboxSession,
   ProjectSandboxError,
   DEFAULT_PROJECT_IMAGE
 } from './project-sandbox.js';
@@ -211,6 +213,61 @@ export function buildCommandEnv(workspaceHome: string, workspaceTmp: string): No
     GIT_CONFIG_KEY_0: 'safe.directory',
     GIT_CONFIG_VALUE_0: '/workspace'
   };
+}
+
+const GIT_PORT_CONFIG_ENTRIES: readonly (readonly [string, string])[] = [
+  ['core.fsmonitor', 'false'],
+  ['submodule.recurse', 'false'],
+  ['gc.auto', '0'],
+  ['maintenance.auto', 'false'],
+  ['core.untrackedCache', 'false'],
+  ['core.splitIndex', 'false'],
+  ['color.ui', 'false'],
+  ['core.hooksPath', '/dev/null'],
+  ['core.pager', 'cat'],
+  ['core.sshCommand', 'false'],
+  ['core.askPass', 'false'],
+  ['credential.helper', ''],
+  ['commit.gpgSign', 'false'],
+  ['tag.gpgSign', 'false'],
+  ['log.showSignature', 'false'],
+  ['gpg.program', 'false'],
+  ['gpg.openpgp.program', 'false'],
+  ['gpg.x509.program', 'false'],
+  ['gpg.ssh.program', 'false'],
+  ['gpg.ssh.defaultKeyCommand', 'false']
+];
+
+function buildGitPortConfigEnv(): Record<string, string> {
+  // Index 0 is reserved for safe.directory=/workspace in buildCommandEnv.
+  const env: Record<string, string> = {
+    GIT_CONFIG_COUNT: String(1 + GIT_PORT_CONFIG_ENTRIES.length)
+  };
+  GIT_PORT_CONFIG_ENTRIES.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index + 1}`] = key;
+    env[`GIT_CONFIG_VALUE_${index + 1}`] = value;
+  });
+  return env;
+}
+
+export const GIT_PORT_CONFIG_ENV: Readonly<Record<string, string>> = buildGitPortConfigEnv();
+
+const UNSUPPORTED_BASE_GIT_CONFIG_KEY =
+  /^(?:filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/is;
+const UNSUPPORTED_DRIVER_GIT_CONFIG_KEY =
+  /^(?:diff\.external$|diff\..*\.(?:command|external|textconv)$|merge\..*\.driver$)/is;
+
+export function hasUnsupportedLocalGitConfig(
+  nullDelimitedConfig: string,
+  options?: { allowDiffMergeDrivers?: boolean }
+): boolean {
+  return nullDelimitedConfig.split('\0').some((entry) => {
+    const key = entry.split('\n')[0] ?? '';
+    if (!key) return false;
+    if (UNSUPPORTED_BASE_GIT_CONFIG_KEY.test(key)) return true;
+    if (!options?.allowDiffMergeDrivers && UNSUPPORTED_DRIVER_GIT_CONFIG_KEY.test(key)) return true;
+    return false;
+  });
 }
 
 function killTree(childPid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
@@ -602,7 +659,9 @@ export class ProjectWorkspaceManager {
     let tracked: string[];
     try {
       tracked = await this.trackedWorkspacePaths(directory);
-    } catch {
+    } catch (error) {
+      // Fail closed when container teardown is unconfirmed so host paths are not scanned.
+      if (error instanceof ProjectSandboxError) throw error;
       // A damaged/unavailable index must not hide command results or prevent
       // reviewing them. Preserve all bounded non-control content for a decision.
       await recovery.recoverExecution(
@@ -623,18 +682,12 @@ export class ProjectWorkspaceManager {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
-    const port = await this.gitPort({
-      directory,
-      lastCommand: null,
-      runCommand: (argv, options) =>
-        this.runCommand(directory, argv, {
-          timeoutMs: 30_000,
-          outputBytes: 1_048_577,
-          ...options,
-          record: false
-        })
-    });
-    const result = await port.run(['ls-files', '--cached', '-z']);
+    const result = await this.withGitPort(
+      { directory, lastCommand: null },
+      (port) => port.run(['ls-files', '--cached', '-z']),
+      undefined,
+      { outputBytes: 1_048_577, allowDiffMergeDrivers: true }
+    );
     if (result.exitCode !== 0 || (result.text && !result.text.endsWith('\0')))
       throw new ProjectError('project_unavailable', '无法完整核对 Git 跟踪文件，执行内容已保留。');
     const paths = [...new Set(result.text.split('\0').filter(Boolean))];
@@ -782,12 +835,72 @@ export class ProjectWorkspaceManager {
     return this.withWorkspace(
       actor,
       projectId,
-      async (session) => work(await this.gitPort(session)),
+      async (session) => this.withGitPort(session, work, signal),
       signal
     );
   }
 
-  private async gitPort(session: WorkspaceSession): Promise<ProjectGitIndexPort> {
+  /** Runs a hardened gitPort caller in one disposable mount-verified container (900s lifetime). */
+  private async withGitPort<T>(
+    session: Pick<WorkspaceSession, 'directory' | 'lastCommand'> & { sourceDigest?: string },
+    work: (port: ProjectGitIndexPort) => Promise<T>,
+    signal?: AbortSignal,
+    options?: { outputBytes?: number; allowDiffMergeDrivers?: boolean }
+  ): Promise<T> {
+    const gitSandbox = createProjectSandboxSession({
+      directory: await realpath(session.directory),
+      image: this.options.sandboxImage ?? DEFAULT_PROJECT_IMAGE
+    });
+    const scopedSession: WorkspaceSession = {
+      directory: session.directory,
+      ...(session.sourceDigest ? { sourceDigest: session.sourceDigest } : {}),
+      lastCommand: session.lastCommand,
+      runCommand: (argv, runOptions) => {
+        const combinedSignal =
+          signal && runOptions?.signal
+            ? AbortSignal.any([signal, runOptions.signal])
+            : (runOptions?.signal ?? signal);
+        return this.runCommand(session.directory, argv, {
+          timeoutMs: this.timeoutMs,
+          outputBytes: options?.outputBytes ?? this.outputBytes,
+          ...runOptions,
+          sandbox: gitSandbox,
+          ...(combinedSignal ? { signal: combinedSignal } : {}),
+          onRecord: (fact) => {
+            session.lastCommand = fact;
+            scopedSession.lastCommand = fact;
+          }
+        });
+      }
+    };
+    let result: T;
+    let workError: unknown;
+    let hasWorkError = false;
+    try {
+      result = await work(
+        await this.gitPort(
+          scopedSession,
+          options?.allowDiffMergeDrivers ? { allowDiffMergeDrivers: true } : undefined
+        )
+      );
+    } catch (error) {
+      workError = error;
+      hasWorkError = true;
+    }
+    try {
+      await gitSandbox.dispose();
+    } catch (disposeError) {
+      // An unconfirmed container removal outranks a non-sandbox domain error.
+      if (!hasWorkError || !(workError instanceof ProjectSandboxError)) throw disposeError;
+    }
+    if (hasWorkError) throw workError;
+    return result!;
+  }
+
+  private async gitPort(
+    session: WorkspaceSession,
+    options?: { allowDiffMergeDrivers?: boolean }
+  ): Promise<ProjectGitIndexPort> {
     const gitDir = path.join(session.directory, '.git');
     await assertSafePath(session.directory, gitDir);
     const directory = await lstat(gitDir);
@@ -832,22 +945,6 @@ export class ProjectWorkspaceManager {
           '--no-optional-locks',
           '--git-dir=/workspace/.git',
           '--work-tree=/workspace',
-          '-c',
-          'core.fsmonitor=false',
-          '-c',
-          'submodule.recurse=false',
-          '-c',
-          'gc.auto=0',
-          '-c',
-          'maintenance.auto=false',
-          '-c',
-          'core.untrackedCache=false',
-          '-c',
-          'core.splitIndex=false',
-          '-c',
-          'color.ui=false',
-          '-c',
-          'core.hooksPath=/dev/null',
           ...args
         ],
         {
@@ -859,12 +956,16 @@ export class ProjectWorkspaceManager {
           ),
           ...(command === 'cat-file' || command === 'diff' ? { outputBytes: 1024 * 1024 + 1 } : {}),
           env: {
+            ...GIT_PORT_CONFIG_ENV,
             GIT_CONFIG_NOSYSTEM: '1',
             GIT_EDITOR: 'true',
             GIT_SEQUENCE_EDITOR: 'true',
             GIT_MERGE_AUTOEDIT: 'no',
             GIT_NO_LAZY_FETCH: '1',
             GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_PAGER: 'cat',
+            GIT_SSH_COMMAND: 'false',
+            GIT_ASKPASS: 'false',
             ...(author
               ? {
                   ...(author.preserveAuthor
@@ -886,16 +987,7 @@ export class ProjectWorkspaceManager {
       return { text: result.stdout.text, exitCode: result.exitCode, stderr: result.stderr.text };
     };
     const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
-    if (
-      configuration.exitCode !== 0 ||
-      configuration.text
-        .split('\0')
-        .some((entry) =>
-          /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/i.test(
-            entry.split('\n')[0] ?? ''
-          )
-        )
-    )
+    if (configuration.exitCode !== 0 || hasUnsupportedLocalGitConfig(configuration.text, options))
       throw new ProjectError(
         'project_unavailable',
         '此仓库使用过滤器或外部 Git 配置，当前 Git 面板暂不支持。'
@@ -959,7 +1051,8 @@ export class ProjectWorkspaceManager {
       await this.withWorkspace(
         actor,
         projectId,
-        async (session) => new ProjectGitOperation(await this.gitPort(session)).review(),
+        async (session) =>
+          this.withGitPort(session, (port) => new ProjectGitOperation(port).review(), signal),
         signal
       )
     ).value;
@@ -973,7 +1066,8 @@ export class ProjectWorkspaceManager {
     const result = await this.withWorkspace(
       actor,
       projectId,
-      async (session) => new ProjectGitOperation(await this.gitPort(session)).act(input),
+      async (session) =>
+        this.withGitPort(session, (port) => new ProjectGitOperation(port).act(input), signal),
       signal
     );
     return { ...result.value, sync: result.sync };
@@ -984,7 +1078,8 @@ export class ProjectWorkspaceManager {
       await this.withWorkspace(
         actor,
         projectId,
-        async (session) => new ProjectGitBranches(await this.gitPort(session)).review(),
+        async (session) =>
+          this.withGitPort(session, (port) => new ProjectGitBranches(port).review(), signal),
         signal
       )
     ).value;
@@ -998,7 +1093,8 @@ export class ProjectWorkspaceManager {
     const result = await this.withWorkspace(
       actor,
       projectId,
-      async (session) => new ProjectGitBranches(await this.gitPort(session)).change(input),
+      async (session) =>
+        this.withGitPort(session, (port) => new ProjectGitBranches(port).change(input), signal),
       signal
     );
     return { ...result.value, sync: result.sync };
@@ -1009,7 +1105,8 @@ export class ProjectWorkspaceManager {
       await this.withWorkspace(
         actor,
         projectId,
-        async (session) => new ProjectGitIndex(await this.gitPort(session)).commitReview(),
+        async (session) =>
+          this.withGitPort(session, (port) => new ProjectGitIndex(port).commitReview(), signal),
         signal
       )
     ).value;
@@ -1024,7 +1121,8 @@ export class ProjectWorkspaceManager {
       await this.withWorkspace(
         actor,
         projectId,
-        async (session) => new ProjectGitIndex(await this.gitPort(session)).commit(input),
+        async (session) =>
+          this.withGitPort(session, (port) => new ProjectGitIndex(port).commit(input), signal),
         signal
       )
     ).value;
@@ -1034,7 +1132,8 @@ export class ProjectWorkspaceManager {
       await this.withWorkspace(
         actor,
         projectId,
-        async (session) => new ProjectGitIndex(await this.gitPort(session)).conflict(path),
+        async (session) =>
+          this.withGitPort(session, (port) => new ProjectGitIndex(port).conflict(path), signal),
         signal
       )
     ).value;
@@ -1048,7 +1147,12 @@ export class ProjectWorkspaceManager {
     const result = await this.withWorkspace(
       actor,
       projectId,
-      async (session) => new ProjectGitIndex(await this.gitPort(session)).resolveConflict(input),
+      async (session) =>
+        this.withGitPort(
+          session,
+          (port) => new ProjectGitIndex(port).resolveConflict(input),
+          signal
+        ),
       signal
     );
     return { ...result.value, sync: result.sync };
@@ -1057,7 +1161,8 @@ export class ProjectWorkspaceManager {
     const result = await this.withWorkspace(
       actor,
       projectId,
-      async (session) => new ProjectGitIndex(await this.gitPort(session)).review(),
+      async (session) =>
+        this.withGitPort(session, (port) => new ProjectGitIndex(port).review(), signal),
       signal
     );
     return result.value;
@@ -1071,7 +1176,8 @@ export class ProjectWorkspaceManager {
     const result = await this.withWorkspace(
       actor,
       projectId,
-      async (session) => new ProjectGitIndex(await this.gitPort(session)).update(input),
+      async (session) =>
+        this.withGitPort(session, (port) => new ProjectGitIndex(port).update(input), signal),
       signal
     );
     return { ...result.value, sync: result.sync };
@@ -1472,8 +1578,23 @@ export class ProjectWorkspaceManager {
       GIT_AUTHOR_NAME: 'KeeCo Workspace',
       GIT_AUTHOR_EMAIL: 'keeco-workspace@localhost',
       GIT_COMMITTER_NAME: 'KeeCo Workspace',
-      GIT_COMMITTER_EMAIL: 'keeco-workspace@localhost'
+      GIT_COMMITTER_EMAIL: 'keeco-workspace@localhost',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null'
     };
+    const safeGitPrefix = [
+      'git',
+      '-c',
+      'core.hooksPath=/dev/null',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'gc.auto=0',
+      '-c',
+      'maintenance.auto=false',
+      '-c',
+      'commit.gpgSign=false'
+    ];
     try {
       const gitignore = path.join(directory, '.gitignore');
       await assertSafePath(directory, gitignore);
@@ -1491,32 +1612,36 @@ export class ProjectWorkspaceManager {
         });
         created = { path: '.gitignore', version: view.version, digest: digestBytes(bytes) };
       }
-      let init = await this.runCommand(directory, ['git', 'init', '-q', '-b', 'main'], {
+      let init = await this.runCommand(directory, [...safeGitPrefix, 'init', '-q', '-b', 'main'], {
         timeoutMs: 30_000,
         outputBytes: 8_192,
         record: false,
         env: identityEnv
       });
       if (init.exitCode !== 0)
-        init = await this.runCommand(directory, ['git', 'init', '-q'], {
+        init = await this.runCommand(directory, [...safeGitPrefix, 'init', '-q'], {
           timeoutMs: 30_000,
           outputBytes: 8_192,
           record: false,
           env: identityEnv
         });
       if (init.exitCode !== 0) return created;
-      await this.runCommand(directory, ['git', 'add', '-A'], {
+      await this.runCommand(directory, [...safeGitPrefix, 'add', '-A'], {
         timeoutMs: 60_000,
         outputBytes: 8_192,
         record: false,
         env: identityEnv
       });
-      await this.runCommand(directory, ['git', 'commit', '-q', '-m', 'KeeCo workspace baseline'], {
-        timeoutMs: 60_000,
-        outputBytes: 8_192,
-        record: false,
-        env: identityEnv
-      });
+      await this.runCommand(
+        directory,
+        [...safeGitPrefix, 'commit', '-q', '-m', 'KeeCo workspace baseline'],
+        {
+          timeoutMs: 60_000,
+          outputBytes: 8_192,
+          record: false,
+          env: identityEnv
+        }
+      );
       return created;
     } catch {
       /* repository bootstrap is best-effort; tools report git honestly when absent */
@@ -1838,8 +1963,32 @@ export class ProjectWorkspaceManager {
       );
       const status = await this.runCommand(
         directory,
-        ['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b'],
-        { timeoutMs: 30_000, outputBytes: 65_536, record: false }
+        [
+          'git',
+          '--no-optional-locks',
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'gc.auto=0',
+          '-c',
+          'maintenance.auto=false',
+          '-c',
+          'commit.gpgSign=false',
+          'status',
+          '--porcelain=v1',
+          '-b'
+        ],
+        {
+          timeoutMs: 30_000,
+          outputBytes: 65_536,
+          record: false,
+          env: {
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: '/dev/null'
+          }
+        }
       );
       const parsed = parseGitStatus(status.exitCode === 0 ? status.stdout.text : '');
       branch = parsed.branch;
@@ -1860,6 +2009,7 @@ export class ProjectWorkspaceManager {
       outputBytes: number;
       timeoutMs: number;
       onRecord?: (fact: CommandFact) => void;
+      sandbox?: ProjectSandboxSession;
     }
   ): Promise<CommandOutcome> {
     const validated = validateCommandArgv(argv);
@@ -1897,24 +2047,41 @@ export class ProjectWorkspaceManager {
     await assertSafePath(directory, cwd);
     options.signal?.throwIfAborted();
     const env = { ...buildCommandEnv('/workspace/.keeco/home', '/tmp'), ...options.env };
-    const sandbox = await createProjectSandbox({
-      directory: await realpath(directory),
-      cwd: path.posix.join('/workspace', path.relative(directory, cwd).split(path.sep).join('/')),
-      argv: validated.argv,
-      env,
-      image: this.options.sandboxImage ?? DEFAULT_PROJECT_IMAGE,
-      timeoutMs: Math.min(Math.max(options.timeoutMs, 1_000), 600_000)
-    });
+    const timeout = Math.min(Math.max(options.timeoutMs, 1_000), 600_000);
+    const containerCwd = path.posix.join(
+      '/workspace',
+      path.relative(directory, cwd).split(path.sep).join('/')
+    );
+    const execution = options.sandbox
+      ? await options.sandbox.prepare({
+          cwd: containerCwd,
+          argv: validated.argv,
+          env,
+          timeoutMs: timeout,
+          ...(options.signal ? { signal: options.signal } : {})
+        })
+      : await (async () => {
+          const oneShot = await createProjectSandbox({
+            directory: await realpath(directory),
+            cwd: containerCwd,
+            argv: validated.argv,
+            env,
+            image: this.options.sandboxImage ?? DEFAULT_PROJECT_IMAGE,
+            timeoutMs: timeout
+          });
+          return { argv: oneShot.argv, abort: () => oneShot.dispose(), finalize: true };
+        })();
     if (options.signal?.aborted) {
-      await sandbox.dispose();
+      await execution.abort();
       options.signal.throwIfAborted();
     }
-    const timeout = Math.min(Math.max(options.timeoutMs, 1_000), 600_000);
     const started = Date.now();
     const stdout = new OutputCollector(options.outputBytes, Math.floor(options.outputBytes / 4));
     const stderr = new OutputCollector(options.outputBytes, Math.floor(options.outputBytes / 4));
+    let abortError: unknown;
+    let abortPromise: Promise<void> | undefined;
     const outcome = await new Promise<CommandOutcome>((resolveRun) => {
-      const child = spawn(sandbox.argv[0]!, sandbox.argv.slice(1), {
+      const child = spawn(execution.argv[0]!, execution.argv.slice(1), {
         detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe']
       });
@@ -1922,9 +2089,11 @@ export class ProjectWorkspaceManager {
       let canceled = false;
       let settled = false;
       const killWithEscalation = () => {
-        void sandbox
-          .dispose()
-          .catch(() => undefined)
+        abortPromise ??= execution
+          .abort()
+          .catch((error) => {
+            abortError = error;
+          })
           .finally(() => {
             if (typeof child.pid === 'number') killTree(child.pid, 'SIGKILL');
           });
@@ -1973,7 +2142,9 @@ export class ProjectWorkspaceManager {
         })
       );
       child.on('close', (exitCode, signalName) => finish(exitCode, signalName));
-    }).finally(() => sandbox.dispose());
+    }).finally(() => ('finalize' in execution ? execution.abort() : Promise.resolve()));
+    if (abortPromise) await abortPromise;
+    if (abortError) throw abortError;
     if (options.record !== false && options.onRecord)
       options.onRecord({ command: validated.argv.join(' '), exitCode: outcome.exitCode });
     return outcome;
