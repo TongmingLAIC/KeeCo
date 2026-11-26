@@ -27,30 +27,46 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
   if (element.text === text) return [];
   const paragraphs = text.split('\n');
   const patch = officeTextPatch(element.text, text);
+  const alignedText = element.paragraphs.map((paragraph) => paragraph.text).join('\n');
   // PowerPoint displays overflowing text, so a direct user edit never fails
   // on layout grounds; the kernel's overflow guard stays on for agent edits.
-  if (!patch.expectedText.includes('\n') && !patch.text.includes('\n'))
-    return element.paragraphs.flatMap((paragraph, index) =>
-      paragraph.text === paragraphs[index]
-        ? []
-        : [
-            {
-              type: 'replaceTextRange',
-              elementId: element.elementId,
-              paragraphId: paragraph.paragraphId,
-              ...officeTextPatch(paragraph.text, paragraphs[index]!),
-              stylePolicy: 'inheritRangeStart',
-              allowOverflow: true
-            }
-          ]
-    );
+  if (
+    !patch.expectedText.includes('\n') &&
+    !patch.text.includes('\n') &&
+    element.paragraphs.length > 0 &&
+    alignedText === element.text
+  ) {
+    const commands: OfficeCommand[] = [];
+    let lineOffset = 0;
+    let canPatchInPlace = true;
+    for (const paragraph of element.paragraphs) {
+      const lineCount = paragraph.text.split('\n').length;
+      const nextText = paragraphs.slice(lineOffset, lineOffset + lineCount).join('\n');
+      lineOffset += lineCount;
+      if (paragraph.text === nextText) continue;
+      if (paragraph.text.includes('\n')) {
+        canPatchInPlace = false;
+        break;
+      }
+      commands.push({
+        type: 'replaceTextRange',
+        elementId: element.elementId,
+        paragraphId: paragraph.paragraphId,
+        ...officeTextPatch(paragraph.text, nextText),
+        stylePolicy: 'inheritRangeStart',
+        allowOverflow: true
+      });
+    }
+    if (canPatchInPlace && lineOffset === paragraphs.length) return commands;
+  }
   // Structural changes retain native run XML and exact source-text preconditions.
   return [
     {
       type: 'setTextBody',
       elementId: element.elementId,
-      stylePolicy: 'preserveRuns',
-      expectedText: element.text,
+      ...(element.paragraphs.length
+        ? { stylePolicy: 'preserveRuns', expectedText: element.text }
+        : {}),
       paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] })),
       allowOverflow: true
     }
