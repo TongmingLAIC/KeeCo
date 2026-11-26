@@ -8,7 +8,13 @@ import './FileNavigationRail.css';
 export const FileNavigationDismiss = createContext<(() => void) | null>(null);
 
 /** Navigation stays beside the editor and remains reachable on compact screens. */
-export function FileNavigationRail({ children }: { children: ReactNode }) {
+export function FileNavigationRail({
+  children,
+  defaultCollapsed = false
+}: {
+  children: ReactNode;
+  defaultCollapsed?: boolean;
+}) {
   useInterfaceLanguage();
   const [width, setWidth] = useState(260);
   const [dragging, setDragging] = useState(false);
@@ -16,7 +22,7 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
   const smallScreen = useCompactViewport();
   const rail = useRef<HTMLElement>(null);
   const [narrow, setNarrow] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const compact = smallScreen || narrow;
   useLayoutEffect(() => {
     const parent = rail.current?.parentElement;
