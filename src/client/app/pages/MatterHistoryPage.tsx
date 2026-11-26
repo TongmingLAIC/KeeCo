@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -188,11 +189,7 @@ function HistorySection({
     <section className="matter-history-section" aria-label={interfaceCopy(title)}>
       <h2>{interfaceCopy(title)}</h2>
       {query.error ? (
-        <ContentState
-          tone="error"
-          title={interfaceCopy('这部分内容暂时无法加载')}
-          actions={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
-        />
+        <LoadFailure title={interfaceCopy('这部分内容暂时无法加载')} onRetry={query.refetch} />
       ) : query.isLoading ? (
         <ContentState busy title={interfaceCopy('正在读取…')} />
       ) : empty ? (

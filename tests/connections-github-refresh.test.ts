@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { githubProviderDefinition } from '../packages/plugins/src/modules/connectors/github/provider.js';
+import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
 import type { AuthorizedFetch } from '@keeco/connections';
 
 function fetchOf(response: Response) {

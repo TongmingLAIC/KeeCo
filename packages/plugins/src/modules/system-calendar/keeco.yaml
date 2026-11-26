@@ -2,22 +2,27 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: calendar
+  version: 1.0.0
   icon: icon.svg
-  displayName: 系统日历
-  summary: 通过获准的设备接口读取和更新系统日历。
+  title: 系统日历
+  description: 通过获准的设备接口读取和更新系统日历。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      displayName: System calendar
-      summary: Read and update system calendars through authorized device interfaces.
+      title: System calendar
+      description: Read and update system calendars through authorized device interfaces.
   tags:
     zh-CN:
       - 系统日历
     en:
       - System calendar
 spec:
-  platforms: [windows, macos, linux, ios, android]
+  patches:
+    insert:
+      - id: keeco-system-calendar
+        name: '@keeco/plugins/calendar'
+  platforms: [macos, ios, android]
   operations:
     calendar.macos.list:
       kind: application

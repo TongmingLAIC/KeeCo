@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { layoutWordScale } from './OfficeWordScale';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { wordTextStyle } from './OfficeWordStyle';
 
@@ -55,20 +56,37 @@ export function OfficeWordContent({
                 </span>
               ))}
             {end > point ? (
-              <span
+              <WordRun
                 className={style?.link ? 'office-word-hyperlink' : undefined}
                 title={style?.link}
-                style={wordTextStyle({
-                  ...(block.textBaseFormat ?? block.format),
-                  ...style?.format
-                })}
-              >
-                {text.slice(point, end).join('')}
-              </span>
+                format={{ ...(block.textBaseFormat ?? block.format), ...style?.format }}
+                text={text.slice(point, end).join('')}
+              />
             ) : null}
           </span>
         );
       })}
     </>
+  );
+}
+
+function WordRun({
+  text,
+  format,
+  ...props
+}: {
+  text: string;
+  format: NonNullable<DocxBlock['format']>;
+  className?: string;
+  title?: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) return layoutWordScale(ref.current, text, format.characterScale ?? 100);
+  }, [text, JSON.stringify(format)]);
+  return (
+    <span {...props} ref={ref} style={wordTextStyle(format)}>
+      {text}
+    </span>
   );
 }

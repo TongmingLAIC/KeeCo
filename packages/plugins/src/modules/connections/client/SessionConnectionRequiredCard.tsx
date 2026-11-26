@@ -40,6 +40,20 @@ export function SessionConnectionRequiredCard({
       <strong>
         {requirement.operationTitle} · {requirement.providerTitle}
       </strong>
+      {actionable && !fixed && (
+        <p>
+          {interfaceCopy(
+            requirement.reason === 'choose'
+              ? '请选择用于此次操作的账号。'
+              : requirement.reason === 'scope'
+                ? '当前连接缺少此次操作所需的权限，需要补充授权后才能继续。'
+                : requirement.reason === 'reauth'
+                  ? '当前连接已失效，需要重新授权后才能继续。'
+                  : '此操作需要连接 {{provider}}，目前尚无可用连接。',
+            { provider: requirement.providerTitle }
+          )}
+        </p>
+      )}
       {authorizationScopes.length > 0 && (
         <div className="session-connection-required-scopes">
           <span>{interfaceCopy('授权范围')}</span>

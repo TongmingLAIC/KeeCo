@@ -10,6 +10,7 @@ export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
   if (!isPlainRecord(payload)) throw new Error('office: service returned a non-object result');
   const { documentId, version, digest, format, sourceName, metadata, proposals, ...rest } = payload;
   const inspect = isPlainRecord(metadata) ? metadata : undefined;
+  const generation = rest['generation'] ?? inspect?.['generation'];
   const result = {
     ...(inspect ?? {}),
     ...rest,
@@ -26,6 +27,7 @@ export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
       : typeof sourceName === 'string'
         ? { name: sourceName }
         : {}),
+    ...(isPlainRecord(generation) ? { generation } : {}),
     ...(Array.isArray(proposals) ? { proposals } : {}),
     result
   };

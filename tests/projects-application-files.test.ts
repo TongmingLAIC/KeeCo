@@ -2,12 +2,13 @@ import { LocalProjectEnvironments } from '../packages/plugins/dist/modules/proje
 import { createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import Fastify from 'fastify';
 import {
   LocalCodeExecution,
   isTestCommand
 } from '../packages/plugins/dist/modules/project-files/local-execution.js';
 import { LocalProjectGit } from '../packages/plugins/dist/modules/project-files/local-git.js';
-import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, mkdir, realpath, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
@@ -23,6 +24,7 @@ import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { LocalProjectFolders } from '@keeco/plugins/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { registerProjectRoutes } from '../apps/api/src/projects.js';
 
 async function world(submodule = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-files-policy-')));
@@ -67,6 +69,7 @@ async function world(submodule = false) {
       actor,
       folders,
       project,
+      projects,
       files,
       denied,
       repository,
@@ -83,6 +86,63 @@ async function world(submodule = false) {
     throw error;
   }
 }
+
+it('browses all pages of a wide local directory without opening its children', async () => {
+  const w = await world();
+  const app = Fastify();
+  try {
+    app.decorateRequest('localActor', null);
+    app.addHook('preHandler', async (request) => {
+      request.localActor = { ...w.actor, ownerId: w.ownerId };
+    });
+    registerProjectRoutes(app, { projects: w.projects, files: w.files });
+    const directory = join(w.repository, 'large');
+    await mkdir(directory);
+    await mkdir(join(directory, 'nested'));
+    await writeFile(join(directory, 'nested', 'not-a-sibling.txt'), 'nested file');
+    await symlink(join(w.repository, 'private.txt'), join(directory, 'symlink.txt'));
+    await link(join(w.repository, 'private.txt'), join(directory, 'hardlink.txt'));
+    const files = Array.from(
+      { length: 2300 },
+      (_, index) => `file-${String(index).padStart(5, '0')}.txt`
+    );
+    for (let index = 0; index < files.length; index += 64)
+      await Promise.all(
+        files.slice(index, index + 64).map((name) => writeFile(join(directory, name), name))
+      );
+
+    const path = `/api/v1/projects/${w.project.id}/files`;
+    const list = async (cursor?: string) => {
+      const query = new URLSearchParams({ prefix: 'large', page: '1' });
+      if (cursor) query.set('cursor', cursor);
+      const response = await app.inject(`${path}?${query}`);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<import('@keeco/contracts').ProjectFileDirectory>();
+    };
+    let page = await list();
+    const cursorFile = files[254]!;
+    expect(page.entries).toHaveLength(256);
+    expect(page.entries[0]).toMatchObject({ name: 'nested', kind: 'directory' });
+    expect(page.nextCursor).toBe(`f:${cursorFile}`);
+    const listed = page.entries.map((entry) => entry.name);
+    await rm(join(directory, cursorFile));
+    for (let index = 0; page.nextCursor && index < 9; index++) {
+      page = await list(page.nextCursor);
+      listed.push(...page.entries.map((entry) => entry.name));
+    }
+    expect(page.nextCursor).toBeUndefined();
+    expect(listed).toEqual(['nested', ...files]);
+    const indexResponse = await app.inject(`${path}/paths`);
+    expect(indexResponse.statusCode, indexResponse.body).toBe(200);
+    const index = indexResponse.json<import('@keeco/contracts').ProjectFilePathIndex>();
+    expect(index.truncated).toBe(false);
+    expect(index.paths).toContain(`large/${files.at(-1)}`);
+    expect(index.paths).toContain('large/nested/not-a-sibling.txt');
+  } finally {
+    await app.close();
+    await w.close();
+  }
+});
 
 it('mounts file and Git providers without a process runner and withdraws Git independently', async () => {
   const w = await world();

@@ -36,6 +36,7 @@ import {
   type RunConnectionSelection
 } from '../run-connection-binding.js';
 import { authorizeMeetingResearch } from './meeting-research-authorization.js';
+import { releasedRunSql } from './queue-position.js';
 import {
   readRemoteRunContinuation,
   sealRemoteRunContinuation,
@@ -68,7 +69,11 @@ import {
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
-import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import {
+  allowedToolEffectsForMode,
+  type ExecutionCommand,
+  type ExecutionReceipt
+} from '@keeco/contracts';
 import { PeerTaskLimitsSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -94,7 +99,8 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
-  reconcilePendingCallApproval,
+  recheckUnstartedCallApproval,
+  shouldRecheckCallApproval,
   MODE_CHANGE_APPROVER,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
@@ -127,7 +133,10 @@ import type {
   SubmitOutcome,
   SubmitRunInput
 } from './port.js';
-import type { SqliteSessionLedgerQueries } from './sqlite-session-ledger.js';
+import type {
+  SessionRunRevalidation,
+  SqliteSessionLedgerQueries
+} from './sqlite-session-ledger.js';
 import { RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements } from './sqlite-schema.js';
 
 type RunRow = {
@@ -420,20 +429,30 @@ export class SqliteRunStore implements RunStore {
       sessions?: SqliteSessionLedgerQueries;
     } = {}
   ): Promise<SqliteRunStore> {
-    await applyDomainMigrations(database, 'agent-runtime', [
-      { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
-      { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
-      { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
-      { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] },
-      {
-        version: 5,
-        statements: [
-          {
-            sql: 'CREATE INDEX IF NOT EXISTS agent_runs_parent_idx ON agent_runs(parent_run_id) WHERE parent_run_id IS NOT NULL'
-          }
-        ]
-      }
-    ]);
+    await database.coordinate('agent-runtime:initialize', async () => {
+      await applyDomainMigrations(database, 'agent-runtime', [
+        { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
+        { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
+        { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
+        { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] },
+        {
+          version: 5,
+          statements: [
+            {
+              sql: 'CREATE INDEX IF NOT EXISTS agent_runs_parent_idx ON agent_runs(parent_run_id) WHERE parent_run_id IS NOT NULL'
+            }
+          ]
+        },
+        {
+          version: 6,
+          statements: [
+            {
+              sql: "CREATE INDEX IF NOT EXISTS agent_runs_active_status_idx ON agent_runs(execution_scope, created_at, id) WHERE status IN ('pending', 'running', 'canceling')"
+            }
+          ]
+        }
+      ]);
+    });
     return new SqliteRunStore(database, options.composition, options.sessions);
   }
 
@@ -1293,11 +1312,13 @@ export class SqliteRunStore implements RunStore {
     )
       throw new SessionRunAdmissionError('session_input_unavailable');
     guards.push({
-      sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND lifecycle='open'
-        AND NOT dispatch_paused AND stop_epoch=? AND policy_revision=?`,
+      sql: `SELECT 1 FROM sessions s WHERE s.id=? AND s.tenant_id=? AND s.lifecycle='open'
+        AND (NOT s.dispatch_paused OR ${releasedRunSql('s', '?')})
+        AND s.stop_epoch=? AND s.policy_revision=?`,
       params: [
         admission.sessionId,
         input.tenantId,
+        parent.id,
         admission.stopEpoch,
         input.sessionContext.policyRevision
       ],
@@ -2373,36 +2394,29 @@ export class SqliteRunStore implements RunStore {
           )
         );
       }
-      // Explicit/plugin asks have no policy revision and cannot be waived here.
+      const allowedEffects = JSON.stringify(allowedToolEffectsForMode(result.mode));
       statements.push(
         {
           sql: `UPDATE agent_run_tool_approvals SET status = 'approved', decided_at = ?, decided_by = ?
             WHERE run_id = ? AND policy_revision IS NOT NULL AND status = 'pending' AND expires_at > ?
-              AND (? = 'full_access' OR (? = 'on_demand' AND policy_side_effect = 'none'))`,
+              AND COALESCE(reason,'') NOT IN ('mandatory-confirmation','delegation-required')
+              AND COALESCE(policy_side_effect,'external-unknown') IN (SELECT value FROM json_each(?))`,
           params: [
             iso(input.now),
             MODE_CHANGE_APPROVER + input.principal.subject.id,
             input.runId,
             iso(input.now),
-            result.mode,
-            result.mode
+            allowedEffects
           ]
         },
         {
           sql: `UPDATE agent_run_tool_approvals SET status = 'pending', decided_at = NULL, decided_by = NULL, policy_revision = ?
             WHERE run_id = ? AND policy_revision IS NOT NULL AND status = 'approved'
-              AND decided_by LIKE 'policy:mode-change:%' AND expires_at > ?
-              AND (? = 'always_ask' OR (? = 'on_demand' AND COALESCE(policy_side_effect, 'external-unknown') <> 'none'))
+              AND (decided_by LIKE 'policy:mode-change:%' OR decided_by LIKE 'policy:recheck:%' OR decided_by LIKE 'policy:tool-review:%') AND expires_at > ?
+              AND COALESCE(policy_side_effect,'external-unknown') NOT IN (SELECT value FROM json_each(?))
               AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c
                 WHERE c.run_id = ? AND c.call_id = 'tool:' || agent_run_tool_approvals.call_id)`,
-          params: [
-            result.revision,
-            input.runId,
-            iso(input.now),
-            result.mode,
-            result.mode,
-            input.runId
-          ]
+          params: [result.revision, input.runId, iso(input.now), allowedEffects, input.runId]
         },
         this.emitStatements(
           run!.id,
@@ -2592,9 +2606,9 @@ export class SqliteRunStore implements RunStore {
           const runRecord = toRun(runRow);
           const callRecord = toCall(callRow);
           if (
-            callRecord.approval?.status === 'pending' &&
+            shouldRecheckCallApproval(callRecord) &&
             input.recheckApproval &&
-            reconcilePendingCallApproval(
+            recheckUnstartedCallApproval(
               runRecord,
               callRecord,
               await input.recheckApproval(runRecord, callRecord),
@@ -2603,13 +2617,20 @@ export class SqliteRunStore implements RunStore {
           ) {
             await this.database.transaction([
               {
-                sql: "UPDATE agent_calls SET approval=?,updated_at=? WHERE id=? AND json_extract(approval,'$.status')='pending'",
-                params: [json(callRecord.approval), iso(input.now), callRecord.id],
+                sql: "UPDATE agent_calls SET approval=?,updated_at=? WHERE id=? AND status='intended' AND approval IS ?",
+                params: [
+                  json(callRecord.approval),
+                  iso(input.now),
+                  callRecord.id,
+                  callRow.approval
+                ],
                 expectRows: 1
               },
               this.emitStatements(
                 runRecord.id,
-                'call.approval_decided',
+                callRecord.approval?.status === 'pending'
+                  ? 'call.approval_requested'
+                  : 'call.approval_decided',
                 { callId: callRecord.id, ...callRecord.approval },
                 input.now
               )
@@ -2958,7 +2979,29 @@ export class SqliteRunStore implements RunStore {
     runId: string,
     expectedSessionId?: string
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
-    const row = await this.readRunRow(runId);
+    // Each check still reads live authority. Avoid transporting and decoding the
+    // full transcript/driver state hundreds of times while validating long history.
+    const result = await this.database.query(
+      `SELECT id, tenant_id, workspace_id, idempotency_key, binding,
+        session_id, session_stop_epoch, run_role,
+        json_extract(input, '$.principal') AS principal,
+        json_remove(json_extract(input, '$.sessionContext'), '$.sections') AS session_context
+       FROM agent_runs WHERE id = ?`,
+      [runId]
+    );
+    const row = result.rows[0] as
+      | (Pick<
+          RunRow,
+          | 'id'
+          | 'tenant_id'
+          | 'workspace_id'
+          | 'idempotency_key'
+          | 'binding'
+          | 'session_id'
+          | 'session_stop_epoch'
+          | 'run_role'
+        > & { principal: string | null; session_context: string | null })
+      | undefined;
     if (!row)
       return { ok: false, reason: 'run_missing', message: '会话执行授权已失效，已停止继续派发。' };
     if (expectedSessionId !== undefined && row.session_id !== expectedSessionId)
@@ -2975,7 +3018,22 @@ export class SqliteRunStore implements RunStore {
         reason: 'session_ledger_unavailable',
         message: '会话执行授权已失效，已停止继续派发。'
       };
-    const record = toRun(row);
+    const record: SessionRunRevalidation = {
+      id: row.id,
+      tenantId: row.tenant_id,
+      workspaceId: row.workspace_id,
+      idempotencyKey: row.idempotency_key,
+      binding: parse(row.binding),
+      sessionId: row.session_id,
+      sessionStopEpoch: row.session_stop_epoch,
+      ...(row.run_role === null
+        ? {}
+        : { runRole: row.run_role as NonNullable<SessionRunRevalidation['runRole']> }),
+      input: {
+        ...(row.principal === null ? {} : { principal: JSON.parse(row.principal) }),
+        ...(row.session_context === null ? {} : { sessionContext: JSON.parse(row.session_context) })
+      }
+    };
     const results = await this.database.transaction(this.sessions.revalidateStatements(record));
     const peerEvidence = results[0]?.rows[0]?.['peer_access'];
     if (peerEvidence != null && !this.sessionPeerAuthorization)

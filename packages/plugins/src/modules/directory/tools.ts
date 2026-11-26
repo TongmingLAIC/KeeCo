@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
-import { authorizeContexts } from '../permissions/context.js';
-import type { CapabilityPermissionPort } from '../permissions/index.js';
+import { authorizeContexts } from '@keeco/plugin-permissions/context';
+import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import type { BuiltinToolContribution } from '../types.js';
 import { directoryCapabilityDefinitions, directorySearchSchema } from './capabilities.js';
 import type { DirectoryService } from './service.js';

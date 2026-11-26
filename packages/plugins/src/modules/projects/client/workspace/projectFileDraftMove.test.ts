@@ -42,3 +42,22 @@ it('refuses to overwrite another recovery draft at the destination', () => {
   expect(localStorage.getItem(old)).toBe(draft('src/a.ts'));
   expect(localStorage.getItem(target)).toBe(draft('lib/a.ts'));
 });
+
+it.each(['source', 'destination'])(
+  'keeps the source draft when the %s changes during a move',
+  (edited) => {
+    const old = editorDraftKey('scope', 'project-file:p:src/a.ts');
+    const target = editorDraftKey('scope', 'project-file:p:lib/a.ts');
+    localStorage.setItem(old, draft('src/a.ts'));
+    const attempt = prepareProjectDraftMove('scope', 'p', 'src', 'lib');
+    const key = edited === 'source' ? old : target;
+    const newer = draft(edited === 'source' ? 'src/a.ts' : 'lib/a.ts').replace(
+      'unsaved',
+      'newer edit'
+    );
+    localStorage.setItem(key, newer);
+    attempt.commit();
+    expect(localStorage.getItem(old)).not.toBeNull();
+    expect(localStorage.getItem(key)).toBe(newer);
+  }
+);

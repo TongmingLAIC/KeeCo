@@ -1,28 +1,9 @@
+import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
 import {
-  CHANNEL_PROVIDERS,
   ChannelError,
   type ChannelCredentialsReader,
-  type ChannelCredentialsView,
-  type ChannelProvider
+  type ChannelCredentialsView
 } from '@keeco/channels';
-
-/** A loaded channel Fiber is not usable until its database credentials pass the adapter's local checks. */
-function hasChannelCredentials(
-  provider: Exclude<ChannelProvider, 'feishu'>,
-  view: ChannelCredentialsView
-): boolean {
-  const present = (value: string) => value.trim().length > 0;
-  switch (provider) {
-    case 'wecom':
-      return present(view.appId) && present(view.verificationToken) && present(view.encryptKey);
-    case 'wechat':
-      return present(view.appId);
-    case 'telegram':
-      return present(view.appId);
-    case 'dingtalk':
-      return present(view.appId) && present(view.appSecret) && present(view.botOpenId);
-  }
-}
 
 /** Only the current tenant's unambiguous, locally configured channels may show as available. */
 export async function unavailableBundledChannels(
@@ -31,9 +12,9 @@ export async function unavailableBundledChannels(
 ): Promise<ReadonlySet<string>> {
   const unavailable = new Set<string>();
   await Promise.all(
-    CHANNEL_PROVIDERS.map(async (provider) => {
-      // Feishu is a multi-feature Bundle; messaging credentials only govern messaging.
-      if (provider === 'feishu') return;
+    messagingApplications.map(async (application) => {
+      if (!application.requiredForAvailability) return;
+      const provider = application.id;
       let view: ChannelCredentialsView | null;
       try {
         view = await reader.resolve(provider);
@@ -42,8 +23,8 @@ export async function unavailableBundledChannels(
           throw error;
         view = null;
       }
-      if (!view || view.tenantId !== tenantId || !hasChannelCredentials(provider, view))
-        unavailable.add(`${provider}-channel`);
+      if (!view || view.tenantId !== tenantId || !application.configured(view))
+        application.catalogKeys.forEach((key) => unavailable.add(key));
     })
   );
   return unavailable;

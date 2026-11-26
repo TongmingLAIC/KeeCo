@@ -1,0 +1,233 @@
+.permission-activity {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--keeco-width-page);
+  margin-inline: auto;
+  padding: var(--keeco-page-padding);
+  color: var(--keeco-color-text-body);
+}
+
+.permission-grant-section {
+  margin-block-end: var(--keeco-space-8);
+}
+.permission-grant-section > h2 {
+  margin: 0 0 var(--keeco-space-1);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-regular);
+}
+.permission-grant-section > p {
+  margin: 0 0 var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.permission-grant-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.permission-grant-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+.permission-grant-copy > strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
+.permission-grant-copy > small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.permission-grant-task + .permission-grant-task {
+  margin-block-start: var(--keeco-space-4);
+}
+.permission-grant-task-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+.permission-grant-task-header > h3 {
+  margin: 0;
+  min-width: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
+.permission-grant-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+}
+.permission-grant-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+}
+.permission-grant-open:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.permission-grant-operation {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.permission-revoke-list {
+  margin: 0 0 var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-5);
+}
+
+/* The same width as the search field beside the task directory's tags. */
+.permission-session-picker {
+  width: calc(var(--keeco-space-12) * 5);
+  max-width: 100%;
+}
+
+.permission-records {
+  width: 100%;
+  border-collapse: collapse;
+}
+.permission-records th {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  text-align: start;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  font-weight: var(--keeco-weight-regular);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.permission-records td {
+  padding: var(--keeco-space-3);
+  vertical-align: top;
+  text-align: start;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+/* Every first line shares one line height so the smaller time text keeps the same baseline. */
+.permission-records td,
+.permission-records td > span,
+.permission-records td > a {
+  line-height: var(--keeco-leading-body);
+}
+.permission-records td > span,
+.permission-records td > a {
+  font-size: var(--keeco-font-body);
+}
+.permission-records td > small {
+  display: block;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.permission-records-time {
+  width: 1%;
+  white-space: nowrap;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+}
+/* Routine decisions stay quiet so the ones that stopped or asked for someone stand out. */
+.permission-records-decision > span {
+  color: var(--keeco-color-text-secondary);
+}
+.permission-records-decision[data-tone='warning'] > span,
+.permission-records-outcome[data-tone='warning'] > span {
+  color: var(--keeco-color-warning-on-soft);
+}
+.permission-records-decision[data-tone='error'] > span,
+.permission-records-outcome[data-tone='error'] > span {
+  color: var(--keeco-color-error-on-soft);
+}
+.permission-records-more {
+  display: flex;
+  justify-content: center;
+  margin-block-start: var(--keeco-space-4);
+}
+
+@media (max-width: 767px) {
+  .permission-records,
+  .permission-records tbody {
+    display: block;
+  }
+  .permission-records thead {
+    display: none;
+  }
+  .permission-records tr {
+    display: grid;
+    grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+    gap: var(--keeco-space-2) var(--keeco-space-3);
+    padding-block: var(--keeco-space-4);
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+  .permission-records td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .permission-records-time {
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+  }
+  .permission-records-session {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .permission-records-action {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .permission-records-basis {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .permission-records-decision {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+  .permission-records-outcome {
+    grid-column: 1 / -1;
+    grid-row: 5;
+  }
+  /* Column headings are gone, so each explained value names itself. */
+  .permission-records
+    td:is(
+      .permission-records-basis,
+      .permission-records-decision,
+      .permission-records-outcome
+    )::before {
+    content: attr(data-label) '：';
+    color: var(--keeco-color-text-tertiary);
+    font-size: var(--keeco-font-label);
+  }
+}

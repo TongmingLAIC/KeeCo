@@ -1,7 +1,15 @@
 import { z } from 'zod';
+import { toolApprovalModes } from '@keeco/permission-control-policy';
+export {
+  allowedToolEffectsForMode,
+  modeRequiresToolApproval,
+  permissionDisposition,
+  toolPermissionRule,
+  toolReviewApprovalPrefix,
+  type ToolApprovalMode
+} from '@keeco/permission-control-policy';
 
-export const toolApprovalModeSchema = z.enum(['always_ask', 'on_demand', 'full_access']);
-export type ToolApprovalMode = z.infer<typeof toolApprovalModeSchema>;
+export const toolApprovalModeSchema = z.enum(toolApprovalModes);
 /** User task intent. Authorization and approval policy remain independent. */
 export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
 export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;

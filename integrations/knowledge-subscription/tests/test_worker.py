@@ -18,28 +18,21 @@ class WorkerBoundaryTests(unittest.TestCase):
         host.call = call
         return host, calls
 
-    def test_original_robots_policy_denies_without_fetching_article(self):
-        host, calls = self.host({"https://example.org/robots.txt": (200, b"User-agent: *\nDisallow: /private", None)})
-        with patch("tech_news.web.PublicConnection", host.connection):
-            with self.assertRaises(ValueError):
-                host.fetch_public("https://example.org/private", limit=200, hosts={"example.org"}, robots=True)
-        self.assertEqual(calls, ["https://example.org/robots.txt"])
-
     def test_original_redirect_rechecks_scope_before_next_socket(self):
-        host, calls = self.host({"https://example.org/robots.txt": (404, b"", None),
-            "https://example.org/a": (302, b"", "https://elsewhere.org/a")})
+        host, calls = self.host({
+            "https://example.org/a": (302, b"", "https://elsewhere.org/a")
+        })
         with patch("tech_news.web.PublicConnection", host.connection):
             with self.assertRaises(ValueError):
-                host.fetch_public("https://example.org/a", limit=200, hosts={"example.org"}, robots=True)
-        self.assertEqual(calls, ["https://example.org/robots.txt", "https://example.org/a"])
+                host.fetch_public("https://example.org/a", limit=200, hosts={"example.org"})
+        self.assertEqual(calls, ["https://example.org/a"])
 
     def test_original_size_limit_and_http_status_are_preserved(self):
-        host, _ = self.host({"https://example.org/robots.txt": (404, b"", None),
-            "https://example.org/a": (200, b"123456", None)})
+        host, _ = self.host({"https://example.org/a": (200, b"123456", None)})
         with patch("tech_news.web.PublicConnection", host.connection):
             with self.assertRaisesRegex(ValueError, "大小"):
-                host.fetch_public("https://example.org/a", limit=5, hosts={"example.org"}, robots=True)
+                host.fetch_public("https://example.org/a", limit=5, hosts={"example.org"})
         host, _ = self.host({"https://example.org/a": (404, b"", None)})
         with patch("tech_news.web.PublicConnection", host.connection):
             with self.assertRaises(HTTPError):
-                host.fetch_public("https://example.org/a", limit=200, hosts={"example.org"}, robots=False)
+                host.fetch_public("https://example.org/a", limit=200, hosts={"example.org"})

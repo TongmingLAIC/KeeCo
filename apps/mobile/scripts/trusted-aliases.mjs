@@ -150,10 +150,7 @@ export function trustedAliases(repoRoot) {
       'packages/plugins/src/modules/meeting/portable.ts'
     ),
     '@keeco/contracts/mobile-peer': resolve(repoRoot, 'packages/contracts/src/mobile-peer.ts'),
-    '@keeco/connections/portable': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/connections/service/src/portable.ts'
-    ),
+    '@keeco/connections/portable': resolve(repoRoot, 'packages/connections/src/portable.ts'),
     '@keeco/identity/portable': resolve(repoRoot, 'packages/identity/src/portable.ts'),
     '@keeco/storage/driver': resolve(repoRoot, 'packages/storage/src/driver.ts'),
     '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts'),

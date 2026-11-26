@@ -215,7 +215,6 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         })
       )
     });
-    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'files', ['files.read']);
     const ids: string[] = [];
     for (const op of ['session.model.media', 'session.model.embed']) {
       operation = op;

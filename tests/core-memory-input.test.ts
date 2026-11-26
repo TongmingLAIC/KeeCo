@@ -12,6 +12,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   coreMemoryInputGuard,
+  authorizeSessionEvidenceCopy,
   NativeAgentTools,
   SessionEvidenceReader,
   withCoreMemoryEvidence
@@ -89,6 +90,117 @@ async function fixture() {
 }
 
 describe('memory input source guard', () => {
+  it('accepts renewed local proofs for historical copies while retaining live source authorization', async () => {
+    const f = await fixture();
+    await f.store.foldItemEvent(f.scope, 'session', {
+      ...f.fold,
+      itemId: 'native-call:previous:receipt'
+    });
+    f.run.input.sessionContext!.sections[0]!.text = f.section.text.replace(
+      'call:previous:receipt',
+      'native-call:previous:receipt'
+    );
+    const principal = {
+      ...f.run.input.principal!,
+      localOwnerAuthentication: {
+        kind: 'local-owner' as const,
+        ownerId: 'owner',
+        deviceId: 'device',
+        proof: {
+          kind: 'loopback' as const,
+          channel: 'trusted-host' as const,
+          verifiedAt: new Date(0).toISOString()
+        }
+      }
+    };
+    f.run.input.principal = principal;
+    f.run.binding = { ...f.run.binding!, principal };
+    const current = structuredClone(f.run);
+    current.id = 'next';
+    current.input.principal = {
+      ...principal,
+      localOwnerAuthentication: {
+        ...principal.localOwnerAuthentication,
+        proof: {
+          ...principal.localOwnerAuthentication.proof,
+          verifiedAt: new Date(1).toISOString()
+        }
+      }
+    };
+    current.binding = { ...current.binding!, principal: current.input.principal };
+    const read = () => f.reader.readCallResult(f.run, { callId: 'receipt' }, undefined, current);
+    expect(await read()).toMatchObject({ sourceRunId: 'previous', historical: true });
+    f.authorizeSource.mockResolvedValue(false);
+    await expect(read()).rejects.toThrow('session_evidence_source_denied');
+    f.authorizeSource.mockResolvedValue(true);
+    // The owner and device are sealed: a Run carrying another one is a new principal.
+    const authenticated = current.input.principal!.localOwnerAuthentication!;
+    const principalOf = current.input.principal!;
+    const seal = (localOwnerAuthentication: typeof authenticated) => {
+      const sealed = { ...principalOf, localOwnerAuthentication };
+      current.input.principal = sealed;
+      current.binding = { ...current.binding!, principal: sealed };
+    };
+    for (const changed of [
+      { ...authenticated, ownerId: 'changed' },
+      { ...authenticated, deviceId: 'changed' }
+    ]) {
+      seal(changed);
+      await expect(read()).rejects.toThrow('session_evidence_access_denied');
+    }
+  });
+
+  it('routes historical copies to their original domain before replaying source authorization', async () => {
+    const f = await fixture();
+    const parameters = { callId: 'receipt', part: 'result' };
+    const value = await f.reader.readCallResult(f.run, parameters);
+    const ledger: RunToolEvidence = {
+      callId: 'copy',
+      tool: 'agent.result',
+      arguments: { content: JSON.stringify(parameters), encoding: 'stored-json' },
+      result: { content: JSON.stringify(value), encoding: 'stored-json' }
+    };
+    const { sessionToolEvidence, runHistorySource } = await import('@keeco/agent-runtime');
+    const [copy] = sessionToolEvidence([
+      {
+        role: 'notice',
+        inputId: null,
+        text: JSON.stringify({
+          traceReference: 'call:copy',
+          trace: {
+            runId: f.run.id,
+            callId: 'copy',
+            tool: 'agent.result',
+            outcome: 'succeeded',
+            result: value,
+            invocation: { id: 'copy', name: 'agent.result', arguments: ledger.arguments!.content }
+          }
+        })
+      }
+    ]);
+    const replay = vi.fn(async () => value);
+    const reader = { readCallResult: replay, readDependency: vi.fn() };
+    const ports = {
+      runs: {
+        getHistorySource: async () => runHistorySource(f.run),
+        readToolEvidence: async () => structuredClone(ledger)
+      },
+      reader: () => reader
+    };
+    expect(
+      await authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'memory.read')
+    ).toBe('unsupported');
+    expect(replay).not.toHaveBeenCalled();
+    expect(
+      await authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'session.office')
+    ).toBe(true);
+    expect(replay).toHaveBeenCalledOnce();
+    replay.mockRejectedValueOnce(new Error('source_revoked'));
+    await expect(
+      authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'session.office')
+    ).rejects.toThrow('source_revoked');
+  });
+
   it('reauthorizes a historical result before the next model request instead of searching the current run', async () => {
     const f = await fixture();
     const parameters = { callId: 'receipt', part: 'result' };

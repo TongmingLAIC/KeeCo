@@ -371,6 +371,27 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and restores the section text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    const restored = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columns: 1 } }
+    ]);
+    expect(restored.metadata).toMatchObject({ pageLayout: { columns: 1 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).toContain('w:num="1"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
@@ -408,6 +429,231 @@ describe('Word format computation', () => {
         }
       ]
     });
+  });
+
+  test('sets and clears the paragraph left indent in characters', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>缩进</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const indented = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 2 }
+    ]);
+    expect(indented.metadata).toMatchObject({ blocks: [{ format: { leftChars: 2 } }] });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(indented.document).part('word/document.xml'))
+    ).toContain('w:leftChars="200"');
+    const cleared = engine.apply(indented.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 0 }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: { leftChars: 0 } }] });
+    expect(() =>
+      engine.apply(source, [{ type: 'setParagraphStyle', blockId: 'p1', leftChars: 21 }])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test('inserts a horizontal line and clears it from a paragraph', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="00000001"><w:r><w:t>上方</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const divided = engine.apply(source, [
+      { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+    ]);
+    // The line is an empty paragraph carrying a single bottom border.
+    expect(documentXml(divided.document)).toContain('<w:pBdr><w:bottom w:val="single"');
+    expect(divided.metadata).toMatchObject({
+      blocks: [
+        { text: '上方' },
+        { text: '', format: { border: 'horizontal' } },
+        { text: '', format: {} }
+      ]
+    });
+
+    // setParagraphStyle adds and removes the border on an existing paragraph.
+    const ruled = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'horizontal' }
+    ]);
+    expect(ruled.metadata).toMatchObject({ blocks: [{ format: { border: 'horizontal' } }] });
+    const cleared = engine.apply(ruled.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'none' }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
+    expect(documentXml(cleared.document)).toContain('w:val="none"');
+
+    // A line cannot carry text, and unknown border values are rejected.
+    expect(() =>
+      engine.apply(source, [
+        { type: 'insertParagraph', text: 'x', afterBlockId: 'p1', border: 'horizontal' }
+      ])
+    ).toThrow(/paragraph insertion/);
+    expect(() =>
+      engine.apply(source, [
+        // @ts-expect-error an unknown border value must be rejected.
+        { type: 'setParagraphStyle', blockId: 'p1', border: 'double' }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test.each([false, true])(
+    'preserves other borders and extensions with an existing bottom: %s',
+    (hasBottom) => {
+      const engine = new DocxFormatEngine();
+      const retained = [
+        '<w:top w:val="double" w:sz="12"/>',
+        '<w:left w:val="single"/>',
+        '<w:right w:val="dashed"/>',
+        '<w:between w:val="single"/>',
+        '<ext:custom ext:value="keep"/>'
+      ];
+      const source = zipFromParts({
+        '[Content_Types].xml': contentTypes(),
+        'word/document.xml': bytes(
+          `<w:document xmlns:w="${WORD}" xmlns:ext="urn:border-extension"><w:body><w:p><w:pPr><w:pBdr ext:owner="keep">${retained.slice(0, 2).join('')}${hasBottom ? '<w:bottom w:val="double" ext:detail="keep"/>' : ''}${retained.slice(2).join('')}</w:pBdr></w:pPr><w:r><w:t>边框</w:t></w:r></w:p></w:body></w:document>`
+        )
+      });
+      let document = source;
+      for (const border of ['horizontal', 'none'] as const) {
+        const result = engine.apply(document, [
+          { type: 'setParagraphStyle', blockId: 'p1', border }
+        ]);
+        const xml = new TextDecoder().decode(
+          new OoxmlPackage(result.document).part('word/document.xml')
+        );
+        for (const markup of retained) expect(xml).toContain(markup);
+        expect(xml).toContain('<w:pBdr ext:owner="keep">');
+        if (hasBottom) expect(xml).toContain('ext:detail="keep"');
+        expect(xml.match(/<w:bottom\b/g)).toHaveLength(1);
+        expect(xml).toContain(`w:val="${border === 'horizontal' ? 'single' : 'none'}"`);
+        expect(xml.indexOf('<w:left')).toBeLessThan(xml.indexOf('<w:bottom'));
+        expect(xml.indexOf('<w:bottom')).toBeLessThan(xml.indexOf('<w:right'));
+        document = result.document;
+      }
+    }
+  );
+
+  test('keeps one divider when splitting adjacent paragraphs and allows text after a terminal divider', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>正文</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const inserted = engine.apply(source, [
+      { type: 'insertParagraph', afterBlockId: 'p1', text: '', border: 'horizontal' }
+    ]);
+    const blocks = inserted.metadata['blocks'] as {
+      blockId: string;
+      text: string;
+      format: { border?: string };
+    }[];
+    expect(blocks).toHaveLength(3);
+    expect(blocks[1]!.format.border).toBe('horizontal');
+    expect(blocks[2]!.format.border).toBeUndefined();
+    const typed = engine.apply(inserted.document, [
+      { type: 'setTextBody', blockId: blocks[2]!.blockId, text: '线后正文' }
+    ]);
+    expect(typed.metadata).toMatchObject({
+      blocks: [{ text: '正文' }, { text: '' }, { text: '线后正文' }]
+    });
+    for (const index of [0, 1]) {
+      const split = engine.apply(inserted.document, [
+        {
+          type: 'splitParagraph',
+          blockId: blocks[index]!.blockId,
+          start: [...blocks[index]!.text].length,
+          count: 0,
+          expectedText: blocks[index]!.text
+        }
+      ]);
+      const splitBlocks = split.metadata['blocks'] as typeof blocks;
+      expect(splitBlocks.filter((block) => block.format.border === 'horizontal')).toHaveLength(1);
+      expect(splitBlocks[index + 1]!.format.border).toBeUndefined();
+    }
+    const middle = engine.apply(inserted.document, [
+      { type: 'insertParagraph', afterBlockId: 'p1', text: '', border: 'horizontal' }
+    ]);
+    expect(middle.metadata['blocks']).toHaveLength(4);
+  });
+
+  test('places the paragraph border after pStyle when both apply', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>标题</w:t></w:r></w:p></w:body></w:document>`
+      ),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', style: 'Heading1', border: 'horizontal' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    // CT_PPr order: pStyle precedes pBdr.
+    expect(xml.indexOf('<w:pStyle')).toBeLessThan(xml.indexOf('<w:pBdr'));
+    expect(xml).toContain('<w:pBdr><w:bottom');
+  });
+
+  test('places a new border after numbering and before paragraph spacing', () => {
+    const engine = new DocxFormatEngine();
+    const numbering = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+    const spacing = '<w:spacing w:after="120"/>';
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:pPr>${numbering}${spacing}</w:pPr><w:r><w:t>编号段落</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'horizontal' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain(numbering);
+    expect(xml).toContain(spacing);
+    expect(xml.indexOf('</w:numPr>')).toBeLessThan(xml.indexOf('<w:pBdr>'));
+    expect(xml.indexOf('</w:pBdr>')).toBeLessThan(xml.indexOf('<w:spacing'));
+    expect(result.metadata).toMatchObject({ blocks: [{ format: { border: 'horizontal' } }] });
+  });
+
+  test('sets and clears run character spacing in points', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>字距</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const expanded = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: 2 }
+    ]);
+    expect(expanded.metadata).toMatchObject({
+      blocks: [{ runs: [{ format: { charSpacingPt: 2 } }] }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(expanded.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="40"/>');
+    const condensed = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: -1 }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(condensed.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="-20"/>');
+    expect(() =>
+      engine.apply(source, [{ type: 'setRunStyle', blockId: 'p1', charSpacingPt: 200 }])
+    ).toThrow(/setRunStyle/);
   });
 
   test('keeps Word attributes namespaced when an imported document uses the default namespace', () => {
@@ -493,6 +739,30 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('stores distributed paragraph alignment and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'distribute' }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'distribute' }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:val="distribute"');
+
+    const justified = engine.apply(result.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'justify' }
+    ]);
+    expect((justified.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'justify' }
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(justified.document).part('word/document.xml'))
+    ).toContain('w:val="both"');
+  });
+
   test('sets whole-paragraph run font properties and rejects unsafe paragraphs', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [
@@ -519,6 +789,426 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(linked, [{ type: 'setRunStyle', blockId: 'p1', bold: true }])
+    ).toThrow();
+  });
+
+  test('resets a run text color to the inherited color with none and clears theme overrides', () => {
+    const engine = new DocxFormatEngine();
+    const colored = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', bold: true, textColor: '#224466' }
+    ]);
+    const coloredRuns = (colored.metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+      'runs'
+    ] as Array<Record<string, unknown>>;
+    expect(
+      coloredRuns.some(
+        (run) => (run['format'] as Record<string, unknown> | undefined)?.['textColor'] === '#224466'
+      )
+    ).toBe(true);
+
+    // `none` removes direct `w:color` so the run inherits its style color instead
+    // of overriding a colored heading with `w:val="auto"`.
+    const reset = engine.apply(colored.document, [
+      { type: 'setRunStyle', blockId: 'p10', textColor: 'none' }
+    ]);
+    const runs = (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of runs) {
+      expect(run['format']).toMatchObject({ bold: true });
+      expect((run['format'] as Record<string, unknown>)['textColor']).toBeUndefined();
+    }
+    const resetXml = new TextDecoder().decode(
+      new OoxmlPackage(reset.document).part('word/document.xml')
+    );
+    expect(resetXml).not.toContain('<w:color');
+
+    // Theme-colored runs must also lose w:themeColor / w:themeTint / w:themeShade
+    // on both partial-range reset and explicit hex replacement.
+    const themed = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:color w:val="1450B8"/></w:rPr></w:style></w:styles>`
+      ),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="0000000A"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="4472C4" w:themeColor="accent1" w:themeTint="55"/></w:rPr><w:t>ABC</w:t></w:r></w:p><w:p w14:paraId="0000000B"/></w:body></w:document>`
+      )
+    });
+    const partialReset = engine.apply(themed, [
+      {
+        type: 'setRunStyle',
+        blockId: 'p10',
+        start: 1,
+        count: 1,
+        expectedText: 'B',
+        textColor: 'none'
+      },
+      { type: 'setRunStyle', blockId: 'p11', textColor: 'none' }
+    ]);
+    const partialBlock = (partialReset.metadata['blocks'] as Array<Record<string, unknown>>)[0]!;
+    expect(partialBlock['textBaseFormat']).toMatchObject({ textColor: '#1450B8' });
+    expect(partialBlock['runs']).toEqual([
+      { text: 'A', format: { bold: true, textColor: '#4472C4' } },
+      { text: 'B', format: { bold: true } },
+      { text: 'C', format: { bold: true, textColor: '#4472C4' } }
+    ]);
+    const partialXml = new TextDecoder().decode(
+      new OoxmlPackage(partialReset.document).part('word/document.xml')
+    );
+    expect(partialXml).toContain(
+      '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">B</w:t></w:r>'
+    );
+    expect(partialXml).toContain('<w:p w14:paraId="0000000B"/>');
+
+    const explicitHex = engine.apply(themed, [
+      { type: 'setRunStyle', blockId: 'p10', textColor: '#FF0000' }
+    ]);
+    const explicitXml = new TextDecoder().decode(
+      new OoxmlPackage(explicitHex.document).part('word/document.xml')
+    );
+    expect(explicitXml).toContain('<w:color w:val="FF0000"/>');
+    expect(explicitXml).not.toContain('themeColor');
+    expect(explicitXml).not.toContain('themeTint');
+
+    // Adding an earlier-ordered run property alongside color removal or themed
+    // replacement must not emit overlapping byte patches, and paired/aliased
+    // tags must drop theme overrides cleanly.
+    const pairedAndAliased = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><x:document xmlns:x="${WORD}"><x:body><x:p><x:r><x:rPr><x:color x:val="4472C4" x:themeColor="accent1" x:themeTint="55"></x:color></x:rPr><x:t>AB</x:t></x:r></x:p><x:p><x:r><x:rPr><x:color xmlns:w="urn:other" x:val="4472C4" x:themeColor="accent1" x:themeShade="80"><!-- keep --></x:color></x:rPr><x:t>CD</x:t></x:r></x:p></x:body></x:document>`
+      )
+    });
+    const combinedReset = engine.apply(pairedAndAliased, [
+      { type: 'setRunStyle', blockId: 'p1', bold: true, textColor: 'none' },
+      {
+        type: 'setRunStyle',
+        blockId: 'p2',
+        start: 0,
+        count: 1,
+        expectedText: 'C',
+        bold: true,
+        textColor: '#FF0000'
+      }
+    ]);
+    const combinedXml = new TextDecoder().decode(
+      new OoxmlPackage(combinedReset.document).part('word/document.xml')
+    );
+    expect(combinedXml).toContain('<x:rPr><x:b x:val="1"/></x:rPr>');
+    expect(combinedXml).toContain(
+      '<x:rPr><x:b x:val="1"/><x:color xmlns:w="urn:other" x:val="FF0000"><!-- keep --></x:color></x:rPr>'
+    );
+    expect(combinedXml).not.toContain('themeTint');
+    expect(combinedXml).toContain(
+      '<x:t xml:space="preserve">C</x:t></x:r><x:r><x:rPr><x:color xmlns:w="urn:other" x:val="4472C4" x:themeColor="accent1" x:themeShade="80"><!-- keep --></x:color></x:rPr><x:t xml:space="preserve">D</x:t>'
+    );
+
+    // Local xmlns:w rebinding on a default-namespace element, w14:textFill
+    // overrides, themed shading clears, and un-splittable no-op runs must work.
+    const w14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const edgeDoc = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:style w:type="paragraph" w:styleId="Box"><w:name w:val="Box"/><w:rPr><w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/></w:rPr></w:style></w:styles>`
+      ),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><document xmlns="${WORD}" xmlns:w14="${w14}"><body><p w14:paraId="00000001"><r><rPr><b xmlns:w="urn:ext" w:val="ignore"/><color w:val="FF0000"/><w14:textFill><w14:solidFill><w14:srgbClr w14:val="FF0000"/></w14:solidFill></w14:textFill></rPr><t>AB</t></r></p><p w14:paraId="00000002"><pPr><pStyle w:val="Box"/></pPr><r><rPr><shd w:val="clear" w:color="auto" w:fill="00FF00" w:themeFill="accent1" w:themeFillShade="80"/></rPr><t>CD</t></r><r><!-- keep --><t>EF</t></r></p></body></document>`
+      )
+    });
+    const edgeResult = engine.apply(edgeDoc, [
+      {
+        type: 'setRunStyle',
+        blockId: 'p1',
+        start: 0,
+        count: 1,
+        expectedText: 'A',
+        bold: false,
+        textColor: 'none'
+      },
+      {
+        type: 'setRunStyle',
+        blockId: 'p2',
+        start: 0,
+        count: 2,
+        expectedText: 'CD',
+        shading: 'none'
+      },
+      {
+        type: 'setRunStyle',
+        blockId: 'p2',
+        start: 3,
+        count: 1,
+        expectedText: 'F',
+        textColor: 'none'
+      }
+    ]);
+    const edgeBlocks = edgeResult.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(edgeBlocks[0]!['runs']).toEqual([
+      { text: 'A', format: { bold: false } },
+      { text: 'B', format: { bold: true, textColor: '#FF0000' } }
+    ]);
+    expect(edgeBlocks[1]!['runs']).toEqual([
+      { text: 'CD', format: { shading: 'none' } },
+      { text: 'EF', format: {} }
+    ]);
+    const edgeXml = new TextDecoder().decode(
+      new OoxmlPackage(edgeResult.document).part('word/document.xml')
+    );
+    expect(edgeXml).toContain(`xmlns:w0="${WORD}" w0:val="0"`);
+    expect(edgeXml).not.toContain('themeFill');
+    expect(edgeXml).toContain('<!-- keep --><t>EF</t>');
+    expect(edgeXml.match(/w14:textFill/g)).toHaveLength(2);
+
+    // Ancestor xmlns:w="urn:other" bindings must avoid unprefixed/colliding w:val
+    // when creating new <rPr> elements on whole or split runs, and w:fill="auto"
+    // with w:themeFill must not be reported as shading: 'none'.
+    const ancestorNsDoc = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><document xmlns="${WORD}"><body><p xmlns:w="urn:other"/><p xmlns:w="urn:other"><r><t>AB</t></r><r><rPr><shd xmlns:w="${WORD}" w:val="clear" w:fill="auto" w:themeFill="accent1"/></rPr><t>CD</t></r></p></body></document>`
+      )
+    });
+    const inspected = engine.inspect(ancestorNsDoc);
+    const inspectedBlocks = inspected.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(inspectedBlocks[1]!['runs']).toEqual([
+      { text: 'AB', format: {} },
+      { text: 'CD', format: {} }
+    ]);
+    const ancestorNsResult = engine.apply(ancestorNsDoc, [
+      { type: 'setRunStyle', blockId: 'p1', textColor: '#112233' },
+      {
+        type: 'setRunStyle',
+        blockId: 'p2',
+        start: 0,
+        count: 1,
+        expectedText: 'A',
+        textColor: '#445566'
+      }
+    ]);
+    const ancestorNsBlocks = ancestorNsResult.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(ancestorNsBlocks[1]!['runs']).toEqual([
+      { text: 'A', format: { textColor: '#445566' } },
+      { text: 'B', format: {} },
+      { text: 'CD', format: {} }
+    ]);
+    const ancestorNsXml = new TextDecoder().decode(
+      new OoxmlPackage(ancestorNsResult.document).part('word/document.xml')
+    );
+    expect(ancestorNsXml).toContain(`xmlns:w0="${WORD}" w0:val="112233"`);
+    expect(ancestorNsXml).toContain(`xmlns:w0="${WORD}" w0:val="445566"`);
+
+    // Cross-paragraph merges must not strip native theme or w14:textFill
+    // overrides from untouched surviving tail runs.
+    const mergeDoc = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}" xmlns:w14="${w14}"><w:body><w:p w14:paraId="00000001"><w:r><w:t>AB</w:t></w:r></w:p><w:p w14:paraId="00000002"><w:r><w:rPr><w:color w:val="4472C4" w:themeColor="accent1" w:themeTint="55"/><w:shd w:val="clear" w:color="auto" w:fill="00FF00" w:themeFill="accent1"/><w14:textFill><w14:solidFill><w14:srgbClr w14:val="4472C4"/></w14:solidFill></w14:textFill></w:rPr><w:t>CD</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const merged = engine.apply(mergeDoc, [
+      {
+        type: 'replaceParagraphRange',
+        ranges: [
+          { blockId: 'p1', start: 1, end: 2, expectedText: 'AB' },
+          { blockId: 'p2', start: 0, end: 1, expectedText: 'CD' }
+        ],
+        text: ''
+      }
+    ]);
+    const mergedXml = new TextDecoder().decode(
+      new OoxmlPackage(merged.document).part('word/document.xml')
+    );
+    expect(mergedXml).toContain('w:themeColor="accent1"');
+    expect(mergedXml).toContain('w:themeTint="55"');
+    expect(mergedXml).toContain('w:themeFill="accent1"');
+    expect(mergedXml).toContain('<w14:textFill>');
+
+    // Patterned shading with fill="auto" must not read back as shading: 'none'
+    // and must survive cross-paragraph merges/deletes intact.
+    const patternedDoc = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}" xmlns:w14="${w14}"><w:body><w:p w14:paraId="00000001"><w:r><w:t>AB</w:t></w:r></w:p><w:p w14:paraId="00000002"><w:r><w:rPr><w:shd w:val="pct20" w:color="FF0000" w:fill="auto"/></w:rPr><w:t>CD</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const patternedInspected = engine.inspect(patternedDoc);
+    const patternedBlocks = patternedInspected.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(patternedBlocks[1]!['runs']).toEqual([{ text: 'CD', format: {} }]);
+    const patternedMerged = engine.apply(patternedDoc, [
+      {
+        type: 'deleteParagraphRange',
+        ranges: [
+          { blockId: 'p1', start: 1, end: 2, expectedText: 'AB' },
+          { blockId: 'p2', start: 0, end: 1, expectedText: 'CD' }
+        ]
+      }
+    ]);
+    const patternedXml = new TextDecoder().decode(
+      new OoxmlPackage(patternedMerged.document).part('word/document.xml')
+    );
+    expect(patternedXml).toContain('<w:shd w:val="pct20" w:color="FF0000" w:fill="auto"/>');
+  });
+
+  test.each([false, true])(
+    'removes theme color overrides on reset and replacement (partial selection: %s)',
+    (partial) => {
+      const source = new OoxmlPackage(documentFixture());
+      const xml = new TextDecoder()
+        .decode(source.part('word/document.xml'))
+        .replace(
+          '<w:r><w:t>Hello',
+          '<w:r><w:rPr><w:b/><w:color w:val="4472C4" w:themeColor="accent1" w:themeTint = \'80\' w:themeShade="40" xmlns:ext="urn:test" ext:keep="yes"/></w:rPr><w:t>Hello'
+        );
+      const input = source.replace('word/document.xml', bytes(xml));
+      const reset = new DocxFormatEngine().apply(input, [
+        {
+          type: 'setRunStyle',
+          blockId: 'p10',
+          textColor: 'none',
+          ...(partial ? { start: 0, count: 5, expectedText: 'Hello' } : {})
+        }
+      ]);
+      const resetSaved = new TextDecoder().decode(
+        new OoxmlPackage(reset.document).part('word/document.xml')
+      );
+      expect(resetSaved).not.toContain('w:val="4472C4"');
+      expect(resetSaved).not.toMatch(/w:theme(?:Color|Tint|Shade)/);
+      expect(resetSaved).toContain('<w:b/>');
+      const resetBlock = (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0]!;
+      expect(resetBlock['text']).toBe('Hello\t world');
+      for (const run of resetBlock['runs'] as Array<{ format: Record<string, unknown> }>)
+        expect(run.format.textColor).toBeUndefined();
+
+      const replaced = new DocxFormatEngine().apply(input, [
+        {
+          type: 'setRunStyle',
+          blockId: 'p10',
+          textColor: '#FF0000',
+          ...(partial ? { start: 0, count: 5, expectedText: 'Hello' } : {})
+        }
+      ]);
+      const replacedSaved = new TextDecoder().decode(
+        new OoxmlPackage(replaced.document).part('word/document.xml')
+      );
+      expect(replacedSaved).toContain('w:val="FF0000"');
+      expect(replacedSaved).not.toMatch(/w:theme(?:Color|Tint|Shade)/);
+      expect(replacedSaved).toContain('ext:keep="yes"');
+      expect(replacedSaved).toContain('<w:b/>');
+    }
+  );
+  test('writes and reads back each underline line style', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const styles = [
+      'single',
+      'double',
+      'thick',
+      'dotted',
+      'dashed',
+      'dotDash',
+      'dotDotDash',
+      'wave'
+    ] as const;
+    let source = documentFixture();
+    for (const style of styles) {
+      const result = engine.apply(source, [
+        { type: 'setRunStyle', blockId: 'p10', underline: style }
+      ]);
+      expect(documentXml(result.document)).toContain(`<w:u w:val="${style}"/>`);
+      // Single reads back as the legacy `true` flag; the others keep their style.
+      const expected = style === 'single' ? true : style;
+      const runs = (result.metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+        'runs'
+      ] as Array<Record<string, unknown>>;
+      expect(runs.length).toBeGreaterThan(0);
+      for (const run of runs)
+        expect((run['format'] as Record<string, unknown>)['underline']).toBe(expected);
+      source = result.document;
+    }
+  });
+
+  test('maps the boolean underline aliases and rejects unknown styles', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const on = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', underline: true }
+    ]);
+    expect(documentXml(on.document)).toContain('<w:u w:val="single"/>');
+    const onRuns = (on.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of onRuns)
+      expect((run['format'] as Record<string, unknown>)['underline']).toBe(true);
+    const off = engine.apply(on.document, [
+      { type: 'setRunStyle', blockId: 'p10', underline: false }
+    ]);
+    expect(documentXml(off.document)).toContain('<w:u w:val="none"/>');
+    const offRuns = (off.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of offRuns)
+      expect((run['format'] as Record<string, unknown>)['underline']).toBe(false);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown style must be rejected, not written.
+        { type: 'setRunStyle', blockId: 'p10', underline: 'squiggly' }
+      ])
+    ).toThrow(/underline/);
+  });
+
+  test('keeps a style-inherited double underline in the paragraph base format', () => {
+    const engine = new DocxFormatEngine();
+    const styled = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`
+      ),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:docDefaults><w:rPrDefault><w:rPr><w:u w:val="double"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heavy"><w:rPr><w:u w:val="dashDotHeavy"/></w:rPr></w:style></w:styles>`
+      ),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="0000000A"><w:r><w:t>Inherited</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    // The docDefaults double underline survives into the paragraph base format
+    // instead of collapsing to a boolean.
+    expect(
+      (engine.inspect(styled).metadata['blocks'] as Array<Record<string, unknown>>)[0]
+    ).toMatchObject({ textBaseFormat: { underline: 'double' } });
+  });
+
+  test('scales characters horizontally and reads the percentage back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 150 }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      runs: [{ format: { characterScale: 150 } }, { format: { characterScale: 150 } }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'))
+    ).toContain('<w:w w:val="150"/>');
+
+    const reset = engine.apply(result.document, [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 100 }
+    ]);
+    expect(
+      (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0] as {
+        runs: { format: Record<string, unknown> }[];
+      }
+    ).toMatchObject({ runs: [{ format: {} }, { format: {} }] });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setRunStyle', blockId: 'p10', characterScale: 900 }
+      ])
     ).toThrow();
   });
 
@@ -725,4 +1415,18 @@ describe('Word format computation', () => {
     expect(before['word/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
     expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
   });
+});
+
+test('adds text columns inside a self-closing section exactly once', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p/><w:sectPr/></w:body></w:document>`
+    )
+  });
+  const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+  const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'));
+  expect(xml.match(/<w:cols\b/g)).toHaveLength(1);
+  expect(xml).toMatch(/<w:sectPr>.*<w:cols w:num="2"\/><\/w:sectPr>/);
+  expect(engine.inspect(result.document).metadata).toMatchObject({ pageLayout: { columns: 2 } });
 });

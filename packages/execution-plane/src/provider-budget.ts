@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
 import {
   computeCostPicos,
@@ -82,12 +83,16 @@ export function boundNativeProviderRequest(
       throw new ProviderBudgetError('provider_budget_capacity_invalid');
     output = Math.min(output, n);
   }
+  const usesCompletionTokens =
+    (request.protocol === 'openai.chat' || request.protocol === 'ark.chat') &&
+    body['max_completion_tokens'] !== undefined;
   delete body['max_tokens'];
   delete body['max_completion_tokens'];
   delete body['max_output_tokens'];
   if (request.protocol === 'openai.responses') body['max_output_tokens'] = output;
   else if (request.protocol === 'gemini.generate_content')
     body['generationConfig'] = { ...generation, maxOutputTokens: output };
+  else if (usesCompletionTokens) body['max_completion_tokens'] = output;
   else body['max_tokens'] = output;
   return { input: binding.model.contextLength, output };
 }
@@ -106,7 +111,10 @@ export function providerBudgetRequest(
     ...request,
     callBudget: request.callBudget ?? {
       maxInputTokens: input,
-      maxOutputTokens: output,
+      maxOutputTokens: Math.min(
+        output,
+        request.invocation?.modelGenerationParameters?.maxOutputTokens ?? DEFAULT_MAX_TOKENS
+      ),
       inputAccounting: 'capacity-reservation'
     }
   };

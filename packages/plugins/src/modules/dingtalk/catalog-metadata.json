@@ -1,0 +1,14 @@
+{
+  "dingtalk": {
+    "name": "钉钉",
+    "summary": "发送已授权的钉钉消息。",
+    "tags": ["钉钉", "应用"],
+    "english": ["DingTalk", "Send authorized DingTalk messages."]
+  },
+  "dingtalk-channel": {
+    "name": "钉钉",
+    "summary": "发送已授权的钉钉消息。",
+    "tags": ["钉钉", "应用"],
+    "english": ["DingTalk", "Send authorized DingTalk messages."]
+  }
+}

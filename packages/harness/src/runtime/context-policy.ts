@@ -27,6 +27,8 @@ export interface ContextSelectionInput {
 }
 export interface ContextSelection {
   readonly receipt: StrategyReceipt;
+  /** All policy-approved candidates in rank order, before applying the text budget. */
+  readonly ranked?: readonly string[];
   readonly selected: readonly string[];
   readonly bytes: number;
   readonly materials: readonly {
@@ -243,6 +245,7 @@ export class ContextPolicyService extends Service {
     }
     return strategySnapshot({
       receipt,
+      ranked: value,
       selected: value.filter((key) => selected.has(key)),
       bytes,
       materials: stable.materials.map(({ key, revision, digest }) => ({

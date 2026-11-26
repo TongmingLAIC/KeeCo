@@ -142,6 +142,50 @@ describe('collaboration plugin catalog route', () => {
     ]);
   });
 
+  it('projects Cordis plugin displays with full-locale name and summary maps without failing closed', async () => {
+    const app = await server(
+      {
+        async listPlugins() {
+          return [];
+        }
+      },
+      async () => [
+        {
+          ...OFFICE_DOCUMENT,
+          product: {
+            ...OFFICE_DOCUMENT.product,
+            name: { 'zh-CN': '文件工具', 'en-US': 'Files', 'en-GB': 'Files UK' },
+            summary: { 'zh-CN': '中文说明', 'en-GB': 'British summary' }
+          } as unknown as CordisPluginDocument['product']
+        }
+      ]
+    );
+    const response = await app.inject({ url: '/api/runtime/v1/collaboration-plugins' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      items: [
+        expect.objectContaining({
+          packageKey: 'office',
+          name: '文件工具',
+          summary: '中文说明',
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: expect.objectContaining({
+              'zh-CN': { name: '文件工具', description: '中文说明', summary: '中文说明' },
+              'en-US': { name: 'Files' },
+              'en-GB': {
+                name: 'Files UK',
+                description: 'British summary',
+                summary: 'British summary'
+              },
+              en: { name: 'Files', description: 'British summary', summary: 'British summary' }
+            })
+          }
+        })
+      ]
+    });
+  });
+
   it('fails closed when the live catalog is not composed', async () => {
     const app = await server(null);
     const response = await app.inject({ url: '/api/v1/collaboration-plugins' });

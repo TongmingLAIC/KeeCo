@@ -4,7 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import {
   peerSessionOperation,
   type PeerSessionRequest
-} from '../packages/plugins/src/modules/connections/service/src/peer-sessions.js';
+} from '../packages/connections/src/peer-sessions.js';
 
 const request = (callId: string, decision = 'approved'): PeerSessionRequest => ({
   version: 1,

@@ -50,6 +50,19 @@ export function OfficeOutlineEditor({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [initial] = useState(generation);
+  const templateOutline =
+    initial.format === 'pptx' &&
+    (initial.designMode === 'preserveTemplate' ||
+      (initial.designMode === undefined && initial.pages.some((page) => page.templateSlideId)));
+  const [baseline] = useState(() => {
+    const document = session.document;
+    return document &&
+      Number.isSafeInteger(document.version) &&
+      document.version > 0 &&
+      /^[a-f0-9]{64}$/.test(document.digest)
+      ? { baseVersion: document.version, baseDigest: document.digest }
+      : undefined;
+  });
   const [title, setTitle] = useState(initial.title);
   const [pages, setPages] = useState<PageDraft[]>(initial.pages.map(pageDraft));
   const [saving, setSaving] = useState(false);
@@ -115,7 +128,23 @@ export function OfficeOutlineEditor({
       onClose();
       return;
     }
-    const saved = await session.run('updateoutline', { outline });
+    const saved = await session.run(
+      'updateoutline',
+      templateOutline
+        ? {
+            ...baseline,
+            outline: {
+              title,
+              designMode: 'preserveTemplate',
+              pages: pages.map(({ title, purpose, templateSlideId }) => ({
+                title,
+                purpose,
+                templateSlideId
+              }))
+            }
+          }
+        : { outline }
+    );
     setSaving(false);
     if (saved) onClose();
     else setError('大纲暂未保存，填写的内容已保留，请重试。');
@@ -209,7 +238,7 @@ export function OfficeOutlineEditor({
                   aria-label={interfaceCopy('大纲第 {{v0}} 页主题', { v0: index + 1 })}
                   value={page.title}
                   maxLength={generation.format === 'pptx' ? 64 : 1024}
-                  disabled={saving}
+                  disabled={saving || (completed && templateOutline)}
                   onChange={(event) => update(index, { title: event.target.value })}
                 />
               </label>
@@ -220,7 +249,7 @@ export function OfficeOutlineEditor({
                   value={page.purpose}
                   maxLength={2000}
                   autoSize={{ minRows: 2, maxRows: 5 }}
-                  disabled={saving}
+                  disabled={saving || (completed && templateOutline)}
                   onChange={(event) => update(index, { purpose: event.target.value })}
                 />
               </label>
@@ -278,13 +307,13 @@ export function OfficeOutlineEditor({
                   />
                 </label>
               ) : null}
-              {generation.designMode === 'preserveTemplate' ? (
+              {templateOutline || generation.designMode === 'preserveTemplate' ? (
                 <label>
                   {interfaceCopy('模板页')}
                   <Select
                     aria-label={interfaceCopy('大纲第 {{v0}} 页模板', { v0: index + 1 })}
                     value={page.templateSlideId}
-                    disabled={saving}
+                    disabled={saving || (completed && templateOutline)}
                     options={[
                       ...(!templateExists && page.templateSlideId
                         ? [
@@ -332,7 +361,7 @@ export function OfficeOutlineEditor({
                   {
                     title: '',
                     purpose: '',
-                    ...(generation.designMode === 'preserveTemplate'
+                    ...(templateOutline || generation.designMode === 'preserveTemplate'
                       ? { templateSlideId: slides[0]?.slideId }
                       : {})
                   }

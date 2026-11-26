@@ -1,27 +1,12 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Popover } from '@keeco/components/basic';
-import { SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarMenuButton,
+  moveSidebarMenuFocus,
+  sidebarMenuItems
+} from '@keeco/components/advanced/SidebarNavigation';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-
-function menuItems(menu: HTMLElement) {
-  return [
-    ...menu.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
-    )
-  ].filter((item) => item.closest('[role="menu"]') === menu);
-}
-
-export function moveAccountMenuFocus(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  event.preventDefault();
-  event.stopPropagation();
-  const items = menuItems(event.currentTarget);
-  if (!items.length) return;
-  const index = items.indexOf(document.activeElement as HTMLElement);
-  const next = event.key === 'ArrowDown' ? index + 1 : (index < 0 ? 0 : index) - 1;
-  items.at((next + items.length) % items.length)?.focus();
-}
 
 export function AccountSubmenu({
   label,
@@ -42,7 +27,7 @@ export function AccountSubmenu({
   const panel = useRef<HTMLDivElement>(null);
   const enterWithKeyboard = useRef(false);
   function focusPanel(node: HTMLElement) {
-    (menuItems(node)[0] ?? node).focus();
+    (sidebarMenuItems(node)[0] ?? node).focus();
     enterWithKeyboard.current = false;
   }
   function back(event: KeyboardEvent<HTMLElement>) {
@@ -89,7 +74,7 @@ export function AccountSubmenu({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === 'Escape' || event.key === 'ArrowLeft') back(event);
-        else moveAccountMenuFocus(event);
+        else moveSidebarMenuFocus(event);
       }}
     >
       {open && children}

@@ -34,17 +34,16 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/
-COPY release-manifest.json release-manifest.json
-RUN node scripts/release-manifest.mjs --verify-source
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
 RUN npm prune --omit=dev --no-save
 RUN node scripts/check-container.mjs --prune-links
-
-RUN node scripts/release-manifest.mjs --verify-source && node scripts/release-manifest.mjs --with-artifacts && node scripts/release-manifest.mjs --verify-artifacts
+# The source receipt is generated here, inside the image, from the files this
+# build actually contains. It is never committed, so no PR can conflict on it.
+RUN node scripts/release-manifest.mjs --with-artifacts && node scripts/release-manifest.mjs --verify-artifacts
 
 FROM node:24-bookworm-slim@sha256:2fe369e969550cde8e867afc3fe370b260140cab4a23d467074295b42163d553 AS runtime
 WORKDIR /app

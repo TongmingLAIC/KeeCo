@@ -35,23 +35,39 @@ export const scheduleSchema = z
   });
 export type Schedule = z.infer<typeof scheduleSchema>;
 
-export function normalizeSchedule(input: unknown): Schedule {
+type CalendarSchedule =
+  | { kind: 'daily'; time: string }
+  | { kind: 'weekly'; time: string; weekdays: number[] }
+  | { kind: 'monthly'; time: string; dayOfMonth: number };
+type NormalizedSchedule = { timezone: string } & (
+  | CalendarSchedule
+  | { kind: 'once'; runAt: string }
+  | { kind: 'change'; source: string; resource: string; initialCursor?: string }
+);
+
+export function normalizeSchedule(input: unknown): NormalizedSchedule {
   const value = scheduleSchema.parse(input);
-  const common = { kind: value.kind, timezone: value.timezone };
-  if (value.kind === 'change')
-    return {
-      ...common,
-      source: value.source!,
-      resource: value.resource!,
-      ...(value.initialCursor ? { initialCursor: value.initialCursor } : {})
-    };
-  if (value.kind === 'once') return { ...common, runAt: new Date(value.runAt!).toISOString() };
-  return {
-    ...common,
-    time: value.time!,
-    ...(value.kind === 'weekly' ? { weekdays: [...new Set(value.weekdays!)].sort() } : {}),
-    ...(value.kind === 'monthly' ? { dayOfMonth: value.dayOfMonth! } : {})
-  };
+  const { kind, timezone } = value;
+  // The wire schema accepts historical surplus fields. Each domain variant
+  // keeps just the fields for its kind, which the schema already required.
+  switch (kind) {
+    case 'change':
+      return {
+        kind,
+        timezone,
+        source: value.source!,
+        resource: value.resource!,
+        ...(value.initialCursor ? { initialCursor: value.initialCursor } : {})
+      };
+    case 'once':
+      return { kind, timezone, runAt: new Date(value.runAt!).toISOString() };
+    case 'weekly':
+      return { kind, timezone, time: value.time!, weekdays: [...new Set(value.weekdays!)].sort() };
+    case 'monthly':
+      return { kind, timezone, time: value.time!, dayOfMonth: value.dayOfMonth! };
+    case 'daily':
+      return { kind, timezone, time: value.time! };
+  }
 }
 
 const HOUR = 3_600_000;
@@ -109,20 +125,21 @@ export function nextOccurrence(input: unknown, after: Date): Date | null {
   if (!Number.isFinite(after.getTime())) throw new Error('Invalid schedule cursor');
   if (schedule.kind === 'change') return null;
   if (schedule.kind === 'once') {
-    const due = new Date(schedule.runAt!);
+    const due = new Date(schedule.runAt);
     return due > after ? due : null;
   }
   const format = formatter(schedule.timezone);
   const local = new Date(wallTime(format, after.getTime()));
   local.setUTCHours(0, 0, 0, 0);
-  const [hour, minute] = schedule.time!.split(':').map(Number) as [number, number];
+  const hour = Number(schedule.time.slice(0, 2));
+  const minute = Number(schedule.time.slice(3));
   for (let offset = 0; offset < 370; offset++) {
     const day = new Date(local.getTime() + offset * DAY);
-    if (schedule.kind === 'weekly' && !schedule.weekdays!.includes(day.getUTCDay())) continue;
+    if (schedule.kind === 'weekly' && !schedule.weekdays.includes(day.getUTCDay())) continue;
     if (schedule.kind === 'monthly') {
       const end = new Date(day);
       end.setUTCMonth(end.getUTCMonth() + 1, 0);
-      if (day.getUTCDate() !== Math.min(schedule.dayOfMonth!, end.getUTCDate())) continue;
+      if (day.getUTCDate() !== Math.min(schedule.dayOfMonth, end.getUTCDate())) continue;
     }
     const instant = resolveWallTime(format, day.getTime() + hour * HOUR + minute * 60_000);
     if (instant > after.getTime()) return new Date(instant);

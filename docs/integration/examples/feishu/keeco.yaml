@@ -4,12 +4,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Agent
 metadata:
   name: calendar-assistant
-  displayName: 飞书日程助手
-  summary: 回答“我今天有哪些会”，并可按会议准备简报。
+  title: 飞书日程助手
+  description: 将传入的单次会议标题、开始时间和准备事项整理成会前简报。
   i18n:
     en:
-      displayName: Feishu calendar assistant
-      summary: Answer questions about the day’s meetings and help prepare a brief for each one.
+      title: Feishu calendar assistant
+      description: Prepare a brief from the supplied meeting title, start time and preparation notes.
   tags:
     en:
       - Calendar assistance
@@ -29,12 +29,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: agenda-brief
-  displayName: 会前简报
-  summary: 从日程中提取会议时间、参会人和待准备事项。
+  title: 会前简报
+  description: 从日程中提取会议时间、参会人和待准备事项。
   i18n:
     en:
-      displayName: Pre-meeting brief
-      summary: Summarize the meeting time, participants, and preparation items.
+      title: Pre-meeting brief
+      description: Summarize the meeting time, participants, and preparation items.
   tags:
     en:
       - Meeting preparation
@@ -48,12 +48,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Mcp
 metadata:
   name: feishu-calendar
-  displayName: 飞书日历查询
-  summary: 向 MCP 客户端提供已授权日历的只读查询。
+  title: 飞书日历查询
+  description: 向 MCP 客户端提供已授权日历的只读查询。
   i18n:
     en:
-      displayName: Feishu calendar lookup
-      summary: Provide read-only access to authorized calendars for MCP clients.
+      title: Feishu calendar lookup
+      description: Provide read-only access to authorized calendars for MCP clients.
   tags:
     en:
       - Read-only lookup
@@ -66,12 +66,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: meeting-notes
-  displayName: 飞书会议纪要
-  summary: 随飞书交付的子插件，提供整理会后行动项的技能。
+  title: 飞书会议纪要
+  description: 随飞书交付的子插件，提供整理会后行动项的技能。
   i18n:
     en:
-      displayName: Feishu meeting notes
-      summary: Provide a skill for organizing action items after a meeting.
+      title: Feishu meeting notes
+      description: Provide a skill for organizing action items after a meeting.
   tags:
     en:
       - Meeting notes
@@ -86,12 +86,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: extract-action-items
-  displayName: 提取行动项
-  summary: 从会议纪要中提取需要跟进的任务。
+  title: 提取行动项
+  description: 从会议纪要中提取需要跟进的任务。
   i18n:
     en:
-      displayName: Extract action items
-      summary: Identify follow-up tasks in meeting notes.
+      title: Extract action items
+      description: Identify follow-up tasks in meeting notes.
   tags:
     en:
       - Action items
@@ -104,17 +104,17 @@ apiVersion: keeco.dev/v1alpha1
 kind: Workflow
 metadata:
   name: morning-agenda
-  displayName: 生成今日日程简报
-  summary: 读取选定日历，按时间整理当天会议并生成会前简报。
+  title: 提取会议标题
+  description: 从传入的日程中按原顺序提取会议标题。
   i18n:
     en:
-      displayName: Daily agenda brief
-      summary: Read a selected calendar and prepare briefs for today’s meetings in time order.
+      title: List meeting titles
+      description: Extract meeting titles from the supplied events in their original order.
   tags:
     en:
-      - Daily briefing
+      - Meeting titles
     zh-CN:
-      - 每日简报
+      - 会议标题
 spec:
   path: workflows/morning-agenda.json
   uses:
@@ -125,14 +125,15 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
-  displayName: 飞书
-  summary: 让智能体用你的飞书账号查看和管理日程。
+  version: 1.0.0
+  title: 飞书
+  description: 让智能体用你的飞书账号查看和管理日程。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Feishu
-      summary: Let an agent view and manage events using your Feishu account.
+      title: Feishu
+      description: Let an agent view and manage events using your Feishu account.
   tags:
     en:
       - Calendar
@@ -221,12 +222,12 @@ spec:
   operationGroups:
     calendar:
       title: 日历访问权限
-      summary: 选择智能体可以访问的日历和允许执行的操作。
+      description: 选择智能体可以访问的日历和允许执行的操作。
       metadata:
         i18n:
           en:
             title: Calendar access
-            summary: Choose which calendars an agent can access and what it can do.
+            description: Choose which calendars an agent can access and what it can do.
       operations:
         calendar.list-calendars:
           order: 10

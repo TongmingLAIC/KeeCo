@@ -41,11 +41,16 @@ class ScriptedPort implements SessionExecutionPort {
     actorType: string;
     actorId: string;
   }[] = [];
+  /** Admission-time intents: what the lane actually expressed, not just runs. */
+  readonly preflighted: { kind: string; pluginSelection: 'omitted' | 'explicit' }[] = [];
   refuseAll = false;
   private seq = 0;
 
-  async preflight(input: { actor: SessionActorRef }) {
-    void input;
+  async preflight(input: { actor: SessionActorRef; kind?: string; plugins?: unknown }) {
+    this.preflighted.push({
+      kind: input.kind ?? '',
+      pluginSelection: 'plugins' in input ? 'explicit' : 'omitted'
+    });
     if (this.refuseAll) return { ok: false as const, reason: 'model_unavailable' };
     return { ok: true as const };
   }
@@ -135,6 +140,12 @@ describe('channel conversation starter over unified sessions (US11)', () => {
       message: '/queue next task'
     });
     expect(h.port.submitted).toHaveLength(1);
+    // The lane never expresses a plugin selection: both /run and /queue ride
+    // the ordinary host defaults instead of an explicit empty list.
+    expect(h.port.preflighted).toEqual([
+      { kind: 'advance', pluginSelection: 'omitted' },
+      { kind: 'queue', pluginSelection: 'omitted' }
+    ]);
   });
 
   it('ports the legacy title derivation', () => {

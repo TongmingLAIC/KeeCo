@@ -1,3 +1,4 @@
+import { messagingIdentityPolicy as identityPolicy } from '@keeco/plugins/composition/messaging-applications';
 import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
@@ -34,7 +35,7 @@ const databaseConfig = resolve(
 );
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-const BOT_TOKEN = 'p19_batch42_dev_only_telegram_bot_token';
+const BOT_TOKEN = '12345:p19_batch42_dev_only_telegram_bot_token';
 
 function updateBody(text: string): string {
   return JSON.stringify({
@@ -63,6 +64,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       config: baseConfig,
       identity
     } = await accountWorld(cleanup, 'channel_binding', { runtime: { tenantId } });
+    await pool.query(
+      "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'Binding test','organization','active') ON CONFLICT(id) DO NOTHING",
+      [tenantId]
+    );
     await identity.createUser({
       email: 'binding@example.com',
       displayName: 'Binding User',
@@ -86,6 +91,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       }
     };
     const bindingService = new ChannelBindingService({
+      identityPolicy,
       codes: new InMemoryChannelBindingCodeStore(),
       bindings: new PgExternalIdentityBindingRepository(pool),
       users: credentialReader,
@@ -112,8 +118,18 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
         provider: string,
         providerUserId: string,
         displayName: string,
-        code: string
-      ) => bindingService.bind(provider, providerUserId, displayName, code)
+        code: string,
+        expectedTenantId?: string,
+        assertActive?: () => Promise<void>
+      ) =>
+        bindingService.bind(
+          provider,
+          providerUserId,
+          displayName,
+          code,
+          expectedTenantId,
+          assertActive
+        )
     };
 
     const config = configSchema.parse({
@@ -174,6 +190,25 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       [adminId]
     );
     const adminCookie = await managementCookie(built.app, cookie, 'binding-password-1', tenantId);
+    const applicationHeaders = {
+      cookie: adminCookie,
+      origin: 'http://localhost',
+      'x-keeco-credential-audience': 'management'
+    };
+    const installation = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/builtins/telegram/install',
+      headers: applicationHeaders,
+      payload: {}
+    });
+    expect(installation.statusCode, installation.body).toBe(200);
+    const enabled = await built.app.inject({
+      method: 'POST',
+      url: `/api/v1/standard-plugins/installations/${installation.json().id}/enable`,
+      headers: applicationHeaders,
+      payload: { expectedControlVersion: installation.json().controlVersion }
+    });
+    expect(enabled.statusCode, enabled.body).toBe(200);
     const seedProvider = await built.app.inject({
       method: 'POST',
       url: '/api/v1/model-providers',

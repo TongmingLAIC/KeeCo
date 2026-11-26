@@ -14,7 +14,6 @@ import { StandardPluginManagement, useManagedInstallation } from './StandardPlug
 export type ManagedService = Exclude<McpRegistryEntry, { kind: 'discovered' }>;
 
 export function serviceIdentifier(entry: McpRegistryEntry) {
-  if (entry.kind === 'connection' && entry.coreMemoryClient) return 'keeco.memory';
   if (entry.kind === 'embedded') return entry.serviceKey;
   if (entry.kind === 'discovered') return entry.url;
   return JSON.stringify([

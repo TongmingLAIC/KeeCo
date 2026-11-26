@@ -1,0 +1,10 @@
+flowchart TB
+    Person[人] <-->|Connect · Continue| Agent[个人智能体]
+    Capabilities[模型 · Skill · 插件 · 记忆] -->|Compose| Agent
+    Agent <-->|Collaborate · Coordinate| Work[共享任务与上下文]
+    Peers[人类伙伴与其他智能体] <--> Work
+    Work -->|Co-create| Results[文档 · 代码 · 工作成果]
+    Work -. Collective Intelligence .-> Review[多视角评议与实验验证]
+    Results --> Review
+    Review -. Co-evolve .-> Experience[经过验证的经验]
+    Experience -.-> Agent

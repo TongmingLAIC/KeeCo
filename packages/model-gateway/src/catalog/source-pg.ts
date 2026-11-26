@@ -109,12 +109,12 @@ export class PgModelCatalogSources implements ModelCatalogSourceStore {
           if (!change.before) {
             if ((await catalog.createProvider(after)).outcome !== 'created') sourceDrift();
           } else {
-            const { credentialRef, ...patch } = after;
+            const before = change.before as ProviderRecord;
+            const { credentialRef, alias, ...patch } = after;
             await catalog.updateProvider(row.tenantId, row.id, {
               ...patch,
-              ...(credentialRef !== (change.before as ProviderRecord).credentialRef
-                ? { credentialRef }
-                : {})
+              ...(alias !== before.alias ? { alias: alias ?? null } : {}),
+              ...(credentialRef !== before.credentialRef ? { credentialRef } : {})
             });
           }
         } else if (change.kind === 'model') {

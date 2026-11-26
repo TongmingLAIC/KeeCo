@@ -127,7 +127,9 @@ export default tseslint.config(
         clearInterval: 'readonly',
         queueMicrotask: 'readonly',
         Buffer: 'readonly',
-        Response: 'readonly'
+        Response: 'readonly',
+        Request: 'readonly',
+        Headers: 'readonly'
       }
     }
   },

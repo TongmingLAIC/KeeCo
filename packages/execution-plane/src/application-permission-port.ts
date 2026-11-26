@@ -1,3 +1,5 @@
+import { shippedResourcePermissions } from '@keeco/plugins/composition/resource-permissions';
+import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
 import { documentApplicationPermission } from '@keeco/office/task-policy';
 import { isEntityId } from '@keeco/ids';
 import { projectFilePathSchema, type NativeToolPreparationReference } from '@keeco/contracts';
@@ -14,105 +16,25 @@ import type {
 import type { PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 
+// Only resource owners actually wired into the host may attest these permissions.
 export const applicationDomains = {
-  'knowledge-subscription': [
-    'knowledge.brief',
-    'knowledge.video',
-    'knowledge.plans.list',
-    'knowledge.plans.save',
-    'knowledge.sources.preview',
-    'knowledge.sources.add'
-  ],
-  klein: ['klein.inspect', 'klein.compile', 'klein.observe', 'klein.install'],
-  computer: [
-    'computer.query',
-    'computer.open',
-    'computer.observe',
-    'computer.act',
-    'computer.close'
-  ],
-  data: [
-    'data.addText',
-    'data.import.records',
-    'data.methods.search',
-    'data.methods.read',
-    'data.directory.sync',
-    'data.index.status',
-    'data.index.remove',
-    'data.index',
-    'data.search.semantic',
-    'data.graph.replace',
-    'data.graph.forget',
-    'data.sql',
-    'data.sources',
-    'data.read',
-    'data.search',
-    'data.table.describe',
-    'data.table.rows',
-    'data.graph.schema',
-    'data.graph.entities',
-    'data.graph.traverse',
-    'data.workspace.prepare',
-    'data.build.status',
-    'data.build.verify',
-    'data.build.freeze',
-    'data.build.abort',
-    'data.workspace.export',
-    'data.workspace.export.release',
-    'data.workspace.restore',
-    'data.workspace.publish',
-    'data.workspace.history',
-    'data.workspace.rollback',
-    'data.workspace.protect',
-    'data.workspace.retention',
-    'data.workspace.collect',
-    'data.read.begin',
-    'data.read.close',
-    'data.collection.create',
-    'data.collection.list',
-    'data.status',
-    'data.remove',
-    'data.ingest',
-    'data.query'
-  ],
-  projects: [
-    'projects.read',
-    'projects.create',
-    'projects.manage',
-    'projects.files.read',
-    'projects.files.write',
-    'projects.execute',
-    'projects.git'
-  ],
-  directory: ['directory.read', 'directory.create', 'directory.update', 'directory.delete'],
-  whiteboard: [
-    'whiteboard.read',
-    'whiteboard.create',
-    'whiteboard.edit',
-    'whiteboard.notes',
-    'whiteboard.share',
-    'whiteboard.export'
-  ],
-  meeting: ['meeting.read', 'meeting.capture', 'meeting.organize', 'meeting.research'],
-  agenda: [
-    'agenda.events.read',
-    'agenda.events.create',
-    'agenda.events.update',
-    'agenda.events.delete'
-  ],
-  todos: ['todos.read', 'todos.create', 'todos.update', 'todos.delete'],
-  notifications: ['notifications.read', 'notifications.markRead'],
-  files: ['files.list', 'files.read', 'files.manage', 'files.import'],
-  sessions: ['sessions.read', 'sessions.create', 'sessions.send', 'sessions.manage'],
-  documents: [
-    'documents.read',
-    'documents.create',
-    'documents.edit',
-    'documents.review',
-    'documents.export',
-    'documents.templates',
-    'documents.defaults'
-  ]
+  'knowledge-subscription': shippedResourcePermissions['knowledge-subscription'],
+  klein: shippedResourcePermissions.klein,
+  appweave: shippedResourcePermissions.appweave,
+  computer: shippedResourcePermissions.computer,
+  data: shippedResourcePermissions.data,
+  projects: shippedResourcePermissions.projects,
+  directory: shippedResourcePermissions.directory,
+  whiteboard: shippedResourcePermissions.whiteboard,
+  meeting: shippedResourcePermissions.meeting,
+  todos: shippedResourcePermissions.todos,
+  notifications: shippedResourcePermissions.notifications,
+  sessions: shippedResourcePermissions.sessions,
+  documents: shippedResourcePermissions.documents,
+  // Feishu also implements deletion in the agenda resource owner.
+  agenda: [...shippedResourcePermissions.agenda, 'agenda.events.delete'],
+  // Files is a host service with no shipped plugin manifest.
+  files: ['files.list', 'files.read', 'files.manage', 'files.import']
 } as const;
 const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries({
@@ -120,10 +42,6 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
     create: ['create'],
     manage: ['update', 'archive', 'restore', 'materials.add', 'materials.remove'],
     'files.read': [
-      'files.list',
-      'files.read',
-      'files.search',
-      'files.observe',
       'process.review',
       'shell.wait',
       'environment.review',
@@ -131,15 +49,6 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
       'git.diff',
       'git.log',
       'git.review'
-    ],
-    'files.write': [
-      'files.write',
-      'files.edit',
-      'files.remove',
-      'files.mkdir',
-      'files.move',
-      'files.copy',
-      'files.remove_node'
     ],
     execute: ['process.run', 'environment.prepare', 'shell.run', 'shell.stop'],
     git: [
@@ -156,6 +65,8 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
 );
 /** Native aliases retain dispatch/declaration identity while sharing the original application setting. */
 export const applicationPolicyCapability = (id: string, args?: Record<string, unknown>) => {
+  const declaration = projectFileDeclaration(id);
+  if (declaration) return declaration.resourcePermission;
   if (Object.hasOwn(projectApplicationAliases, id)) return projectApplicationAliases[id]!;
   if (id === 'organization.people.search' || id === 'organization.teams.search')
     return 'directory.read';

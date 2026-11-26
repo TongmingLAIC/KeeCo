@@ -2,13 +2,21 @@
 
 系统插件的代码、工具和装配统一归属本工作区。Cordis 位于平级的 `packages/cordis`，负责插件生命周期；模型调用继续经过统一 ToolRuntime 和 `ctx.approval`。
 
+## 许可与第三方插件
+
+插件授权范围见[项目授权说明](../../LICENSING.md#插件与扩展)：KeeCo 自研插件的原创代码遵循项目的 AGPL-3.0-only 协议，文件或组件另有声明的除外。独立第三方插件的著作权归其开发者或相应权利人，许可由其自行选择和声明；引用的上游代码保留原有许可，受 AGPL 约束的组合或衍生作品仍须履行相应义务。
+
+KeeCo-developed plugins follow the project's AGPL-3.0-only terms for original code unless separately declared. Independent third-party developers retain their rights and declare their own licenses, while preserving applicable upstream and combined-work obligations. See [plugin licensing boundaries](../../LICENSING.md#plugins-and-extensions).
+
 ## 入口与目录
+
+应用按业务职责组织；连接、鉴权、凭据、生命周期和资源授权是宿主标准能力。边界与兼容规则见[应用与宿主标准能力](../../docs/runtime/APPLICATION-HOST-CAPABILITIES.md)。
 
 - `@keeco/plugins/<module>`：模块的公开入口。
 - `@keeco/plugins/catalog`：不提前加载业务服务和可选驱动的能力目录。
 - `@keeco/plugins/composition`：API、Worker 的组合、工具装配和发布恢复。
 
-飞书等业务插件共用 npm 包 `@keeco/plugins`。例如从 `@keeco/plugins/feishu` 导入飞书，授权和操作定义在 `src/modules/feishu/keeco.yaml`，同目录的 `cordis.patch.yml` 登记模块入口。运行 `npm run bundles:build` 后，`dist/plugins/feishu/`（仓库根目录下）可单独导入，内容与宿主预装版本一致。
+飞书等业务插件共用 npm 包 `@keeco/plugins`。例如飞书的授权、操作和 Cordis 模块入口均定义在 `src/modules/feishu/keeco.yaml`。运行 `npm run bundles:build` 后，构建器将清单和生成的 Cordis patch 一起写入仓库根目录的 `dist/plugins/feishu/`，供宿主预装或单独导入。
 
 ```text
 src/modules/
@@ -30,8 +38,16 @@ src/modules/
   office/             # Office 工具、client/ 界面、service/、kernel/ 与计算线程
   browser/            # 浏览器插件、service/、playwright/、mcp/
   computer/           # 电脑插件、service/、cua/
-  credentials/        # ctx.credentials，加密凭据与存储端口
-  connections/        # ctx.connections，服务、设备、受信调用，client/ 连接授权界面
+  github/             # GitHub 应用：账号、仓库协议、操作和界面
+  gitee/              # Gitee 应用：账号、仓库协议、操作和界面
+  tencent-meeting/    # 腾讯会议应用：网页授权、日历同步和会议操作
+  feishu/             # 飞书应用：连接、消息、日历等业务贡献
+  wecom/              # 企业微信应用
+  wechat/             # 微信应用
+  dingtalk/           # 钉钉应用
+  telegram/           # Telegram 应用
+  credentials/        # 历史宿主入口兼容；实现位于 packages/credentials
+  connections/        # 宿主连接界面和兼容入口；实现位于 packages/connections
 src/composition/
   profiles/           # 宿主组合
   agent-tools.ts      # 基础工具组合与各模块 Cordis 子 Fiber
@@ -72,20 +88,23 @@ src/composition/
 
 完整职责、合理的宿主适配例子与自动检查见 [客户端目录职责](../../src/client/README.md)。
 
-## 本地宿主贡献与 AppWeave
+## 生产者插件与本地宿主贡献
 
-AppWeave MCP 的工具链准备、进程监管、stdio 入口、工作区操作和安装服务由
-`src/modules/appweave-mcp/host` 拥有；历史生成插件的校验与恢复由
-`src/modules/appweave-mcp/host/generated-plugins.ts` 拥有。通用 MCP 传输继续使用 `@keeco/protocol-mcp`。
-这些模块通过 `composition/local-host-contracts.ts` 声明宿主所需的入口、服务展示和
-启动、恢复、停止方法；交付 Profile 在 `composition/local-host.ts` 选择贡献。
-API 宿主只装配这些贡献，并保留身份、安装、授权、隔离执行和浏览器准入检查。
+Klein 与灵玑•织语是生产者插件：声明式的桌面 Bundle 随宿主预置，引擎实现位于各模块的
+`engine/`，生成包的校验、安装与恢复位于各模块的 `host/`。它们通过
+`composition/producer-contracts` 与 `composition/engine-contracts` 使用宿主提供的授权、
+浏览器准入和引擎执行能力，不反向导入 API 或 `execution-plane`。
 
-AppWeave 的安装引导必须在 MCP 激活前准备引擎，因此使用受信任的宿主贡献入口；
-这是预激活引导的例外，不是活动业务视图或执行逻辑驻留宿主的理由。普通插件声明
-不能自行提升为宿主贡献，也不能覆盖其他插件或操作者已注册的可执行程序。
-引导仍须经过现有安装操作与 MCP 授权；代码迁移保留原命令标识、安装摘要、历史
-产物协议以及个人数据目录，不重新授权或迁移用户数据。
+织语随应用分发固定版本的引擎栈（`vendor/appweave`，来源见其 PROVENANCE）。上游锁随插件
+包封存，首次使用时校验归档、解包并以原子改名准入；没有归档的开发宿主回退为按同一提交
+从公开源获取。
+
+`composition/local-host-contracts.ts` 定义通用的本地贡献契约：需要在 MCP 激活前完成引导的
+贡献通过 `composition/local-host.ts` 声明启动、恢复、停止方法和受信的 stdio 可执行程序，
+当前没有随包交付的实现。API 宿主只装配这些贡献，并保留身份、安装、授权、隔离执行和浏览器
+准入检查。普通插件声明不能自行提升为宿主贡献，也不能覆盖其他插件或操作者已注册的可执行
+程序。引导仍须经过现有安装操作与 MCP 授权；代码迁移保留原命令标识、安装摘要、历史产物
+协议以及个人数据目录，不重新授权或迁移用户数据。
 
 ## 业务实现与宿主接口
 

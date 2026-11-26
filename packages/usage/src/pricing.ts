@@ -11,6 +11,20 @@ import { MonthlyBudgetError } from './budget-error.js';
 
 const NANO = 1_000_000_000n;
 
+function decimalPriceText(value: string | number): string {
+  if (typeof value === 'string') return value.trim();
+  const text = String(value);
+  const marker = text.indexOf('e');
+  if (marker < 0) return text;
+  const sign = text.startsWith('-') ? '-' : '';
+  const [whole = '', fraction = ''] = text.slice(sign.length, marker).split('.');
+  const digits = whole + fraction;
+  const point = whole.length + Number(text.slice(marker + 1));
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return sign + digits + '0'.repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
 /**
  * Parse a price (string or number) into nano-units. Returns null for absent
  * or malformed values — a price that cannot be parsed must not silently
@@ -20,7 +34,7 @@ const NANO = 1_000_000_000n;
 export function parsePriceToNanos(value: unknown): bigint | null {
   if (value === null || value === undefined) return null;
   const text =
-    typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+    typeof value === 'number' || typeof value === 'string' ? decimalPriceText(value) : '';
   const match = /^([0-9]+)(?:\.([0-9]{1,9}))?$/.exec(text);
   if (!match) return null;
   const whole = BigInt(match[1]!);
@@ -32,7 +46,7 @@ export function parsePriceToPicos(value: unknown): bigint | null {
   if (value == null) return null;
   if (typeof value !== 'string' && typeof value !== 'number')
     throw new Error('Invalid price for settlement');
-  const price = decimalToPicos(String(value).trim());
+  const price = decimalToPicos(decimalPriceText(value));
   if (price < 0n) throw new Error('Invalid price for settlement');
   return price;
 }

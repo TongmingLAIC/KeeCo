@@ -27,6 +27,12 @@ export interface McpIntent {
   cancelRequested: boolean;
   result: Json | null;
   failure: string | null;
+  /**
+   * Field-level refusal detail (validator violations: property paths and schema
+   * text, never argument values). Optional because records persisted before the
+   * field existed do not carry it.
+   */
+  failureDetail?: string | null;
   updatedAt: string;
 }
 export type NewIntent = Omit<
@@ -39,6 +45,7 @@ export type NewIntent = Omit<
   | 'cancelRequested'
   | 'result'
   | 'failure'
+  | 'failureDetail'
   | 'updatedAt'
 >;
 export interface McpIntentStore {
@@ -53,7 +60,9 @@ export interface McpIntentStore {
   claimRound(id: string, expectedRound: number): Promise<boolean>;
   update(
     id: string,
-    patch: Partial<Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure'>>
+    patch: Partial<
+      Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure' | 'failureDetail'>
+    >
   ): Promise<McpIntent>;
 }
 export class InMemoryMcpIntentStore implements McpIntentStore {
@@ -79,6 +88,7 @@ export class InMemoryMcpIntentStore implements McpIntentStore {
       cancelRequested: false,
       result: null,
       failure: null,
+      failureDetail: null,
       updatedAt: input.createdAt
     };
     this.rows.set(record.identity, record);
@@ -117,7 +127,9 @@ export class InMemoryMcpIntentStore implements McpIntentStore {
   }
   async update(
     id: string,
-    patch: Partial<Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure'>>
+    patch: Partial<
+      Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure' | 'failureDetail'>
+    >
   ) {
     const row = this.byId(id);
     Object.assign(row, structuredClone(patch), { updatedAt: new Date().toISOString() });

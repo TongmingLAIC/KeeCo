@@ -1,5 +1,5 @@
+import { messagingApplicationIds as CHANNEL_PROVIDERS } from '@keeco/plugins/composition/messaging-applications';
 import {
-  CHANNEL_PROVIDERS,
   ConfirmedDeliveryRejection,
   InMemoryOutboundStore,
   InboundService,
@@ -13,13 +13,21 @@ import {
   encodeChannelPayload,
   parseChannelInput,
   splitChannelText,
-  validateFeishuCardV2,
   writeChannelGrant,
   type ChannelContent,
   type OutboundCipher,
   type OutboundEnqueueRequest,
   type StartConversationRequest
 } from '@keeco/channels';
+
+it.each(['null', '[]', '{', '{"text":4}'])(
+  'rejects a malformed durable channel envelope (%s)',
+  (value) => {
+    expect(() => decodeChannelPayload(Buffer.from('\0keeco-channel:1\n' + value))).toThrow(
+      'payload_unreadable'
+    );
+  }
+);
 import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
@@ -41,6 +49,7 @@ import {
   sendWecomMessage
 } from '@keeco/plugins/connections/channels/wecom';
 import {
+  validateFeishuCardV2,
   createFeishuChannelAdapter,
   sendFeishuMessage,
   updateFeishuCard
@@ -132,7 +141,7 @@ async function installed() {
   };
   for (const provider of CHANNEL_PROVIDERS) {
     await writeChannelGrant(store, 'tenant', provider, {
-      appId: 'app',
+      appId: provider === 'telegram' ? '12345:isolated-bot-token' : 'app',
       appSecret: 'secret',
       verificationToken: 'verify',
       encryptKey: '',
@@ -143,7 +152,7 @@ async function installed() {
     });
     await ctx.plugin(
       createCredentialBackedChannelPlugin(provider, (credentials) =>
-        creators[provider]({ credentials })
+        creators[provider as keyof typeof creators]({ credentials })
       )
     );
   }
@@ -194,7 +203,7 @@ describe('credential-backed channel messaging', () => {
         await registry.sender(provider)!.send({
           tenantId: 'tenant',
           provider,
-          accountId: 'app',
+          accountId: provider === 'telegram' ? 'telegram-bot:12345' : 'app',
           providerConversation:
             provider === 'telegram'
               ? '123'
@@ -440,15 +449,19 @@ describe('credential-backed channel messaging', () => {
       );
     const options = { groupMentions: true, botUsername: 'keeco_bot' };
     expect(
-      decodeTelegramEvent('token', update('/run@keeco_bot inspect'), options).message?.text
+      decodeTelegramEvent('12345:isolated-bot-token', update('/run@keeco_bot inspect'), options)
+        .message?.text
     ).toBe('/run inspect');
-    expect(decodeTelegramEvent('token', update('@keeco_bot hello'), options).message?.text).toBe(
-      'hello'
-    );
     expect(
-      decodeTelegramEvent('token', update('/run@other inspect'), options).message
+      decodeTelegramEvent('12345:isolated-bot-token', update('@keeco_bot hello'), options).message
+        ?.text
+    ).toBe('hello');
+    expect(
+      decodeTelegramEvent('12345:isolated-bot-token', update('/run@other inspect'), options).message
     ).toBeUndefined();
-    expect(decodeTelegramEvent('token', update('hello'), options).message).toBeUndefined();
+    expect(
+      decodeTelegramEvent('12345:isolated-bot-token', update('hello'), options).message
+    ).toBeUndefined();
   });
 });
 

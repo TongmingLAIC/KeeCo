@@ -1,4 +1,10 @@
-import { assetLocalization, type AssetLocalization, type AssetText } from '@keeco/contracts';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  assetLocalization,
+  mergeAssetLocalization,
+  type AssetLocalization,
+  type AssetText
+} from '@keeco/contracts';
 import {
   canonicalSkillManifest,
   secretLike,
@@ -86,14 +92,40 @@ export async function upsertInstructionSkill(
 ): Promise<SkillRecord> {
   const files = input.files ?? [];
   const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
-  if (!pluginKeys && files.length === 0) {
+  const canonical = instructionManifest(input, pluginKeys, files);
+  const localizationPatch = assetLocalization(input);
+  const localizationAligned = (current: SkillRecord) =>
+    isDeepStrictEqual(
+      assetLocalization(current),
+      mergeAssetLocalization(current, localizationPatch)
+    );
+  const existing = files.length === 0 ? await instructionSkillForKey(service, input) : null;
+  if (existing !== null) {
+    // Creating under an existing key still counts as a store write, so an
+    // unchanged or non-upgradeable shipped skill would advance
+    // skill_owner_state.revision on every ensure. Inspect existing state first:
+    // fail fast when non-upgradeable and skip writes when already current.
+    if (
+      existing.createdBy !== input.actor ||
+      existing.status !== 'active' ||
+      (existing.latestRevisionId !== null &&
+        (existing.latestRevisionStatus !== 'ready' || existing.latestRevisionRevoked))
+    )
+      throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
+    if (
+      existing.latestRevisionId !== null &&
+      existing.latestRevisionDigest === canonical.digest &&
+      localizationAligned(existing)
+    )
+      return existing;
+  }
+  if (existing === null && !pluginKeys && files.length === 0) {
     try {
       return await service.createFromInstruction(input);
     } catch (error) {
       if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
     }
   }
-  const canonical = instructionManifest(input, pluginKeys, files);
   if (files.length > 0 && !artifacts)
     throw new SkillError(
       'skill_bytes_missing',
@@ -107,14 +139,14 @@ export async function upsertInstructionSkill(
       (skill.latestRevisionStatus !== 'ready' || skill.latestRevisionRevoked))
   )
     throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
-  if (JSON.stringify(assetLocalization(skill)) !== JSON.stringify(assetLocalization(input)))
+  if (!localizationAligned(skill))
     skill = await service.updateProfile({
       tenantId: input.tenantId,
       skillId: skill.id,
-      ...assetLocalization(input),
-      name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
+      ...localizationPatch,
+      name: localizationPatch.name ?? assetLocalization({ name: input.name }).name ?? '',
       description:
-        assetLocalization(input).description ??
+        localizationPatch.description ??
         assetLocalization({ description: input.description }).description ??
         ''
     });
@@ -188,6 +220,18 @@ function instructionManifest(
     }))
   };
   return canonicalSkillManifest(manifest);
+}
+
+async function instructionSkillForKey(
+  service: SkillService,
+  input: { tenantId: string; key: string }
+): Promise<SkillRecord | null> {
+  try {
+    return await service.getSkill(input.tenantId, { key: input.key });
+  } catch (error) {
+    if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+    return null;
+  }
 }
 
 async function skillForUpsert(

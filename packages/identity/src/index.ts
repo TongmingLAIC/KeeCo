@@ -121,16 +121,15 @@ export {
   CHANNEL_IDENTITY_UNBOUND,
   ChannelBindingError,
   ChannelBindingService,
-  ENTERPRISE_CHANNEL_PROVIDERS,
   InMemoryChannelBindingCodeStore,
   channelBindingProvider,
   enterpriseChannelProvider,
   resolveChannelActor,
-  CHANNEL_BINDING_PROVIDERS,
   type ChannelActor,
   type ChannelBindingAuditRecord,
   type ChannelBindingAuditWriter,
   type ChannelBindingCodeStore,
+  type ChannelBindingCodeOwner,
   type ChannelBindingErrorCode,
   type ChannelBindingProvider,
   type ChannelBindingServiceOptions,
@@ -573,3 +572,5 @@ export {
   LocalOwnerManagementAuthority,
   type LocalManagementAuthentication
 } from './management-authority-local.js';
+
+export type { ChannelIdentityPolicy } from './channel-binding.js';

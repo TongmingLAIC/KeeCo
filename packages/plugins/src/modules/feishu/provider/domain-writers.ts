@@ -17,10 +17,12 @@ const taskTime = z
     timestamp: z
       .string()
       .regex(/^(0|[1-9]\d{0,14})$/)
-      .refine((value) => Number(value) <= 8_640_000_000_000_000),
-    is_all_day: z.boolean()
+      .refine((value) => Number(value) <= 8_640_000_000_000_000)
+      .describe('Unix 毫秒级时间戳字符串。'),
+    is_all_day: z.boolean().describe('是否全天。')
   })
-  .strict();
+  .strict()
+  .describe('任务时间点。');
 const changes = z
   .object({
     summary: z
@@ -28,14 +30,17 @@ const changes = z
       .min(1)
       .max(3000)
       .refine((value) => value.trim().length > 0)
-      .optional(),
-    description: z.string().max(3000).optional(),
-    start: taskTime.optional(),
-    due: taskTime.optional()
+      .optional()
+      .describe('新的任务标题。'),
+    description: z.string().max(3000).optional().describe('新的任务描述。'),
+    start: taskTime.optional().describe('新的开始时间。'),
+    due: taskTime.optional().describe('新的截止时间。')
   })
   .strict()
   .refine((value) => Object.values(value).some((field) => field !== undefined));
-const taskInput = z.object({ taskId: identifier, changes }).strict();
+const taskInput = z
+  .object({ taskId: identifier.describe('任务 ID，来自读取任务结果。'), changes })
+  .strict();
 const range = z
   .string()
   .max(40)
@@ -63,10 +68,14 @@ const scalar = z.union([
 ]);
 const sheetInput = z
   .object({
-    spreadsheetToken: identifier,
-    sheetId: identifier,
-    range,
-    values: z.array(z.array(scalar).min(1).max(100)).min(1).max(5000)
+    spreadsheetToken: identifier.describe('电子表格 token，来自读取结果。'),
+    sheetId: identifier.describe('工作表 ID。'),
+    range: range.describe('A1 记法矩形区域，如 A1:B3；values 必须与其行列数完全一致。'),
+    values: z
+      .array(z.array(scalar).min(1).max(100))
+      .min(1)
+      .max(5000)
+      .describe('按行写入的字符串或数字矩阵；总单元格不超过 10000。')
   })
   .strict()
   .superRefine((value, context) => {

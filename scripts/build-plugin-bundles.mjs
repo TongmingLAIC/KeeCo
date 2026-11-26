@@ -11,14 +11,40 @@ import {
   rename
 } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { parsePluginPackageMetadata, pluginPackagePathSchema } from '@keeco/contracts';
+import {
+  parsePluginPackageMetadata,
+  pluginPackagePathSchema,
+  releasePluginDeclaration
+} from '@keeco/contracts';
 import { compileNativeProfile } from '@keeco/harness';
 import { parseBundlePatch } from '@keeco/harness/bundle-patch';
 import { importManifestPackage } from '@keeco/imports';
+import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import { build } from 'esbuild';
 import { format, resolveConfig } from 'prettier';
+import { reconcilePluginReleases } from './reconcile-plugin-releases.mjs';
+
+async function publishBundleDirectory(staging, target) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(staging, target);
+      return;
+    } catch (error) {
+      // A Windows file scanner can briefly hold a generated directory open.
+      if (
+        process.platform !== 'win32' ||
+        attempt >= 6 ||
+        !['EACCES', 'EBUSY', 'EPERM'].includes(error.code)
+      )
+        throw error;
+      await wait(50 * (attempt + 1));
+    }
+  }
+}
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const checkOnly = process.argv.includes('--check');
@@ -36,6 +62,9 @@ for (const path of paths.sort()) {
   const metadata = parsePluginPackageMetadata(sourceManifest);
   if (metadata.name !== '@keeco/plugins' || !metadata.runtime?.bundle?.entry)
     throw Error('Expected a plugin export: ' + path);
+  const patchPaths = metadata.runtime.bundle.patch;
+  if (patchPaths.length !== 1 || patchPaths[0] !== generatedManifestPatch)
+    throw Error('Declare Cordis patches in keeco.yaml: ' + path);
   const name = metadata.runtime.bundle.entry.slice(2);
   const releaseRoot = './dist/releases/' + name + '/';
   for (const [key, entry] of Object.entries(sourceManifest.exports)) {
@@ -101,11 +130,12 @@ for (const path of paths.sort()) {
     } else if (info.isFile()) files.push({ path, content: await readFile(source) });
     else throw Error('Bundle assets must be regular files: ' + path);
   }
-  for (const asset of new Set([...metadata.runtime.bundle.patch, ...manifest.files]))
-    await addAsset(asset);
+  for (const asset of manifest.files) {
+    if (asset !== generatedManifestPatch) await addAsset(asset);
+  }
   if (!manifest.files.includes('keeco.yaml'))
     throw Error('Builtin release must publish keeco.yaml: ' + name);
-  const { supply } = importManifestPackage(files);
+  const { supply } = importManifestPackage(files, [], { generateBundlePatch: true });
   const runtime = parsePluginPackageMetadata(supply.originalManifest).runtime;
   const sealed = new Map(supply.files.map((file) => [file.path, file.content]));
   const layers = runtime.bundle.patch.map((path) => {
@@ -134,7 +164,22 @@ for (const path of paths.sort()) {
     resolve(root, 'packages/plugins/dist/releases'),
     resolve(root, 'dist/plugins')
   ]) {
-    if (checkOnly) continue;
+    if (checkOnly) {
+      // A clean checkout has no release directory. Verify the authored manifest and its projection.
+      if (existsSync(releases)) {
+        for (const path of ['keeco.yaml', 'package.json', generatedManifestPatch]) {
+          const published = await readFile(resolve(releases, name, path)).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+          });
+          if (!published?.equals(sealed.get(path)))
+            throw Error(
+              'Published Bundle file is missing or stale: ' + resolve(releases, name, path)
+            );
+        }
+      }
+      continue;
+    }
     await mkdir(releases, { recursive: true });
     const staging = await mkdtemp(resolve(releases, '.' + name + '-'));
     try {
@@ -146,7 +191,7 @@ for (const path of paths.sort()) {
       const target = resolve(releases, name);
       await chmod(staging, 0o755);
       await rm(target, { recursive: true, force: true });
-      await rename(staging, target);
+      await publishBundleDirectory(staging, target);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }
@@ -166,22 +211,10 @@ for (const path of paths.sort()) {
     platforms: metadata.runtime.bundle.platforms ?? []
   };
 }
-// Older incremental builds leave the withdrawn native AppWeave release in the distribution.
-if (!checkOnly && !Object.hasOwn(records, 'appweave')) {
-  for (const path of ['packages/plugins/dist/releases/appweave', 'dist/plugins/appweave'])
-    await rm(resolve(root, path), { recursive: true, force: true });
-  // The retired runtime and the current catalog share a directory. Preserve
-  // catalog data: an incremental TypeScript build will not emit it again.
-  const retired = resolve(root, 'packages/plugins/dist/modules/appweave');
-  const entries = await readdir(retired).catch((error) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  for (const entry of entries) {
-    if (entry !== 'catalog-metadata.json')
-      await rm(resolve(retired, entry), { recursive: true, force: true });
-  }
-}
+// Reconcile both generated outputs against the complete source roster. Hidden
+// staging directories belong to potentially concurrent builds and are left alone.
+for (const releases of ['packages/plugins/dist/releases', 'dist/plugins'])
+  await reconcilePluginReleases(resolve(root, releases), Object.keys(records), checkOnly);
 const target = resolve(root, 'packages/plugins/src/composition/host-bundles.generated.ts');
 const output = await format(
   '// Generated from the builtin plugin packages by build-plugin-bundles.mjs.\n' +
@@ -200,3 +233,32 @@ if (checkOnly) {
   if ((await readFile(target, 'utf8').catch(() => '')) !== output)
     throw new Error('Host Bundle assets are stale; run npm run bundles:build');
 } else await writeFile(target, output);
+
+// This portable index is derived from the sealed bundles. Resource owners consume it
+// without loading executable plugin code or embedding release archives in a client.
+const permissionIds = {};
+for (const [key, { supply }] of Object.entries(records)) {
+  const declaration = releasePluginDeclaration(supply);
+  if (declaration?.specVersion !== '1.1') continue;
+  const ids = declaration.permissions?.length
+    ? declaration.permissions.map((permission) => permission.id)
+    : declaration.capabilities.flatMap((capability) =>
+        (capability.permissions ?? []).map((permission) => permission.action)
+      );
+  if (ids.length) permissionIds[key] = [...new Set(ids)].sort();
+}
+const permissionTarget = resolve(
+  root,
+  'packages/plugins/src/composition/resource-permissions.generated.ts'
+);
+const permissionsSource = await format(
+  '// Generated by build-plugin-bundles.mjs from shipped plugin declarations.\n' +
+    'export const shippedResourcePermissions = ' +
+    JSON.stringify(permissionIds) +
+    ' as const;\n',
+  { ...(await resolveConfig(permissionTarget)), parser: 'typescript' }
+);
+if (checkOnly) {
+  if ((await readFile(permissionTarget, 'utf8').catch(() => '')) !== permissionsSource)
+    throw new Error('Plugin permission declarations are stale; run npm run bundles:build');
+} else await writeFile(permissionTarget, permissionsSource);

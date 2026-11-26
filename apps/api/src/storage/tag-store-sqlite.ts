@@ -89,9 +89,14 @@ export class SqliteTags implements TagStore, TagsTransactor, TagsAuditWriter, Ta
     };
     const field = fields[query.sort];
     if (!field || !['asc', 'desc'].includes(query.order)) throw Error('invalid_tags_order');
+    // Search the text a reader sees, as the PostgreSQL store does. The record
+    // also holds status, theme and timestamps that every tag shares.
+    const text = ['label', 'badge', 'type', 'description', 'i18n']
+      .map((key) => `coalesce(json_extract(t.record,'$.${key}'),'')`)
+      .join(" || ' ' || ");
     const filter = `(?1='' OR json_extract(t.record,'$.type')=?1)
       AND (?2='' OR json_extract(t.record,'$.status')=?2) AND (?4='' OR t.id=?4)
-      AND (?3='' OR lower(t.record) LIKE '%' || lower(?3) || '%')`;
+      AND (?3='' OR lower(${text}) LIKE '%' || lower(?3) || '%')`;
     const params = [query.type, query.status, query.search, query.id ?? ''];
     const usage = `(SELECT count(DISTINCT m.id) FROM model_catalog_entries m
       WHERE m.entity='model' AND m.deleted=0 AND (EXISTS(SELECT 1 FROM json_each(m.record,'$.modelTypes') j WHERE j.value=t.id)

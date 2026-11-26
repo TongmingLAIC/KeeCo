@@ -409,11 +409,14 @@ beforeAll(async () => {
   expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
   expect(initial.every((item) => !item.enabled)).toBe(true);
   const pluginRows = (await get('/api/v1/standard-plugins/installations')).json();
-  for (const key of ['files', 'documents', 'sessions', 'projects']) {
+  // File access belongs to the host; only account-managed bundles have installations.
+  expect((await get('/api/v1/files')).statusCode).toBe(200);
+  for (const key of ['documents', 'sessions', 'projects']) {
     const row = pluginRows.find(
       (row: { revision: { packageKey: string } }) =>
         row.revision.packageKey === `@keeco/plugins/${key}`
     );
+    expect(row, key).toBeTruthy();
     expect(row.installation.desiredState).toBe('enabled');
     pluginInstallationIds.add(row.installation.id);
     if (key === 'projects') projectsItemId = row.installation.id;

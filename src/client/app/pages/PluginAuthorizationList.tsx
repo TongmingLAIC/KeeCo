@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
@@ -88,6 +89,7 @@ export function PluginAuthorizationList() {
         ) ??
         catalog.find((item) => item.packageKey === packageKey) ??
         selected.revision;
+      if (pkg.externalAgentProvider) return null;
       return {
         packageKey,
         pkg,
@@ -126,11 +128,7 @@ export function PluginAuthorizationList() {
       )}
       {query.isPending && <ContentState busy title={copy('正在读取目录')} />}
       {query.isError && (
-        <ContentState
-          tone="error"
-          title={copy('无法读取目录')}
-          actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
       )}
       {query.isSuccess && !rows.length && (
         <ContentState

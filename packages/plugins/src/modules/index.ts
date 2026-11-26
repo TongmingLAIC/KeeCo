@@ -26,11 +26,11 @@ export {
   type PermissionContext,
   type PermissionResourceScope,
   type PermissionScope
-} from './permissions/index.js';
+} from '@keeco/plugin-permissions';
 export {
   authorizeContexts,
   type AuthorizedContexts,
   type AuthorizedContextsRequest
-} from './permissions/context.js';
+} from '@keeco/plugin-permissions/context';
 export type { BuiltinToolContribution } from './types.js';
 export { ownBuiltinTools } from './owned-tools.js';

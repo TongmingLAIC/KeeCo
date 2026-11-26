@@ -7,6 +7,7 @@ import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import {
   attachmentLinkId,
   AttachmentDownload,
+  PhotoSave,
   useMediaTransport,
   useMediaUrl
 } from './SessionMedia';
@@ -128,9 +129,14 @@ export function GalleryViewer({
             onClick={() => move(1)}
           />
           {id ? (
-            <AttachmentDownload key={id} id={id} name={photo.caption}>
-              {copy('下载原图')}
-            </AttachmentDownload>
+            <>
+              <PhotoSave key={id} id={id}>
+                {copy('保存到相册')}
+              </PhotoSave>
+              <AttachmentDownload id={id} name={photo.caption}>
+                {copy('下载原图')}
+              </AttachmentDownload>
+            </>
           ) : (
             <a href={photo.src} target="_blank" rel="noopener noreferrer">
               {copy('打开原图')}

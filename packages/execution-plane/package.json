@@ -70,6 +70,8 @@
     "@keeco/bench-skillsbench": "0.1.0",
     "@keeco/knowledge": "0.1.0",
     "@keeco/connections": "0.1.0",
-    "@keeco/asr": "0.1.0"
+    "@keeco/asr": "0.1.0",
+    "@keeco/repository-hosting": "0.1.0",
+    "@keeco/plugin-permissions": "0.1.0"
   }
 }

@@ -1,3 +1,6 @@
+# Source receipts and migration checksums verify the checked-out bytes.
+* text=auto eol=lf
+
 # Patched upstream files are verified byte-for-byte, including on Windows.
 vendor/** -text
 vendor/zod-3.25.76-keeco.1/v3/types.* whitespace=-blank-at-eol

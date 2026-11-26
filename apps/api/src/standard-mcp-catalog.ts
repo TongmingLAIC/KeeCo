@@ -12,7 +12,7 @@ import {
   type PluginBinding,
   type PluginCatalog
 } from '@keeco/plugins/agents';
-import type { StandardPluginStore } from '@keeco/plugin-platform';
+import { readStandardState, type StandardPluginStore } from '@keeco/plugin-platform';
 import type {
   BoundTool,
   ExecutionPrincipal,
@@ -54,7 +54,7 @@ export class StandardMcpPluginCatalog
   constructor(private readonly options: StandardMcpCatalogOptions) {}
 
   listInstallations(tenantId: string): Promise<PluginInstallationView[]> {
-    return this.options.standard.transactStandard(tenantId, (state) =>
+    return readStandardState(this.options.standard, tenantId, (state) =>
       state.installations.map(
         ({ id, packageId, controlVersion, desiredState, observedState, revokedAt }) => ({
           id,
@@ -69,7 +69,7 @@ export class StandardMcpPluginCatalog
   }
 
   listPackages(tenantId: string): Promise<PluginPackageView[]> {
-    return this.options.standard.transactStandard(tenantId, (state) =>
+    return readStandardState(this.options.standard, tenantId, (state) =>
       state.packages.map(({ id, packageKey, version, digest, status }) => ({
         id,
         packageKey,
@@ -192,7 +192,7 @@ export class StandardMcpPluginCatalog
   }
 
   private async activeProjections(audience: PluginAudience): Promise<ActiveMcpProjection[]> {
-    const snapshots = await this.options.standard.transactStandard(audience.tenantId, (state) =>
+    const snapshots = await readStandardState(this.options.standard, audience.tenantId, (state) =>
       state.installations
         .filter(
           (installation) =>

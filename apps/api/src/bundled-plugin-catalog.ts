@@ -1,7 +1,7 @@
-import type { AssetLocalization } from '@keeco/contracts';
+import type { AssetLocalization, PluginReference } from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import type { LockedProfile } from '@keeco/plugins';
-import { shippedBundleIcon } from '@keeco/plugins/composition';
+import { shippedBundleIcon, shippedBundleReferences } from '@keeco/plugins/composition';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
@@ -20,6 +20,7 @@ export interface BundledPluginDocument {
     name: import('@keeco/contracts').AssetText;
     summary: import('@keeco/contracts').AssetText;
     documentation?: string;
+    references?: PluginReference[];
     icon?: string;
     publisher: 'KeeCo';
     publisherOrigin: 'first-party';
@@ -51,10 +52,10 @@ export interface BundledPluginDocument {
 const keyByEntryId: Readonly<Record<string, string>> = {
   'keeco-account-identity': 'identity',
   'keeco-agent-runs': 'agent-loop',
-  'keeco-channel-wecom': 'wecom-channel',
-  'keeco-channel-wechat': 'wechat-channel',
-  'keeco-channel-dingtalk': 'dingtalk-channel',
-  'keeco-channel-telegram': 'telegram-channel',
+  'keeco-channel-wecom': 'wecom',
+  'keeco-channel-wechat': 'wechat',
+  'keeco-channel-dingtalk': 'dingtalk',
+  'keeco-channel-telegram': 'telegram',
   'keeco-execution-binding': 'execution-binding',
   'keeco-gateway-governed-keys': 'governed-keys',
   'keeco-native-agent-tools': 'native-tools',
@@ -89,9 +90,9 @@ export function bundledPluginCatalog(
       summary: '',
       tags: []
     };
-    const icon =
-      shippedBundleIcon(row.name) ??
-      (row.name === '@keeco/' + key ? bundledContentDisplay.get(key)?.icon : undefined);
+    const content = row.name === '@keeco/' + key ? bundledContentDisplay.get(key) : undefined;
+    const icon = shippedBundleIcon(row.name) ?? content?.icon;
+    const references = shippedBundleReferences(row.name) ?? content?.references;
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
     return {
@@ -129,6 +130,7 @@ export function bundledPluginCatalog(
           }
         }),
         ...(icon ? { icon } : {}),
+        ...(references ? { references } : {}),
         ...(readme ? { documentation: readme.content } : {}),
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { toolUserArguments, requestedModelParameters } from '@keeco/agent-runtime';
-import type { RunBudget } from '@keeco/contracts';
+import type { RunBudget, ToolApprovalMode } from '@keeco/contracts';
 import type { CollaborationDefaultsStore } from './defaults.js';
 import type { CollaborationObservations, CollaborationRunObservation } from './observations.js';
 import type { CollaborationContextService } from './context.js';
@@ -295,6 +295,11 @@ function branchStatusOf(innerStatus: string): OuterBranchStatus {
 }
 
 const INNER_ACTIVE = ['pending', 'running', 'canceling'];
+
+/** The retired product knows three levels. Risk-only confirmation asks for no
+ * less than on-demand does, so a saved risk-only default runs as on-demand. */
+const retiredPermission = (mode: ToolApprovalMode): 'always_ask' | 'on_demand' | 'full_access' =>
+  mode === 'on_risk' ? 'on_demand' : mode;
 
 /** Event names for observed branch transitions. */
 const BRANCH_EVENT: Record<OuterBranchStatus, string> = {
@@ -952,7 +957,7 @@ export class CollaborationService {
               : {}),
             thinkingEffort: input.thinkingEffort ?? defaults.thinkingEffort,
             speedPreference: input.speedPreference ?? defaults.speedPreference,
-            approvalMode: input.approvalMode ?? defaults.permissionMode
+            approvalMode: input.approvalMode ?? retiredPermission(defaults.permissionMode)
           };
       } catch {
         return { outcome: 'rejected-model', reason: 'missing_service' };
@@ -2319,7 +2324,7 @@ export class CollaborationService {
               : {}),
             thinkingEffort: input.thinkingEffort ?? defaults.thinkingEffort,
             speedPreference: input.speedPreference ?? defaults.speedPreference,
-            permissionMode: input.permissionMode ?? defaults.permissionMode,
+            permissionMode: input.permissionMode ?? retiredPermission(defaults.permissionMode),
             plugins: input.plugins ?? {
               collaborationPluginIds: [...defaults.pluginIds],
               agentOverrides: []

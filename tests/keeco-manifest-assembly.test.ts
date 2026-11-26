@@ -24,10 +24,11 @@ import {
   assembleManifestPackage,
   bindManifestDependencies,
   importManifestPackage,
-  readAgentPluginDirectory,
+  parseAgentPluginPackage,
   toBundlePackageSupply,
   toStandardPackageSupply
 } from '@keeco/imports';
+import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import {
   openComposition,
   readHostBundle,
@@ -57,6 +58,153 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('assembles an Agent containing another Agent, a Plugin and a Skill from one keeco.yaml', () => {
+    const base = { apiVersion: 'keeco.dev/v1alpha1' };
+    const root = {
+      ...base,
+      kind: 'Agent',
+      metadata: { name: 'office' },
+      spec: {
+        contains: { agents: ['calendar-assistant'] },
+        uses: { agents: ['calendar-assistant'] }
+      }
+    };
+    const agent = {
+      ...base,
+      kind: 'Agent',
+      metadata: { name: 'calendar-assistant' },
+      spec: {
+        path: 'agents/calendar-assistant.json',
+        contains: { plugins: ['notes'] },
+        uses: { skills: ['agenda-brief'] }
+      }
+    };
+    const plugin = {
+      ...base,
+      kind: 'Plugin',
+      metadata: { name: 'notes' },
+      spec: { contains: { skills: ['agenda-brief'] } }
+    };
+    const skill = {
+      ...base,
+      kind: 'Skill',
+      metadata: { name: 'agenda-brief' },
+      spec: { path: 'skills/agenda-brief/SKILL.md' }
+    };
+    const assembly = assembleManifestPackage([
+      file('keeco.yaml', [skill, agent, root, plugin].map((doc) => stringify(doc)).join('---\n')),
+      read(feishuDir, skill.spec.path),
+      read(feishuDir, agent.spec.path)
+    ]);
+    expect(assembly.root).toBe('Agent/office');
+    expect([...assembly.parts].map(([key, part]) => [key, part.owner])).toEqual([
+      ['Agent/office', null],
+      ['Agent/calendar-assistant', 'Agent/office'],
+      ['Plugin/notes', 'Agent/calendar-assistant'],
+      ['Skill/agenda-brief', 'Plugin/notes']
+    ]);
+    expect(assembly.parts.get('Agent/calendar-assistant')?.uses[0]?.target).toBe(
+      'Skill/agenda-brief'
+    );
+  });
+
+  it('binds qualified local and external members without crossing namespace boundaries', () => {
+    const spec = {
+      contains: { agents: { writer: {}, blue: { namespace: 'blue', name: 'writer' } } },
+      dependencies: { tools: { package: 'tools', version: '1.0.0' } },
+      uses: {
+        agents: {
+          writer: {},
+          blue: { namespace: 'blue', name: 'writer' },
+          tool: { dependency: 'tools', name: 'writer' },
+          legacy: { dependency: 'tools', name: 'writer', namespace: 'default' }
+        }
+      }
+    };
+    const doc = (name: string, namespace: string, settings: object) =>
+      stringify({
+        apiVersion: 'keeco.dev/v1alpha1',
+        kind: 'Agent',
+        metadata: { name, namespace },
+        spec: settings
+      });
+    const graph = { path: 'agents/calendar-assistant.json' };
+    const assembly = assembleManifestPackage([
+      file(
+        'keeco.yaml',
+        [doc('team', 'red', spec), doc('writer', 'blue', graph), doc('writer', 'red', graph)].join(
+          '---\n'
+        )
+      ),
+      read(feishuDir, graph.path)
+    ]);
+    const provider = {
+      namespace: 'vendor',
+      packageKey: 'tools',
+      version: '1.0.0',
+      installationId: newEntityId(),
+      revisionDigest: 'sha256:' + 'a'.repeat(64),
+      members: ['Agent/vendor/writer', 'Agent/writer']
+    };
+    const bind = (members: string[]) =>
+      bindManifestDependencies(assembly, new Map([['tools', { ...provider, members }]]));
+    const bound = bind(provider.members).get('Agent/red/team')!;
+    expect([...bound].map(([alias, b]) => [alias, b.target])).toEqual([
+      ['agents/writer', 'Agent/red/writer'],
+      ['agents/blue', 'Agent/blue/writer'],
+      ['agents/tool', 'Agent/vendor/writer'],
+      ['agents/legacy', 'Agent/writer']
+    ]);
+    expect(() => bind(['Agent/writer', 'Agent/blue/writer'])).toThrow('Agent/vendor/writer');
+  });
+
+  it('installs a content Agent with its owned skill and retains the Agent root on reimport', () => {
+    const spec = { path: 'skills/agenda-brief/SKILL.md' };
+    const doc = (kind: string, name: string, spec: object) =>
+      stringify({
+        apiVersion: 'keeco.dev/v1alpha1',
+        kind,
+        metadata: { name },
+        spec
+      });
+    const yaml = [
+      doc('Agent', 'meeting', { contains: { skills: ['agenda-brief'] } }),
+      doc('Skill', 'agenda-brief', spec)
+    ].join('---\n');
+    const result = importManifestPackage([file('keeco.yaml', yaml), read(feishuDir, spec.path)]);
+    expect(result.rootKind).toBe('Agent');
+    expect(result.supply.components.map((item) => item.id)).toEqual(['skill:agenda-brief']);
+    const again = importManifestPackage(result.supply.files, result.supply.directories);
+    expect([again.rootKind, again.supply.digest]).toEqual(['Agent', result.supply.digest]);
+  });
+  it('uses the root release version for both native and content targets', () => {
+    const release = '2.3.4-beta.1+local';
+    const native = nativeFiles();
+    const document = parse(new TextDecoder().decode(native[0]!.content));
+    document.metadata.version = release;
+    const bundle = importManifestPackage([
+      file('keeco.yaml', stringify(document)),
+      ...native.slice(1)
+    ]).supply;
+    expect(bundle.format).toBe('bundle');
+    expect(bundle.originalVersion).toBe(release);
+    expect(importManifestPackage(bundle.files, bundle.directories).supply.digest).toBe(
+      bundle.digest
+    );
+    const yaml =
+      'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata: {name: content, version: ' +
+      release +
+      '}\n';
+    const content = importManifestPackage([
+      file('keeco.yaml', yaml),
+      file('package.json', { name: 'content', version: '0.0.1' })
+    ]).supply;
+    expect(content.format).toBe('agent-plugins');
+    expect(content.originalVersion).toBe(release);
+    expect(importManifestPackage(content.files, content.directories).supply.digest).toBe(
+      content.digest
+    );
+  });
   it('carries explicit OS support into the sealed declaration and rejects ambiguous platforms', () => {
     const manifest = parse(readFileSync(join(dataDir, 'keeco.yaml'), 'utf8'));
     const assemble = (platforms: string[]) =>
@@ -216,6 +364,28 @@ describe('versioned resource package assembly', () => {
     });
     expect(() => importManifestPackage(files)).toThrow('Generated Cordis patch differs');
   });
+
+  it('generates the declared Bundle patch from source and requires it when importing a release', () => {
+    const files = nativeFiles().map((entry) =>
+      entry.path === 'package.json'
+        ? file(entry.path, {
+            ...JSON.parse(entry.content.toString('utf8')),
+            files: ['keeco.yaml', 'index.js'],
+            keeco: { runtime: { schemaVersion: 1, bundle: { patch: [generatedManifestPatch] } } }
+          })
+        : entry
+    );
+    expect(() => importManifestPackage(files)).toThrow(
+      'Missing package file: ' + generatedManifestPatch
+    );
+    const { supply } = importManifestPackage(files, [], { generateBundlePatch: true });
+    expect(parsePluginPackageMetadata(supply.originalManifest).runtime?.bundle?.patch).toEqual([
+      generatedManifestPatch
+    ]);
+    expect(supply.originalManifest.files).toContain(generatedManifestPatch);
+    expect(importManifestPackage(supply.files).supply.digest).toBe(supply.digest);
+  });
+
   it('reimports every builtin release with its shipped identity, digest, permissions and entries', async () => {
     for (const path of globSync('packages/plugins/src/modules/**/plugin.package.json')) {
       const pkg = parsePluginPackageMetadata(JSON.parse(readFileSync(path, 'utf8')));
@@ -223,15 +393,33 @@ describe('versioned resource package assembly', () => {
       const shipped = await readHostBundle(key);
       const { supply } = importManifestPackage(shipped.supply.files, shipped.supply.directories);
       expect(supply.packageKey).toBe(pkg.packageKey);
+      expect(parsePluginPackageMetadata(supply.originalManifest).runtime?.bundle?.patch).toEqual([
+        generatedManifestPatch
+      ]);
       expect(supply.digest).toBe(shipped.supply.digest);
       expect(supply.components).toEqual(shipped.supply.components);
       const assembly = assembleManifestPackage(supply.files);
-      expect(assembly.root).toBe('Plugin/' + key);
-      const icon = supply.files.find((file) => file.path === assembly.resource.metadata.icon);
-      expect(icon?.mediaType).toMatch(/^image\//);
-      expect(standardPluginCatalogEntry(supply, [], supply).icon).toBe(
-        'data:' + icon!.mediaType + ';base64,' + Buffer.from(icon!.content).toString('base64')
+      if (!('manifestIndex' in supply)) throw Error('Missing manifest index for ' + key);
+      expect(shipped.supply.manifestIndex).toEqual(supply.manifestIndex);
+      expect(assembly.resource.metadata.version).toBe(supply.originalVersion);
+      expect(supply.files.find((f) => f.path === 'keeco.yaml')?.content).toEqual(
+        new Uint8Array(readFileSync(join(dirname(path), 'keeco.yaml')))
       );
+      expect(assembly.root).toBe(
+        (path.includes('/external-agents/') ? 'Agent/keeco/' : 'Plugin/') + key
+      );
+      const { name, title, description, icon: iconPath } = assembly.resource.metadata;
+      expect(assembly.parts.get(assembly.root)?.display).toMatchObject({
+        name: title ?? name,
+        description: description ?? ''
+      });
+      if (iconPath) {
+        const icon = supply.files.find((file) => file.path === iconPath);
+        expect(icon?.mediaType, key).toMatch(/^image\//);
+        expect(standardPluginCatalogEntry(supply, [], supply).icon).toBe(
+          'data:' + icon!.mediaType + ';base64,' + Buffer.from(icon!.content).toString('base64')
+        );
+      }
       expect(assembly.entries).toEqual(shipped.entries);
       const permissions = assembly.resource.spec.permissions;
       if (permissions) {
@@ -267,6 +455,32 @@ describe('versioned resource package assembly', () => {
         name === 'bench-skillsbench' ? [] : ['skill:' + name]
       );
       expect(importManifestPackage(supply.files).supply.digest).toBe(supply.digest);
+    }
+  });
+
+  it('indexes native skills under the actual publishing entry and leaves their publication to the host', async () => {
+    for (const [key, entry, count] of [
+      ['documents', 'keeco-office', 7],
+      ['meeting', 'keeco-meeting', 4]
+    ] as const) {
+      const { supply } = await readHostBundle(key);
+      const native = supply.manifestIndex!.members.filter((m) => m.kind === 'Skill');
+      expect(native).toHaveLength(count);
+      expect(
+        native.every((m) => m.hostEntry === entry && m.owner === supply.manifestIndex!.root)
+      ).toBe(true);
+      expect(supply.components.map((c) => c.kind)).toEqual(['bundle-host']);
+      const invalid = supply.files.map((f) =>
+        f.path === 'keeco.yaml'
+          ? file(
+              f.path,
+              new TextDecoder()
+                .decode(f.content)
+                .replace('hostEntry: ' + entry, 'hostEntry: missing-entry')
+            )
+          : f
+      );
+      expect(() => assembleManifestPackage(invalid)).toThrow('unknown owned Cordis entry');
     }
   });
 
@@ -351,7 +565,7 @@ describe('versioned resource package assembly', () => {
       definition: { kind: 'Workflow', metadata: { key: 'morning-agenda' } }
     });
     for (const { asset } of assembly.parts.values())
-      if (asset.kind === 'Agent' || asset.kind === 'Workflow')
+      if ('definition' in asset && asset.definition)
         expect(() => compileGraphPlan(asset.definition)).not.toThrow();
     const [declaration, patch] = parse(readFileSync(join(feishuDir, 'cordis.patch.yaml'), 'utf8'));
     const asset = assembly.parts.get(assembly.root)!.asset;
@@ -399,7 +613,13 @@ describe('versioned resource package assembly', () => {
       )
     );
     expect(assembly.entries).toEqual(patch.insert);
-    expect(() => importManifestPackage(feishuFiles())).toThrow('成员依赖绑定');
+    const { supply } = importManifestPackage(feishuFiles());
+    expect(supply.format).toBe('keeco-manifest');
+    expect(supply.originalVersion).toBe('1.0.0');
+    expect(supply.components).toHaveLength(7);
+    expect(importManifestPackage(supply.files, supply.directories).supply.digest).toBe(
+      supply.digest
+    );
   });
 
   it('projects the owning plugin, skill and MCP into separate Agent Plugins catalog fields', () => {
@@ -408,8 +628,12 @@ describe('versioned resource package assembly', () => {
       kind: 'Plugin',
       metadata: {
         name: 'agenda',
-        displayName: '日程插件',
-        summary: '整理日程。',
+        title: '日程插件',
+        description: '整理日程。',
+        references: [
+          { label: 'GitHub', url: 'https://github.com/example/agenda' },
+          'https://example.org/guide'
+        ],
         tags: { en: ['Calendar'], 'zh-CN': ['日程', '会议'], ja: [] }
       },
       spec: { contains: { skills: ['agenda-brief'], mcps: ['feishu-calendar'] } }
@@ -419,7 +643,8 @@ describe('versioned resource package assembly', () => {
       kind: 'Skill',
       metadata: {
         name: 'agenda-brief',
-        displayName: '会前简报',
+        title: '会前简报',
+        references: ['https://example.org/brief'],
         tags: { en: ['Preparation', 'Brief'] }
       },
       spec: { path: 'skills/agenda-brief/SKILL.md' }
@@ -429,8 +654,8 @@ describe('versioned resource package assembly', () => {
       kind: 'Mcp',
       metadata: {
         name: 'feishu-calendar',
-        displayName: '日历服务',
-        i18n: { en: { displayName: 'Calendar service' } },
+        title: '日历服务',
+        i18n: { en: { title: 'Calendar service' } },
         tags: { en: ['Lookup'], 'zh-CN': ['查询'] }
       },
       spec: { path: 'mcp.json' }
@@ -477,10 +702,12 @@ describe('versioned resource package assembly', () => {
     ]);
     expect(documentAssetLocalization(display).i18n?.translations.en?.name).toBe('会前简报');
     expect(standardPluginCatalogEntry(supply, [])).toMatchObject({
+      references: [root.metadata.references[0], { url: 'https://example.org/guide' }],
       localizedTags: { en: ['Calendar'], 'zh-CN': ['日程', '会议'], ja: [] },
       components: [
         {
           id: 'skill:agenda-brief',
+          references: [{ url: 'https://example.org/brief' }],
           displayName: { en: '会前简报' },
           localizedTags: { en: ['Preparation', 'Brief'] }
         },
@@ -497,8 +724,8 @@ describe('versioned resource package assembly', () => {
     const [yaml, ...files] = nativeFiles();
     const doc = parse(yaml!.content.toString());
     doc.metadata.i18n = {
-      en: { displayName: 'JSON tools', summary: 'Format JSON and list keys.' },
-      'en-US': { displayName: 'JSON toolkit' }
+      en: { title: 'JSON tools', description: 'Format JSON and list keys.' },
+      'en-US': { title: 'JSON toolkit' }
     };
     doc.metadata.tags = { en: ['JSON'], 'en-US': [] };
     const pack = [file('keeco.yaml', stringify(doc)), ...files];
@@ -521,7 +748,11 @@ describe('versioned resource package assembly', () => {
     const root = {
       apiVersion: 'keeco.dev/v1alpha1',
       kind: 'Plugin',
-      metadata: { name: 'agenda', icon: 'https://cdn.example/agenda.png' },
+      metadata: {
+        name: 'agenda',
+        icon: 'https://cdn.example/agenda.png',
+        references: ['https://example.org/agenda']
+      },
       spec: { contains: { skills: ['agenda-brief'] } }
     };
     const skill = {
@@ -556,6 +787,9 @@ describe('versioned resource package assembly', () => {
     expect(supply.digest).toBe(native.digest);
     expect(supply.originalManifest).toEqual(native.originalManifest);
     expect(standardPluginCatalogEntry(supply, []).icon).toBe(root.metadata.icon);
+    expect(standardPluginCatalogEntry(supply, []).references).toEqual([
+      { url: root.metadata.references[0] }
+    ]);
     expect(supply.components.find((c) => c.kind === 'agent-skill')?.descriptor).toMatchObject({
       display: { i18n: { translations: { en: { 'tags.0': 'Preparation' } } } }
     });
@@ -620,10 +854,15 @@ describe('versioned resource package assembly', () => {
     ]);
   });
 
-  it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', async () => {
-    const parsed = await readAgentPluginDirectory(
-      'packages/plugins/src/modules/memory/agent-plugin'
-    );
+  it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', () => {
+    const files = [
+      'keeco.yaml',
+      'plugin.json',
+      'mcp.json',
+      'icon.svg',
+      'skills/linkeemem/SKILL.md'
+    ].map((path) => read('packages/plugins/src/modules/memory', path));
+    const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files });
     if (!parsed.ok) throw Error(parsed.error);
     const legacy = toStandardPackageSupply(parsed.pkg);
     const { supply } = importManifestPackage(parsed.pkg.files, parsed.pkg.directories);

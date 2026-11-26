@@ -1,9 +1,41 @@
-import { LANGUAGE_PROTOCOLS } from '@keeco/contracts/language-protocol';
+import { LANGUAGE_PROTOCOLS, type LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { composerModelCapabilities } from './composerModelCapabilities';
 import type { AgentInputComposerModelSource } from './pluginUI/composer';
 import type { ModelProtocol } from './api/types';
+import type { ProviderView } from './api/types/models';
 import { MEDIA_INFERENCE_INTERFACES } from './domain/protocolRouteGraph';
 import { interfaceCopy } from './interfaceCopy';
+
+const languageProtocolLabels: Record<LanguageProtocol, string> = {
+  'openai.chat': 'OpenAI Chat Completions',
+  'openai.responses': 'OpenAI Responses',
+  'anthropic.messages': 'Anthropic Messages',
+  'gemini.generate_content': 'Gemini GenerateContent'
+};
+
+export const LANGUAGE_PROTOCOL_OPTIONS: Array<{ value: LanguageProtocol; label: string }> =
+  LANGUAGE_PROTOCOLS.map((protocol) => ({
+    value: protocol,
+    label: languageProtocolLabels[protocol]
+  }));
+
+/** The language route a stored model answers on; other model kinds have none. */
+export function modelLanguageProtocol(
+  model: Pick<AgentInputComposerModelSource, 'nativeProtocols'>
+): LanguageProtocol | undefined {
+  return LANGUAGE_PROTOCOLS.find((protocol) => model.nativeProtocols?.includes(protocol));
+}
+
+/** The one phrase for whether a self-connected service can be called right now. */
+export function serviceState(service: Pick<ProviderView, 'status' | 'credentialStatus'>) {
+  return service.status === 'disabled'
+    ? '已停用'
+    : service.credentialStatus === 'missing'
+      ? '需要填写密钥'
+      : service.credentialStatus === 'unavailable'
+        ? '密钥暂不可用'
+        : '已配置';
+}
 
 export function modelTypeLabel(kind: string): string {
   const labels: Record<string, string> = {

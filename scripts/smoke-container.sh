@@ -2,7 +2,6 @@
 # Run from the source checkout after docker build -t keeco:review -f deploy/Dockerfile .
 set -eu
 image=${1:?Pass the local KeeCo image tag}
-release=$(node -p "require('./release-manifest.json').release")
 name=keeco-review-$(node -p "require('node:crypto').randomBytes(8).toString('hex')")
 network=$name-net
 postgres=$name-db
@@ -42,26 +41,32 @@ docker run -d --name "$api" --network "$network" --read-only --tmpfs /tmp \
     printf "\\nidentity:\\n  cookieName: %s\\nartifacts:\\n  directory: /tmp/attachments\\n" "$SMOKE_COOKIE" >> /tmp/review.yaml
     exec node apps/api/dist/index.js --config /tmp/review.yaml' >/dev/null
 
-if ! docker exec -i -e EXPECTED_RELEASE="$release" "$api" node --input-type=module <<'NODE'
+if ! docker exec -i "$api" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 
-const receipt = JSON.parse(readFileSync('release-manifest.json'));
-assert.equal(receipt.release, process.env.EXPECTED_RELEASE);
+const receipt = JSON.parse(readFileSync('release-manifest.json', 'utf8'));
+assert.match(receipt.release, /^keeco-[a-f0-9]{12}$/);
 assert.ok(receipt.artifacts?.length > 0);
 for (const { file, sha256 } of receipt.artifacts) {
   assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'), sha256, file);
 }
 const base = 'http://127.0.0.1:4310';
 const deadline = Date.now() + 90000;
+let readyBody;
 while (true) {
   const response = await fetch(base + '/health/ready', { signal: AbortSignal.timeout(3000) }).catch(() => null);
-  if (response?.ok) break;
+  if (response?.ok) {
+    readyBody = await response.json();
+    break;
+  }
   assert.ok(Date.now() < deadline, 'API readiness timed out');
   await setTimeout(500);
 }
+assert.equal(readyBody?.ready, true);
+assert.equal(readyBody?.release, receipt.release);
 assert.equal((await fetch(base + '/health/live')).status, 200);
 const auth = await fetch(base + '/api/public/v1/auth-mode');
 assert.equal(auth.status, 200);

@@ -1,3 +1,4 @@
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
@@ -10,15 +11,25 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Dropdown } from '@keeco/components/basic';
+import { Dropdown, Popover } from '@keeco/components/basic';
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowDownAZ,
+  ArrowDownUp,
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsUp,
+  Clock,
+  Folder,
+  List,
+  ListTree,
+  MessageSquare,
+  Monitor,
   MoreHorizontal,
-  Search,
   Pin,
   Plus,
   SquarePen
@@ -29,7 +40,11 @@ import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { projectHref, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
-import type { ProjectSessionEntry, ProjectSessionQuery } from '@keeco/contracts';
+import {
+  externalAgentNames,
+  type ProjectSessionEntry,
+  type ProjectSessionQuery
+} from '@keeco/contracts';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
@@ -79,33 +94,42 @@ function readPreferences(key: string): NavigationPreferences {
   }
 }
 
-export function ProjectNavigation({
-  onOpen,
-  beforeNavigate = () => true,
-  search = '',
-  activeId,
-  activeProjectId,
-  onModeChange,
-  onSearch,
-  reload = 0,
-  compactEmpty = false,
-  knownSessions = []
-}: {
+interface ProjectNavigationProps {
   onOpen: () => void;
   beforeNavigate?: () => boolean;
-  search?: string;
   activeId?: string | null;
   activeProjectId?: string | null;
   onModeChange?: (mode: ProjectDisplayMode) => void;
-  onSearch?: () => void;
   reload?: number;
   compactEmpty?: boolean;
   knownSessions?: SessionSummary[];
-}) {
+}
+
+// Standalone project navigation owns its catalog. The session sidebar shares its
+// catalog with recent-session labels and its failure scope with the other lists.
+export function ProjectNavigation(props: ProjectNavigationProps) {
+  const catalog = useProjectsCatalog();
+  return (
+    <LoadFailureScope>
+      <SidebarProjects {...props} catalog={catalog} reload={props.reload ?? catalog.revision} />
+    </LoadFailureScope>
+  );
+}
+
+export function SidebarProjects({
+  catalog,
+  onOpen,
+  beforeNavigate = () => true,
+  activeId,
+  activeProjectId,
+  onModeChange,
+  reload = 0,
+  compactEmpty = false,
+  knownSessions = []
+}: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
   const mobile = useCompactViewport();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
-  const catalog = useProjectsCatalog();
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
     [catalog.projects]
@@ -216,33 +240,16 @@ export function ProjectNavigation({
       setMovingSession(false);
     }
   }
-  const projects = orderedProjects
-    .filter((project) => showArchived || project.lifecycle === 'active')
-    .filter(
-      (project) =>
-        !search ||
-        project.members.some(
-          (member) =>
-            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
-            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
-              .toLocaleLowerCase()
-              .includes(search.toLocaleLowerCase())
-        ) ||
-        knownSessions.some(
-          (session) =>
-            project.members.some((member) => session.projectId === member.id) &&
-            session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
-        )
-    );
-  const visible = search ? projects : projects.slice(0, limit);
+  const projects = orderedProjects.filter(
+    (project) => showArchived || project.lifecycle === 'active'
+  );
+  const visible = projects.slice(0, limit);
   const emptyCatalog =
     compactEmpty &&
-    !onSearch &&
     !catalog.loading &&
     catalog.available &&
     !catalog.error &&
-    !catalog.projects.length &&
-    !search;
+    !catalog.projects.length;
   if (currentProject && !visible.some((project) => project.id === currentProject)) {
     const active = projects.find((project) => project.id === currentProject);
     if (active) visible.push(active);
@@ -271,20 +278,22 @@ export function ProjectNavigation({
                 onOpen={onOpen}
               >
                 {(menuTrigger) => (
-                  <div className="sess-project-tree-row">
-                    <SidebarLink
-                      kind="project"
-                      to={projectManagementHref(project.id)}
-                      className="sess-project-tree-name"
-                      onClick={onOpen}
-                    >
-                      <Pin size={14} />
-                      <ProjectMark appearance={project.appearance} size={15} />
-                      <ProjectSourceBadges project={project} />
-                      <span>{project.name}</span>
-                    </SidebarLink>
-                    <div className="sess-project-hover-actions">{menuTrigger}</div>
-                  </div>
+                  <ProjectRowPreview project={project} pinned mobile={mobile}>
+                    <div className="sess-project-tree-row">
+                      <SidebarLink
+                        kind="project"
+                        to={projectManagementHref(project.id)}
+                        className="sess-project-tree-name"
+                        onClick={onOpen}
+                      >
+                        <ProjectMark appearance={project.appearance} size={15} state="collapsed" />
+                        <span className="sess-project-title">{project.name}</span>
+                        <ProjectSourceBadges project={project} />
+                        <Pin size={14} aria-hidden />
+                      </SidebarLink>
+                      <div className="sess-project-hover-actions">{menuTrigger}</div>
+                    </div>
+                  </ProjectRowPreview>
                 )}
               </ProjectActionsMenu>
             ))}
@@ -302,14 +311,12 @@ export function ProjectNavigation({
               <SidebarSectionButton
                 htmlType="button"
                 className="sess-section-toggle"
-                aria-expanded={!preferences.sectionCollapsed || !!search}
+                aria-expanded={!preferences.sectionCollapsed}
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy(
-                  onSearch || mobile || preferences.mode === 'project' ? '项目与会话' : '项目'
-                )}
-                {preferences.sectionCollapsed && !search ? (
+                {interfaceCopy(mobile || preferences.mode === 'project' ? '项目与会话' : '项目')}
+                {preferences.sectionCollapsed ? (
                   <ChevronRight size={13} />
                 ) : (
                   <ChevronDown size={13} />
@@ -317,16 +324,6 @@ export function ProjectNavigation({
               </SidebarSectionButton>
             </h2>
             <div className="sess-project-row-actions">
-              {onSearch && (
-                <SidebarIconButton
-                  htmlType="button"
-                  aria-label={interfaceCopy('搜索会话')}
-                  aria-haspopup="dialog"
-                  onClick={onSearch}
-                >
-                  <Search size={16} aria-hidden />
-                </SidebarIconButton>
-              )}
               <Dropdown
                 trigger={['click']}
                 menu={{
@@ -335,36 +332,50 @@ export function ProjectNavigation({
                     {
                       key: 'project',
                       label: interfaceCopy('分项目显示'),
+                      icon: <ListTree size={14} aria-hidden />,
                       extra: preferences.mode === 'project' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'recent',
                       label: interfaceCopy('合并显示'),
+                      icon: <List size={14} aria-hidden />,
                       extra: preferences.mode === 'recent' ? <MenuCheck /> : undefined
                     },
                     { type: 'divider' },
                     {
                       key: 'activity',
                       label: interfaceCopy('按最近活动排序'),
+                      icon: <Clock size={14} aria-hidden />,
                       extra: preferences.sort === 'activity' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'name',
                       label: interfaceCopy('按项目名称排序'),
+                      icon: <ArrowDownAZ size={14} aria-hidden />,
                       extra: preferences.sort === 'name' ? <MenuCheck /> : undefined
                     },
                     {
                       key: 'manual',
                       label: interfaceCopy('手动排序'),
+                      icon: <ArrowDownUp size={14} aria-hidden />,
                       extra: preferences.sort === 'manual' ? <MenuCheck /> : undefined
                     },
-                    { key: 'collapse', label: interfaceCopy('全部折叠') },
+                    {
+                      key: 'collapse',
+                      label: interfaceCopy('全部折叠'),
+                      icon: <ChevronsUp size={14} aria-hidden />
+                    },
                     { type: 'divider' },
                     {
                       key: 'archive',
                       label: showArchived
                         ? interfaceCopy('隐藏归档项目')
-                        : interfaceCopy('查看已归档项目')
+                        : interfaceCopy('查看已归档项目'),
+                      icon: showArchived ? (
+                        <ArchiveRestore size={14} aria-hidden />
+                      ) : (
+                        <Archive size={14} aria-hidden />
+                      )
                     }
                   ],
                   onClick: ({ key }) => {
@@ -418,7 +429,7 @@ export function ProjectNavigation({
             {notice.text}
           </StatusNotice>
         ) : null}
-        <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
+        <div id="session-project-list" hidden={preferences.sectionCollapsed}>
           {catalog.loading ? (
             <StatusNotice
               as="p"
@@ -429,30 +440,21 @@ export function ProjectNavigation({
               {interfaceCopy('正在读取项目…')}
             </StatusNotice>
           ) : null}
-          {!catalog.loading && !catalog.available && !catalog.error ? (
-            <StatusNotice
-              as="p"
-              tone="warning"
-              className="sess-muted sess-project-empty"
-              role="status"
-            >
-              {catalog.unavailableReason === 'identity_unavailable'
-                ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
-                : interfaceCopy('项目暂不可用，请重试。')}
-              <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                {interfaceCopy('重试')}
-              </ControlButton>
-            </StatusNotice>
+          {!preferences.sectionCollapsed &&
+          !catalog.loading &&
+          (catalog.error || !catalog.available) ? (
+            <LoadFailure
+              title={interfaceCopy('项目读取失败')}
+              description={
+                catalog.error ||
+                (catalog.unavailableReason === 'identity_unavailable'
+                  ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+                  : interfaceCopy('项目暂不可用，请重试。'))
+              }
+              onRetry={catalog.retry}
+            />
           ) : null}
-          {catalog.error ? (
-            <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
-              {catalog.error}
-              <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                {interfaceCopy('重试')}
-              </ControlButton>
-            </StatusNotice>
-          ) : null}
-          {!search && preferences.pinned.length && preferences.mode === 'project' ? (
+          {preferences.pinned.length && preferences.mode === 'project' ? (
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map((project, index) => (
@@ -474,9 +476,10 @@ export function ProjectNavigation({
               activeId={currentProject === project.id ? activeId : undefined}
               selected={!activeId && currentProject === project.id}
               expanded={
-                mobile
+                !preferences.sectionCollapsed &&
+                (mobile
                   ? (mobileExpanded[project.id] ?? currentProject === project.id)
-                  : preferences.mode === 'project' && !isCollapsed(project)
+                  : preferences.mode === 'project' && !isCollapsed(project))
               }
               onToggle={() =>
                 mobile
@@ -500,8 +503,7 @@ export function ProjectNavigation({
               }
               onOpen={onOpen}
               beforeNavigate={beforeNavigate}
-              reload={reload + catalog.revision}
-              search={search}
+              reload={reload}
             />
           ))}
           {!emptyCatalog &&
@@ -510,12 +512,12 @@ export function ProjectNavigation({
           !projects.length &&
           !catalog.error ? (
             <StatusNotice as="p" tone="neutral" className="sess-muted sess-project-empty">
-              {interfaceCopy(search ? '没有匹配的项目' : '暂无项目')}
+              {interfaceCopy('暂无项目')}
             </StatusNotice>
           ) : null}
-          {!search && projects.length > limit ? (
+          {projects.length > limit ? (
             <ControlButton
-              className="sess-text-button"
+              className="sess-text-button sess-history-pagination"
               onClick={() => setLimit((value) => value + 8)}
             >
               {interfaceCopy('显示更多项目')}
@@ -565,8 +567,7 @@ function ProjectTreeRow({
   onPin,
   onOpen,
   beforeNavigate,
-  reload,
-  search
+  reload
 }: {
   project: NavigationProject;
   identity: string;
@@ -584,7 +585,6 @@ function ProjectTreeRow({
   onOpen: () => void;
   beforeNavigate: () => boolean;
   reload: number;
-  search: string;
 }) {
   useInterfaceLanguage();
   const mobile = useCompactViewport();
@@ -718,20 +718,8 @@ function ProjectTreeRow({
   }
   const matching = sessions
     .filter((session) => project.members.some((member) => member.id === session.projectId))
-    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
-    .filter(
-      (session) =>
-        !search ||
-        project.members.some(
-          (member) =>
-            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
-            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
-              .toLocaleLowerCase()
-              .includes(search.toLocaleLowerCase())
-        ) ||
-        session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
-    );
-  const visible = search ? matching : matching.slice(0, limit);
+    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId);
+  const visible = matching.slice(0, limit);
   const active = matching.find((session) => session.id === activeId);
   if (active && !visible.includes(active)) visible.push(active);
   return (
@@ -747,114 +735,113 @@ function ProjectTreeRow({
         onOpen={onOpen}
       >
         {(menuTrigger) => (
-          <div
-            className="sess-project-tree-row"
-            ref={row}
-            data-project-drop-id={project.id}
-            data-selected={selected || undefined}
-            data-drop={drop}
-            onDragOver={(event) => {
-              if (
-                event.dataTransfer.types.includes(SESSION_DRAG_TYPE) &&
-                project.lifecycle === 'active' &&
-                !movingSession
-              ) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                setDrop('session');
-              } else if (event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                const box = event.currentTarget.getBoundingClientRect();
-                setDrop(event.clientY > box.top + box.height / 2 ? 'after' : 'before');
-              }
-            }}
-            onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-                setDrop(undefined);
-            }}
-            onDrop={(event) => {
-              const sessionId = readDraggedId(event.dataTransfer, SESSION_DRAG_TYPE, identity);
-              const projectId = readDraggedId(event.dataTransfer, PROJECT_DRAG_TYPE, identity);
-              if (sessionId || projectId) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-              setDrop(undefined);
-              if (sessionId && project.lifecycle === 'active' && !movingSession)
-                onDropSession(sessionId);
-              if (projectId) {
-                const box = event.currentTarget.getBoundingClientRect();
-                onReorder(projectId, event.clientY > box.top + box.height / 2);
-              }
-            }}
-          >
-            {!mobile && (
-              <SidebarIconButton
-                htmlType="button"
-                className="sess-icon-button sess-project-toggle"
-                aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
-                  v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
-                  v1: project.name
-                })}
-                aria-expanded={expanded}
-                onClick={onToggle}
-              >
-                {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              </SidebarIconButton>
-            )}
-            <SidebarLink
-              kind="project"
-              draggable={false}
-              className="sess-project-tree-name"
-              to={projectManagementHref(project.id)}
-              aria-expanded={mobile ? expanded : undefined}
-              onClick={(event) => {
-                if (mobile) {
+          <ProjectRowPreview project={project} pinned={pinned} mobile={mobile}>
+            <div
+              className="sess-project-tree-row"
+              ref={row}
+              data-project-drop-id={project.id}
+              data-selected={selected || undefined}
+              data-drop={drop}
+              onDragOver={(event) => {
+                if (
+                  event.dataTransfer.types.includes(SESSION_DRAG_TYPE) &&
+                  project.lifecycle === 'active' &&
+                  !movingSession
+                ) {
                   event.preventDefault();
-                  onToggle();
-                } else onOpen();
+                  event.dataTransfer.dropEffect = 'move';
+                  setDrop('session');
+                } else if (event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  const box = event.currentTarget.getBoundingClientRect();
+                  setDrop(event.clientY > box.top + box.height / 2 ? 'after' : 'before');
+                }
               }}
-              aria-current={selected ? 'page' : undefined}
-              title={
-                project.localFolder?.path ?? project.externalAgent?.projectPath ?? project.name
-              }
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                  setDrop(undefined);
+              }}
+              onDrop={(event) => {
+                const sessionId = readDraggedId(event.dataTransfer, SESSION_DRAG_TYPE, identity);
+                const projectId = readDraggedId(event.dataTransfer, PROJECT_DRAG_TYPE, identity);
+                if (sessionId || projectId) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+                setDrop(undefined);
+                if (sessionId && project.lifecycle === 'active' && !movingSession)
+                  onDropSession(sessionId);
+                if (projectId) {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  onReorder(projectId, event.clientY > box.top + box.height / 2);
+                }
+              }}
             >
-              <ProjectMark appearance={project.appearance} size={15} />
-              <ProjectSourceBadges project={project} />
-              <span>{project.name}</span>
-              {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
-            </SidebarLink>
-            <div className="sess-project-hover-actions">
-              {project.lifecycle === 'active' ? (
-                <SidebarLink
-                  kind="icon"
-                  className="sess-icon-button"
-                  to={projectHref(project.id) + '&compose=1'}
-                  aria-label={interfaceCopy('在 {{v0}} 中新建会话', { v0: project.name })}
-                  onClick={onOpen}
+              <SidebarLink
+                kind="project"
+                draggable={false}
+                className="sess-project-tree-name"
+                to={projectManagementHref(project.id)}
+                aria-expanded={mobile ? expanded : undefined}
+                onClick={(event) => {
+                  if (mobile) {
+                    event.preventDefault();
+                    onToggle();
+                  } else onOpen();
+                }}
+                aria-current={selected ? 'page' : undefined}
+              >
+                <ProjectMark
+                  appearance={project.appearance}
+                  size={15}
+                  state={expanded ? 'expanded' : 'collapsed'}
+                />
+                <span className="sess-project-title">{project.name}</span>
+                <ProjectSourceBadges project={project} />
+                {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
+              </SidebarLink>
+              <div className="sess-project-hover-actions">
+                {project.lifecycle === 'active' ? (
+                  <SidebarLink
+                    kind="icon"
+                    className="sess-icon-button"
+                    to={projectHref(project.id) + '&compose=1'}
+                    aria-label={interfaceCopy('在 {{v0}} 中新建会话', { v0: project.name })}
+                    onClick={onOpen}
+                  >
+                    <SquarePen size={14} />
+                  </SidebarLink>
+                ) : null}
+                {!mobile && menuTrigger}
+              </div>
+              {!mobile && (
+                <SidebarIconButton
+                  htmlType="button"
+                  className="sess-icon-button sess-project-toggle"
+                  aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
+                    v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
+                    v1: project.name
+                  })}
+                  aria-expanded={expanded}
+                  onClick={onToggle}
                 >
-                  <SquarePen size={14} />
-                </SidebarLink>
-              ) : null}
-              {!mobile && menuTrigger}
+                  {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                </SidebarIconButton>
+              )}
             </div>
-          </div>
+          </ProjectRowPreview>
         )}
       </ProjectActionsMenu>
-      {error ? (
-        <StatusNotice as="p" tone="error" role="alert" className="sess-project-empty">
-          {error}
-          {!denied ? (
-            <ControlButton
-              className="sess-text-button"
-              disabled={loading}
-              onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
-            >
-              {interfaceCopy('重试')}
-            </ControlButton>
-          ) : null}
-        </StatusNotice>
+      {expanded && error ? (
+        <LoadFailure
+          title={interfaceCopy('{{v0}} 的会话', { v0: project.name })}
+          description={error}
+          onRetry={
+            denied ? undefined : pageFailure ? loadNextPage : () => setRetry((value) => value + 1)
+          }
+          isFetching={loading}
+        />
       ) : null}
       {expanded ? (
         <div className="sess-project-children">
@@ -888,14 +875,12 @@ function ProjectTreeRow({
               {interfaceCopy('暂无会话')}
             </StatusNotice>
           ) : null}
-          {(!search && matching.length > limit) || nextCursor ? (
+          {matching.length > limit || (nextCursor && !error) ? (
             <ControlButton
-              className="sess-text-button"
+              className="sess-text-button sess-history-pagination"
               disabled={loading}
               onClick={() =>
-                !search && matching.length > limit
-                  ? setLimit((value) => value + 10)
-                  : void loadNextPage()
+                matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
               }
             >
               {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
@@ -907,18 +892,107 @@ function ProjectTreeRow({
   );
 }
 
-function ProjectSourceBadges({ project }: { project: NavigationProject }) {
+function ProjectRowPreview({
+  project,
+  pinned,
+  mobile,
+  children
+}: {
+  project: NavigationProject;
+  pinned: boolean;
+  mobile: boolean;
+  children: ReactElement;
+}) {
+  const { user } = useAuth();
+  if (mobile) return children;
+
+  const path = project.localFolder?.path || project.externalAgent?.projectPath;
+  const device =
+    project.localFolder && user?.kind === 'local-owner'
+      ? user.deviceName || interfaceCopy('本机')
+      : undefined;
+  return (
+    <Popover
+      trigger={['hover', 'focus']}
+      placement="rightTop"
+      mouseEnterDelay={0.4}
+      mouseLeaveDelay={0.18}
+      arrow={false}
+      destroyOnHidden
+      classNames={{
+        root: 'sess-project-preview-overlay',
+        container: 'sess-project-preview-surface'
+      }}
+      content={
+        <div className="sess-project-preview">
+          <div className="sess-project-preview-heading">
+            <ProjectMark appearance={project.appearance} size={16} state="collapsed" />
+            <strong title={project.name}>{project.name}</strong>
+            <ProjectSourceBadges project={project} inPreview />
+            {pinned && (
+              <Pin
+                className="sess-project-preview-pin"
+                size={14}
+                aria-label={interfaceCopy('已置顶')}
+              />
+            )}
+          </div>
+          <div className="sess-project-preview-summary">
+            {device && (
+              <span>
+                <Monitor size={14} aria-hidden />
+                {device}
+              </span>
+            )}
+            <span>
+              <MessageSquare size={14} aria-hidden />
+              {interfaceCopy('{{v0}} 个会话', {
+                v0: new Intl.NumberFormat(interfaceLocale()).format(project.sessionCount)
+              })}
+            </span>
+            {project.lifecycle === 'archived' && <span>{interfaceCopy('已归档')}</span>}
+          </div>
+          {path && (
+            <div className="sess-project-preview-path">
+              <Folder size={14} aria-hidden />
+              <span>{path}</span>
+            </div>
+          )}
+        </div>
+      }
+    >
+      {children}
+    </Popover>
+  );
+}
+
+function ProjectSourceBadges({
+  project,
+  inPreview = false
+}: {
+  project: NavigationProject;
+  inPreview?: boolean;
+}) {
   useInterfaceLanguage();
   const sources = new Map(
     project.members.flatMap((member) =>
       member.externalAgent ? [[member.externalAgent.provider, member.externalAgent] as const] : []
     )
   );
+  if (!sources.size) return null;
+  const badges = [...sources].map(([provider, source]) => (
+    <NativeAgentBadge key={provider} iconOnly source={source} />
+  ));
+  if (!inPreview) return badges;
   return (
-    <>
-      {[...sources].map(([provider, source]) => (
-        <NativeAgentBadge key={provider} iconOnly source={source} />
-      ))}
-    </>
+    <span
+      className="sess-project-preview-sources"
+      role="group"
+      aria-label={interfaceCopy('来源：{{v0}}', {
+        v0: [...sources.keys()].map((provider) => externalAgentNames[provider]).join(' · ')
+      })}
+    >
+      {badges}
+    </span>
   );
 }

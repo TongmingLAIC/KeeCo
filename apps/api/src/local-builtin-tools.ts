@@ -217,7 +217,10 @@ export async function mountLocalBuiltinTools(input: {
     importTree: async (actor, id, snapshot, destination) =>
       (await source(actor, id)).importTree(actor, id, snapshot, destination),
     removeNode: async (actor, id, input) => (await source(actor, id)).removeNode(actor, id, input),
-    list: async (actor, id, prefix) => (await source(actor, id)).list(actor, id, prefix),
+    list: async (actor, id, prefix, page) => {
+      const owner: ProjectFileStore = await source(actor, id);
+      return owner.list(actor, id, prefix, page);
+    },
     read: async (actor, id, path, offset, version, lines) =>
       (await source(actor, id)).read(actor, id, path, offset, version, lines),
     search: async (actor, id, input) => (await source(actor, id)).search(actor, id, input),

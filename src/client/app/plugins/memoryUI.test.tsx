@@ -4,13 +4,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import { createApplicationUI } from './runtime';
+import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 const api = vi.hoisted(() => vi.fn());
 const registrations = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api, apiGet: registrations }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner' } })
+  useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
 }));
 afterEach(() => {
   cleanup();
@@ -29,22 +30,27 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
   try {
     await runtime.ready;
     expect(
-      runtime.registry
+      runtime.registry.core
         .snapshot()
         .map((entry) => entry.id)
         .sort()
     ).toEqual(
       [
-        'linkeemem.shortcut',
-        'linkeemem.libraries',
+        'linkeemem.workspace',
         'memory.calls',
-        'memory.project',
         'memory.preview',
         'model-routing.settings',
         'automation.directory',
         'automation.preview'
       ].sort()
     );
+    // The project panel is a typed slot, which the surface snapshot does not list.
+    expect(
+      runtime.registry.core
+        .snapshot()
+        .filter((entry) => entry.name === 'project.panel')
+        .map((entry) => [entry.id, entry.legacy])
+    ).toEqual([['memory.project', false]]);
     let options: { signal: AbortSignal } | undefined;
     api.mockImplementation((_path, requestOptions) => {
       options = requestOptions;
@@ -77,51 +83,43 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
   }
 });
 
-it('offers a materials shortcut only while the plugin and an owned library are available', async () => {
-  const runtime = createApplicationUI();
-  const client = new QueryClient();
-  const key = ['custom-mcp-connectors', 'linkeemem', undefined, 'owner'];
-  const slot = 'memory.catalog.action';
-  const shortcut = () => screen.queryByRole('link', { name: 'LinkeeMem 记忆库' });
-  registrations.mockResolvedValue({ connections: [{ canBrowse: false, status: 'active' }] });
-  try {
-    await runtime.ready;
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <UISurfaceProvider value={runtime.registry}>
-            <PluginSurface slot={slot} />
-          </UISurfaceProvider>
-        </QueryClientProvider>
-      </MemoryRouter>
-    );
-    expect(shortcut()).toBeNull();
-    expect(registrations).not.toHaveBeenCalled();
-    await act(() =>
-      runtime.reconcile({
-        bindings: [
-          { pluginKey: 'keeco.memory', version: '0.1.0', active: true, generation: 'memory' }
-        ]
-      })
-    );
-    await waitFor(() => expect(client.getQueryState(key)?.status).toBe('success'));
-    expect(shortcut()).toBeNull();
-    registrations.mockResolvedValue({ connections: [{ canBrowse: true, status: 'active' }] });
-    await act(() => client.invalidateQueries({ queryKey: key }));
-    expect(
-      (await screen.findByRole('link', { name: 'LinkeeMem 记忆库' })).getAttribute('href')
-    ).toBe('/market/plugins?section=linkeemem');
-    registrations.mockResolvedValue({ connections: [{ canBrowse: false, status: 'active' }] });
-    await act(() => client.invalidateQueries({ queryKey: key }));
-    await waitFor(() => expect(shortcut()).toBeNull());
-    expect(
-      registrations.mock.calls.every(
-        ([path]) => path === '/api/v1/standard-plugins/mcp-registrations'
-      )
-    ).toBe(true);
-  } finally {
-    cleanup();
-    client.clear();
-    await runtime.dispose();
+it.each(['keeco.memory', 'linkeemem'])(
+  'renders the same materials workspace for %s and unloads it with its owner',
+  async (pluginKey) => {
+    const runtime = createApplicationUI();
+    const client = new QueryClient();
+    registrations.mockResolvedValue({
+      connections: [
+        { installationId: 'sample', name: '项目资料库', canBrowse: true, status: 'active' }
+      ]
+    });
+    try {
+      await runtime.ready;
+      render(
+        <MemoryRouter initialEntries={['/memory/personal?section=libraries']}>
+          <QueryClientProvider client={client}>
+            <UISurfaceProvider value={runtime.registry}>
+              <MemoryWorkspaceSurface />
+            </UISurfaceProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      );
+      expect(registrations).not.toHaveBeenCalled();
+      await act(() =>
+        runtime.reconcile({
+          bindings: [{ pluginKey, version: '0.1.0', active: true, generation: 'sample' }]
+        })
+      );
+      expect((await screen.findByRole('link', { name: '项目资料库' })).getAttribute('href')).toBe(
+        '/memory/personal?library=sample'
+      );
+      expect(screen.getByRole('link', { name: '资料' }).getAttribute('href')).toBe('/files');
+      await act(() => runtime.reconcile({ bindings: [] }));
+      expect(screen.queryByRole('link', { name: '项目资料库' })).toBeNull();
+    } finally {
+      cleanup();
+      client.clear();
+      await runtime.dispose();
+    }
   }
-});
+);

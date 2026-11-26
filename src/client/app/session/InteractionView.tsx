@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -22,6 +23,7 @@ import {
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { BrowserPageTab, HumanDragAction } from '@keeco/contracts/interaction';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
+import { useBrowserPreferences } from '@keeco/shared/browserPreferences';
 import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays';
 import {
   InteractionLaneClient,
@@ -179,7 +181,8 @@ export function InteractionView({
   const [handback, setHandback] = useState<{ resourceId: string; fence: number } | null>(null);
   const [address, setAddress] = useState(initialAddress ?? '');
   const [pageTabs, setPageTabs] = useState<BrowserPageTab[]>([]);
-  const [originalSizeResource, setOriginalSizeResource] = useState<string | null>(null);
+  const { preferences: browserPreferences, update: updateBrowserPreferences } =
+    useBrowserPreferences();
   const [frameNotice, setFrameNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!frameNotice) return;
@@ -213,6 +216,71 @@ export function InteractionView({
     setObservation(value);
   }, []);
   const viewGeneration = useRef(0);
+  const controlGeneration = useRef(0);
+  const actionGeneration = useRef(0);
+  const activeResourceRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeResourceRef.current = active ? resourceId : null;
+    return () => {
+      activeResourceRef.current = null;
+    };
+  }, [active, resourceId]);
+  const acquiringTokenRef = useRef(false);
+  const reconcilingTransferRef = useRef(false);
+  const leaseResourceRef = useRef<string | null>(null);
+  const [leaseKeepalive, setLeaseKeepalive] = useState(false);
+  const visibilityEpoch = useRef(0);
+  const factsRef = useRef(facts);
+  factsRef.current = facts;
+  const stateProbeRef = useRef<{
+    resourceId: string;
+    controlGen: number;
+    visibilityEpoch: number;
+    controller: AbortController;
+    promise: Promise<InteractionStateFacts>;
+  } | null>(null);
+  const abortStateProbe = useCallback(() => {
+    const current = stateProbeRef.current;
+    stateProbeRef.current = null;
+    current?.controller.abort();
+  }, []);
+  useEffect(() => {
+    if (!active) {
+      abortStateProbe();
+      leaseResourceRef.current = null;
+      setLeaseKeepalive(false);
+      return;
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        abortStateProbe();
+      } else {
+        visibilityEpoch.current++;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      abortStateProbe();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [active, abortStateProbe]);
+  const probeState = useCallback(() => {
+    const controlGen = controlGeneration.current;
+    const epoch = visibilityEpoch.current;
+    const current = stateProbeRef.current;
+    if (
+      current?.resourceId === resourceId &&
+      current.controlGen === controlGen &&
+      current.visibilityEpoch === epoch
+    )
+      return current.promise;
+    const controller = new AbortController();
+    const promise = interactionsApi.state(resourceId, controller.signal).finally(() => {
+      if (stateProbeRef.current?.promise === promise) stateProbeRef.current = null;
+    });
+    stateProbeRef.current = { resourceId, controlGen, visibilityEpoch: epoch, controller, promise };
+    return promise;
+  }, [resourceId]);
   const [lastOutcome, setLastOutcome] = useState<string | null>(null);
   const [operationError, setError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -225,6 +293,11 @@ export function InteractionView({
     if (accessExpired.current) return;
     accessExpired.current = true;
     viewGeneration.current++;
+    controlGeneration.current++;
+    actionGeneration.current++;
+    abortStateProbe();
+    leaseResourceRef.current = null;
+    setLeaseKeepalive(false);
     inputEpoch.current++;
     const lane = laneRef.current;
     laneRef.current = null;
@@ -241,9 +314,10 @@ export function InteractionView({
     setPageError(null);
     locationCallback.current?.('');
     titleCallback.current?.(interfaceCopy('浏览器'));
-  }, [acceptObservation]);
+  }, [acceptObservation, abortStateProbe]);
   const [busy, setBusy] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
+  const renewalInFlight = useRef<{ resourceId: string; promise: Promise<void> } | null>(null);
   const [annotating, setAnnotating] = useState(false);
   const [deliveries, setDeliveries] = useState<InteractionDeliveryRow[] | null>(null);
   /** ④-4 画面位置标注：模式开关 + 已点选待确认的像素位置。 */
@@ -267,12 +341,23 @@ export function InteractionView({
   } | null>(null);
   const inputEpoch = useRef(0);
   const transferring = useRef(false);
+  const transferInFlight = useRef<{
+    resourceId: string;
+    kind: 'takeover' | 'resume';
+    controlSettled: Promise<void>;
+    promise: Promise<void>;
+  } | null>(null);
+  const controllerRef = useRef(controllerToken);
+  controllerRef.current = controllerToken;
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let cancelVisibilityWait: (() => void) | undefined;
     viewGeneration.current++;
+    controlGeneration.current++;
+    abortStateProbe();
     inputEpoch.current++;
     laneRef.current?.close();
     laneRef.current = null;
@@ -282,12 +367,16 @@ export function InteractionView({
     accessExpired.current = false;
     setPageError(null);
     setTakeover(null);
+    controllerRef.current = null;
     setControllerToken(null);
+    if (leaseResourceRef.current !== resourceId) {
+      leaseResourceRef.current = resourceId;
+      setLeaseKeepalive(false);
+    }
     // Retain the last rendered frame while reauthorizing this same resource.
     // It is display-only until the newly negotiated lane supplies a fresh frame.
     if (frameResource.current !== resourceId) {
       frameResource.current = resourceId;
-      setOriginalSizeResource(null);
       setFrameNotice(null);
       paintedFrame.current = null;
       setFrame(null);
@@ -382,26 +471,135 @@ export function InteractionView({
       }
     };
 
+    const isHidden = () => document.visibilityState === 'hidden';
+    const waitForVisibility = () =>
+      new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+          cancelVisibilityWait = undefined;
+        };
+        const onVisibilityChange = () => {
+          if (isHidden()) return;
+          cleanup();
+          resolve();
+        };
+        cancelVisibilityWait = () => {
+          cleanup();
+          reject(new DOMException('Bootstrap cancelled', 'AbortError'));
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      });
+    const readBootstrapState = async () => {
+      // Before the poller mounts, bootstrap must retry a probe from before visibility return.
+      while (!cancelled) {
+        if (isHidden()) {
+          await waitForVisibility();
+          continue;
+        }
+        const epoch = visibilityEpoch.current;
+        try {
+          const state = await probeState();
+          if (!isHidden() && epoch === visibilityEpoch.current) return state;
+        } catch (cause) {
+          if (!isHidden() && epoch === visibilityEpoch.current) throw cause;
+        }
+      }
+    };
+
     (async () => {
       let stateConfirmed = false;
       try {
-        const state = await interactionsApi.state(resourceId);
-        if (cancelled) return;
+        const transferAtStart = transferInFlight.current;
+        let state = await readBootstrapState();
+        if (cancelled || !state) return;
         stateConfirmed = true;
+        factsRef.current = state;
         setFacts(state);
+        const transfer = transferInFlight.current ?? transferAtStart;
+        if (transfer?.resourceId === resourceId) {
+          // Reconnect fences out the handler's result, so recover from a new server read.
+          reconcilingTransferRef.current = true;
+          if (transfer.kind === 'resume' && state.controlMode !== 'human') {
+            setLeaseKeepalive(false);
+            void (async () => {
+              try {
+                await transfer.controlSettled;
+                if (cancelled) return;
+                abortStateProbe();
+                const latestState = await readBootstrapState();
+                if (cancelled || !latestState) return;
+                if (!factsRef.current || latestState.fence >= factsRef.current.fence) {
+                  factsRef.current = latestState;
+                  setFacts(latestState);
+                }
+                if (latestState.controlMode !== 'human' || inactivePage(latestState.status)) {
+                  setLeaseKeepalive(false);
+                }
+              } catch {
+                // Ordinary state polling reconciles once settlement completes.
+              } finally {
+                if (!cancelled) reconcilingTransferRef.current = false;
+              }
+            })();
+          } else {
+            try {
+              await transfer.controlSettled;
+              if (cancelled) return;
+              abortStateProbe();
+              const latestState = await readBootstrapState();
+              if (cancelled || !latestState) return;
+              if (!factsRef.current || latestState.fence >= factsRef.current.fence) {
+                factsRef.current = latestState;
+                setFacts(latestState);
+              }
+              state = factsRef.current;
+            } finally {
+              if (!cancelled) reconcilingTransferRef.current = false;
+            }
+          }
+        }
         if (browserWorkspace && inactivePage(state.status)) {
+          setLeaseKeepalive(false);
           setFrame(null);
           if (state.browserPage?.url) setAddress(state.browserPage.url);
           setLaneStatus('idle');
           return;
         }
-        if (state.controlMode === 'human') {
-          try {
-            const controller = await interactionsApi.controllerToken(resourceId);
-            if (cancelled) return;
-            setControllerToken(controller.controllerToken);
-          } catch {
-            if (!cancelled) setControllerToken(null);
+        if (state.controlMode !== 'human') {
+          setLeaseKeepalive(false);
+        }
+        if (state.controlMode === 'human' && transfer?.kind !== 'resume') {
+          const controlGen = controlGeneration.current;
+          // Reconnect supersedes the heartbeat result, but its bounded request
+          // must settle before bootstrap asks for another token.
+          const renewal = renewalInFlight.current;
+          if (renewal?.resourceId === resourceId) await renewal.promise;
+          if (cancelled) return;
+          if (
+            !transferring.current &&
+            !controllerRef.current &&
+            controlGeneration.current === controlGen
+          ) {
+            const tokenFence = state.fence;
+            try {
+              acquiringTokenRef.current = true;
+              const controller = await interactionsApi.controllerToken(resourceId);
+              if (cancelled) return;
+              const current = factsRef.current;
+              if (
+                controlGeneration.current === controlGen &&
+                (!current || (current.fence <= tokenFence && current.controlMode === 'human'))
+              ) {
+                controlGeneration.current++;
+                leaseResourceRef.current = resourceId;
+                setLeaseKeepalive(true);
+                setControllerToken(controller.controllerToken);
+              }
+            } catch {
+              // Bootstrap does not have a token to restore if negotiation fails.
+            } finally {
+              if (!cancelled) acquiringTokenRef.current = false;
+            }
           }
         }
         // 实时观察（§12.3）：只读，随资源加载即取一次，供目标选择/点击引用。
@@ -425,7 +623,7 @@ export function InteractionView({
           }
         });
         if (cancelled) return;
-        await negotiateLane(session, state.controlMode === 'agent');
+        await negotiateLane(session, (factsRef.current ?? state).controlMode === 'agent');
         // A loading document may be unavailable while the screencast is already usable.
         // The first human input can request its own matching observation.
         if (browserWorkspace && !cancelled) {
@@ -448,8 +646,9 @@ export function InteractionView({
           cause.status === 404
         ) {
           try {
-            const current = await interactionsApi.state(resourceId);
-            if (cancelled) return;
+            const current = await readBootstrapState();
+            if (cancelled || !current) return;
+            factsRef.current = current;
             setFacts(current);
             if (inactivePage(current.status)) {
               setFrame(null);
@@ -491,7 +690,12 @@ export function InteractionView({
 
     return () => {
       cancelled = true;
+      cancelVisibilityWait?.();
+      acquiringTokenRef.current = false;
+      reconcilingTransferRef.current = false;
       viewGeneration.current++;
+      controlGeneration.current++;
+      abortStateProbe();
       inputEpoch.current++;
       clearTimeout(retryTimer);
       if (motionPaintTick.current !== undefined) cancelAnimationFrame(motionPaintTick.current);
@@ -508,75 +712,180 @@ export function InteractionView({
     resourceKind,
     browserWorkspace,
     forgetPage,
-    acceptObservation
+    acceptObservation,
+    probeState,
+    abortStateProbe
   ]);
 
+  const openingReplacement = facts?.browserPage?.recovery === 'opening';
+  const openingRef = useRef(openingReplacement);
+  openingRef.current = openingReplacement;
+  const shouldPollState =
+    active &&
+    !denied &&
+    (openingReplacement ||
+      ((!!controllerToken || (browserWorkspace && !!facts)) && !inactive && !stopped));
+
   // Transfer completion is a server fact. Never leave the initial takeover
-  // response frozen while an interrupted provider operation finishes.
+  // response frozen while an interrupted provider operation finishes; also
+  // tracks recovery polling so openingReplacement never spawns a second loop.
   useEffect(() => {
-    if (!active || (!controllerToken && !browserWorkspace) || denied || inactive || stopped) return;
+    if (!shouldPollState) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let polling = false;
+    let refreshAfterFlight = false;
+    const isHidden = () => document.visibilityState === 'hidden';
     const poll = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (cancelled || polling || isHidden()) return;
+      if (reconcilingTransferRef.current) {
+        timer = setTimeout(() => void poll(), 1500);
+        return;
+      }
+      polling = true;
+      refreshAfterFlight = false;
+      const startedControlGen = controlGeneration.current;
+      const startedFence = factsRef.current?.fence ?? 0;
+      const startedEpoch = visibilityEpoch.current;
+      const isCurrent = () =>
+        !cancelled &&
+        !transferring.current &&
+        !reconcilingTransferRef.current &&
+        controlGeneration.current === startedControlGen &&
+        visibilityEpoch.current === startedEpoch;
+      let keepPolling = true;
       try {
-        const state = await interactionsApi.state(resourceId);
-        if (cancelled || transferring.current) return;
+        const state = await probeState();
+        if (!isCurrent() || state.fence < Math.max(startedFence, factsRef.current?.fence ?? 0))
+          return;
+        factsRef.current = state;
         setFacts((previous) => (previous && previous.fence > state.fence ? previous : state));
-        if (controllerToken && state.controlMode !== 'human') {
+        if (state.controlMode !== 'human' && (controllerRef.current || acquiringTokenRef.current)) {
+          actionGeneration.current++;
+          controlGeneration.current++;
           inputEpoch.current++;
+          setLeaseKeepalive(false);
           setControllerToken(null);
+        } else if (state.controlMode !== 'human') {
+          setLeaseKeepalive(false);
         }
-      } catch {
+      } catch (cause) {
+        if (
+          isCurrent() &&
+          startedFence >= (factsRef.current?.fence ?? 0) &&
+          openingRef.current &&
+          lostAccess(cause)
+        ) {
+          keepPolling = false;
+          forgetPage();
+        }
         // Existing control token remains subject to the server boundary.
       } finally {
-        if (!cancelled) timer = setTimeout(() => void poll(), 1500);
+        polling = false;
+        if (!cancelled && keepPolling && !isHidden()) {
+          if (refreshAfterFlight) {
+            refreshAfterFlight = false;
+            void poll();
+          } else {
+            timer = setTimeout(() => void poll(), 1500);
+          }
+        }
       }
     };
-    timer = setTimeout(() => void poll(), 1500);
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (polling) {
+        refreshAfterFlight = true;
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!isHidden()) timer = setTimeout(() => void poll(), 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [shouldPollState, forgetPage, probeState]);
+
+  useEffect(() => {
+    if (!active || (!controllerToken && !leaseKeepalive)) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!cancelled) timer = setTimeout(renew, 60_000);
+    };
+    const renew = () => {
+      const controlGen = controlGeneration.current;
+      const isCurrent = () =>
+        !cancelled && !transferring.current && controlGeneration.current === controlGen;
+      const promise = interactionsApi
+        .controllerToken(resourceId)
+        .then((value) => {
+          if (isCurrent() && controllerRef.current) setControllerToken(value.controllerToken);
+        })
+        .catch((cause) => {
+          // Deadlines and transport errors do not revoke the lease. Every input
+          // is still authorized against the live server fence.
+          if (
+            !cancelled &&
+            !transferring.current &&
+            cause instanceof ApiError &&
+            [401, 403, 404, 409].includes(cause.status)
+          ) {
+            if (controlGeneration.current === controlGen) controlGeneration.current++;
+            setLeaseKeepalive(false);
+            setControllerToken(null);
+            if (controllerRef.current) setError('控制权已失效，请重新接管。');
+          }
+        })
+        .finally(() => {
+          if (renewalInFlight.current?.promise === promise) renewalInFlight.current = null;
+          schedule();
+        });
+      renewalInFlight.current = { resourceId, promise };
+    };
+    schedule();
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [active, browserWorkspace, controllerToken, denied, inactive, stopped, resourceId]);
-
-  useEffect(() => {
-    if (!active || !controllerToken) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
-      void interactionsApi
-        .controllerToken(resourceId)
-        .then((value) => {
-          if (!cancelled) setControllerToken(value.controllerToken);
-        })
-        .catch((cause) => {
-          if (!cancelled) {
-            // A failed renewal read says nothing about the current lease.
-            // Every input is still authorized against the live server fence.
-            if (
-              cause instanceof ApiError &&
-              ([0, 408, 429].includes(cause.status) || cause.status >= 500)
-            )
-              return;
-            setControllerToken(null);
-            setError('控制权已失效，请重新接管。');
-          }
-        });
-    }, 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [active, controllerToken, resourceId]);
+  }, [active, controllerToken, leaseKeepalive, resourceId]);
 
   const canReadPage = browserWorkspace && !!facts && !inactive && !denied && !stopped;
   useEffect(() => {
     if (!active || !canReadPage) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let activePass: AbortController | undefined;
+    let refreshAfterFlight = false;
+    const isHidden = () => document.visibilityState === 'hidden';
     const update = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (cancelled || activePass || isHidden()) return;
+      const passController = new AbortController();
+      activePass = passController;
+      refreshAfterFlight = false;
+      const startedControlGen = controlGeneration.current;
+      const startedFence = factsRef.current?.fence ?? 0;
+      const startedEpoch = visibilityEpoch.current;
+      const isCurrent = () =>
+        !cancelled &&
+        !passController.signal.aborted &&
+        !transferring.current &&
+        controlGeneration.current === startedControlGen &&
+        visibilityEpoch.current === startedEpoch;
+      let keepPolling = true;
       try {
-        const info = await interactionsApi.pageInfo(resourceId);
-        if (cancelled) return;
+        const info = await interactionsApi.pageInfo(resourceId, passController.signal);
+        if (cancelled || passController.signal.aborted || isHidden()) return;
         setPageError(null);
         setPageTabs(info.tabs ?? []);
         setAddress(info.url);
@@ -587,45 +896,75 @@ export function InteractionView({
           canGoForward: info.canGoForward === true
         });
       } catch (cause) {
-        if (cancelled) return;
+        if (!isCurrent() || isHidden() || startedFence < (factsRef.current?.fence ?? 0)) return;
         if (lostAccess(cause)) {
           try {
-            const state = await interactionsApi.state(resourceId);
-            if (cancelled) return;
+            const state = await probeState();
+            if (!isCurrent() || state.fence < Math.max(startedFence, factsRef.current?.fence ?? 0))
+              return;
             if (
               inactivePage(state.status) ||
               (!state.status && cause instanceof ApiError && cause.status === 404)
             ) {
+              factsRef.current = { ...state, status: state.status ?? 'closed' };
+              controlGeneration.current++;
               setFacts({ ...state, status: state.status ?? 'closed' });
+              setLeaseKeepalive(false);
               setControllerToken(null);
               setFrame(null);
               laneRef.current?.close();
+              keepPolling = false;
               return;
             }
             if (cause instanceof ApiError && cause.status !== 404) {
+              keepPolling = false;
               forgetPage();
               return;
             }
           } catch (check) {
-            if (cancelled) return;
+            if (!isCurrent() || isHidden() || startedFence < (factsRef.current?.fence ?? 0)) return;
             if (lostAccess(check)) {
+              keepPolling = false;
               forgetPage();
               return;
             }
           }
         }
         setPageError(interfaceCopy('无法读取网页地址，请稍后重试。'));
+      } finally {
+        activePass = undefined;
+        if (!cancelled && keepPolling && !isHidden()) {
+          if (refreshAfterFlight) {
+            refreshAfterFlight = false;
+            void update();
+          } else {
+            timer = setTimeout(() => void update(), 750);
+          }
+        }
       }
-      if (!cancelled) timer = setTimeout(() => void update(), 750);
     };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        activePass?.abort();
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (activePass) {
+        refreshAfterFlight = true;
+      } else {
+        void update();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void update();
     return () => {
       cancelled = true;
+      activePass?.abort();
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [active, resourceId, canReadPage, forgetPage, pageInfoVersion]);
+  }, [active, resourceId, canReadPage, forgetPage, pageInfoVersion, probeState]);
 
-  const openingReplacement = facts?.browserPage?.recovery === 'opening';
   const attemptedReopen = useRef<{ resourceId: string; pending: boolean } | null>(null);
   const [reopenStatus, setReopenStatus] = useState<{ resourceId: string; error?: string } | null>(
     null
@@ -670,39 +1009,21 @@ export function InteractionView({
     )
       void reopenPage(restoreAddress, true);
   }, [active, browserWorkspace, stopped, denied, facts, resourceId, restoreAddress, reopenPage]);
-  useEffect(() => {
-    if (!active || !openingReplacement || denied) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
-      try {
-        const state = await interactionsApi.state(resourceId);
-        if (!cancelled) setFacts(state);
-      } catch (cause) {
-        if (!cancelled && lostAccess(cause)) {
-          forgetPage();
-          return;
-        }
-      }
-      if (!cancelled) timer = setTimeout(() => void read(), 1500);
-    };
-    timer = setTimeout(() => void read(), 1500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [active, resourceId, openingReplacement, denied, forgetPage]);
 
   const refreshState = useCallback(async () => {
     const generation = viewGeneration.current;
+    abortStateProbe();
     try {
-      const current = await interactionsApi.state(resourceId);
-      if (generation === viewGeneration.current) setFacts(current);
+      const current = await probeState();
+      if (generation === viewGeneration.current) {
+        factsRef.current = current;
+        setFacts(current);
+      }
     } catch (cause) {
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [resourceId]);
+  }, [probeState, abortStateProbe]);
 
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
@@ -738,68 +1059,112 @@ export function InteractionView({
     if (transferring.current) return;
     transferring.current = true;
     const generation = viewGeneration.current;
+    const actionGen = ++actionGeneration.current;
+    controlGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
     setError(null);
-    try {
-      // A reconnect may lose the token response while this account still owns
-      // the human lease. Recover its token instead of competing with itself.
-      if (facts?.controlMode !== 'human') {
+    let settleControl!: () => void;
+    const controlSettled = new Promise<void>((resolve) => {
+      settleControl = resolve;
+    });
+    const isTakeoverOwner = () =>
+      activeResourceRef.current === resourceId &&
+      !accessExpired.current &&
+      actionGeneration.current === actionGen;
+    const promise = Promise.resolve()
+      .then(async () => {
         try {
-          const result = await interactionsApi.takeover(resourceId);
-          if (generation === viewGeneration.current) setTakeover(result);
-        } catch (cause) {
-          // Another window may already have taken over for this account. Only
-          // the owner-scoped token endpoint can restore that existing lease.
-          if (!(cause instanceof ApiError && apiProblemCode(cause) === 'already_human_controlled'))
-            throw cause;
+          // A reconnect may close the watch socket while this account already owns the
+          // fence, even in a hidden renderer; keep acquiring the token and lease keepalive.
+          if (facts?.controlMode !== 'human') {
+            try {
+              const result = await interactionsApi.takeover(resourceId);
+              if (isTakeoverOwner()) setTakeover(result);
+            } catch (cause) {
+              // Another window may already have taken over for this account. Only
+              // the owner-scoped token endpoint can restore that existing lease.
+              if (!(
+                cause instanceof ApiError && apiProblemCode(cause) === 'already_human_controlled'
+              ))
+                throw cause;
+            }
+            if (!isTakeoverOwner()) return;
+            setHandback(null);
+          }
+          const token = await interactionsApi.controllerToken(resourceId);
+          if (!isTakeoverOwner()) return;
+          controlGeneration.current++;
+          leaseResourceRef.current = resourceId;
+          controllerRef.current = token.controllerToken;
+          setLeaseKeepalive(true);
+          setControllerToken(token.controllerToken);
+        } finally {
+          settleControl();
         }
-        if (generation !== viewGeneration.current) return;
-        setHandback(null);
-      }
-      const token = await interactionsApi.controllerToken(resourceId);
-      if (generation !== viewGeneration.current) return;
-      setControllerToken(token.controllerToken);
-      await refreshState();
-      if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
-    } catch (cause) {
-      if (generation === viewGeneration.current)
-        setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      transferring.current = false;
-      setBusy(false);
-    }
+        await refreshState();
+        if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
+      })
+      .catch((cause) => {
+        if (isTakeoverOwner()) setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        transferring.current = false;
+        setBusy(false);
+      });
+    transferInFlight.current = { resourceId, kind: 'takeover', controlSettled, promise };
+    await promise;
   }, [resourceId, refreshState, refreshObservation, facts?.controlMode, browserWorkspace]);
 
   const handleResume = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
     const generation = viewGeneration.current;
+    actionGeneration.current++;
+    controlGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
     setError(null);
-    try {
-      // Drop unsent input, then let the already submitted human action finish
-      // before returning the page to the agent. Never replay unknown effects.
-      await inputQueue.current;
-      const returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, facts?.fence);
-      setHandback({ resourceId, fence: returned.fence });
-      if (generation === viewGeneration.current) {
-        setTakeover(null);
-        setControllerToken(null);
-        setLastOutcome(null);
-      }
-      if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
-      if (generation !== viewGeneration.current) return;
-      await refreshState();
-      if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-      if (generation === viewGeneration.current) await refreshState();
-    } finally {
-      transferring.current = false;
-      setBusy(false);
-    }
+    let settleControl!: () => void;
+    const controlSettled = new Promise<void>((resolve) => {
+      settleControl = resolve;
+    });
+    const promise = Promise.resolve()
+      .then(async () => {
+        let returned;
+        try {
+          // Drop unsent input, then let the already submitted human action finish
+          // before returning the page to the agent. Never replay unknown effects.
+          await inputQueue.current;
+          returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, facts?.fence);
+          setHandback({ resourceId, fence: returned.fence });
+          setLeaseKeepalive(false);
+          if (generation === viewGeneration.current) {
+            controlGeneration.current++;
+            setTakeover(null);
+            setControllerToken(null);
+            setLastOutcome(null);
+          }
+        } finally {
+          settleControl();
+        }
+        if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
+        if (generation !== viewGeneration.current) return;
+        await refreshState();
+        if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
+      })
+      .catch(async (cause) => {
+        setError(cause instanceof Error ? cause.message : String(cause));
+        if (generation === viewGeneration.current) await refreshState();
+      })
+      .finally(() => {
+        if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        transferring.current = false;
+        setBusy(false);
+      });
+    transferInFlight.current = { resourceId, kind: 'resume', controlSettled, promise };
+    await promise;
   }, [
     resourceId,
     refreshState,
@@ -810,6 +1175,7 @@ export function InteractionView({
   ]);
 
   const handleStop = useCallback(async () => {
+    actionGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
     setError(null);
@@ -820,6 +1186,7 @@ export function InteractionView({
       setFrame(null);
       if (!result.stopConfirmed) setError('已停止接收操作，设备仍在清理。');
       setTakeover(null);
+      setLeaseKeepalive(false);
       setControllerToken(null);
       setLastOutcome(null);
       laneRef.current?.close();
@@ -1448,7 +1815,14 @@ export function InteractionView({
   const pageClosed = stopped || inactive;
   const localReopen = reopenStatus?.resourceId === resourceId ? reopenStatus : null;
   const restoring = openingReplacement || (localReopen !== null && localReopen.error === undefined);
-  const restoreFailed = !!localReopen?.error || facts?.browserPage?.recovery === 'failed';
+  const restoreFailed =
+    pageClosed &&
+    !denied &&
+    !restoring &&
+    (!!localReopen?.error || facts?.browserPage?.recovery === 'failed');
+  const canReopenPage =
+    !denied && !restoring && pageClosed && onReopen && /^https?:\/\//i.test(address);
+  const retryReopenPage = useCallback(() => reopenPage(address), [reopenPage, address]);
   const reconnecting =
     !pageClosed &&
     !denied &&
@@ -1461,20 +1835,18 @@ export function InteractionView({
     : pageClosed
       ? restoring
         ? '正在重新打开网页'
-        : restoreFailed
-          ? '未能重新打开网页'
-          : facts?.hostRestarted
-            ? '桌面已重启，网页已关闭'
-            : '网页已关闭'
+        : facts?.hostRestarted && !restoreFailed
+          ? '桌面已重启，网页已关闭'
+          : '网页已关闭'
       : reconnecting
         ? manualConnect
           ? '画面连接已断开'
           : '画面已暂停，正在重连'
         : '正在打开网页';
   const recoverAction =
-    !denied && !restoring && pageClosed && onReopen && /^https?:\/\//i.test(address) ? (
-      <ControlButton size="small" disabled={busy} onClick={() => void reopenPage(address)}>
-        {interfaceCopy(restoreFailed ? '重试打开' : '重新打开网页')}
+    canReopenPage && !restoreFailed ? (
+      <ControlButton size="small" disabled={busy} onClick={() => void retryReopenPage()}>
+        {interfaceCopy('重新打开网页')}
       </ControlButton>
     ) : manualConnect ? (
       <ControlButton
@@ -1493,6 +1865,7 @@ export function InteractionView({
       ? selectedPage?.activity
       : undefined;
   const activityLabel =
+    browserPreferences.showAgentActivity &&
     activity &&
     {
       read: '正在读取网页',
@@ -1518,26 +1891,26 @@ export function InteractionView({
     !!frame &&
     frame.logicalWidth > 0 &&
     frame.logicalHeight > 0;
-  const originalSize = canChangeSize && originalSizeResource === resourceId;
+  const originalSize = canChangeSize && browserPreferences.viewMode === 'original';
   useLayoutEffect(() => {
     const canvas = surfaceCanvas.current;
     if (!canvas) return;
     canvas.scrollLeft = originalSize ? (canvas.scrollWidth - canvas.clientWidth) / 2 : 0;
-    canvas.scrollTop = originalSize ? (canvas.scrollHeight - canvas.clientHeight) / 2 : 0;
+    canvas.scrollTop = 0;
   }, [originalSize]);
   const browserControlLabel = interfaceCopy(
     handoffPending || transferring.current
       ? '正在交接'
       : humanMode
         ? '你已接管'
-        : (activityLabel ??
+        : activityLabel ||
           (facts?.waitingOn === 'agent_step'
             ? '智能体操作中'
             : facts?.agentHasControl
               ? '智能体控制中'
               : facts?.controlMode === 'human'
                 ? '人工控制中'
-                : '待操作'))
+                : '待操作')
   );
   const frameDrag = useBrowserFrameDrag(
     browserWorkspace &&
@@ -1648,36 +2021,27 @@ export function InteractionView({
     } else advance();
   }
 
+  const browserControlMode =
+    handoffPending || transferring.current
+      ? 'pending'
+      : humanMode
+        ? 'human'
+        : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
+          ? 'agent'
+          : 'idle';
   const resourceControls = (
     <>
-      {browserWorkspace && (
-        <>
-          <StatusNotice
-            as="span"
-            tone="info"
-            role="status"
-            className="browser-control-owner"
-            data-mode={
-              handoffPending
-                ? 'pending'
-                : humanMode
-                  ? 'human'
-                  : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
-                    ? 'agent'
-                    : 'idle'
-            }
-            title={browserControlLabel}
-          >
-            <i aria-hidden="true" />
-            <span>{browserControlLabel}</span>
-          </StatusNotice>
-          <BrowserPageSwitcher
-            tabs={pageTabs}
-            disabled={pageControlDisabled}
-            onAction={handleSubmit}
-          />
-        </>
-      )}
+      {browserWorkspace && browserControlMode !== 'human' ? (
+        <span
+          role="status"
+          className="browser-control-owner"
+          data-mode={browserControlMode}
+          title={browserControlLabel}
+        >
+          <i aria-hidden="true" />
+          <span>{browserControlLabel}</span>
+        </span>
+      ) : null}
       {!controllerToken && !stopped && facts ? (
         <ControlButton
           variant="text"
@@ -1694,17 +2058,14 @@ export function InteractionView({
       ) : null}
       {browserWorkspace && humanMode ? (
         <ControlButton
-          size="small"
           variant="text"
           disabled={handoffPending || transferring.current}
           className="workspace-browser-handoff"
           aria-label={interfaceCopy('交还给智能体')}
           title={interfaceCopy('交还给智能体')}
-          icon={<Bot size={16} />}
+          icon={<Bot size={18} />}
           onClick={() => void handleResume()}
-        >
-          <span className="workspace-browser-handoff-label">{interfaceCopy('交还给智能体')}</span>
-        </ControlButton>
+        />
       ) : null}
       {!browserWorkspace && !stopped ? (
         <Dropdown
@@ -1761,7 +2122,12 @@ export function InteractionView({
                     canChangeSize,
                     canReload: !pageControlDisabled && !selectedPage?.dialog,
                     busy: busy || handoffPending,
-                    onToggleSize: () => setOriginalSizeResource(originalSize ? null : resourceId),
+                    onToggleSize: () => {
+                      if (
+                        !updateBrowserPreferences({ viewMode: originalSize ? 'fit' : 'original' })
+                      )
+                        setFrameNotice(interfaceCopy('浏览器设置未保存，请检查本地存储。'));
+                    },
                     onReload: () => void navigateBrowser('reload'),
                     onReconnect: () => {
                       reconnectAttempts.current = 0;
@@ -1781,7 +2147,13 @@ export function InteractionView({
             disabled={busy || pageClosed || denied || restoring || Boolean(selectedPage?.dialog)}
             readOnly={!controllerToken || handoffPending}
           >
-            {!pageClosed && !denied && facts ? resourceControls : null}
+            {!pageClosed && !denied && facts ? (
+              <BrowserPageSwitcher
+                tabs={pageTabs}
+                disabled={pageControlDisabled}
+                onAction={handleSubmit}
+              />
+            ) : null}
           </BrowserToolbar>
         ) : (
           <div className="ix-surface-chrome">{resourceControls}</div>
@@ -1845,6 +2217,18 @@ export function InteractionView({
                 )}
             </StatusNotice>
           )}
+        {browserWorkspace && !pageClosed && !denied && facts ? (
+          <div className="browser-control-anchor">
+            <div
+              className="browser-control-card"
+              role="group"
+              aria-label={interfaceCopy('浏览器控制')}
+              data-mode={browserControlMode}
+            >
+              {resourceControls}
+            </div>
+          </div>
+        ) : null}
         <div
           ref={surfaceCanvas}
           className="ix-surface-canvas"
@@ -1862,6 +2246,7 @@ export function InteractionView({
           aria-label={interfaceCopy('画面')}
         >
           {browserWorkspace &&
+          browserPreferences.showAgentPointer &&
           !denied &&
           !pageClosed &&
           point &&
@@ -2045,10 +2430,14 @@ export function InteractionView({
               {browserWorkspace ? (
                 <>
                   <span>{interfaceCopy(pageMessage)}</span>
-                  {!denied && localReopen?.error && (
-                    <StatusNotice as="span" tone="error" role="alert">
-                      {localReopen.error}
-                    </StatusNotice>
+                  {active && restoreFailed && (
+                    <LoadFailure
+                      title={interfaceCopy('未能重新打开网页')}
+                      description={localReopen?.error}
+                      onRetry={canReopenPage ? retryReopenPage : undefined}
+                      retryLabel={interfaceCopy('重试打开')}
+                      isFetching={busy}
+                    />
                   )}
                   {recoverAction}
                 </>

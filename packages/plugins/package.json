@@ -33,15 +33,12 @@
     "./command-execute": "./dist/modules/command-execute/index.js",
     "./command-goal/icon.svg": "./src/modules/command-goal/icon.svg",
     "./command-goal": "./dist/modules/command-goal/index.js",
-    "./command-permission/icon.svg": "./src/modules/command-permission/icon.svg",
-    "./command-permission": "./dist/modules/command-permission/index.js",
     "./command-plan/icon.svg": "./src/modules/command-plan/icon.svg",
     "./command-plan": "./dist/modules/command-plan/index.js",
     "./computer-use": "./dist/modules/computer/index.js",
     "./connections/devices": "./dist/modules/connections/devices/index.js",
-    "./connections/gitee": "./dist/modules/connections/gitee/index.js",
-    "./connections/github": "./dist/modules/connections/github/index.js",
-    "./connections/http-request": "./dist/modules/connections/http-request/index.js",
+    "./connections/gitee": "./dist/modules/gitee/legacy.js",
+    "./connections/github": "./dist/modules/github/legacy.js",
     "./connections": "./dist/modules/connections/index.js",
     "./credentials": "./dist/modules/credentials/index.js",
     "./enterprise-link/flow": "./dist/modules/enterprise-link/flow/index.js",
@@ -49,15 +46,27 @@
     "./interactions": "./dist/modules/interactions/index.js",
     "./knowledge": "./dist/modules/knowledge/index.js",
     "./memory": "./dist/modules/memory/index.js",
-    "./appweave-mcp/management": "./dist/modules/appweave-mcp/management.js",
-    "./appweave-mcp/stdio": "./dist/modules/appweave-mcp/host/adapter.js",
-    "./appweave-mcp/agent-plugin/plugin.json": "./src/modules/appweave-mcp/agent-plugin/plugin.json",
-    "./appweave-mcp/agent-plugin/keeco.yaml": "./src/modules/appweave-mcp/agent-plugin/keeco.yaml",
-    "./memory/agent-plugin/plugin.json": "./src/modules/memory/agent-plugin/plugin.json",
-    "./memory/agent-plugin/keeco.yaml": "./src/modules/memory/agent-plugin/keeco.yaml",
+    "./memory/plugin.json": "./src/modules/memory/plugin.json",
+    "./memory/keeco.yaml": "./src/modules/memory/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
     "./model-routing": "./dist/modules/model-routing/index.js",
-    "./permissions": "./dist/modules/permissions/index.js",
+    "./permission-control": {
+      "types": "./dist/modules/permission-control/index.d.ts",
+      "keeco-source": "./src/modules/permission-control/index.ts",
+      "import": "./dist/releases/permission-control/dist/plugin.mjs"
+    },
+    "./permission-control/package.json": "./dist/releases/permission-control/package.json",
+    "./permission-control/command.svg": "./src/modules/permission-control/command.svg",
+    "./permission-control/client": "./src/modules/permission-control/client/index.tsx",
+    "./permission-control/client/activity": "./src/modules/permission-control/client/PermissionActivity.tsx",
+    "./permission-control/client/options": "./src/modules/permission-control/client/options.ts",
+    "./permissions": "./dist/compatibility/legacy/permissions.js",
+    "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
+    "./project-files/tools": {
+      "types": "./dist/modules/project-files/tools.d.ts",
+      "keeco-source": "./src/modules/project-files/tools.ts",
+      "import": "./dist/modules/project-files/tools.js"
+    },
     "./project-files": "./dist/modules/project-files/index.js",
     "./research": "./dist/modules/research/index.js",
     "./session-commands": "./dist/modules/session-commands/index.js",
@@ -131,10 +140,10 @@
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
     },
-    "./lingji-community/client": {
-      "types": "./src/modules/lingji-community/client/index.ts",
-      "browser": "./src/modules/lingji-community/client/index.ts",
-      "import": "./src/modules/lingji-community/client/index.ts"
+    "./linkee-community/client": {
+      "types": "./src/modules/linkee-community/client/index.ts",
+      "browser": "./src/modules/linkee-community/client/index.ts",
+      "import": "./src/modules/linkee-community/client/index.ts"
     },
     "./memory/client": {
       "types": "./src/modules/memory/client/index.tsx",
@@ -163,14 +172,14 @@
       "import": "./dist/composition/ui-state.js"
     },
     "./tencent-meeting/client": {
-      "types": "./src/modules/connections/tencent-meeting/client/index.tsx",
-      "browser": "./src/modules/connections/tencent-meeting/client/index.tsx",
-      "import": "./src/modules/connections/tencent-meeting/client/index.tsx"
+      "types": "./src/modules/tencent-meeting/client/index.tsx",
+      "browser": "./src/modules/tencent-meeting/client/index.tsx",
+      "import": "./src/modules/tencent-meeting/client/index.tsx"
     },
     "./tencent-meeting/caldav-client": {
-      "types": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx",
-      "browser": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx",
-      "import": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx"
+      "types": "./src/modules/tencent-meeting/client/caldav-connection.tsx",
+      "browser": "./src/modules/tencent-meeting/client/caldav-connection.tsx",
+      "import": "./src/modules/tencent-meeting/client/caldav-connection.tsx"
     },
     "./composition/portable": {
       "types": "./dist/composition/portable.d.ts",
@@ -853,14 +862,14 @@
       "import": "./src/modules/connections/client/CredentialReferenceField.tsx"
     },
     "./connections/client/ExternalAuthorization": {
-      "types": "./src/modules/connections/client/ExternalAuthorization.tsx",
-      "browser": "./src/modules/connections/client/ExternalAuthorization.tsx",
-      "import": "./src/modules/connections/client/ExternalAuthorization.tsx"
+      "types": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "browser": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "default": "./src/modules/feishu/src/client/ExternalAuthorization.tsx"
     },
     "./connections/client/FeishuCalendarField": {
-      "types": "./src/modules/connections/client/FeishuCalendarField.tsx",
-      "browser": "./src/modules/connections/client/FeishuCalendarField.tsx",
-      "import": "./src/modules/connections/client/FeishuCalendarField.tsx"
+      "types": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuCalendarField.tsx"
     },
     "./agenda/client/SystemCalendarAccess": {
       "types": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
@@ -868,9 +877,9 @@
       "import": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx"
     },
     "./connections/client/FeishuPermissions": {
-      "types": "./src/modules/connections/client/FeishuPermissions.tsx",
-      "browser": "./src/modules/connections/client/FeishuPermissions.tsx",
-      "import": "./src/modules/connections/client/FeishuPermissions.tsx"
+      "types": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuPermissions.tsx"
     },
     "./documents/client/NewDocumentButton": {
       "types": "./src/modules/office/client/NewDocumentButton.tsx",
@@ -1127,12 +1136,12 @@
       "browser": "./src/modules/speech/client/VoiceInputSettings.tsx",
       "import": "./src/modules/speech/client/VoiceInputSettings.tsx"
     },
-    "./lingji-community": {
-      "keeco-source": "./src/modules/lingji-community/entry.ts",
-      "types": "./dist/modules/lingji-community/entry.d.ts",
-      "import": "./dist/releases/lingji-community/dist/plugin.mjs"
+    "./linkee-community": {
+      "keeco-source": "./src/modules/linkee-community/entry.ts",
+      "types": "./dist/modules/linkee-community/entry.d.ts",
+      "import": "./dist/releases/linkee-community/dist/plugin.mjs"
     },
-    "./lingji-community/package.json": "./dist/releases/lingji-community/package.json",
+    "./linkee-community/package.json": "./dist/releases/linkee-community/package.json",
     "./photos": {
       "keeco-source": "./src/modules/system-photos/entry.ts",
       "types": "./dist/modules/system-photos/entry.d.ts",
@@ -1288,6 +1297,12 @@
       "import": "./dist/releases/klein/dist/plugin.mjs"
     },
     "./klein/package.json": "./dist/releases/klein/package.json",
+    "./appweave": {
+      "keeco-source": "./src/modules/appweave/entry.ts",
+      "types": "./dist/modules/appweave/entry.d.ts",
+      "import": "./dist/releases/appweave/dist/plugin.mjs"
+    },
+    "./appweave/package.json": "./dist/releases/appweave/package.json",
     "./calendar": {
       "keeco-source": "./src/modules/system-calendar/entry.ts",
       "types": "./dist/modules/system-calendar/entry.d.ts",
@@ -1299,7 +1314,6 @@
       "import": "./dist/releases/calendar/dist/mobile.mjs"
     },
     "./calendar/package.json": "./dist/releases/calendar/package.json",
-    "./appweave-runtime/plugin.mjs": "./src/modules/appweave/runtime/plugin.mjs",
     "./knowledge-subscription": {
       "keeco-source": "./src/modules/knowledge-subscription/entry.ts",
       "types": "./dist/modules/knowledge-subscription/entry.d.ts",
@@ -1367,26 +1381,20 @@
     },
     "./computer/package.json": "./dist/releases/computer/package.json",
     "./gitee": {
-      "keeco-source": "./src/modules/connectors/gitee/entry.ts",
-      "types": "./dist/modules/connectors/gitee/entry.d.ts",
+      "keeco-source": "./src/modules/gitee/entry.ts",
+      "types": "./dist/modules/gitee/entry.d.ts",
       "import": "./dist/releases/gitee/dist/plugin.mjs"
     },
     "./gitee/package.json": "./dist/releases/gitee/package.json",
     "./github": {
-      "keeco-source": "./src/modules/connectors/github/entry.ts",
-      "types": "./dist/modules/connectors/github/entry.d.ts",
+      "keeco-source": "./src/modules/github/entry.ts",
+      "types": "./dist/modules/github/entry.d.ts",
       "import": "./dist/releases/github/dist/plugin.mjs"
     },
     "./github/package.json": "./dist/releases/github/package.json",
-    "./http-request": {
-      "keeco-source": "./src/modules/connectors/http-request/entry.ts",
-      "types": "./dist/modules/connectors/http-request/entry.d.ts",
-      "import": "./dist/releases/http-request/dist/plugin.mjs"
-    },
-    "./http-request/package.json": "./dist/releases/http-request/package.json",
     "./tencent-meeting": {
-      "keeco-source": "./src/modules/connections/tencent-meeting/entry.ts",
-      "types": "./dist/modules/connections/tencent-meeting/entry.d.ts",
+      "keeco-source": "./src/modules/tencent-meeting/entry.ts",
+      "types": "./dist/modules/tencent-meeting/entry.d.ts",
       "import": "./dist/releases/tencent-meeting/dist/plugin.mjs"
     },
     "./tencent-meeting/package.json": "./dist/releases/tencent-meeting/package.json",
@@ -1411,10 +1419,10 @@
       "browser": "./src/modules/connections/client/catalogProviders.ts",
       "import": "./src/modules/connections/client/catalogProviders.ts"
     },
-    "./lingji-community/client/catalogDetail": {
-      "types": "./src/modules/lingji-community/client/catalogDetail.tsx",
-      "browser": "./src/modules/lingji-community/client/catalogDetail.tsx",
-      "import": "./src/modules/lingji-community/client/catalogDetail.tsx"
+    "./linkee-community/client/catalogDetail": {
+      "types": "./src/modules/linkee-community/client/catalogDetail.tsx",
+      "browser": "./src/modules/linkee-community/client/catalogDetail.tsx",
+      "import": "./src/modules/linkee-community/client/catalogDetail.tsx"
     },
     "./office/client/catalogDetail": {
       "types": "./src/modules/office/client/catalogDetail.tsx",
@@ -1490,6 +1498,15 @@
       "types": "./src/modules/klein/client/trialPresentation.ts",
       "browser": "./src/modules/klein/client/trialPresentation.ts",
       "import": "./src/modules/klein/client/trialPresentation.ts"
+    },
+    "./klein/client": {
+      "types": "./src/modules/klein/client/index.tsx",
+      "browser": "./src/modules/klein/client/index.tsx",
+      "import": "./src/modules/klein/client/index.tsx"
+    },
+    "./klein/projection": {
+      "types": "./dist/modules/klein/projection.d.ts",
+      "import": "./dist/modules/klein/projection.js"
     },
     "./automation/client/sessionApproval": {
       "types": "./src/modules/automation/client/sessionApproval.ts",
@@ -1608,11 +1625,6 @@
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
     },
-    "./builtin/lingji-community/client": {
-      "types": "./src/modules/lingji-community/client/index.ts",
-      "browser": "./src/modules/lingji-community/client/index.ts",
-      "import": "./src/modules/lingji-community/client/index.ts"
-    },
     "./builtin/memory/client": {
       "types": "./src/modules/memory/client/index.tsx",
       "browser": "./src/modules/memory/client/index.tsx",
@@ -1647,14 +1659,14 @@
       "import": "./dist/releases/feishu/dist/authorization-url.mjs"
     },
     "./builtin/connections/tencent-meeting/client": {
-      "types": "./src/modules/connections/tencent-meeting/client/index.tsx",
-      "browser": "./src/modules/connections/tencent-meeting/client/index.tsx",
-      "import": "./src/modules/connections/tencent-meeting/client/index.tsx"
+      "types": "./src/modules/tencent-meeting/client/index.tsx",
+      "browser": "./src/modules/tencent-meeting/client/index.tsx",
+      "import": "./src/modules/tencent-meeting/client/index.tsx"
     },
     "./builtin/connections/tencent-meeting/caldav-client": {
-      "types": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx",
-      "browser": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx",
-      "import": "./src/modules/connections/tencent-meeting/client/caldav-connection.tsx"
+      "types": "./src/modules/tencent-meeting/client/caldav-connection.tsx",
+      "browser": "./src/modules/tencent-meeting/client/caldav-connection.tsx",
+      "import": "./src/modules/tencent-meeting/client/caldav-connection.tsx"
     },
     "./builtin/connections/authorization-window": {
       "types": "./dist/compatibility/legacy/authorization-window.d.ts",
@@ -2318,14 +2330,14 @@
       "import": "./src/modules/connections/client/CredentialReferenceField.tsx"
     },
     "./builtin/connections/client/AppStoreExternalAuthorization": {
-      "types": "./src/modules/connections/client/ExternalAuthorization.tsx",
-      "browser": "./src/modules/connections/client/ExternalAuthorization.tsx",
-      "import": "./src/modules/connections/client/ExternalAuthorization.tsx"
+      "types": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "browser": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "import": "./src/modules/feishu/src/client/ExternalAuthorization.tsx"
     },
     "./builtin/connections/client/AppStoreFeishuCalendarField": {
-      "types": "./src/modules/connections/client/FeishuCalendarField.tsx",
-      "browser": "./src/modules/connections/client/FeishuCalendarField.tsx",
-      "import": "./src/modules/connections/client/FeishuCalendarField.tsx"
+      "types": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "import": "./src/modules/feishu/src/client/FeishuCalendarField.tsx"
     },
     "./builtin/meeting-agenda/client/AppStoreSystemCalendarAccess": {
       "types": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
@@ -2333,9 +2345,9 @@
       "import": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx"
     },
     "./builtin/connections/client/AppStoreFeishuPermissions": {
-      "types": "./src/modules/connections/client/FeishuPermissions.tsx",
-      "browser": "./src/modules/connections/client/FeishuPermissions.tsx",
-      "import": "./src/modules/connections/client/FeishuPermissions.tsx"
+      "types": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "import": "./src/modules/feishu/src/client/FeishuPermissions.tsx"
     },
     "./builtin/office/client/NewDocumentButton": {
       "types": "./src/modules/office/client/NewDocumentButton.tsx",
@@ -2592,7 +2604,6 @@
       "browser": "./src/modules/speech/client/VoiceInputSettings.tsx",
       "import": "./src/modules/speech/client/VoiceInputSettings.tsx"
     },
-    "./builtin/appweave": "./dist/compatibility/legacy/appweave.js",
     "./builtin/notifications": "./dist/compatibility/legacy/notifications.js",
     "./builtin/connectors": "./dist/compatibility/legacy/connectors.js",
     "./builtin/connectors/tencent-meeting": "./dist/compatibility/legacy/tencent-meeting.js",
@@ -2639,20 +2650,20 @@
       "import": "./dist/modules/feishu/channels.js"
     },
     "./connections/channels/wecom": {
-      "types": "./dist/modules/connections/channels/wecom.d.ts",
-      "import": "./dist/modules/connections/channels/wecom.js"
+      "types": "./dist/modules/wecom/channels.d.ts",
+      "import": "./dist/modules/wecom/channels.js"
     },
     "./connections/channels/wechat": {
-      "types": "./dist/modules/connections/channels/wechat.d.ts",
-      "import": "./dist/modules/connections/channels/wechat.js"
+      "types": "./dist/modules/wechat/channels.d.ts",
+      "import": "./dist/modules/wechat/channels.js"
     },
     "./connections/channels/dingtalk": {
-      "types": "./dist/modules/connections/channels/dingtalk.d.ts",
-      "import": "./dist/modules/connections/channels/dingtalk.js"
+      "types": "./dist/modules/dingtalk/channels.d.ts",
+      "import": "./dist/modules/dingtalk/channels.js"
     },
     "./connections/channels/telegram": {
-      "types": "./dist/modules/connections/channels/telegram.d.ts",
-      "import": "./dist/modules/connections/channels/telegram.js"
+      "types": "./dist/modules/telegram/channels.d.ts",
+      "import": "./dist/modules/telegram/channels.js"
     },
     "./skills/client/SkillRevisionEditorModal": {
       "types": "./src/modules/skills/client/SkillRevisionEditorModal.tsx",
@@ -2690,6 +2701,18 @@
     "./klein/host/tools": {
       "types": "./dist/modules/klein/host/tools.d.ts",
       "import": "./dist/modules/klein/host/tools.js"
+    },
+    "./appweave/host/tools": {
+      "types": "./dist/modules/appweave/host/tools.d.ts",
+      "import": "./dist/modules/appweave/host/tools.js"
+    },
+    "./appweave/host/generated-plugins": {
+      "types": "./dist/modules/appweave/host/generated-plugins.d.ts",
+      "import": "./dist/modules/appweave/host/generated-plugins.js"
+    },
+    "./appweave/host/toolchain-path": {
+      "types": "./dist/modules/appweave/host/toolchain-path.d.ts",
+      "import": "./dist/modules/appweave/host/toolchain-path.js"
     },
     "./knowledge-subscription/host/service": {
       "types": "./dist/modules/knowledge-subscription/host/service.d.ts",
@@ -2787,10 +2810,6 @@
       "types": "./dist/modules/external-agents/availability.d.ts",
       "import": "./dist/modules/external-agents/availability.js"
     },
-    "./connections/channels/configuration": {
-      "types": "./dist/modules/connections/channels/configuration.d.ts",
-      "import": "./dist/modules/connections/channels/configuration.js"
-    },
     "./authoring/host/optimization": {
       "types": "./dist/modules/authoring/host/optimization.d.ts",
       "import": "./dist/modules/authoring/host/optimization.js"
@@ -2846,7 +2865,157 @@
       "types": "./src/modules/speech/client/meetingAudioSource.ts",
       "browser": "./src/modules/speech/client/meetingAudioSource.ts",
       "import": "./src/modules/speech/client/meetingAudioSource.ts"
-    }
+    },
+    "./wecom": {
+      "keeco-source": "./src/modules/wecom/entry.ts",
+      "types": "./dist/modules/wecom/entry.d.ts",
+      "import": "./dist/releases/wecom/dist/plugin.mjs"
+    },
+    "./wecom/package.json": "./dist/releases/wecom/package.json",
+    "./wechat": {
+      "keeco-source": "./src/modules/wechat/entry.ts",
+      "types": "./dist/modules/wechat/entry.d.ts",
+      "import": "./dist/releases/wechat/dist/plugin.mjs"
+    },
+    "./wechat/package.json": "./dist/releases/wechat/package.json",
+    "./dingtalk": {
+      "keeco-source": "./src/modules/dingtalk/entry.ts",
+      "types": "./dist/modules/dingtalk/entry.d.ts",
+      "import": "./dist/releases/dingtalk/dist/plugin.mjs"
+    },
+    "./dingtalk/package.json": "./dist/releases/dingtalk/package.json",
+    "./telegram": {
+      "keeco-source": "./src/modules/telegram/entry.ts",
+      "types": "./dist/modules/telegram/entry.d.ts",
+      "import": "./dist/releases/telegram/dist/plugin.mjs"
+    },
+    "./telegram/package.json": "./dist/releases/telegram/package.json",
+    "./composition/messaging-applications": {
+      "types": "./dist/composition/messaging-applications.d.ts",
+      "import": "./dist/composition/messaging-applications.js"
+    },
+    "./composition/repository-protocols": {
+      "types": "./dist/composition/repository-protocols.d.ts",
+      "import": "./dist/composition/repository-protocols.js"
+    },
+    "./github/client/accounts": {
+      "types": "./src/modules/github/client/accounts.tsx",
+      "browser": "./src/modules/github/client/accounts.tsx",
+      "import": "./src/modules/github/client/accounts.tsx"
+    },
+    "./github/client/catalogDetail": {
+      "types": "./src/modules/github/client/catalogDetail.tsx",
+      "browser": "./src/modules/github/client/catalogDetail.tsx",
+      "import": "./src/modules/github/client/catalogDetail.tsx"
+    },
+    "./gitee/client/accounts": {
+      "types": "./src/modules/gitee/client/accounts.tsx",
+      "browser": "./src/modules/gitee/client/accounts.tsx",
+      "import": "./src/modules/gitee/client/accounts.tsx"
+    },
+    "./gitee/client/catalogDetail": {
+      "types": "./src/modules/gitee/client/catalogDetail.tsx",
+      "browser": "./src/modules/gitee/client/catalogDetail.tsx",
+      "import": "./src/modules/gitee/client/catalogDetail.tsx"
+    },
+    "./tencent-meeting/client/accounts": {
+      "types": "./src/modules/tencent-meeting/client/accounts.tsx",
+      "browser": "./src/modules/tencent-meeting/client/accounts.tsx",
+      "import": "./src/modules/tencent-meeting/client/accounts.tsx"
+    },
+    "./tencent-meeting/client/catalogDetail": {
+      "types": "./src/modules/tencent-meeting/client/catalogDetail.tsx",
+      "browser": "./src/modules/tencent-meeting/client/catalogDetail.tsx",
+      "import": "./src/modules/tencent-meeting/client/catalogDetail.tsx"
+    },
+    "./composition/credential-applications": "./dist/composition/credential-applications.js",
+    "./feishu/client/FeishuCalendarField": {
+      "types": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuCalendarField.tsx"
+    },
+    "./feishu/client/FeishuPermissions": {
+      "types": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuPermissions.tsx"
+    },
+    "./feishu/client/FeishuCalendarAuthorization": {
+      "types": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx"
+    },
+    "./connections/client/FeishuCalendarAuthorization": {
+      "types": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx",
+      "browser": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx",
+      "default": "./src/modules/feishu/src/client/FeishuCalendarAuthorization.tsx"
+    },
+    "./feishu/client/ExternalAuthorization": {
+      "types": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "browser": "./src/modules/feishu/src/client/ExternalAuthorization.tsx",
+      "default": "./src/modules/feishu/src/client/ExternalAuthorization.tsx"
+    },
+    "./github/legacy": "./dist/modules/github/legacy.js",
+    "./gitee/legacy": "./dist/modules/gitee/legacy.js",
+    "./codex": {
+      "types": "./dist/modules/external-agents/codex/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/codex/entry.ts",
+      "import": "./dist/releases/codex/dist/plugin.mjs"
+    },
+    "./codex/package.json": "./dist/releases/codex/package.json",
+    "./claude-code": {
+      "types": "./dist/modules/external-agents/claude-code/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/claude-code/entry.ts",
+      "import": "./dist/releases/claude-code/dist/plugin.mjs"
+    },
+    "./claude-code/package.json": "./dist/releases/claude-code/package.json",
+    "./opencode": {
+      "types": "./dist/modules/external-agents/opencode/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/opencode/entry.ts",
+      "import": "./dist/releases/opencode/dist/plugin.mjs"
+    },
+    "./opencode/package.json": "./dist/releases/opencode/package.json",
+    "./zcode": {
+      "types": "./dist/modules/external-agents/zcode/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/zcode/entry.ts",
+      "import": "./dist/releases/zcode/dist/plugin.mjs"
+    },
+    "./zcode/package.json": "./dist/releases/zcode/package.json",
+    "./workbuddy": {
+      "types": "./dist/modules/external-agents/workbuddy/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/workbuddy/entry.ts",
+      "import": "./dist/releases/workbuddy/dist/plugin.mjs"
+    },
+    "./workbuddy/package.json": "./dist/releases/workbuddy/package.json",
+    "./deepseek-harness": {
+      "types": "./dist/modules/external-agents/deepseek-harness/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/deepseek-harness/entry.ts",
+      "import": "./dist/releases/deepseek-harness/dist/plugin.mjs"
+    },
+    "./deepseek-harness/package.json": "./dist/releases/deepseek-harness/package.json",
+    "./openclaw": {
+      "types": "./dist/modules/external-agents/openclaw/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/openclaw/entry.ts",
+      "import": "./dist/releases/openclaw/dist/plugin.mjs"
+    },
+    "./openclaw/package.json": "./dist/releases/openclaw/package.json",
+    "./hermes-agent": {
+      "types": "./dist/modules/external-agents/hermes-agent/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/hermes-agent/entry.ts",
+      "import": "./dist/releases/hermes-agent/dist/plugin.mjs"
+    },
+    "./hermes-agent/package.json": "./dist/releases/hermes-agent/package.json",
+    "./cursor": {
+      "types": "./dist/modules/external-agents/cursor/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/cursor/entry.ts",
+      "import": "./dist/releases/cursor/dist/plugin.mjs"
+    },
+    "./cursor/package.json": "./dist/releases/cursor/package.json",
+    "./kimi-work": {
+      "types": "./dist/modules/external-agents/kimi-work/entry.d.ts",
+      "keeco-source": "./src/modules/external-agents/kimi-work/entry.ts",
+      "import": "./dist/releases/kimi-work/dist/plugin.mjs"
+    },
+    "./kimi-work/package.json": "./dist/releases/kimi-work/package.json"
   },
   "files": [
     "dist",
@@ -2855,9 +3024,9 @@
     "src/modules/command-compact/icon.svg",
     "src/modules/command-execute/icon.svg",
     "src/modules/command-goal/icon.svg",
-    "src/modules/command-permission/icon.svg",
+    "src/modules/permission-control/command.svg",
     "src/modules/command-plan/icon.svg",
-    "src/modules/connections/tencent-meeting/client",
+    "src/modules/tencent-meeting/client",
     "src/modules/meeting/client",
     "src/modules/meeting-agenda/client",
     "src/modules/whiteboard/client",
@@ -2871,8 +3040,13 @@
     "src/modules/coding/configuration.md",
     "src/modules/meeting-agenda/occurrences.ts",
     "src/modules/memory/client",
-    "src/modules/memory/agent-plugin",
-    "src/modules/appweave-mcp/agent-plugin",
+    "src/modules/memory/keeco.yaml",
+    "src/modules/memory/plugin.json",
+    "src/modules/memory/mcp.json",
+    "src/modules/memory/icon.svg",
+    "src/modules/memory/skills",
+    "src/modules/memory/host/serve.py",
+    "src/modules/memory/host/linkeemem-37c1197.tar.gz",
     "src/modules/appweave/runtime",
     "src/modules/appweave/THIRD_PARTY_LICENSES",
     "src/modules/memory/experience.ts",
@@ -2895,7 +3069,7 @@
     "src/modules/external-agents/client",
     "src/modules/work-management/client",
     "src/modules/websearch/client",
-    "src/modules/lingji-community/client",
+    "src/modules/linkee-community/client",
     "src/modules/speech/client",
     "src/modules/conversion/client",
     "src/modules/automation/client",
@@ -2965,7 +3139,9 @@
     "pg": "8.23.0",
     "postcss": "8.5.28",
     "semver": "7.8.5",
+    "tar": "7.5.22",
     "typescript": "5.9.3",
+    "tsx": "4.23.13",
     "ws": "8.21.3",
     "zod": "4.6.6",
     "@keeco/imports": "0.1.0",
@@ -2979,6 +3155,8 @@
     "playwright": "1.64.0",
     "pyodide": "0.27.7",
     "@keeco/evaluation": "0.1.0",
-    "@keeco/client-ui": "0.1.0"
+    "@keeco/client-ui": "0.1.0",
+    "@keeco/repository-hosting": "0.1.0",
+    "@keeco/plugin-permissions": "0.1.0"
   }
 }

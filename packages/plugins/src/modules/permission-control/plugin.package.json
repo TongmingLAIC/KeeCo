@@ -1,0 +1,29 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "权限许可",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./permission-control": {
+      "keeco-source": "./index.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./permission-control/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "dist/plugin.mjs"],
+  "dependencies": {
+    "@keeco/contracts": "0.1.0"
+  },
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./permission-control"
+      }
+    }
+  }
+}

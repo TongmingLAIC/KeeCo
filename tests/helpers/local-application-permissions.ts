@@ -4,7 +4,7 @@ import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 
-/** Exercise the owner’s installed provider and verify that it supplies the requested operations. */
+/** Verify the owner’s current resource authority; only installed plugins can be toggled. */
 export async function setLocalPluginAvailability(
   host: PersonalLocalRuntime,
   headers: Record<string, string>,
@@ -23,6 +23,17 @@ export async function setLocalPluginAvailability(
       (entry: { revision: { packageKey: string } }) =>
         entry.revision.packageKey === `@keeco/plugins/${domain}`
     );
+  if (domain === 'files') {
+    // Files belong to the host; no installation or plugin switch grants access.
+    expect(enabled, 'Core file access cannot be disabled through a plugin fixture').toBe(true);
+    expect(item).toBeUndefined();
+    expect(operations.every((operation) => ['files.list', 'files.read'].includes(operation))).toBe(
+      true
+    );
+    const files = await host.app.inject({ headers, url: '/api/v1/files' });
+    expect(files.statusCode, files.body).toBe(200);
+    return;
+  }
   expect(item?.installation.owner).toEqual({ kind: 'local-owner', id: ownerId });
   const installation = item.installation;
   const response = await host.app.inject({

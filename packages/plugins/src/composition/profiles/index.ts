@@ -25,6 +25,7 @@ const optimizerProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-permission-control', name: '@keeco/plugins/permission-control' },
   { id: 'keeco-sessions', name: '@keeco/plugins/sessions' },
   { id: 'keeco-projects', name: '@keeco/plugins/projects' },
   { id: 'keeco-plugin-resources', name: '@keeco/plugin-platform/resources' },
@@ -46,17 +47,16 @@ export const apiProfile = [
   { id: 'keeco-h2h', name: '@keeco/h2h' },
   { id: 'keeco-intent-router', name: '@keeco/intent-router' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
-  { id: 'keeco-credentials', name: '@keeco/plugins/credentials' },
+  { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/connections' },
   { id: 'keeco-device-link', name: '@keeco/plugins/device-link' },
-  { id: 'keeco-connector-http-request', name: '@keeco/plugins/connections/http-request' },
   { id: 'keeco-connector-github', name: '@keeco/plugins/connections/github' },
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/connections/gitee' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
   { id: 'keeco-channels', name: '@keeco/channels' },
   ...['wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
     id: `keeco-channel-${provider}`,
-    name: `@keeco/channels/${provider}`
+    name: `@keeco/plugins/${provider}`
   })),
   { id: 'keeco-account-identity', name: '@keeco/identity/account-identity' },
   { id: 'keeco-team-spaces', name: '@keeco/identity/team-spaces' },
@@ -71,13 +71,9 @@ export const apiProfile = [
   { id: 'keeco-connections-auth-oauth-pkce', name: '@keeco/connections/auth-oauth-pkce' },
   { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
   { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
-  {
-    id: 'keeco-connectors-http-request',
-    name: '@keeco/plugins/http-request'
-  },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/github' },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/gitee' },
-  { id: 'keeco-lingji-community', name: '@keeco/plugins/lingji-community' },
+  { id: 'keeco-linkee-community', name: '@keeco/plugins/linkee-community' },
   { id: 'keeco-feishu', name: '@keeco/plugins/feishu' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/knowledge' },
   { id: 'keeco-personal-contacts', name: '@keeco/plugins/directory' },
@@ -134,10 +130,8 @@ export const workerCapabilityProfile = [
       'keeco-connections-host-facts',
       'keeco-connections-egress',
       'keeco-connections-tools',
-      'keeco-connectors-http-request',
       'keeco-connectors-github',
       'keeco-connectors-gitee',
-      'keeco-connector-http-request',
       'keeco-connector-github',
       'keeco-connector-gitee',
       'keeco-native-agent-tools',
@@ -209,6 +203,7 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-permission-control', name: '@keeco/plugins/permission-control', disabled: true },
   ...creatorProfile,
   ...optimizerProfile,
   { id: 'keeco-tags', name: '@keeco/tags' },
@@ -230,13 +225,12 @@ export const personalLocalProfile = [
     id: 'keeco-connector-tencent-meeting',
     name: '@keeco/plugins/tencent-meeting'
   },
-  { id: 'keeco-credentials', name: '@keeco/plugins/credentials' },
+  { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/connections' },
   { id: 'keeco-device-link', name: '@keeco/plugins/device-link', disabled: true },
   { id: 'keeco-host-network', name: '@keeco/plugins/connections/host-network' },
   { id: 'keeco-device-discovery', name: '@keeco/plugins/connections/device-discovery' },
   { id: 'keeco-enterprise-link', name: '@keeco/plugins/enterprise-link', disabled: true },
-  { id: 'keeco-connector-http-request', name: '@keeco/plugins/connections/http-request' },
   { id: 'keeco-connector-github', name: '@keeco/plugins/connections/github' },
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/connections/gitee' },
   { id: 'personal-local-storage', name: '@keeco/storage-sqlite' },
@@ -259,18 +253,15 @@ export const personalLocalProfile = [
   { id: 'keeco-connections-auth-secret-input', name: '@keeco/connections/auth-secret-input' },
   { id: 'keeco-connections-auth-mcp', name: '@keeco/connections/auth-mcp' },
   { id: 'keeco-connections-auth-cli', name: '@keeco/connections/auth-cli' },
-  {
-    id: 'keeco-connectors-http-request',
-    name: '@keeco/plugins/http-request'
-  },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/github' },
-  { id: 'keeco-lingji-community', name: '@keeco/plugins/lingji-community', disabled: true },
+  { id: 'keeco-linkee-community', name: '@keeco/plugins/linkee-community', disabled: true },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/gitee' },
   {
     id: 'keeco-knowledge-subscription',
     name: '@keeco/plugins/knowledge-subscription',
     disabled: true
   },
+  { id: 'keeco-appweave', name: '@keeco/plugins/appweave', disabled: true },
   { id: 'keeco-klein', name: '@keeco/plugins/klein', disabled: true },
   { id: 'keeco-feishu', name: '@keeco/plugins/feishu', disabled: true }
 ] as const satisfies readonly CompositionEntry[];

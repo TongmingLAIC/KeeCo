@@ -1,18 +1,19 @@
+import { apiProblemBodyCode } from './errors';
+
 const TRANSIENT_STATUS = new Set([500, 502, 503, 504]);
 const RETRY_DELAYS = [500, 1000, 2000, 4000, 4000, 4000, 4000, 4000, 4000];
 
 /** A project-level refusal needs a user fix; waiting for host restart hides its recovery action. */
 async function isProjectRefusal(response: Response): Promise<boolean> {
-  if (
-    response.status !== 503 ||
-    !response.headers.get('content-type')?.includes('application/json')
-  )
-    return false;
-  const body = await response
+  if (response.status !== 503) return false;
+  const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json' && mediaType !== 'application/problem+json') return false;
+  const body: unknown = await response
     .clone()
     .json()
     .catch(() => null);
-  return ['project_unavailable', 'project_workspace_unavailable'].includes(body?.error?.code);
+  const code = apiProblemBodyCode(body);
+  return code === 'project_unavailable' || code === 'project_workspace_unavailable';
 }
 
 function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<void> {

@@ -1,0 +1,227 @@
+.browser-settings-modal .browser-settings-header {
+  margin-bottom: 0;
+  padding-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.browser-settings-modal .browser-settings-title {
+  padding-inline-end: var(--keeco-space-8);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+}
+.browser-settings-modal .browser-settings-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.browser-settings-modal .browser-settings-footer {
+  display: block;
+  margin-top: 0;
+  padding-top: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+  text-align: start;
+}
+.browser-settings {
+  flex: 1;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+}
+.browser-settings .keeco-advanced-settings-nav {
+  padding: var(--keeco-space-5) var(--keeco-space-4) var(--keeco-space-5) 0;
+  gap: var(--keeco-space-4);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.browser-settings .keeco-advanced-settings-nav nav {
+  gap: var(--keeco-space-1);
+}
+.browser-settings .keeco-advanced-settings-nav nav > button {
+  min-height: calc(var(--keeco-space-5) * 2);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  gap: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+.browser-settings .keeco-advanced-settings-nav nav > button[aria-current='page'] {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.browser-settings .keeco-advanced-settings-nav nav > button[aria-current='page']::after {
+  content: none;
+}
+.browser-settings
+  .keeco-advanced-settings-nav
+  nav
+  > button[aria-current='page']
+  > span[aria-hidden] {
+  color: inherit;
+}
+.browser-settings .keeco-advanced-settings-nav nav > button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.browser-settings .keeco-advanced-settings-panel {
+  padding: var(--keeco-space-5) 0 var(--keeco-space-5) var(--keeco-space-6);
+  gap: var(--keeco-space-5);
+  scrollbar-width: thin;
+  scrollbar-color: var(--keeco-color-border) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.browser-settings .keeco-advanced-settings-panel > header {
+  min-height: 0;
+}
+.browser-settings .keeco-advanced-settings-panel > header h2 {
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+  letter-spacing: normal;
+}
+.browser-settings .keeco-advanced-settings-panel-icon {
+  display: none;
+}
+.browser-settings .keeco-settings-section {
+  gap: 0;
+}
+.browser-settings .keeco-settings-section + .keeco-settings-section {
+  margin-top: 0;
+}
+.browser-settings .keeco-settings-section > h2 {
+  padding-bottom: var(--keeco-space-1);
+  font-weight: var(--keeco-weight-strong);
+}
+.browser-settings .keeco-settings-row {
+  flex-wrap: nowrap;
+  padding-block: var(--keeco-space-3);
+  gap: var(--keeco-space-4);
+}
+.browser-settings .keeco-settings-row:last-child {
+  border-bottom: 0;
+}
+.browser-settings .keeco-settings-row-control {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  text-align: end;
+}
+.browser-settings .keeco-settings-row-control:has(> span) {
+  max-width: 36%;
+}
+.browser-settings-scope,
+.browser-settings-note,
+.browser-settings-home p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.browser-settings .browser-settings-note {
+  padding-block: var(--keeco-space-3);
+}
+.browser-settings-select {
+  width: 12rem;
+  max-width: 100%;
+  text-align: start;
+}
+.browser-settings-home {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-top: var(--keeco-space-3);
+  font-size: var(--keeco-font-body);
+}
+.browser-settings-home > label {
+  color: var(--keeco-color-text-heading);
+  line-height: var(--keeco-leading-body);
+}
+.browser-settings-home p {
+  margin-top: calc(-1 * var(--keeco-space-1));
+}
+.browser-settings-home-input {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.browser-settings-home-input input {
+  min-width: 0;
+  flex: 1;
+}
+.browser-settings-home-input button {
+  flex-shrink: 0;
+}
+.browser-settings-home .browser-settings-current-page {
+  justify-self: start;
+  padding-inline: 0;
+  min-height: 0;
+}
+.browser-settings kbd {
+  display: inline-block;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-family: inherit;
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .browser-settings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .browser-settings .keeco-advanced-settings-nav {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    padding: var(--keeco-space-3) 0;
+    gap: var(--keeco-space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+  .browser-settings .keeco-advanced-settings-search {
+    grid-column: 1;
+  }
+  .browser-settings .keeco-advanced-settings-nav nav {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--keeco-color-border) transparent;
+  }
+  .browser-settings .keeco-advanced-settings-nav nav > button {
+    flex: none;
+    min-height: calc(var(--keeco-space-8) + var(--keeco-space-3));
+    gap: var(--keeco-space-2);
+  }
+  .browser-settings .keeco-advanced-settings-panel {
+    padding: var(--keeco-space-4) 0;
+    gap: var(--keeco-space-4);
+  }
+  .browser-settings .keeco-settings-row {
+    align-items: center;
+  }
+  .browser-settings .keeco-settings-row-heading {
+    flex-basis: auto;
+  }
+  .browser-settings .keeco-settings-row:has(.browser-settings-select) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--keeco-space-2);
+  }
+  .browser-settings .keeco-settings-row:has(.browser-settings-select) .keeco-settings-row-control,
+  .browser-settings-select {
+    width: 100%;
+  }
+  .browser-settings-home .browser-settings-current-page {
+    min-height: calc(var(--keeco-space-5) * 2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-settings .keeco-advanced-settings-nav nav > button {
+    transition: none;
+  }
+}

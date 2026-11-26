@@ -1,5 +1,5 @@
 import { readSqliteRuntimeEvents } from './sqlite-runtime-events.js';
-import { authorizeMeetingResearch } from '@keeco/agent-runtime';
+import { authorizeMeetingResearch, releasedRunSql } from '@keeco/agent-runtime';
 /**
  * SQLite RunLedgerPort over the personal-local owner file (T09; the SQLite
  * twin of `run-ledger.ts`, same semantics statement for statement):
@@ -69,6 +69,10 @@ import {
   mintWriterFence,
   foldInputProcessing,
   nativeModelBoundary,
+  decisionRequestDigest,
+  TOOL_EXECUTION_DECISION,
+  toolReviewEventSeq,
+  toolReviewModelRequest,
   validModelDispatchInput,
   sameModelDispatchInput,
   cancelledStreamedReadReceipt,
@@ -298,13 +302,16 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       `SELECT 1 FROM sessions s JOIN session_memberships m
          ON m.session_id = s.id AND m.tenant_id = s.tenant_id
        WHERE s.id = ? AND s.tenant_id = ? AND s.lifecycle = 'open'
-         AND NOT s.dispatch_paused AND s.stop_epoch IS ?
+         -- The released task includes its descendants while the queue stays held.
+         AND (NOT s.dispatch_paused OR ${releasedRunSql('s', '?')})
+         AND s.stop_epoch IS ?
          AND m.principal_type = ? AND m.principal_id = ? AND m.status = 'active'
          AND m.role IN ('owner','editor')
          AND (m.history_grant OR COALESCE(m.history_from_input_seq, s.next_input_seq) <= ?)`,
       [
         row.session_id,
         row.tenant_id,
+        runId,
         row.session_stop_epoch,
         principal.subject.kind === 'user' ? 'human' : 'service',
         principal.subject.id,
@@ -408,6 +415,78 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     );
   }
 
+  /** A review has no conversational entry. Its authority is the still-pending, pinned decision. */
+  private async toolReviewEvidence(
+    ownership: SessionOwnershipRecord,
+    callId: string,
+    input: ModelDispatchInput
+  ) {
+    const { provider, model, sessionId, contextEvidence } = input.request;
+    const seq = toolReviewEventSeq(contextEvidence);
+    if (
+      seq === undefined ||
+      input.entry ||
+      sessionId !== ownership.runtimeSessionId ||
+      typeof provider !== 'string' ||
+      typeof model !== 'string' ||
+      callId !== `dsh:${sessionId}:review:${seq}`
+    )
+      return null;
+    const row = (
+      await this.database.query(
+        `SELECT event FROM runtime_session_events AS requested
+       WHERE session_id = ? AND seq = ? AND json_extract(event,'$.type') = 'decision/requested'
+       AND NOT EXISTS (SELECT 1 FROM runtime_session_events AS settled
+         WHERE settled.session_id = requested.session_id AND settled.seq > requested.seq
+         AND json_extract(settled.event,'$.type') = 'decision/resolved'
+         AND json_extract(settled.event,'$.data.id') = json_extract(requested.event,'$.data.id'))`,
+        [sessionId, seq]
+      )
+    ).rows[0];
+    if (!row || typeof row.event !== 'string') return null;
+    const event = JSON.parse(row.event) as import('@keeco/harness/runtime/session').SessionEvent;
+    if (event.type !== 'decision/requested' || event.seq !== seq) return null;
+    const { request, binding, providerKind, digest } = event.data;
+    const state = request.state;
+    if (
+      request.point !== TOOL_EXECUTION_DECISION ||
+      binding.point.id !== request.point ||
+      binding.policy.provider.id !== 'keeco.session-tool-review' ||
+      binding.policy.provider.version !== '1' ||
+      providerKind !== 'llm' ||
+      digest !== decisionRequestDigest(request, binding) ||
+      !state ||
+      typeof state !== 'object' ||
+      !('invocation' in state) ||
+      !('evidence' in state) ||
+      !state.invocation ||
+      typeof state.invocation !== 'object' ||
+      !('approvalRevision' in state.invocation) ||
+      request.occurrence !==
+        `tool:${state.invocation.callId}:${state.invocation.approvalRevision}:${state.invocation.authorityDigest}` ||
+      !Array.isArray(state.evidence) ||
+      canonicalIntent(input.request) !==
+        canonicalIntent(toolReviewModelRequest(provider, model, sessionId, seq, state))
+    )
+      return null;
+    // The review quotes messages inside text. Revalidate their original resource sources as well.
+    const messages = state.evidence.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object' || !('type' in entry) || !('data' in entry))
+        return [];
+      if (entry.type === 'user/message') return [entry.data];
+      const data = entry.data;
+      if (
+        (entry.type === 'assistant/message' || entry.type === 'tool/result') &&
+        data &&
+        typeof data === 'object' &&
+        'message' in data
+      )
+        return [data.message];
+      return [];
+    });
+    return { seq, messages };
+  }
+
   /** Read-only proof from the native writer/correlation authority; never consults legacy calls. */
   async readModelDispatch(
     ownership: SessionOwnershipRecord,
@@ -416,6 +495,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     generation: number;
     bindingDigest: string;
     correlation: CallCorrelationRecord;
+    reviewEvidence?: { seq: number; messages: readonly unknown[] };
   } | null> {
     return this.database.coordinate(sqliteRunCoordinateKey(ownership.runId), async () => {
       try {
@@ -453,15 +533,26 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         row.dispatch_state !== 'in-flight' ||
         row.receipt_recorded_at ||
         row.writer_fence !== ownership.writerFence ||
-        !validNativeModelEntry(input) ||
-        !(await this.modelBoundaryExists(ownership, callId, input))
+        !validModelDispatchInput(input)
+      )
+        return null;
+      const review = input.request.purpose === 'tool-review';
+      const reviewEvidence = review
+        ? await this.toolReviewEvidence(ownership, callId, input)
+        : null;
+      if (
+        review
+          ? !reviewEvidence
+          : !validNativeModelEntry(input) ||
+            !(await this.modelBoundaryExists(ownership, callId, input))
       )
         return null;
       await this.assertLiveHold(ownership);
       return {
         generation: Number(seal.lease_generation),
         bindingDigest: seal.binding_digest,
-        correlation: this.toRecord(row)
+        correlation: this.toRecord(row),
+        ...(reviewEvidence ? { reviewEvidence } : {})
       };
     });
   }

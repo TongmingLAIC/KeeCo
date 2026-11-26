@@ -187,6 +187,7 @@ export function MemoryLibraryBrowser({
   requestedView,
   onViewChange,
   paused = false,
+  inWorkspace = false,
   onSettings
 }: {
   installationId: string;
@@ -195,7 +196,8 @@ export function MemoryLibraryBrowser({
   requestedView?: string | null;
   onViewChange?(view: Section): void;
   paused?: boolean;
-  onSettings(): void;
+  inWorkspace?: boolean;
+  onSettings?: (() => void) | undefined;
 }) {
   const visible = sections.filter((tab) => access.sections.includes(tab.value));
   const [localSection, setLocalSection] = useState<Section>('graph');
@@ -294,45 +296,49 @@ export function MemoryLibraryBrowser({
   }
   return (
     <div className="library-browser">
-      <ListToolbar
-        className="library-toolbar"
-        actions={
-          selected.search ? (
-            <UnifiedSearchInput
-              inputRef={searchInput}
-              aria-label={copy(selected.search)}
-              placeholder={copy(browsingSource ? '在这份文档中搜索' : selected.search)}
-              maxLength={512}
-              value={drafts[section]}
-              onChange={(value) => {
-                if (value) setDrafts({ ...drafts, [section]: value });
-                else clearQuery();
+      {(!inWorkspace || selected.search) && (
+        <ListToolbar
+          className="library-toolbar"
+          actions={
+            selected.search ? (
+              <UnifiedSearchInput
+                inputRef={searchInput}
+                aria-label={copy(selected.search)}
+                placeholder={copy(browsingSource ? '在这份文档中搜索' : selected.search)}
+                maxLength={512}
+                value={drafts[section]}
+                onChange={(value) => {
+                  if (value) setDrafts({ ...drafts, [section]: value });
+                  else clearQuery();
+                }}
+                onSearch={submit}
+              />
+            ) : undefined
+          }
+        >
+          {!inWorkspace && (
+            <ViewTabs
+              id={tabsId}
+              panelId={panelId}
+              appearance="pills"
+              label={copy('记忆库内容')}
+              value={section}
+              onChange={(next) => {
+                pendingFocus.current = null;
+                setSeed(undefined);
+                setSection(next);
               }}
-              onSearch={submit}
+              items={visible.map(({ value, label }) => ({ key: value, label: copy(label) }))}
             />
-          ) : undefined
-        }
-      >
-        <ViewTabs
-          id={tabsId}
-          panelId={panelId}
-          appearance="pills"
-          label={copy('记忆库内容')}
-          value={section}
-          onChange={(next) => {
-            pendingFocus.current = null;
-            setSeed(undefined);
-            setSection(next);
-          }}
-          items={visible.map(({ value, label }) => ({ key: value, label: copy(label) }))}
-        />
-      </ListToolbar>
+          )}
+        </ListToolbar>
+      )}
       <div
         ref={panel}
         className="library-content-panel"
-        role="tabpanel"
+        role={inWorkspace ? undefined : 'tabpanel'}
         id={panelId}
-        aria-labelledby={tabsId + '-' + section + '-tab'}
+        aria-labelledby={inWorkspace ? undefined : tabsId + '-' + section + '-tab'}
       >
         {section === 'experiences' || section === 'skills' ? (
           <LibraryExperienceWorkspace
@@ -384,7 +390,7 @@ export function MemoryLibraryBrowser({
                   actions={
                     <>
                       <Button onClick={() => void result.refetch()}>{copy('重试')}</Button>
-                      {unavailable && (
+                      {unavailable && onSettings && (
                         <Button type="link" onClick={onSettings}>
                           {copy('连接设置')}
                         </Button>
@@ -392,7 +398,7 @@ export function MemoryLibraryBrowser({
                     </>
                   }
                 />
-              ) : !read ? (
+              ) : !read && inWorkspace && section === 'memories' ? null : !read ? (
                 <ContentState
                   title={copy(
                     section === 'memories' ? '输入关键词查找记忆' : '输入关键词查找文档片段'

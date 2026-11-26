@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
+import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 
 let inspectedPage: import('playwright').Page | undefined;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -46,6 +47,8 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   const peer = await loopbackPeer();
   cleanup.push(() => peer.close());
   let nextOperation = 'echo';
+  let executionApprovals = expectedToolApprovals([]);
+  const wireApprovalNames = new Map<string, string>();
   // Deterministic wire adapter exercises discovery, dispatch and approval
   // protocol only; this suite is not evidence of real model behavior.
   const modelRequests: unknown[] = [];
@@ -100,6 +103,10 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
           }
         ]
       : undefined;
+    const call = toolCalls?.[0]?.function;
+    const expectedName = call && wireApprovalNames.get(call.name);
+    if (call && expectedName)
+      executionApprovals.observe({ name: expectedName, arguments: call.arguments });
     if (!body.stream) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -395,6 +402,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     c.id.startsWith('mcp.')
   );
   expect(capabilities).toHaveLength(selected.operations.length);
+  const scriptedIds = capabilities
+    .map((capability: { id: string }) => capability.id)
+    .filter((id: string) => /[.](echo|confirm)$/.test(id));
+  expect(scriptedIds).toHaveLength(2);
+  for (const id of scriptedIds)
+    wireApprovalNames.set(id.replace(/[^A-Za-z0-9_-]/g, '_'), id.replaceAll('.', '_'));
+  executionApprovals = expectedToolApprovals(scriptedIds);
   const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
   const submitted = await call(
     'POST',
@@ -414,6 +428,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
         const run = session.session.mainRunId
           ? await host.runs!.store.getRun(session.session.mainRunId)
           : null;
+        if (run) await executionApprovals.answer(call, run.id);
         return run?.status === 'succeeded'
           ? run.status
           : JSON.stringify({
@@ -434,6 +449,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   );
   expect(JSON.stringify(activity.outbound)).not.toContain('isolated echo result');
   nextOperation = 'confirm';
+  executionApprovals.reset();
   const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
   const confirming = await call(
     'POST',
@@ -446,6 +462,17 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     },
     202
   );
+  await expect
+    .poll(
+      async () => {
+        const session = await call('GET', `/api/v1/sessions/${confirming.sessionId}`);
+        if (session.session.mainRunId)
+          await executionApprovals.answer(call, session.session.mainRunId);
+        return peer.calls.some((item) => item.name === 'confirm');
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(true);
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   cleanup.push(() => browser.close());
@@ -453,8 +480,9 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await context.addCookies([{ name: config.identity.cookieName, value: boot.token, url: origin }]);
   const page = await context.newPage();
   inspectedPage = page;
+  page.setDefaultTimeout(10_000);
   await page.goto(origin + '/market/mcp');
-  await page.getByRole('link', { name: '发现 MCP', exact: true }).click();
+  await page.getByRole('button', { name: '发现 MCP', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('Codex');
   await page.getByRole('button', { name: 'Codex · 授权并检测' }).click();
   await page
@@ -464,15 +492,20 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .waitFor();
   expect(await page.locator('body').innerText()).not.toContain('hidden-argument');
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('');
-  await page.getByRole('link', { name: '注册中心', exact: true }).click();
+  await page.getByRole('button', { name: '全部', exact: true }).click();
   await page.getByText('尚未登记 MCP 服务', { exact: true }).waitFor();
   expect(await page.getByRole('listitem').filter({ hasText: 'LinkeeMem' }).count()).toBe(0);
   expect(await page.getByRole('listitem').filter({ hasText: '待办' }).count()).toBe(0);
   // Plugin-owned services keep their sharing controls inside the owning plugin.
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
-  await page.getByRole('button', { name: '安装并启动服务', exact: true }).click();
-  await page.getByRole('heading', { name: '记忆服务已启动', exact: true }).waitFor();
-  await page.getByRole('link', { name: '管理共享', exact: true }).click();
+  await page.getByRole('switch', { name: '启用本机记忆服务' }).click();
+  await expect
+    .poll(async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state, {
+      timeout: 90_000
+    })
+    .toBe('running');
+  await page.getByRole('link', { name: 'LinkeeMem', exact: true }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: /^管理共享/ }).click();
   await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
   await page.getByRole('button', { name: '仅授权' }).click();
   await page.getByRole('heading', { name: 'Codex 已获授权' }).waitFor();

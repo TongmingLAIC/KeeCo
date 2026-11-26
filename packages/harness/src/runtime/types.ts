@@ -543,6 +543,7 @@ export type ContextFormed =
 export interface MessageSourceMap {
   /** Trusted process-recovery notice; its model receipt remains in the run ledger. */
   'host-recovery': { kind: 'host-recovery'; callId: string; requestDigest: string };
+  /** Synthetic prompt persisted by runtimes that automatically continued truncated output. */
   'output-continuation': { kind: 'output-continuation'; afterMessageId: MessageId };
   /** Host-produced historical summary; never a user input or an authorization. */
   'run-summary': {
@@ -807,5 +808,5 @@ export interface GenerateOptions {
   /** Session identity stamped by the loop for request routing; replay uses it to separate cursors. */
   sessionId?: SessionId;
   /** Provider-neutral classification for an auxiliary model call. Ordinary conversation requests leave it unset. */
-  purpose?: 'compaction' | 'session-title';
+  purpose?: 'compaction' | 'session-title' | 'tool-review';
 }

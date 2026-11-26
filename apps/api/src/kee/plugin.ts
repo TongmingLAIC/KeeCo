@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
 import { isProviderHttpError } from '@keeco/model-adapters';
@@ -55,18 +56,41 @@ export function keeWorkspacePlugin(
   return {
     name: 'kee-workspace',
     async apply(ctx: Context) {
+      // Commit listeners run inside the writer's caller-owned scopes too (for
+      // example a plugin authority's commit scope), and those scopes expire
+      // when the admitting call returns. Capture the plugin's own context and
+      // start every drain from it so a later governed read does not inherit an
+      // already-revoked use. apply() must itself run in the host startup
+      // context, outside transient plugin authority or request scopes.
+      const runDetached = AsyncLocalStorage.snapshot();
       await store.open();
       await store.recover();
       const stop = new AbortController();
       let active: Promise<void> | undefined;
+      let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+      // A commit that lands while the current drain is reading may not be visible
+      // to that drain's queries; remember it and run once more instead of waiting
+      // for the fallback interval.
+      let rerun = false;
       async function processNext() {
         const actor = await owner();
         if (!actor) return;
         while (!stop.signal.aborted) {
+          rerun = false;
           const id = await store.next(actor);
-          if (!id) return;
+          // Disposal can start while next() is in flight. Do not claim an item
+          // that arrived after shutdown began; nothing has read it yet.
+          if (stop.signal.aborted) return;
+          if (!id) {
+            if (!rerun) return;
+            continue;
+          }
           const attempt = newEntityId();
           if (!(await store.claim(actor, id, attempt))) continue;
+          if (stop.signal.aborted) {
+            await store.finish(actor, id, attempt, 'unknown');
+            return;
+          }
           let invalidated = false;
           let awaitingProvider = false;
           try {
@@ -91,6 +115,10 @@ export function keeWorkspacePlugin(
               }
             };
             await store.withRead(actor, () => store.attestRead(actor, id, attempt));
+            if (stop.signal.aborted) {
+              await store.finish(actor, id, attempt, 'unknown');
+              return;
+            }
             if (!source.priorJudgment && source.before === source.after) {
               await store.finish(actor, id, attempt, 'quiet');
               continue;
@@ -188,19 +216,42 @@ export function keeWorkspacePlugin(
           }
         }
       }
-      const wake = () => {
-        if (!active && !stop.signal.aborted)
-          active = processNext()
-            .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
-            .finally(() => {
-              active = undefined;
-            });
-      };
-      const timer = setInterval(wake, 1500);
-      timer.unref();
+      function scheduleFallback() {
+        if (stop.signal.aborted) return;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        fallbackTimer = setTimeout(() => {
+          fallbackTimer = undefined;
+          wake();
+        }, 30_000);
+        fallbackTimer.unref();
+      }
+      function wake() {
+        if (stop.signal.aborted) return;
+        if (active) {
+          rerun = true;
+          return;
+        }
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = undefined;
+        }
+        active = processNext()
+          .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
+          .finally(() => {
+            active = undefined;
+            // A wake that arrived after the drain's last read still gets one
+            // more pass; only an idle loop arms the fallback timer.
+            if (rerun && !stop.signal.aborted) {
+              rerun = false;
+              wake();
+            } else scheduleFallback();
+          });
+      }
+      const unsubscribe = store.onInboxChange(() => runDetached(wake));
       wake();
       ctx.effect(() => async () => {
-        clearInterval(timer);
+        unsubscribe();
+        if (fallbackTimer) clearTimeout(fallbackTimer);
         stop.abort();
         await active;
       });

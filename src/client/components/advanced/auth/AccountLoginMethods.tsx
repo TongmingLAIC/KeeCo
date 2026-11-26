@@ -36,12 +36,12 @@ export function AccountLoginMethods() {
   if (user?.unavailableFeatures?.includes('accountLoginMethods')) return null;
   if (methods.isError)
     return (
-      <section aria-label={interfaceCopy('登录方式')}>
+      <section className="settings-detail-section" aria-label={interfaceCopy('登录方式')}>
         <h2>{interfaceCopy('登录方式')}</h2>
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('登录方式读取失败')}
         </StatusNotice>
-        <Button type="text" onClick={() => void methods.refetch()}>
+        <Button variant="outlined" onClick={() => void methods.refetch()}>
           {interfaceCopy('重试')}
         </Button>
       </section>
@@ -90,19 +90,19 @@ export function AccountLoginMethods() {
             {user?.email}
             {interfaceCopy(' 和密码登录同一个账号。')}
           </p>
-          <Button type="text" onClick={() => open('setup')}>
+          <Button variant="outlined" onClick={() => open('setup')}>
             {interfaceCopy('设置登录密码')}
           </Button>
         </>
       )}
       {methods.data.external.map((binding) => (
-        <div key={binding.id}>
+        <div className="account-login-method-row" key={binding.id}>
           <span>
             {binding.provider === 'feishu' ? interfaceCopy('飞书') : binding.provider} ·{' '}
             {binding.clientId}
           </span>
           <Button
-            type="text"
+            variant="outlined"
             disabled={!methods.data!.passwordEnabled}
             onClick={() => open(binding.id)}
           >

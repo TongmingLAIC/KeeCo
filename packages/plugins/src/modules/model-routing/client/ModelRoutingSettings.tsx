@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { useState } from 'react';
@@ -79,11 +80,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
   const current = draft ?? query.data?.settings;
   if (!current || !query.data)
     return query.isError ? (
-      <ContentState
-        tone="error"
-        title={copy('模型路由读取失败')}
-        actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('模型路由读取失败')} onRetry={query.refetch} />
     ) : (
       <ContentState busy title={copy('正在加载模型')} />
     );

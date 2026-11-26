@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useWorkspaceTabs } from '../workspace/useWorkspaceTabs';
 import { useInteractionTabs } from './useInteractionTabs';
@@ -98,5 +98,80 @@ describe('agent resource tabs', () => {
     hook.unmount();
     await act(async () => resolve({ resources: [row('old')] }));
     expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('pauses 3s resource discovery while hidden and refreshes immediately when visible', async () => {
+    vi.useFakeTimers();
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockResolvedValue({ resources: [row('one')] });
+    try {
+      renderHook(() => useSessionResourceTabs());
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(3);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('queues an immediate discovery refresh on settle when returning visible mid-flight', async () => {
+    vi.useFakeTimers();
+    let resolveFirst!: (value: { resources: InteractionResourceSummary[] }) => void;
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockResolvedValue({ resources: [row('fresh')] });
+    const attach = vi.fn();
+    try {
+      renderHook(() =>
+        useInteractionTabs({
+          sessionId: 'session',
+          enabled: true,
+          isCurrent: () => true,
+          showBrowser: true,
+          attach
+        })
+      );
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFirst({ resources: [] });
+        await Promise.resolve();
+      });
+
+      expect(listResources).toHaveBeenCalledTimes(2);
+      expect(attach).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
   });
 });

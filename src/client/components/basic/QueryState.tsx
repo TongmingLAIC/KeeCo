@@ -3,6 +3,7 @@ import { Skeleton } from 'antd';
 import { Button } from './Controls';
 import type { ReactNode } from 'react';
 import type { ApiError } from '../../shared/api';
+import { LoadFailure } from './LoadFailure';
 import { ProductStatus } from './ProductStatus';
 
 /**
@@ -59,6 +60,14 @@ export function QueryState<T>({
     const presentation = queryErrorPresentation(error);
     const detail =
       typeof errorDescription === 'function' ? errorDescription(error) : errorDescription;
+    if (layout === 'section')
+      return (
+        <LoadFailure
+          title={errorMessage ?? presentation.message}
+          description={detail ?? presentation.description}
+          onRetry={onRetry}
+        />
+      );
     return (
       <ProductStatus
         domain="load"

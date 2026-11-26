@@ -2,7 +2,7 @@
 name: report-pptx
 description: 按原始材料选用演示版式，生成可编辑的演示文稿，检查排版、核对事实后导出。
 metadata:
-  version: 1.7.1
+  version: 1.7.2
 ---
 
 # 汇报型 PPT
@@ -15,7 +15,7 @@ metadata:
 
 ## 选择内容模板
 
-先用 `listtemplates` 查看用户可用的 PPT 内容模板。上线评审可用「产品发布评审」，两款包装的成本与打样评审可用「品牌包装提案」，两季收入、毛利及经营决定可用「季度经营复盘」。用户点名模板时使用选定修订。匹配后用实际 templateId 创建，再 `inspect` 原有页面、表格、图表和文字框。经营稿填写口径见 `references/special-report.md`。
+先用 `listtemplates` 查看用户可用的 PPT 内容模板。开周例会可用「周例会汇报」，提交方案可用「方案提案」，按期间复盘经营情况可用「季度经营复盘」。用户点名模板时使用选定修订。匹配后用实际 templateId 创建，再 `inspect` 原有页面、表格、图表和文字框。经营稿的核对口径见 `references/special-report.md`。
 
 用户提供其他项目材料时，按其受众和要决定的事选择适用模板或组织新大纲。
 

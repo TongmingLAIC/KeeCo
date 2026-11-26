@@ -1,0 +1,30 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gitee",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./gitee": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./gitee/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "schemas/operations.json", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./gitee"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/connections": "0.1.0",
+    "@keeco/repository-hosting": "0.1.0"
+  }
+}

@@ -254,7 +254,18 @@ export function nextAgentStepDecision(
         });
         sequence++;
       }
-      state = defaultAgentDriver.toolsSettled(state, outcomes);
+      try {
+        state = defaultAgentDriver.toolsSettled(state, outcomes);
+      } catch (error) {
+        // The shared agent reducer reports a malformed receipt (such as a tool
+        // result carrying invalid media) by throwing. The same durable calls
+        // raise it on every replay, so it is a failed receipt.
+        return invalid(
+          `Agent node tool receipts are malformed: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`
+        );
+      }
       continue;
     }
     return { kind: 'waiting' };

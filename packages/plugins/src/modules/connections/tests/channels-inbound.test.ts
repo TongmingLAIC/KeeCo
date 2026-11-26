@@ -110,7 +110,7 @@ describe('channel registry', () => {
     expect(
       () =>
         new ChannelRegistry([
-          { provider: 'nope' as never, sender: { send: () => Promise.resolve() } }
+          { provider: 'invalid/provider', sender: { send: () => Promise.resolve() } }
         ])
     ).toThrowError(ChannelError);
     expect(() => new ChannelRegistry([{ provider: 'feishu' }])).toThrowError(ChannelError);
@@ -195,7 +195,7 @@ describe('inbound admission', () => {
     await expect(service.admit(message({ text: '   ' }))).rejects.toMatchObject({
       code: 'channel_invalid'
     });
-    await expect(service.admit(message({ provider: 'nope' as never }))).rejects.toMatchObject({
+    await expect(service.admit(message({ provider: 'invalid/provider' }))).rejects.toMatchObject({
       code: 'channel_invalid'
     });
     expect(limited).toBe(0);

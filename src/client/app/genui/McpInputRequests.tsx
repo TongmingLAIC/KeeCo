@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -53,12 +54,11 @@ export default function McpInputRequests({
   // read with no cached data. Only a successful response clears it.
   const readFailed = query.isError || query.errorUpdatedAt > query.dataUpdatedAt;
   const failure = readFailed ? (
-    <StatusNotice as="p" tone="warning" role="alert" aria-busy={query.isFetching}>
-      {interfaceCopy('无法读取插件的补充输入请求。')}
-      <Button type="text" disabled={query.isFetching} onClick={() => void query.refetch()}>
-        {interfaceCopy('重试')}
-      </Button>
-    </StatusNotice>
+    <LoadFailure
+      title={interfaceCopy('无法读取插件的补充输入请求。')}
+      onRetry={query.refetch}
+      isFetching={query.isFetching}
+    />
   ) : null;
   if (!items.length) return failure;
   return (

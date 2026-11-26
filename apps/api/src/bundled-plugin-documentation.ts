@@ -23,12 +23,23 @@ const builtinSkills: Readonly<Record<string, readonly string[]>> = {
   meeting: ['meeting-review', 'meeting-requirements', 'meeting-issues', 'meeting-actions'],
   coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
 };
+const documentationCache = new Map<string, PluginDocumentationFile[]>();
+
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
   if (packageKey === 'automation-skills' || packageKey === 'automation-creator')
     return bundledPluginDocumentation('automation');
   const key = /^harness\.core\.host-adapter:\d+$/.test(packageKey)
     ? 'harness.host-adapter'
     : packageKey;
+  const cached = documentationCache.get(key);
+  if (cached) return structuredClone(cached);
+  const files = buildBundledPluginDocumentation(key);
+  if (files.length > 0) documentationCache.set(key, files);
+  return structuredClone(files);
+}
+
+/** Shipped documentation is static for the life of the process, so reads and digests run once. */
+function buildBundledPluginDocumentation(key: string): PluginDocumentationFile[] {
   const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
   const skills = Object.hasOwn(builtinSkills, key) ? builtinSkills[key] : undefined;
   const sharedGuide = !name && !skills && !documentationKeys.includes(key);

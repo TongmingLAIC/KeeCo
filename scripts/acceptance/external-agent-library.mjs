@@ -112,81 +112,78 @@ try {
     });
   }
   const page = await context.newPage();
-  // Import into ordinary project/session owners, never into the daily database.
-  await page.goto(`${origin}/market/agents?tab=local`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'WorkBuddy，已安装' }).click();
-  await page.waitForURL(/\/session\?project=/);
-  assert.equal(await page.getByRole('dialog').count(), 0);
-  await page.locator('#session-project-list .native-agent-badge').first().waitFor();
   const read = async (path) => {
     const response = await context.request.get(`${origin}${path}`);
     assert.equal(response.status(), 200);
     const value = await response.json();
     return value.data ?? value;
   };
-  const sync = async (provider) => {
-    const response = await context.request.post(
-      `${origin}/api/v1/external-agents/${provider}/catalog/sync`,
-      { headers: { origin }, data: {} }
-    );
-    assert.equal(response.status(), 200);
-    const value = await response.json();
-    return value.data ?? value;
-  };
+  const before = await read('/api/v1/projects');
+  await page.goto(`${origin}/market/agents?external=codex&tab=history`, {
+    waitUntil: 'domcontentloaded'
+  });
+  await page.getByRole('heading', { name: 'Codex 的项目与会话' }).waitFor();
+  await page
+    .getByRole('button', { name: /个会话$/ })
+    .first()
+    .waitFor();
+  assert.deepEqual(await read('/api/v1/projects'), before);
+  const sessionList = await read('/api/v1/sessions');
   for (const provider of providers) {
-    const first = await sync(provider);
-    const before = await read('/api/v1/projects');
-    const again = await sync(provider);
-    const after = await read('/api/v1/projects');
-    assert.deepEqual(again.projectIds, first.projectIds);
-    assert.equal(after.projects.length, before.projects.length);
-    const candidates = after.projects.filter(
-      (item) =>
-        first.projectIds.includes(item.id) &&
-        item.sessionCount > 0 &&
-        (provider !== 'codex' || item.externalAgent?.projectPath === process.cwd())
+    const library = await read(`/api/v1/external-agents/${provider}/library`);
+    if (!library.resumeSupported) continue;
+    const candidates = library.sessions.filter(
+      (entry) => entry.projectPath && (provider !== 'codex' || entry.projectPath === process.cwd())
     );
     const existing = await Promise.all(
-      candidates.map(async (item) => ({
-        item,
-        exists: await access(item.externalAgent.projectPath).then(
+      candidates.map(async (entry) => ({
+        entry,
+        exists: await access(entry.projectPath).then(
           () => true,
           () => false
         )
       }))
     );
-    const project = existing.find((row) => row.exists)?.item ?? candidates[0];
-    assert.ok(project);
-    assert.equal(project.externalAgent.provider, provider);
-    assert.equal(project.localFolder, undefined); // discovery grants no directory authority
-    const sessions = (await read(`/api/v1/projects/${project.id}/sessions`)).sessions;
-    assert.ok(sessions.length > 0);
-    assert.equal(sessions[0].externalAgent.provider, provider);
+    const entry = existing.find((row) => row.exists)?.entry ?? candidates[0];
+    assert.ok(entry);
+    const open = async () => {
+      const response = await context.request.post(
+        `${origin}/api/v1/external-agents/${provider}/library/continue`,
+        { headers: { origin }, data: { nativeRef: entry.externalRef } }
+      );
+      assert.equal(response.status(), 200);
+      const value = await response.json();
+      return (value.data ?? value).sessionId;
+    };
+    const sessionId = await open();
+    assert.equal(await open(), sessionId);
     assert.match(
-      sessions[0].id,
+      sessionId,
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     );
-    const detail = await read(`/api/v1/sessions/${sessions[0].id}`);
-    assert.equal(detail.session.externalAgent.sessionRef, sessions[0].externalAgent.sessionRef);
+    assert.deepEqual(await read('/api/v1/projects'), before);
+    assert.deepEqual(await read('/api/v1/sessions'), sessionList);
+    const detail = await read(`/api/v1/sessions/${sessionId}`);
+    assert.equal(detail.session.externalAgent.provider, provider);
+    assert.equal(detail.session.externalAgent.sessionRef, entry.externalRef);
+    assert.equal(detail.session.externalHistoryOnly, true);
     const draft = await context.request.post(`${origin}/api/v1/session-drafts`, {
       headers: { origin },
       data: {}
     });
     assert.equal(draft.status(), 201);
     const token = await draft.json();
-    for (const target of [{ sessionId: sessions[0].id }, { projectId: project.id }]) {
-      const denied = await context.request.post(`${origin}/api/v1/session-inputs`, {
-        headers: { origin },
-        data: {
-          ...target,
-          submissionToken: (token.data ?? token).submissionToken,
-          kind: 'advance',
-          text: 'Do not run without the project grant.',
-          externalAgent: provider
-        }
-      });
-      assert.equal(denied.status(), 409);
-    }
+    const denied = await context.request.post(`${origin}/api/v1/session-inputs`, {
+      headers: { origin },
+      data: {
+        sessionId,
+        submissionToken: (token.data ?? token).submissionToken,
+        kind: 'advance',
+        text: 'Do not run without the project grant.',
+        externalAgent: provider
+      }
+    });
+    assert.equal(denied.status(), 409);
 
     if (provider === 'codex') {
       assert.equal(detail.session.nativeHistory.state, 'ready');
@@ -209,32 +206,29 @@ try {
       );
       const setup = await checked.json();
       assert.equal((setup.data ?? setup).authMode, 'local');
-      await page.goto(`${origin}/session?project=${project.id}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${origin}/market/agents?external=${provider}&tab=history`, {
+        waitUntil: 'domcontentloaded'
+      });
+      await page.getByTitle(entry.projectPath, { exact: true }).click();
       await page
-        .locator('#session-project-list [aria-label="来源：DeepSeek Harness"]')
+        .getByRole('button', { name: /^在 KeeCo 中继续 / })
         .first()
         .waitFor();
       await page.screenshot({ path: join(evidence, 'desktop.png'), animations: 'disabled' });
-      await page.goto(`${origin}/session/${sessions[0].id}`, { waitUntil: 'domcontentloaded' });
-      await page
-        .getByText('所选智能体当前不可用，请重新扫描或检查授权。')
-        .waitFor({ state: 'hidden' });
+      await page.goto(`${origin}/session/${sessionId}`, { waitUntil: 'domcontentloaded' });
       assert.equal(detail.session.externalAgent.resumeSupported, true);
+      assert.equal(await page.getByRole('button', { name: '管理授权', exact: true }).count(), 0);
+      const directorySettings = `${origin}/settings/capabilities/agents?external=${provider}&directorySession=${sessionId}`;
+      await page.goto(directorySettings, { waitUntil: 'domcontentloaded' });
       const chosen = page.waitForResponse((response) =>
         response.url().endsWith(`/${provider}/projects/choose`)
       );
-      await page.getByRole('button', { name: '授权并继续', exact: true }).click();
+      await page.getByRole('button', { name: '管理目录授权', exact: true }).click();
       const chosenResponse = await chosen;
       assert.equal(chosenResponse.status(), 200, JSON.stringify(await chosenResponse.json()));
       const dialog = page.getByRole('dialog');
-      await dialog
-        .getByRole('button', { name: '授权并继续', exact: true })
-        .waitFor()
-        .catch(async (error) => {
-          await page.screenshot({ path: join(evidence, 'consent-failure.png') });
-          console.error(await dialog.innerText());
-          throw error;
-        });
+      const approve = dialog.getByRole('button', { name: '授权访问目录', exact: true });
+      await approve.waitFor();
       await page.screenshot({
         path: join(evidence, 'consent-desktop.png'),
         animations: 'disabled'
@@ -246,15 +240,15 @@ try {
         true
       );
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await dialog.getByRole('button', { name: '授权并继续', exact: true }).click();
-      await dialog.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: '管理授权', exact: true }).waitFor();
-      await page.screenshot({ path: join(evidence, 'session.png'), animations: 'disabled' });
-      await page.getByRole('button', { name: '管理授权', exact: true }).click();
+      await approve.click();
+      await dialog.getByText('目录已授权。').waitFor();
+      const activePath = `/api/v1/external-agents/${provider}/projects/active?sessionId=${sessionId}`;
+      assert.equal((await read(activePath)).grant.state, 'active');
       await dialog.getByRole('button', { name: '撤销目录授权', exact: true }).click();
       await dialog.getByText('目录授权已撤销。').waitFor();
-      await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      report.directoryGrant = 'approved-and-revoked-in-shared-consent';
+      assert.equal((await read(activePath)).grant, null);
+      await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+      report.directoryGrant = 'approved-and-revoked-in-agent-management';
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });

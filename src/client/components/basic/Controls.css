@@ -29,6 +29,9 @@
 .keeco-icon-button svg {
   flex-shrink: 0;
 }
+.keeco-icon-button-active.ant-btn-variant-text:not(:disabled):not(.ant-btn-disabled) {
+  background: var(--keeco-color-bg-fill);
+}
 .keeco-button.ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):is(
     [aria-pressed='true'],
     [aria-selected='true'],

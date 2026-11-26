@@ -323,13 +323,14 @@ test(
       );
       const result = await call('appweave.tasks.list');
       assert.equal(result.structuredContent.result[0].state, 'failed');
-      await assert.rejects(
-        call('appweave.task.read', {
-          taskId: result.structuredContent.result[0].id,
-          path: 'physical_schema.json'
-        }),
-        /scope_denied/
-      );
+      // A refused read is a readable outcome of the call, not a transport failure.
+      const denied = await call('appweave.task.read', {
+        taskId: result.structuredContent.result[0].id,
+        path: 'physical_schema.json'
+      });
+      assert.equal(denied.structuredContent.result.code, 'appweave_material_scope_denied');
+      assert.equal(denied.structuredContent.result.state, 'rejected');
+      assert.equal(denied.structuredContent.result.content, undefined);
     } finally {
       await engine.dispose();
       await rm(directory, { recursive: true, force: true });

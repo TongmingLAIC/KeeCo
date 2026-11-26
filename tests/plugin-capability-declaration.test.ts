@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Context, type Plugin } from '@keeco/cordis';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
+  assetLocalization,
   parsePluginPackageMetadata,
   pluginDeclarationDisplay,
   UnsupportedManifestPluginDeclaration,
@@ -154,8 +155,35 @@ it('imports an author-declared catalog section and bilingual tags with the relea
   expect(() => supply({ ...declaration, tags: [{ en: 'Character counts' }] })).toThrow();
 });
 
+it('projects translated declarations into scalar catalog text and locale metadata', () => {
+  const display = pluginDeclarationDisplay(
+    supply({
+      ...declaration,
+      translations: { en: { displayName: 'Text tools', summary: 'Count text' } }
+    })
+  );
+  expect(display).toMatchObject({
+    name: declaration.displayName,
+    summary: declaration.summary,
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: { en: { name: 'Text tools', summary: 'Count text' } }
+    }
+  });
+  expect(assetLocalization(display).i18n?.translations.en?.name).toBe('Text tools');
+});
+
+it('keeps full-locale plugin display maps readable by assetLocalization', () => {
+  // Some catalog producers and persisted displays still emit { 'zh-CN', en } maps
+  // for name/summary; assetLocalization must canonicalize them instead of throwing.
+  const asset = assetLocalization({ name: { 'zh-CN': '历史名', en: 'Legacy' } });
+  expect(asset.name).toBe('历史名');
+  expect(asset.i18n?.translations.en?.name).toBe('Legacy');
+  expect(asset.i18n?.translations['zh-CN']?.name).toBe('历史名');
+});
+
 it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {
-  const root = import.meta.resolve('@keeco/plugins/memory/agent-plugin/plugin.json');
+  const root = import.meta.resolve('@keeco/plugins/memory/plugin.json');
   const files = await Promise.all(
     ['plugin.json', 'mcp.json', 'skills/linkeemem/SKILL.md'].map(async (path) => ({
       path,
@@ -188,7 +216,9 @@ it('keeps an existing LinkeeMem installation pinned when another user imports th
 
 it('resolves LinkeeMem skill and MCP names from sealed files and admits only selected members', async () => {
   const standard = linkeeMemOffer.agentPlugin;
-  const assets = standard.files.filter((file) => file.path !== 'plugin.json');
+  const assets = standard.files.filter(
+    ({ path }) => path !== 'plugin.json' && path !== 'keeco.yaml'
+  );
   const name = 'linkeemem';
   const pack = supply({ ...declaration, skills: [name], mcps: [name] }, entry, '1.0.0', [
     ...assets,
@@ -1035,7 +1065,7 @@ it('imports every shipped public capability with the same owning insert as the s
         'gitee',
         'device-link',
         'enterprise-link',
-        'lingji-community',
+        'linkee-community',
         'knowledge-subscription',
         'tencent-meeting'
       ].includes(key)

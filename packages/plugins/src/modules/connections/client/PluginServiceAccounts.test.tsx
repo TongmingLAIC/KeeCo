@@ -1,3 +1,5 @@
+import { tencentMeetingAccountPresentation } from '../../tencent-meeting/client/accounts';
+import { giteeAccountPresentation } from '../../gitee/client/accounts';
 import { ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -40,7 +42,13 @@ beforeEach(() => {
           }
         ]
       };
-    if (path.endsWith('/authorization')) return { available: true, phase: 'idle' };
+    if (path.endsWith('/authorization'))
+      return {
+        title: 'Gitee',
+        authorizationEndpoint: 'https://gitee.com/oauth/authorize',
+        available: true,
+        phase: 'idle'
+      };
     throw Error('unavailable');
   });
 });
@@ -55,7 +63,12 @@ function setup(readOnly = false, compact = false) {
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <PluginServiceAccounts provider="gitee" readOnly={readOnly} compact={compact} />
+          <PluginServiceAccounts
+            provider="gitee"
+            presentation={giteeAccountPresentation}
+            readOnly={readOnly}
+            compact={compact}
+          />
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -222,7 +235,10 @@ it('opens Tencent account management without offering or triggering meeting sync
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <PluginServiceAccounts provider="tencent-meeting" />
+      <PluginServiceAccounts
+        provider="tencent-meeting"
+        presentation={tencentMeetingAccountPresentation}
+      />
     </QueryClientProvider>
   );
   fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
@@ -250,7 +266,11 @@ it('uses a solid theme button for calendar setup in the authorization dialog', a
     <QueryClientProvider client={new QueryClient()}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <PluginServiceAccounts provider="tencent-meeting" compact />
+          <PluginServiceAccounts
+            provider="tencent-meeting"
+            presentation={tencentMeetingAccountPresentation}
+            compact
+          />
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -276,7 +296,10 @@ it('opens calendar sync directly from settings and keeps unavailable web authori
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PluginServiceAccounts provider="tencent-meeting" />
+      <PluginServiceAccounts
+        provider="tencent-meeting"
+        presentation={tencentMeetingAccountPresentation}
+      />
     </QueryClientProvider>
   );
   const calendar = await screen.findByRole('button', { name: '使用日历同步' });

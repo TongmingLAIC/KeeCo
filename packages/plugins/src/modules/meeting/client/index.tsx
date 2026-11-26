@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { AudioLines, NotebookPen } from 'lucide-react';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 import type { SessionUIContribution } from '@keeco/shared/pluginUI/session';
 import { useMeetingUIBinding } from './runtime';
@@ -97,6 +97,7 @@ export function useMeetingComposerContribution(
   meeting?: UnifiedMeeting,
   options?: { beforeControls?: ReactNode }
 ): SessionComposerContribution {
+  useInterfaceLanguage();
   const binding = useMeetingUIBinding();
   return {
     key: 'keeco.meeting',

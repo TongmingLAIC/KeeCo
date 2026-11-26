@@ -89,6 +89,7 @@ export function ResourceConfigurationFields({
                 <CredentialReferenceField
                   allowRevoke={false}
                   authorizationProvider={custom?.authorizationProvider}
+                  authorization={custom?.authorization}
                   itemId={itemId}
                   configurationKey={field.key}
                   label={label}

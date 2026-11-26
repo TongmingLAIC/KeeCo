@@ -8,6 +8,7 @@ export type TodoAdmission = <T>(
 ) => Promise<T>;
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { pgExecutor, pgTransaction, type SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -22,6 +23,7 @@ import {
   TodoError,
   todoInitialMigration,
   todoDetailsMigration,
+  todoPendingRemindersIndexMigration,
   type TodoQuery,
   type TodoBatch
 } from './repository.js';
@@ -35,14 +37,16 @@ export class PersonalTodos {
     private readonly query: TodoQuery,
     private readonly admission?: TodoAdmission,
     batch?: TodoBatch,
-    private readonly abi = 'keeco-todos-local-v1'
+    private readonly abi = 'keeco-todos-local-v1',
+    indexedPendingReminders = false
   ) {
     this.repository = new TodoRepository(
       query,
       batch ??
         (async () => {
           throw new Error('todos_atomic_batch_required');
-        })
+        }),
+      indexedPendingReminders
     );
   }
   private readonly repository: TodoRepository;
@@ -82,6 +86,10 @@ export class PersonalTodos {
       list: (ownerId: string, cursor?: string) =>
         execute(ownerId, 'todos.read', cursor ? { cursor } : {}, () =>
           this.repository.list(ownerId, cursor)
+        ),
+      listReminderCandidates: (ownerId: string, cursor?: string) =>
+        execute(ownerId, 'todos.read', cursor ? { cursor } : {}, () =>
+          this.repository.listReminderCandidates(ownerId, cursor)
         ),
       create: async (
         ownerId: string,
@@ -157,10 +165,11 @@ export class PersonalTodos {
     await migrateLocalOwnerTables(database, 'personal_todos', [
       { table: 'personal_todos', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
     ]);
-    await database.migrate(
-      'personal_todos_details',
-      1,
-      todoDetailsMigration.map((sql) => ({ sql }))
+    await database.coordinate('personal_todos_details:initialize', () =>
+      applyDomainMigrations(database, 'personal_todos_details', [
+        { version: 1, statements: todoDetailsMigration.map((sql) => ({ sql })) },
+        { version: 2, statements: [{ sql: todoPendingRemindersIndexMigration }] }
+      ])
     );
     return new PersonalTodos(
       async (sql, values) =>
@@ -184,7 +193,9 @@ export class PersonalTodos {
             throw new TodoError(409, '待办已发生变化，请刷新后重试。');
           throw error;
         }
-      }
+      },
+      'keeco-todos-local-v1',
+      true
     );
   }
 
@@ -194,6 +205,10 @@ export class PersonalTodos {
   list(subjectId: string, cursor?: string) {
     this.requireUnboundStore();
     return this.repository.list(subjectId, cursor);
+  }
+  listReminderCandidates(subjectId: string, cursor?: string) {
+    this.requireUnboundStore();
+    return this.repository.listReminderCandidates(subjectId, cursor);
   }
   create(
     subjectId: string,

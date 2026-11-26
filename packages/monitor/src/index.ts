@@ -57,7 +57,8 @@ export class MonitorService extends Service {
       this.events.shift();
       this.evicted += 1;
     }
-    for (const listener of this.listeners) {
+    for (const listener of [...this.listeners]) {
+      if (!this.listeners.has(listener)) continue;
       try {
         listener();
       } catch {

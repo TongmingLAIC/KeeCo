@@ -177,12 +177,15 @@
 
 .sess-tab-workspace {
   display: flex;
+  width: 100%;
+  overflow: hidden;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
 .sess-tab-workspace-content {
   display: flex;
+  overflow: hidden;
   flex-direction: column;
   flex: 1;
   min-width: 0;

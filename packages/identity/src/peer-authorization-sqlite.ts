@@ -6,7 +6,8 @@ import {
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { PeerTrustError, type PeerCertificate, type PeerGrant } from './peer-trust.js';
-import type { SqlitePeerTrustStore } from './peer-trust-sqlite.js';
+import { checkpointObservedExpiries, trustFloorBump } from './trust-clock.js';
+import { isCompareAndSwapFailed, type SqlitePeerTrustStore } from './peer-trust-sqlite.js';
 
 /** Device-resource authorization extension in the identity owner, not in the connection plugin. */
 export class SqlitePeerAuthorizationStore {
@@ -174,6 +175,7 @@ export class SqlitePeerAuthorizationStore {
         params: [pair.id, pair.localDeviceId],
         expectRows: 1
       },
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_grants SET revoked_at=?,revision=revision+1 WHERE pairing_id=? AND resource_id=? AND action=? AND scope_json=? AND revoked_at IS NULL AND expires_at<=?',
         params: [now, pair.id, input.resourceId, input.action, scope, now]
@@ -221,15 +223,21 @@ export class SqlitePeerAuthorizationStore {
       const pair = await this.trust.pair(binding.pairingId);
       if (pair.state !== 'paired' || pair.peerDeviceId !== binding.deviceId) return false;
       const grant = (await this.grants(pair.id)).find((g) => g.id === binding.grantId);
-      return (
-        !!grant &&
-        !grant.revoked &&
-        grant.revision === binding.revision &&
-        grant.expiresAt > (await this.trust.time()) &&
-        grant.action === 'session.access' &&
-        !!grant.session?.sessionIds.includes(binding.sessionId) &&
-        grant.session.actions.includes('input.submit')
-      );
+      if (
+        !grant ||
+        grant.revoked ||
+        grant.revision !== binding.revision ||
+        grant.action !== 'session.access' ||
+        !grant.session?.sessionIds.includes(binding.sessionId) ||
+        !grant.session.actions.includes('input.submit')
+      )
+        return false;
+      const trustTime = await this.trust.trustTime();
+      if (grant.expiresAt <= trustTime.effective) {
+        await checkpointObservedExpiries(this.trust.db, trustTime, [grant.expiresAt]);
+        return false;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -238,11 +246,13 @@ export class SqlitePeerAuthorizationStore {
   async revoke(token: string, pairingId: string, grantId: string) {
     const proof = await this.trust.session(token);
     await this.trust.owned(token, pairingId);
+    const now = await this.trust.time();
     await this.trust.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_grants SET revoked_at=COALESCE(revoked_at,?),revision=revision+1 WHERE id=? AND pairing_id=? RETURNING id',
-        params: [await this.trust.time(), grantId, pairingId],
+        params: [now, grantId, pairingId],
         expectRows: 1
       }
     ]);
@@ -250,49 +260,62 @@ export class SqlitePeerAuthorizationStore {
 
   async visible(localDeviceId: string, peer: PeerCertificate, pairingId: string) {
     await this.trust.proof(localDeviceId, peer, pairingId);
-    const now = await this.trust.time();
-    return (await this.grants(pairingId)).filter((g) => !g.revoked && g.expiresAt > now);
+    const trustTime = await this.trust.trustTime();
+    const allGrants = await this.grants(pairingId);
+    const expiredDeadlines = allGrants
+      .filter((g) => !g.revoked && g.expiresAt <= trustTime.effective)
+      .map((g) => g.expiresAt);
+    await checkpointObservedExpiries(this.trust.db, trustTime, expiredDeadlines);
+    return allGrants.filter((g) => !g.revoked && g.expiresAt > trustTime.effective);
   }
 
   async issue(localDeviceId: string, peer: PeerCertificate, pairingId: string, grantId: string) {
     await this.trust.proof(localDeviceId, peer, pairingId);
-    const now = await this.trust.time();
     const grant = (await this.visible(localDeviceId, peer, pairingId)).find(
       (g) => g.id === grantId
     );
     if (!grant) throw new PeerTrustError('peer_grant_unavailable');
+    const trustTime = await this.trust.trustTime();
+    const now = trustTime.effective;
     const expiresAt = new Date(
       Math.min(Date.parse(grant.expiresAt), Date.parse(now) + 5 * 60_000)
     ).toISOString();
     const token = this.trust.crypto.randomUrlSafeToken();
     await this.trust.db.coordinate('identity-peer-credentials', async () => {
-      await this.trust.db.transaction([
-        { sql: 'DELETE FROM identity_peer_use_credentials WHERE expires_at<=?', params: [now] },
-        {
-          sql: 'SELECT 1 WHERE (SELECT COUNT(*) FROM identity_peer_use_credentials WHERE grant_id=?)<128',
-          params: [grantId],
-          expectRows: 1
-        },
-        {
-          sql: `INSERT INTO identity_peer_use_credentials(id,grant_id,token_hash,fingerprint,grant_revision,expires_at)
+      await this.trust.db
+        .transaction([
+          trustFloorBump(now),
+          { sql: 'DELETE FROM identity_peer_use_credentials WHERE expires_at<=?', params: [now] },
+          {
+            sql: 'SELECT 1 WHERE (SELECT COUNT(*) FROM identity_peer_use_credentials WHERE grant_id=?)<128',
+            params: [grantId],
+            expectRows: 1
+          },
+          {
+            sql: `INSERT INTO identity_peer_use_credentials(id,grant_id,token_hash,fingerprint,grant_revision,expires_at)
           SELECT ?,g.id,?,?,g.revision,? FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id
           WHERE g.id=? AND p.id=? AND p.local_device_id=? AND p.peer_fingerprint=? AND p.state='paired'
           AND g.revoked_at IS NULL AND g.expires_at>? AND g.revision=? RETURNING id`,
-          params: [
-            newEntityId(),
-            this.trust.crypto.sha256Hex(token),
-            peer.fingerprint,
-            expiresAt,
-            grantId,
-            pairingId,
-            localDeviceId,
-            peer.fingerprint,
-            now,
-            grant.revision
-          ],
-          expectRows: 1
-        }
-      ]);
+            params: [
+              newEntityId(),
+              this.trust.crypto.sha256Hex(token),
+              peer.fingerprint,
+              expiresAt,
+              grantId,
+              pairingId,
+              localDeviceId,
+              peer.fingerprint,
+              now,
+              grant.revision
+            ],
+            expectRows: 1
+          }
+        ])
+        .catch(async (error: unknown) => {
+          if (isCompareAndSwapFailed(error))
+            await checkpointObservedExpiries(this.trust.db, trustTime, [grant.expiresAt]);
+          throw error;
+        });
     });
     return {
       version: 1 as const,
@@ -335,22 +358,29 @@ export class SqlitePeerAuthorizationStore {
         ]
       )
     ).rows;
-    await this.trust.db.query(
-      `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+    await this.trust.db.transaction([
+      trustFloorBump(now),
+      {
+        sql: `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
       VALUES('device',?,'peer.resource.access','peer_device',?,?,?)`,
-      [
-        peer.deviceId,
-        resourceId,
-        JSON.stringify({ action, allowed: rows.length === 1, grantId: rows[0]?.id ?? null }),
-        now
-      ]
-    );
+        params: [
+          peer.deviceId,
+          resourceId,
+          JSON.stringify({ action, allowed: rows.length === 1, grantId: rows[0]?.id ?? null }),
+          now
+        ]
+      }
+    ]);
     if (rows.length !== 1) throw new PeerTrustError('peer_resource_denied');
     const grant = (await this.grants(String(rows[0]!.pairing_id))).find(
       (g) => g.id === rows[0]!.id
     );
-    if (!grant || grant.revoked || grant.expiresAt <= (await this.trust.time()))
+    if (!grant || grant.revoked) throw new PeerTrustError('peer_resource_denied');
+    const postAuditTime = await this.trust.trustTime();
+    if (grant.expiresAt <= postAuditTime.effective) {
+      await checkpointObservedExpiries(this.trust.db, postAuditTime, [grant.expiresAt]);
       throw new PeerTrustError('peer_resource_denied');
+    }
     return grant;
   }
 }

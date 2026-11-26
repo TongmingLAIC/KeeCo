@@ -5,7 +5,7 @@ import {
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { MonitorSmartphone } from 'lucide-react';
+import { MonitorSmartphone, Plus, Wifi } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -61,8 +61,9 @@ type SyncResourcePage = {
 
 export function LocalPeerConnections({
   unavailableAction = null,
-  connectOnOpen = false
-}: { unavailableAction?: ReactNode; connectOnOpen?: boolean } = {}) {
+  connectOnOpen = false,
+  showCurrentDevice = false
+}: { unavailableAction?: ReactNode; connectOnOpen?: boolean; showCurrentDevice?: boolean } = {}) {
   useInterfaceLanguage();
   const client = useQueryClient();
   const directory = usePeerSessionDirectory();
@@ -542,11 +543,43 @@ export function LocalPeerConnections({
       </Disclosure>
     </article>
   );
+  const deviceLabel = data.device?.label || data.defaultDeviceLabel || interfaceCopy('本机设备');
   return (
     <section className="local-peer">
+      {showCurrentDevice && (
+        <header className="profile-peer-current">
+          <span className="profile-peer-icon" aria-hidden>
+            <MonitorSmartphone size={25} />
+          </span>
+          <div className="profile-peer-current-identity">
+            <span>{interfaceCopy('当前设备')}</span>
+            <h2>{deviceLabel}</h2>
+            <small>
+              <Wifi size={14} aria-hidden />
+              {interfaceCopy(
+                listening
+                  ? '附近设备连接已开启'
+                  : data.listener === 'off'
+                    ? '附近设备连接已关闭'
+                    : '附近设备连接暂不可用'
+              )}
+            </small>
+          </div>
+          {data.available && (
+            <Button
+              type="primary"
+              ref={connectButton}
+              icon={<Plus size={16} />}
+              onClick={() => setConnecting(true)}
+            >
+              {interfaceCopy('连接设备')}
+            </Button>
+          )}
+        </header>
+      )}
       <PluginConnectionSection title={interfaceCopy('其他设备')}>
         {currentPairs.map(renderPair)}
-        {data.available ? (
+        {data.available && !showCurrentDevice && (
           <ConnectAccountRow
             centered={!currentPairs.length}
             hint={!currentPairs.length ? interfaceCopy('还没有连接其他设备') : undefined}
@@ -554,7 +587,14 @@ export function LocalPeerConnections({
             onConnect={() => setConnecting(true)}
             buttonRef={connectButton}
           />
-        ) : (
+        )}
+        {data.available && showCurrentDevice && !currentPairs.length && (
+          <p className="profile-peer-empty">
+            <MonitorSmartphone size={19} aria-hidden />
+            {interfaceCopy('还没有连接其他设备')}
+          </p>
+        )}
+        {!data.available && (
           <PluginConnectionMessage>{interfaceCopy('本机密钥库不可用')}</PluginConnectionMessage>
         )}
       </PluginConnectionSection>
@@ -612,7 +652,7 @@ export function LocalPeerConnections({
       {connecting && (
         <PeerConnectDialog
           remoteAvailable={Boolean(data.remoteAvailable)}
-          name={data.device?.label ?? data.defaultDeviceLabel ?? interfaceCopy('本机设备')}
+          name={deviceLabel}
           onClose={() => {
             setConnecting(false);
             window.requestAnimationFrame(() => connectButton.current?.focus());
@@ -635,7 +675,7 @@ export function LocalPeerConnections({
         <Disclosure className="local-peer-settings">
           <Disclosure.Summary>{interfaceCopy('本机连接设置')}</Disclosure.Summary>
           <div className="local-peer-device-details">
-            <strong>{data.device.label}</strong>
+            {!showCurrentDevice && <strong>{data.device.label}</strong>}
             {data.device.certificate && (
               <p>
                 {interfaceCopy('设备证书有效期至')}{' '}

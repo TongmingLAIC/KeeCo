@@ -1,6 +1,6 @@
 # KeeCo 资源清单标准 v1alpha1
 
-**规范标识** `keeco.dev/v1alpha1` · **文件名** `keeco.yaml` · **状态** KeeCo 项目级作者格式，Alpha。本地目录导入和标准插件导入 API 共用解析与装配组件。满足现行宿主契约的包可生成 Bundle 1.1 或 Agent Plugins 安装目标。[逐文档 JSON Schema](../../../../packages/imports/src/local-preview/manifest/resource.schema.json) · [现行安装器](../../../../packages/plugin-platform/src/standard-service.ts)
+**规范标识** `keeco.dev/v1alpha1` · **文件名** `keeco.yaml` · **状态** KeeCo 项目级作者格式，Alpha。本地目录导入和标准插件导入 API 共用解析与装配组件。安装器接受五类资源的组合发行包，也支持 Bundle 1.1 和 Agent Plugins 安装目标。[逐文档 JSON Schema](../../../../packages/imports/src/local-preview/manifest/resource.schema.json) · [现行安装器](../../../../packages/plugin-platform/src/standard-service.ts)
 
 按类型和字段查写法，或复制一份包含七个资源的飞书插件清单，见[作者手册与完整组装示例](authoring.md)。
 
@@ -10,9 +10,9 @@
 
 移动宿主只加载明确支持当前系统的 Bundle；未声明移动平台的插件不注册、不激活，也不列入可用目录。旧移动宿主未提供系统身份时，只允许同时声明 iOS 和 Android 的公共部分。旧桌面和 Web 包可保留原运行时声明；新增系统限制后按清单执行。系统支持不代表系统版本、设备硬件或权限已经满足，例如 Android 的照片保存仍需检查原生设施提供的操作。
 
-内置原生 Bundle 构建时必须随包发布根目录的 `keeco.yaml`。文件插件用 `spec.permissions` 声明各宿主的权限面板条目，用操作内的 `permissions` 指定调用所需的资源权限。发布目录可供标准安装器直接重新导入。[文件插件清单](../../../../packages/plugins/src/modules/files/keeco.yaml)
+内置原生 Bundle 构建时必须随包发布根目录的 `keeco.yaml`。插件用 `spec.permissions` 声明各宿主的权限面板条目，用操作内的 `permissions` 指定调用所需的资源权限。发布目录可供标准安装器直接重新导入。[办公插件清单](../../../../packages/plugins/src/modules/office/keeco.yaml)
 
-创作插件用 `spec.contains.skills` 关联随包的 `Skill` 文档。具有普通 npm `package.json` 的 Agent Plugins 包可以同时发布 `plugin.json`，其名称、版本和已声明的技能与 MCP 进入内容安装目标。应用预装的 Cordis 执行代码仍由对应宿主管理。[智能体创建插件清单](../../../../packages/plugins/src/modules/authoring/agent-creator/keeco.yaml)
+创作插件用 `spec.contains.skills` 关联随包的 `Skill` 文档。具有普通 npm `package.json` 的 Agent Plugins 包可以同时发布 `plugin.json`，根清单的发行版本、包名和已声明的技能与 MCP 进入内容安装目标。应用预装的 Cordis 执行代码仍由对应宿主管理。[智能体创建插件清单](../../../../packages/plugins/src/modules/authoring/agent-creator/keeco.yaml)
 
 ## 为什么采用 KeeCo 清单
 
@@ -23,7 +23,7 @@
 | 启用插件前，用户怎样看懂日历访问会发生什么？                            | 市场可离线读取公开操作、所需身份、权限、目标和副作用。运行时按当前主体、安装和资源核验授权。                     | 用户可以分别看见读取和修改日程。助手引用日历 MCP 后，仍只能在实际授权的日历和操作范围内调用。                                            |
 | 作者已经有标准技能包或运行正常的 Cordis 装配，要改写多少？              | KeeCo 引用包内原文件和已有发行物。运行模块使用既有装配语义。                                                     | LinkeeMem 通过 Agent Plugins 的 `plugin.json`、`SKILL.md`、`mcp.json` 提供成员。飞书的 `keeco-feishu` 条目仍能生成原生 Cordis `insert`。 |
 
-Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis patch 直接表达模块插入、覆盖和先后次序。KeeCo 在两者之上定义产品成员、跨包使用与授权契约。作者只交付一个简单技能时可以继续使用原格式。复杂原生补丁或 JSON Schema 可保留在包内的标准文件中，避免为同一事实维护两份声明。[Agent Plugins 标准](https://agent-plugins.org/) · [DSH 原生装配示例](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/sdk-app/cordis.patch.yml) · [LinkeeMem 发行清单](../../../../packages/plugins/src/modules/memory/agent-plugin/plugin.json)
+Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis patch 直接表达模块插入、覆盖和先后次序。KeeCo 在两者之上定义产品成员、跨包使用与授权契约。作者只交付一个简单技能时可以继续使用原格式。复杂原生补丁或 JSON Schema 可保留在包内的标准文件中，避免为同一事实维护两份声明。[Agent Plugins 标准](https://agent-plugins.org/) · [DSH 原生装配示例](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/sdk-app/cordis.patch.yml) · [LinkeeMem 发行清单](../../../../packages/plugins/src/modules/memory/plugin.json)
 
 ## 文件与版本
 
@@ -31,27 +31,31 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 
 ## 资源文档
 
-| 字段                                       | 约定                                                                                                                  |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `apiVersion`                               | 必填。本版本使用 `keeco.dev/v1alpha1`，表示资源所属的 API 组和结构版本。                                              |
-| `kind`                                     | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                                |
-| `metadata.name`                            | 必填。使用 DNS 子域名格式。同一发行包内，相同 API 组、相同资源类型的名称唯一，版本不参与区分。Skill 和 Mcp 可以同名。 |
-| `metadata.displayName`、`metadata.summary` | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                                  |
-| `metadata.developer`、`metadata.source`    | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                          |
-| `metadata.icon`                            | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                           |
-| `metadata.purpose`、`metadata.section`     | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                                |
-| `metadata.i18n`、`metadata.tags`           | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                                  |
-| `metadata.annotations`、`metadata.labels`  | 可选字符串映射。兼容旧清单的四个带前缀键，按字段优先采用直接写在 `metadata` 下的值。                                  |
-| `spec`                                     | 描述作者交付的内容及所依赖的资源。Plugin 无配置时可省略；文件型资源必须填写 `spec.path`。                             |
+| 字段                                      | 约定                                                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`                              | 必填。本版本使用 `keeco.dev/v1alpha1`，表示资源所属的 API 组和结构版本。                                         |
+| `kind`                                    | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                           |
+| `metadata.name`                           | 必填。使用 DNS 子域名格式。同一发行包、API 组和命名空间内，相同类型的资源名唯一，版本不参与区分。                |
+| `metadata.version`                        | 根资源可填写整包的 SemVer 发行版本，如 `1.2.0`。其余文档共享这个版本。                                           |
+| `metadata.namespace`                      | 可选。取 1–63 个小写英文字母、数字或短横线，首尾为字母或数字。每份文档独立声明，省略时取 `default`。             |
+| `metadata.title`、`metadata.description`  | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                             |
+| `metadata.developer`、`metadata.source`   | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                     |
+| `metadata.references`                     | 可选。来源与参考资料的有序列表，每项为 HTTP(S) 网址或含 `url`、可选 `label` 的对象。「关于」按声明顺序展示链接。 |
+| `metadata.icon`                           | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                      |
+| `metadata.purpose`、`metadata.section`    | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                           |
+| `metadata.i18n`、`metadata.tags`          | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                             |
+| `metadata.annotations`、`metadata.labels` | 可选字符串映射。旧清单的 `keeco.dev/purpose` 和 `keeco.dev/section` 标签仍可使用，直接字段优先。                 |
+| `spec`                                    | 描述作者交付的内容及所依赖的资源。Plugin 无配置时可省略；文件型资源必须填写 `spec.path`。                        |
 
 作者提交声明时只填写上表的顶层字段。安装作用域由宿主依据本次安装确定，实体 UID 和观测状态由宿主管理。所有实现文件路径都相对于包根目录，解析后必须仍位于该发行物内。宿主先收集整份清单再解析引用，文档可以按阅读顺序排列。
 
-| 类型            | 特有的 `spec` 字段                                                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plugin          | `contains` 声明成员归属，`patches` 声明 Cordis 装配。账号身份、公开操作和权限契约按下文的具名映射发布。                                      |
-| Agent、Workflow | `path` 指向本类型的图定义文件。工作流的执行顺序由图定义给出。                                                                                |
-| Skill           | `path` 指向 `SKILL.md`。同级字段 `graph` 为技能图预留，v1alpha1 要求省略该字段，其取值和执行语义由后续规范定义。独立与随包技能使用同一结构。 |
-| Mcp             | `path` 指向包内的 `mcp.json`，按 `metadata.name` 选取其 `mcpServers` 映射中的服务。                                                          |
+| 类型     | 特有的 `spec` 字段                                                                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin   | `contains` 声明成员归属，`patches` 声明 Cordis 装配。账号身份、公开操作和权限契约按下文的具名映射发布。                                                 |
+| Agent    | 可用 `path` 选择智能体图，用 `operations` 声明原生能力，或用 `contains`、`uses` 和 `dependencies` 组合其他资源。                                        |
+| Workflow | `path` 指向工作流图定义文件。工作流的执行顺序由图定义给出。                                                                                             |
+| Skill    | `path` 指向 `SKILL.md`。宿主负责发布的随包技能可用 `hostEntry` 指定所属 Cordis 入口。独立技能和普通随包技能由标准技能组件接管。`graph` 为后续版本预留。 |
+| Mcp      | `path` 指向包内的 `mcp.json`，按 `metadata.name` 选取其 `mcpServers` 映射中的服务。                                                                     |
 
 例如，将以下文件与 `SKILL.md` 放在同一目录，就完整描述了一个独立发布的技能。随包发布时使用同一份资源定义，所属 Plugin 在 `contains.skills` 中引用它。
 
@@ -68,13 +72,17 @@ spec:
 
 `spec.contains` 和 `spec.uses` 都按类型分组，组名固定为 `plugins`、`agents`、`skills`、`mcps`、`workflows`。`contains` 的每组列出直接拥有的本包资源名。省略空组。
 
-`uses` 的每组可写名称列表，例如 `skills: [agenda-brief, linkeemem]`。每个名称匹配本包同类型资源，或者根资源中同名的依赖别名。匹配依赖时，目标是该包同类型、同名的成员。如果两个来源同时匹配，则必须用映射选定来源。列表中的重复项无效，列表顺序不表示调用顺序。
+`uses` 的每组可写名称列表，例如 `skills: [agenda-brief, linkeemem]`。每个名称匹配本包中调用方命名空间内的同类型资源，或者根资源中同名的依赖别名。匹配依赖时，目标是提供方根资源所在命名空间内同类型、同名的成员。如果两个来源同时匹配，则必须用映射选定来源。列表中的重复项无效，列表顺序不表示调用顺序。
 
-映射形式用于显式选择。例如 `skills: {local: {name: brief}, shared: {dependency: memory, name: brief}}` 同时引用本包和外部包中的 `Skill/brief`。`local` 显式选择本包成员。`shared` 是调用方使用的别名。
+资源键写作 `Kind/namespace/name`，例如 `Agent/keeco/codex`。默认命名空间沿用 `Kind/name`，显式声明 `default` 与省略该字段指向同一资源。每份文档独立取值，父资源的命名空间不向子文档传递。命名空间限定资源名称，包来源、安装身份和操作权限由宿主分别核验。
 
-插件的 `contains` 只声明本次发行物的直接成员。插件包的归属关系形成一棵以主插件为根的树。独立资源可以单独发布。五类资源均可用 `uses` 引用包内资源或外部依赖。多个调用方可使用同一资源。宿主按当前安装、受托主体和实际资源核验调用权限。
+映射形式用于显式选择。两种引用都可写 `{name, namespace}`，其中名称缺省时取映射键。`contains` 只指向本包资源，`uses` 可再填 `dependency` 指向选定的外部包。引用中显式填写的 `namespace` 优先。例如 `skills: {local: {name: brief}, shared: {dependency: memory, name: brief}}` 同时引用本包和外部包中的 `Skill/brief`。`local` 显式选择本包成员。`shared` 是调用方使用的别名。
 
-根资源的 `spec.dependencies` 按别名声明直接依赖。`package` 填提供方在 KeeCo 中的发行包标识，`version` 填精确发行版本或 SemVer 范围。成员在 `uses` 引用中填写 `dependency` 指向该别名。目标名默认取映射键。在同一类型分组中需要区分两个来源的同名资源时，可以用本地别名做键，并显式写 `name` 指向目标。例如下列 Agent 同时使用飞书自己的会前简报、日历服务以及来自 LinkeeMem 的共享记忆。
+Agent 和 Plugin 可以用 `contains` 声明直接成员，子 Agent 和子 Plugin 也可以继续拥有成员。整份清单的直接归属关系组成一棵树。独立资源可以单独发布。五类资源均可用 `uses` 引用包内资源或外部依赖。多个调用方可使用同一资源。宿主按当前安装、受托主体和实际资源核验调用权限。
+
+根资源的 `spec.dependencies` 按别名声明直接依赖。依赖值可以是另一份 `keeco.yaml` 的地址，或带有 `manifest` 地址、包名、版本范围和可选发行摘要的映射。[路径格式和组合示例](authoring.md#通过清单地址组合能力)
+
+按包名声明时，`package` 填提供方在 KeeCo 中的发行包标识，`version` 填精确发行版本或 SemVer 范围。成员在 `uses` 引用中填写 `dependency` 指向该别名。目标名默认取映射键。在同一类型分组中需要区分两个来源的同名资源时，可以用本地别名做键，并显式写 `name` 指向目标。例如下列 Agent 同时使用飞书自己的会前简报、日历服务以及来自 LinkeeMem 的共享记忆。
 
 ```yaml
 apiVersion: keeco.dev/v1alpha1
@@ -109,7 +117,7 @@ spec:
       - linkeemem
 ```
 
-以上节选中的本地 Skill 和 Mcp 在完整样本中各有一份平级文档。LinkeeMem 的现有发行物提供同名 Skill 与 MCP，宿主按分组选择。启用助手时，宿主绑定一个满足范围的提供方安装，记录安装 ID、精确版本、发行摘要和目标成员。多个安装均符合时由用户选择。包内重名冲突、未声明的别名与缺失的引用报告到具体字段。缺少兼容的外部安装时，依赖它的成员显示所缺的插件和版本。[提供方清单](../../../../packages/plugins/src/modules/memory/agent-plugin/plugin.json) · [飞书完整资源定义](../../../integration/examples/feishu/keeco.yaml)
+以上节选中的本地 Skill 和 Mcp 在完整样本中各有一份平级文档。LinkeeMem 的现有发行物提供同名 Skill 与 MCP，宿主按分组选择。启用助手时，宿主绑定一个满足范围的提供方安装，记录安装 ID、精确版本、发行摘要和目标成员。多个安装均符合时由用户选择。包内重名冲突、未声明的别名与缺失的引用报告到具体字段。缺少兼容的外部安装时，依赖它的成员显示所缺的插件和版本。[提供方清单](../../../../packages/plugins/src/modules/memory/plugin.json) · [飞书完整资源定义](../../../integration/examples/feishu/keeco.yaml)
 
 ## 操作、顺序与 Cordis 兼容
 
@@ -131,16 +139,20 @@ spec:
 
 ## 解析、装配和安装
 
-| 入口                                            | 输入                                                                | 成功产物                                                                                                                                                                                                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `parseManifest(source)`                         | 包根的 YAML 文本                                                    | 根资源、按 `Kind/name` 检索的资源表、直接所有者表。短引用在收齐文档后统一展开。                                                                                                                                                             |
-| `assembleManifestPackage(files, options?)`      | 带相对路径的包内字节，可选 `directories` 和宿主提供的 `baseEntries` | 每个资源的归属、依赖边、已解析实现及保留全部语言的独立展示信息 `display`。Plugin 得到操作契约，Agent 和 Workflow 得到相应图定义，Skill 得到正文和 frontmatter，Mcp 得到选中的服务配置。整包得到有序 Cordis 补丁、应用后的条目以及清单摘要。 |
-| `bindManifestDependencies(assembly, providers)` | 装配结果、宿主在当前权限范围内选定的安装，按依赖别名提供            | 每个消费者的本地及外部引用表。校验所需包名、SemVer 范围、安装 ID、修订摘要和每个被引用的成员。                                                                                                                                              |
-| `importManifestPackage(files, directories?)`    | 原始发行包字节                                                      | 在可表达的宿主目标上生成 `{rootKind, supply}`，交给现有服务处理不可变修订、安装和授权。                                                                                                                                                     |
+| 入口                                            | 输入                                                                | 成功产物                                                                                                                                                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseManifest(source)`                         | 包根的 YAML 文本                                                    | 根资源、按资源键检索的资源表、直接所有者表。短引用在收齐文档后统一展开。                                                                                                                                                                                       |
+| `assembleManifestPackage(files, options?)`      | 带相对路径的包内字节，可选 `directories` 和宿主提供的 `baseEntries` | 每个资源的归属、依赖边、已解析实现及保留全部语言的独立展示信息 `display`。原生 Plugin 和 Agent 得到操作契约，图形 Agent 和 Workflow 得到相应图定义，Skill 得到正文和 frontmatter，Mcp 得到选中的服务配置。整包得到有序 Cordis 补丁、应用后的条目以及清单摘要。 |
+| `bindManifestDependencies(assembly, providers)` | 装配结果、宿主在当前权限范围内选定的安装，按依赖别名提供            | 每个消费者的本地及外部引用表。校验所需包名、SemVer 范围、安装 ID、修订摘要和每个被引用的成员。                                                                                                                                                                 |
+| `importManifestPackage(files, directories?)`    | 原始发行包字节                                                      | 在可表达的宿主目标上生成 `{rootKind, supply}`，交给现有服务处理不可变修订、安装和授权。                                                                                                                                                                        |
 
-装配按归属从根向下逐层处理，同一所有者的成员按 `Kind/name` 排序。每个 Plugin 内按 Cordis 补丁的列表顺序应用，旧具名补丁按 `order` 应用。操作只能绑定到本插件插入且最终存在的条目。装配失败会报告资源键、路径或缺失的补丁目标。此阶段只读包内数据，可以离线运行。[解析组件](../../../../packages/imports/src/local-preview/manifest/index.mjs) · [装配组件](../../../../packages/imports/src/local-preview/manifest-assembly.ts)
+装配按归属从根向下逐层处理，同一所有者的成员按资源键排序。每个 Plugin 内按 Cordis 补丁的列表顺序应用，旧具名补丁按 `order` 应用。操作只能绑定到本插件插入且最终存在的条目。装配失败会报告资源键、路径或缺失的补丁目标。此阶段只读包内数据，可以离线运行。[解析组件](../../../../packages/imports/src/local-preview/manifest/index.mjs) · [装配组件](../../../../packages/imports/src/local-preview/manifest-assembly.ts)
 
-在“导入插件”中选中带 `keeco.yaml` 的目录即可预览；HTTP 客户端可向 `POST /api/v1/standard-plugins/imports` 发送原文件、幂等键并指定 `format: keeco-manifest`。未指定格式时，包根的 `keeco.yaml` 优先。纯技能与 MCP 可交给 Agent Plugins 宿主；有 npm 模块的工具包可生成 Bundle 1.1。图资源、嵌套插件、成员使用关系及新版身份契约可以完整装配和预览，这些语义的安装与持久化绑定仍需要宿主支持。标准插件服务继续负责代码批准、租户隔离和启停。[目标适配器](../../../../packages/imports/src/local-preview/manifest-target.ts)
+在“导入插件”中选择带 `keeco.yaml` 的目录即可预览、导入并安装。HTTP 客户端可通过 `POST /api/v1/standard-plugins/imports` 导入原文件，再通过 `POST /api/v1/standard-plugins/installations` 安装返回的 `packageId`。组合发行包保留整包文件、五类成员、子插件归属和使用关系。已有 Bundle 1.1 和 Agent Plugins 包继续使用对应的安装目标。[目标适配器](../../../../packages/imports/src/local-preview/manifest-target.ts)
+
+安装时，宿主从可读取的安装里解析依赖，优先选同一作用域，其次选租户作用域。按 URL 引用的依赖须经对应来源的安装入口核验。任何依赖缺失、版本不匹配、成员缺失或选择不唯一时，安装返回对应引用，作者可以先安装依赖再重试。成功后，`GET /api/v1/standard-plugins/installations/:id` 返回当前修订和 `control.manifestBindings`。每个绑定保存整包修订、提供方安装及修订、各成员的 `uses`。升级增加新版本的绑定，旧版本的绑定仍可读取。
+
+安装后的初始状态为停用。技能和 MCP 由宿主按其可执行契约及当前授权启用。组合包中的图、原生模块及带使用约束的成员需要对应的运行宿主接管；当前安装器保留这些定义和资产，运行状态由实际的组件接管结果决定。
 
 仓库的 JSON 数据工具示例包含可直接选取的整个目录。它从 `spec.patches` 挂载包内模块，并通过 `json.format` 和 `json.keys` 发布工具。自动化测试还会通过真实 Cordis Loader 核对两项工具契约并执行 `json.keys`。[示例目录](../../../../examples/cordis/data-tools) · [装配与运行测试](../../../../tests/keeco-manifest-assembly.test.ts)
 
@@ -148,12 +160,12 @@ spec:
 
 文中的“必须”是接纳条件，“可以”是作者或宿主可选择的能力。文件内容、引用及权限的要求对内置和第三方发行物一致。作者可独立验证前两层。声明宿主兼容时还须验证发行物和运行时行为。
 
-| 层次         | 必须接受或识别                                                 | 必须报告的情况                                                                                                   |
-| ------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 文档结构     | 映射形式的五种资源、多个平级文档、可选的空分组                 | 未知 API 版本或类型、非字符串键、重复键、出现在不支持列表的字段中的序列、作者填写宿主状态、资源字段不符合 Schema |
-| 清单内引用   | 前向引用、不同类型同名、多个调用方使用同一成员、单资源独立发布 | 同类型重名、归属环或多个所有者、悬空的包内引用、未声明的依赖别名、无效版本范围、有序集合中的顺序缺失或重复       |
-| 发行物与宿主 | 包内实现路径、操作与真实入口一致、跨包成员对应确切来源和版本   | 越界或缺失文件、找不到目标成员、依赖不满足、声明和实际注册不一致。安装或依赖绑定成功不产生调用授权               |
-| 调用与升级   | 按当前委托核验调用，按修订固定历史绑定，并保留可审计的来源     | 访问未选资源、已撤销的授权、升级后无相应授权的新增操作                                                           |
+| 层次         | 必须接受或识别                                                           | 必须报告的情况                                                                                                       |
+| ------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| 文档结构     | 映射形式的五种资源、多个平级文档、可选的空分组                           | 未知 API 版本或类型、非字符串键、重复键、出现在不支持列表的字段中的序列、作者填写宿主状态、资源字段不符合 Schema     |
+| 清单内引用   | 前向引用、不同命名空间或类型同名、多个调用方使用同一成员、单资源独立发布 | 同命名空间同类型重名、归属环或多个所有者、悬空的包内引用、未声明的依赖别名、无效版本范围、有序集合中的顺序缺失或重复 |
+| 发行物与宿主 | 包内实现路径、操作与真实入口一致、跨包成员对应确切来源和版本             | 越界或缺失文件、找不到目标成员、依赖不满足、声明和实际注册不一致。安装或依赖绑定成功不产生调用授权                   |
+| 调用与升级   | 按当前委托核验调用，按修订固定历史绑定，并保留可审计的来源               | 访问未选资源、已撤销的授权、升级后无相应授权的新增操作                                                               |
 
 结构检查逐份文档使用本目录的 JSON Schema（Draft 2020-12）。包内引用和所有权树需在收齐文档后检查。以下命令在仓库根目录检查飞书样本的结构与清单内关系，不需要数据库或外部服务。飞书样本附两份图、两份 SKILL.md 及 MCP 配置，整个目录可做离线装配。Agent 整理传入的单次会议，Workflow 从日程中提取标题。MCP 使用保留的示例域名，连接真实飞书仍需部署服务并取得账号授权。
 
@@ -166,18 +178,28 @@ node scripts/protocols/check-keeco-manifest.mjs --assemble examples/cordis/data-
 npx vitest run --project unit tests/keeco-manifest-assembly.test.ts
 ```
 
-`apiVersion` 规定清单的语义，插件发行版本由包元数据提供，依赖版本范围写入 `spec.dependencies`。新增可选能力应给出缺省行为、有效和无效示例。改变已有字段含义、命名作用域、依赖解析或授权效果时，应发布新的 API 版本及迁移规则。对尚未支持的规范版本或权限语义，宿主必须在启用前给出可定位的诊断。已安装修订和历史引用按原发行摘要解释。
+`apiVersion` 规定清单的语义，整包发行版本优先采用根资源的 `metadata.version`，旧包沿用已有发行元数据。不可变修订以整包文件和目录的摘要区分。依赖版本范围写入 `spec.dependencies`。新增可选能力应给出缺省行为、有效和无效示例。改变已有字段含义、命名作用域、依赖解析或授权效果时，应发布新的 API 版本及迁移规则。对尚未支持的规范版本或权限语义，宿主必须在启用前给出可定位的诊断。已安装修订和历史引用按原发行摘要解释。
 
 ### 生成可安装的目标包
 
 在仓库根目录运行 `npm run build:server` 后，用 `npm run plugin:convert --` 转换一个完整发行目录。最后一个参数是待创建的目录。每次转换都会验证源包并写出目标宿主需要的文件。
 
-| 来源和目标                 | 转换命令                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| KeeCo → DSH                | `npm run plugin:convert -- --to dsh --name @example/feishu-dsh dist/plugins/feishu ./feishu-dsh`                    |
-| DSH → KeeCo Bundle         | `npm run plugin:convert -- --to keeco --name @example/keeco-tools ./dsh-tools ./keeco-tools`                        |
-| KeeCo → Agent Plugins      | `npm run plugin:convert -- --to agent-plugins packages/plugins/src/modules/memory/agent-plugin ./linkeemem-release` |
-| Agent Plugins → KeeCo 清单 | `npm run plugin:convert -- --to keeco ./linkeemem-release ./linkeemem-source`                                       |
+| 来源和目标                 | 转换命令                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| KeeCo → DSH                | `npm run plugin:convert -- --to dsh --name @example/feishu-dsh dist/plugins/feishu ./feishu-dsh` |
+| DSH → KeeCo Bundle         | `npm run plugin:convert -- --to keeco --name @example/keeco-tools ./dsh-tools ./keeco-tools`     |
+| KeeCo → Agent Plugins      | `npm run plugin:convert -- --to agent-plugins "$linkeemem_source" ./linkeemem-release`           |
+| Agent Plugins → KeeCo 清单 | `npm run plugin:convert -- --to keeco ./linkeemem-release ./linkeemem-source`                    |
+
+转换 LinkeeMem 前，在同一个终端准备只含发行文件的目录，避免把 `memory` 中的宿主实现一同发布。
+
+```sh
+linkeemem_source=$(mktemp -d)
+linkeemem_module=packages/plugins/src/modules/memory
+cp "$linkeemem_module/keeco.yaml" "$linkeemem_module/plugin.json" \
+  "$linkeemem_module/mcp.json" "$linkeemem_module/icon.svg" "$linkeemem_source/"
+cp -R "$linkeemem_module/skills" "$linkeemem_source/"
+```
 
 **DSH 安装 KeeCo 插件。** 在生成的 DSH 目录运行 `npm pack --ignore-scripts`，将生成的 tarball 交给 `dsh plugin add <tgz 路径>`，也可按 DSH format 1 市场发布流程提供该 npm 包。目标包拥有独立的 npm 名称，默认沿用源版本，可以用 `--version` 覆盖。已验证的宿主版本为 DSH 0.2.2-rc.3。
 
@@ -192,4 +214,4 @@ spec:
       path: dsh
 ```
 
-**Agent Plugins 往返。** 反向转换把 Skill 和 MCP 写为平级资源，用 `spec.contains` 记录归属，使用 `metadata.i18n` 和 `metadata.tags` 表达成员各自的展示信息。原始出版字段和扩展保存在根 Plugin 的 `spec.agentPlugins` 中。外部名称超出资源 ID 语法时，`spec.sourceName` 保留原名。再次发行时重建 `plugin.json`，保留成员文件、MCP 配置和空目录。JSON 字段顺序与排版可以变化。已有的 `keeco.yaml`、成员缺失和清单冲突会给出诊断。
+**Agent Plugins 往返。** 反向转换把 Skill 和 MCP 写为平级资源，用 `spec.contains` 记录归属，使用 `metadata.i18n` 和 `metadata.tags` 表达成员各自的展示信息。显式声明的命名空间写入 `plugin.json` 的 `extensions["cn.ac.tlaic.keeco"].namespaces`，键为 `root`、`skill:<发行名称>` 或 `mcp:<发行名称>`。同类型成员的发行名称须符合目标格式的唯一性要求。原始出版字段和扩展保存在根 Plugin 的 `spec.agentPlugins` 中。外部名称超出资源 ID 语法时，`spec.sourceName` 保留原名。再次发行时重建 `plugin.json`，保留成员文件、MCP 配置和空目录。JSON 字段顺序与排版可以变化。已有的 `keeco.yaml`、成员缺失和清单冲突会给出诊断。

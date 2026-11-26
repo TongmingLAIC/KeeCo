@@ -1,0 +1,920 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: gitee
+  version: 1.0.0
+  icon: icon.svg
+  title: Gitee
+  references:
+    - label: Gitee OpenAPI
+      url: https://gitee.com/api/v5/swagger
+  description: 连接你的代码托管账号，浏览仓库与版本，按需授权分支同步、推送和合并请求。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      title: Gitee
+      description: Browse repositories and releases, and authorize sync, push and pull request operations.
+  tags:
+    zh-CN:
+      - 代码托管
+      - 仓库同步
+    en:
+      - Code hosting
+      - Repository sync
+spec:
+  patches:
+    insert:
+      - id: keeco-connectors-gitee
+        name: '@keeco/plugins/gitee'
+  connections:
+    gitee:
+      title: Gitee
+      appTypes:
+        - product
+        - enterprise
+        - personal
+      clientTypes:
+        - public
+        - confidential
+      authMethods:
+        - oauth-pkce
+        - secret-input
+      scopes:
+        projects:
+          title: 仓库读写
+          dataClasses:
+            - external-write
+        user_info:
+          title: 读取用户资料
+          dataClasses:
+            - personal-read
+      endpoints:
+        authorize: https://gitee.com/oauth/authorize
+        token: https://gitee.com/oauth/token
+        origins:
+          - https://gitee.com
+          - https://api.gitee.com
+  operations:
+    gitee.clone-jobs:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查看仓库克隆任务
+      description: 查看仓库克隆任务
+      connector: gitee
+      operation: clone-jobs
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.clone-jobs
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: clone-jobs
+          connection: gitee
+    gitee.clone-status:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查询克隆进度
+      description: 查询克隆进度
+      connector: gitee
+      operation: clone-status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.clone-status
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: clone-status
+          connection: gitee
+    gitee.cancel-clone:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 停止仓库克隆
+      description: 停止仓库克隆
+      connector: gitee
+      operation: cancel-clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.cancel-clone
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: cancel-clone
+          connection: gitee
+    gitee.review-clone-recovery:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 检查保留的仓库下载
+      description: 检查保留的仓库下载
+      connector: gitee
+      operation: review-clone-recovery
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.cancel-clone
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: review-clone-recovery
+          connection: gitee
+    gitee.recover-clone:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 从已有下载恢复项目
+      description: 从已有下载恢复项目
+      connector: gitee
+      operation: recover-clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.recover-clone
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: recover-clone
+          connection: gitee
+    gitee.verify-push:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 核验推送的远端提交
+      description: 核验推送的远端提交
+      connector: gitee
+      operation: verify-push
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.verify-push
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: verify-push
+          connection: gitee
+    gitee.push-review:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 审阅待推送提交
+      description: 审阅待推送提交
+      connector: gitee
+      operation: push-review
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.push-review
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: push-review
+          connection: gitee
+    gitee.push:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 推送已审阅提交
+      description: 推送已审阅提交
+      connector: gitee
+      operation: push
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.push
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: push
+          connection: gitee
+    gitee.push-submissions:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查询自己的推送记录
+      description: 查询自己的推送记录
+      connector: gitee
+      operation: push-submissions
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.push-submissions
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: push-submissions
+          connection: gitee
+    gitee.integrate-review:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 审阅远端合入
+      description: 审阅远端合入
+      connector: gitee
+      operation: integrate-review
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.integrate-review
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: integrate-review
+          connection: gitee
+    gitee.integrate:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 合入已审阅远端提交
+      description: 合入已审阅远端提交
+      connector: gitee
+      operation: integrate
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.integrate
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: integrate
+          connection: gitee
+    gitee.fetch:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 获取远端分支更新
+      description: 获取远端分支更新
+      connector: gitee
+      operation: fetch
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.fetch
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: fetch
+          connection: gitee
+    gitee.compare:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 审阅获取的文件变更
+      description: 审阅获取的文件变更
+      connector: gitee
+      operation: compare
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.compare
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: compare
+          connection: gitee
+    gitee.compare-file:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取已审阅文件差异
+      description: 读取已审阅文件差异
+      connector: gitee
+      operation: compare-file
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.compare-file
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: compare-file
+          connection: gitee
+    gitee.pull-requests:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取合并请求列表
+      description: 读取合并请求列表
+      connector: gitee
+      operation: pull-requests
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-requests
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: pull-requests
+          connection: gitee
+    gitee.pull-request:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取合并请求详情
+      description: 读取合并请求详情
+      connector: gitee
+      operation: pull-request
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-request
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: pull-request
+          connection: gitee
+    gitee.pull-files:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取合并请求文件差异
+      description: 读取合并请求文件差异
+      connector: gitee
+      operation: pull-files
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-files
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: pull-files
+          connection: gitee
+    gitee.create-pull:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 创建合并请求
+      description: 创建合并请求
+      connector: gitee
+      operation: create-pull
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.create-pull
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: create-pull
+          connection: gitee
+    gitee.pull-submissions:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查询自己的合并请求提交记录
+      description: 查询自己的合并请求提交记录
+      connector: gitee
+      operation: pull-submissions
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: pull-submissions
+          connection: gitee
+    gitee.clone:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 克隆仓库到已选择的本机目录
+      description: 克隆仓库到已选择的本机目录
+      connector: gitee
+      operation: clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.clone
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: clone
+          connection: gitee
+    gitee.clone-project:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.1.0
+      title: 从仓库创建项目
+      description: 从仓库创建项目
+      connector: gitee
+      operation: clone-project
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.clone-project
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: clone-project
+          connection: gitee
+    gitee.repositories:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取可访问的仓库
+      description: 读取可访问的仓库
+      connector: gitee
+      operation: repositories
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.repositories
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: repositories
+          connection: gitee
+    gitee.repository:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取仓库信息
+      description: 读取仓库信息
+      connector: gitee
+      operation: repository
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: repository
+          connection: gitee
+    gitee.branches:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 读取仓库分支
+      description: 读取仓库分支
+      connector: gitee
+      operation: branches
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: branches
+          connection: gitee
+    gitee.tags:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查看版本标签
+      description: 查看版本标签
+      connector: gitee
+      operation: tags
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: tags
+          connection: gitee
+    gitee.releases:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 1.0.0
+      title: 查看发布版本
+      description: 查看发布版本
+      connector: gitee
+      operation: releases
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        legacy.gitee:
+          resourceType: legacy.gitee
+          action: releases
+          connection: gitee
+    gitee-repository.repositories:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取可访问的仓库
+      description: 读取可访问的仓库
+      connector: gitee-repository
+      operation: repositories
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.repositories
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: repositories
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.repository:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取仓库信息
+      description: 读取仓库信息
+      connector: gitee-repository
+      operation: repository
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: repository
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.branches:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取仓库分支
+      description: 读取仓库分支
+      connector: gitee-repository
+      operation: branches
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: branches
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.tags:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 查看版本标签
+      description: 查看版本标签
+      connector: gitee-repository
+      operation: tags
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: tags
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.releases:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 查看发布版本
+      description: 查看发布版本
+      connector: gitee-repository
+      operation: releases
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.branches
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: releases
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.pull-requests:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取合并请求列表
+      description: 读取合并请求列表
+      connector: gitee-repository
+      operation: pull-requests
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-requests
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: pull-requests
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.pull-request:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取合并请求详情
+      description: 读取合并请求详情
+      connector: gitee-repository
+      operation: pull-request
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-request
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: pull-request
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+    gitee-repository.pull-files:
+      kind: connector
+      entry: keeco-connectors-gitee
+      version: 2.0.0
+      title: 读取合并请求文件差异
+      description: 读取合并请求文件差异
+      connector: gitee-repository
+      operation: pull-files
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/gitee.pull-files
+      permissions:
+        gitee.repository:
+          resourceType: gitee.repository
+          action: pull-files
+          connection: gitee
+          scopeAlternatives:
+            projects:
+              - projects
+  publicActions:
+    gitee.repositories:
+      order: 1
+      implementations:
+        - gitee-repository.repositories
+      metadata:
+        i18n:
+          en:
+            title: List repositories
+            description: List repositories
+    gitee.repository:
+      order: 2
+      implementations:
+        - gitee-repository.repository
+      metadata:
+        i18n:
+          en:
+            title: Inspect a repository
+            description: Inspect a repository
+    gitee.branches:
+      order: 3
+      implementations:
+        - gitee-repository.branches
+      metadata:
+        i18n:
+          en:
+            title: List branches
+            description: List branches
+    gitee.tags:
+      order: 4
+      implementations:
+        - gitee-repository.tags
+      metadata:
+        i18n:
+          en:
+            title: List tags
+            description: List tags
+    gitee.releases:
+      order: 5
+      implementations:
+        - gitee-repository.releases
+      metadata:
+        i18n:
+          en:
+            title: Read releases
+            description: Read releases
+    gitee.clone:
+      order: 6
+      metadata:
+        i18n:
+          en:
+            title: Clone to a folder
+            description: Clone to a folder
+    gitee.clone-project:
+      order: 7
+      metadata:
+        i18n:
+          en:
+            title: Clone into a project
+            description: Clone into a project
+    gitee.clone-jobs:
+      order: 8
+      metadata:
+        i18n:
+          en:
+            title: List clone jobs
+            description: List clone jobs
+    gitee.clone-status:
+      order: 9
+      metadata:
+        i18n:
+          en:
+            title: Check progress
+            description: Check progress
+    gitee.cancel-clone:
+      order: 10
+      metadata:
+        i18n:
+          en:
+            title: Cancel a clone
+            description: Cancel a clone
+    gitee.review-clone-recovery:
+      order: 11
+      metadata:
+        i18n:
+          en:
+            title: Inspect a retained download
+            description: Inspect a retained download
+    gitee.recover-clone:
+      order: 12
+      metadata:
+        i18n:
+          en:
+            title: Recover a project
+            description: Recover a project
+    gitee.fetch:
+      order: 13
+      metadata:
+        i18n:
+          en:
+            title: Fetch a branch
+            description: Fetch a branch
+    gitee.compare:
+      order: 14
+      metadata:
+        i18n:
+          en:
+            title: Compare changes
+            description: Compare changes
+    gitee.compare-file:
+      order: 15
+      metadata:
+        i18n:
+          en:
+            title: Read a file diff
+            description: Read a file diff
+    gitee.integrate-review:
+      order: 16
+      metadata:
+        i18n:
+          en:
+            title: Review an integration
+            description: Review an integration
+    gitee.integrate:
+      order: 17
+      metadata:
+        i18n:
+          en:
+            title: Integrate reviewed commits
+            description: Integrate reviewed commits
+    gitee.push-review:
+      order: 18
+      metadata:
+        i18n:
+          en:
+            title: Review outgoing commits
+            description: Review outgoing commits
+    gitee.push:
+      order: 19
+      metadata:
+        i18n:
+          en:
+            title: Push reviewed commits
+            description: Push reviewed commits
+    gitee.push-submissions:
+      order: 20
+      metadata:
+        i18n:
+          en:
+            title: List push records
+            description: List push records
+    gitee.verify-push:
+      order: 21
+      metadata:
+        i18n:
+          en:
+            title: Verify a push
+            description: Verify a push
+    gitee.pull-requests:
+      order: 22
+      implementations:
+        - gitee-repository.pull-requests
+      metadata:
+        i18n:
+          en:
+            title: List pull requests
+            description: List pull requests
+    gitee.pull-request:
+      order: 23
+      implementations:
+        - gitee-repository.pull-request
+      metadata:
+        i18n:
+          en:
+            title: Read a pull request
+            description: Read a pull request
+    gitee.pull-files:
+      order: 24
+      implementations:
+        - gitee-repository.pull-files
+      metadata:
+        i18n:
+          en:
+            title: Review changed files
+            description: Review changed files
+    gitee.create-pull:
+      order: 25
+      metadata:
+        i18n:
+          en:
+            title: Create a pull request
+            description: Create a pull request
+    gitee.pull-submissions:
+      order: 26
+      metadata:
+        i18n:
+          en:
+            title: List submitted requests
+            description: List submitted requests
+  operationGroups:
+    browse:
+      order: 1
+      title: 仓库与版本
+      description: 浏览账号可访问的仓库、分支、版本标签和发布说明。
+      metadata:
+        i18n:
+          en:
+            title: Repositories and releases
+            description: Browse accessible repositories, branches, tags and release notes.
+      operations:
+        - gitee.repositories
+        - gitee.repository
+        - gitee.branches
+        - gitee.tags
+        - gitee.releases
+    clone:
+      order: 2
+      title: 克隆与恢复
+      description: 在支持克隆的宿主上下载到选定目录或新项目，查看进度或恢复下载。
+      metadata:
+        i18n:
+          en:
+            title: Clone and recover
+            description: On hosts with Git cloning, download to a selected folder or project and manage progress.
+      operations:
+        - gitee.clone
+        - gitee.clone-project
+        - gitee.clone-jobs
+        - gitee.clone-status
+        - gitee.cancel-clone
+        - gitee.review-clone-recovery
+        - gitee.recover-clone
+    sync:
+      order: 3
+      title: 分支同步
+      description: 在已关联的本地项目中获取更新、检查差异并合入已审阅的提交。
+      metadata:
+        i18n:
+          en:
+            title: Branch synchronization
+            description: Fetch, compare and integrate reviewed commits in a linked local project.
+      operations:
+        - gitee.fetch
+        - gitee.compare
+        - gitee.compare-file
+        - gitee.integrate-review
+        - gitee.integrate
+    push:
+      order: 4
+      title: 提交推送
+      description: 为项目选择可写账号后，审阅待推送提交并核对远端结果。
+      metadata:
+        i18n:
+          en:
+            title: Push commits
+            description: Choose an account with write access to review outgoing commits, push and verify the result.
+      operations:
+        - gitee.push-review
+        - gitee.push
+        - gitee.push-submissions
+        - gitee.verify-push
+    pulls:
+      order: 5
+      title: 合并请求
+      description: 查看请求和文件差异，创建请求并跟踪提交记录。
+      metadata:
+        i18n:
+          en:
+            title: Pull requests
+            description: Read requests and file changes, create a request and track submissions.
+      operations:
+        - gitee.pull-requests
+        - gitee.pull-request
+        - gitee.pull-files
+        - gitee.create-pull
+        - gitee.pull-submissions

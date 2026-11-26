@@ -44,7 +44,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 export function officeGenerationReceipt(value: unknown) {
   const envelope = record(value);
   const root = record(envelope?.receipt) ?? envelope;
-  const result = record(root?.result);
+  const result = record(root?.result) ?? record(root?.metadata);
   const generation = record(root?.generation ?? result?.generation);
   if (
     !root ||
@@ -127,6 +127,12 @@ export function officeGenerationReceipt(value: unknown) {
       format: generation.format as DocumentFormat,
       status: generation.status as OfficeGeneration['status'],
       completedPages: completed,
+      baseVersion:
+        typeof generation.baseVersion === 'number' &&
+        Number.isSafeInteger(generation.baseVersion) &&
+        generation.baseVersion > 0
+          ? generation.baseVersion
+          : undefined,
       designMode:
         generation.designMode === 'preserveTemplate' || generation.designMode === 'newTheme'
           ? generation.designMode

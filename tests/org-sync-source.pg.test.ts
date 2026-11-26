@@ -86,7 +86,7 @@ test.each(cases)(
       const snapshot = {
         externalOrgId: 'corp-bound',
         departments: [
-          { id: '0', name: 'Bound enterprise', parentId: null },
+          { id: '0', name: 'Bound enterprise', parentId: null, representsOrganization: true },
           { id: 'dept-engineering', name: 'Engineering', parentId: '0' }
         ],
         users: []

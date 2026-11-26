@@ -251,6 +251,42 @@ export class SqliteFileCatalog {
         : undefined;
     return { ...found, kind: input.kind, preview };
   }
+  async search(actor: Actor, input: { query: string; take: number }) {
+    const { state, sources } = await this.snapshot(actor, true);
+    const needle = input.query.toLocaleLowerCase();
+    const entries = this.entries(state, sources).sort(
+      (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)
+    );
+    const matches: (Entry & { excerpt: string; matchedField: 'title' | 'content' })[] = [];
+    for (const entry of entries) {
+      if (entry.name.toLocaleLowerCase().includes(needle)) {
+        matches.push({ ...entry, excerpt: '', matchedField: 'title' });
+      } else if (
+        needle &&
+        entry.kind === 'document' &&
+        entry.sizeBytes <= 1048576 &&
+        ['text/plain', 'text/markdown'].includes(entry.mediaType)
+      ) {
+        const text = await (this.documentAccess ?? ((_actor, _operation, work) => work()))(
+          actor,
+          'read',
+          async () =>
+            new TextDecoder().decode(
+              (await this.documents.readDocument(actor, entry.id, 0)).content
+            )
+        );
+        const position = text.toLocaleLowerCase().indexOf(needle);
+        if (position >= 0)
+          matches.push({
+            ...entry,
+            excerpt: text.slice(Math.max(0, position - 60), position + 120),
+            matchedField: 'content'
+          });
+      }
+      if (matches.length >= input.take) break;
+    }
+    return matches;
+  }
   async createFolder(actor: Actor, input: { parentId?: string; name: string }) {
     const result = await this.operate(actor, {
       action: 'create-folder',

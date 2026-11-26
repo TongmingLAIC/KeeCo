@@ -1,4 +1,4 @@
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import { Button, PickerPopover } from '@keeco/components/basic';
 import { SessionImageGallery } from './SessionImageGallery';
 import {
@@ -7,7 +7,7 @@ import {
   rehypeSessionMedia,
   sourceEntry
 } from './sessionRichMarkdown';
-import { useMemo } from 'react';
+import { Fragment, memo, useCallback, useMemo, useRef } from 'react';
 import {
   AttachmentDownload,
   InlineAttachmentImage,
@@ -17,23 +17,30 @@ import {
   attachmentDownloadUrl
 } from './SessionMedia';
 import { useRemoteSession } from './SessionAccess';
-import { interfaceCopy as copy } from '../../shared/interfaceCopy';
+import { interfaceCopy as copy, useInterfaceLanguage } from '../../shared/interfaceCopy';
 import remarkGfm from 'remark-gfm';
 import { remarkMemberTables } from './remarkMemberTables';
 import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
+import {
+  createStreamingMarkdownSplitState,
+  splitStreamingMarkdown,
+  type StreamingMarkdownSplitState
+} from './streamingMarkdownBlocks';
 
-/** Block previews preserve the surrounding Markdown and never fetch link metadata. */
-export default function SessionMessageText({
-  text,
-  deliveredFileIds,
-  downloadFile,
-  finalAnswer = false,
-  memberReport = false,
-  sourceListCards = false,
-  streaming = false
-}: {
+const REMARK_PLUGINS_DEFAULT: NonNullable<Options['remarkPlugins']> = [
+  remarkGfm,
+  remarkLineBreakTags
+];
+const REMARK_PLUGINS_MEMBER_REPORT: NonNullable<Options['remarkPlugins']> = [
+  remarkGfm,
+  remarkLineBreakTags,
+  remarkMemberTables
+];
+const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [rehypeSessionMedia];
+
+interface SessionMessageTextProps {
   text: string;
   deliveredFileIds?: readonly string[] | undefined;
   downloadFile?: { artifactId: string; fileName?: string } | undefined;
@@ -41,7 +48,51 @@ export default function SessionMessageText({
   memberReport?: boolean;
   streaming?: boolean;
   sourceListCards?: boolean;
+}
+
+function sameStringArray(left?: readonly string[], right?: readonly string[]): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+const MemoMarkdownChunk = memo(function MemoMarkdownChunk({
+  markdown,
+  urlTransform,
+  remarkPlugins,
+  components
+}: {
+  markdown: string;
+  urlTransform: NonNullable<Options['urlTransform']>;
+  remarkPlugins: NonNullable<Options['remarkPlugins']>;
+  components: Components;
 }) {
+  return (
+    <ReactMarkdown
+      urlTransform={urlTransform}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={REHYPE_PLUGINS}
+      skipHtml
+      components={components}
+    >
+      {markdown}
+    </ReactMarkdown>
+  );
+});
+
+/** Block previews preserve the surrounding Markdown and never fetch link metadata. */
+function SessionMessageText({
+  text,
+  deliveredFileIds,
+  downloadFile,
+  finalAnswer = false,
+  memberReport = false,
+  sourceListCards = false,
+  streaming = false
+}: SessionMessageTextProps) {
   let markdown = agentVisibleText(text, streaming);
   // Some finish-tool summaries encode a whole numbered list on a single line.
   // Only recover its Markdown boundaries, leaving ordinary escapes and code intact.
@@ -50,6 +101,7 @@ export default function SessionMessageText({
       match === '\\n\\n' ? '\n\n' : '\n'
     );
   }
+  const language = useInterfaceLanguage();
   const remote = useRemoteSession();
   const components = useMemo<Components>(
     () => ({
@@ -66,7 +118,10 @@ export default function SessionMessageText({
         if (photos.length > 1)
           return (
             <SessionImageGallery
-              photos={photos.map((photo) => ({ ...photo, caption: photo.caption || copy('图片') }))}
+              photos={photos.map((photo) => ({
+                ...photo,
+                caption: photo.caption || copy('图片', {}, language)
+              }))}
             />
           );
         const sole = node?.children.length === 1 ? node.children[0] : undefined;
@@ -80,7 +135,7 @@ export default function SessionMessageText({
               <SessionImage
                 key={sole.properties.src}
                 src={sole.properties.src}
-                caption={String(sole.properties.alt || copy('图片'))}
+                caption={String(sole.properties.alt || copy('图片', {}, language))}
               />
             );
           }
@@ -122,7 +177,7 @@ export default function SessionMessageText({
                   <strong>{node.properties.dataSourceTitle}</strong>
                   <small>{String(node.properties.dataSourceMeta)}</small>
                   <a href={href} target="_blank" rel="noopener noreferrer">
-                    {copy('打开原文')}
+                    {copy('打开原文', {}, language)}
                   </a>
                 </div>
               }
@@ -133,18 +188,18 @@ export default function SessionMessageText({
             </PickerPopover>
           );
         const id = attachmentLinkId(href);
-        if (id && downloadFile?.artifactId === id)
+        if (id)
           return (
             <AttachmentDownload
               id={id}
-              {...(downloadFile.fileName ? { name: downloadFile.fileName } : {})}
+              {...(downloadFile?.artifactId === id && downloadFile.fileName
+                ? { name: downloadFile.fileName }
+                : {})}
             >
               {children}
             </AttachmentDownload>
           );
-        return remote && id ? (
-          <AttachmentDownload id={id}>{children}</AttachmentDownload>
-        ) : (
+        return (
           <a
             href={href}
             target={href?.startsWith('/session') ? undefined : '_blank'}
@@ -155,32 +210,70 @@ export default function SessionMessageText({
         );
       }
     }),
-    [sourceListCards, remote, downloadFile, streaming]
+    [sourceListCards, remote, downloadFile, streaming, language]
   );
+  const urlTransform = useCallback<NonNullable<Options['urlTransform']>>(
+    (url, key) => {
+      if (key === 'href' && deliveredFileIds?.length && /^https?:\/\//i.test(url)) {
+        const parsed = URL.parse(url);
+        if (parsed && !parsed.username && !parsed.password && !parsed.hash) {
+          const id = attachmentLinkId(parsed.pathname + parsed.search);
+          if (id && deliveredFileIds.includes(id)) return attachmentDownloadUrl(id);
+        }
+      }
+      return defaultUrlTransform(url);
+    },
+    [deliveredFileIds]
+  );
+  const remarkPlugins =
+    memberReport && !streaming ? REMARK_PLUGINS_MEMBER_REPORT : REMARK_PLUGINS_DEFAULT;
+  const splitStateRef = useRef<StreamingMarkdownSplitState | null>(null);
+  if (!streaming) {
+    splitStateRef.current = null;
+  }
+  const { chunks, tail } = streaming
+    ? splitStreamingMarkdown(
+        markdown,
+        (splitStateRef.current ??= createStreamingMarkdownSplitState())
+      )
+    : { chunks: [] as readonly string[], tail: markdown };
   return (
     <div className="sess-message-markdown">
-      <ReactMarkdown
-        urlTransform={(url, key) => {
-          if (key === 'href' && deliveredFileIds?.length && /^https?:\/\//i.test(url)) {
-            const parsed = URL.parse(url);
-            if (parsed && !parsed.username && !parsed.password && !parsed.hash) {
-              const id = attachmentLinkId(parsed.pathname + parsed.search);
-              if (id && deliveredFileIds.includes(id)) return attachmentDownloadUrl(id);
-            }
-          }
-          return defaultUrlTransform(url);
-        }}
-        remarkPlugins={
-          memberReport && !streaming
-            ? [remarkGfm, remarkLineBreakTags, remarkMemberTables]
-            : [remarkGfm, remarkLineBreakTags]
-        }
-        rehypePlugins={[rehypeSessionMedia]}
-        skipHtml
-        components={components}
-      >
-        {markdown}
-      </ReactMarkdown>
+      {chunks.map((chunk, index) => (
+        <Fragment key={index}>
+          {index > 0 ? '\n' : null}
+          <MemoMarkdownChunk
+            markdown={chunk}
+            urlTransform={urlTransform}
+            remarkPlugins={remarkPlugins}
+            components={components}
+          />
+        </Fragment>
+      ))}
+      {tail || !chunks.length ? (
+        <Fragment key={chunks.length}>
+          {chunks.length > 0 ? '\n' : null}
+          <MemoMarkdownChunk
+            markdown={tail}
+            urlTransform={urlTransform}
+            remarkPlugins={remarkPlugins}
+            components={components}
+          />
+        </Fragment>
+      ) : null}
     </div>
   );
 }
+
+export default memo(
+  SessionMessageText,
+  (prev, next) =>
+    prev.text === next.text &&
+    prev.finalAnswer === next.finalAnswer &&
+    prev.memberReport === next.memberReport &&
+    prev.sourceListCards === next.sourceListCards &&
+    prev.streaming === next.streaming &&
+    prev.downloadFile?.artifactId === next.downloadFile?.artifactId &&
+    prev.downloadFile?.fileName === next.downloadFile?.fileName &&
+    sameStringArray(prev.deliveredFileIds, next.deliveredFileIds)
+);

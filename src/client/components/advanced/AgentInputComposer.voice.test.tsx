@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer as Composer, type AgentInputComposerProps } from './AgentInputComposer';
 import { RecordingTestHost } from '../../../../packages/plugins/src/modules/speech/client/RecordingTestHost';
@@ -12,6 +12,7 @@ function AgentInputComposer(props: AgentInputComposerProps) {
 
 const speech = vi.hoisted(() => ({
   available: false,
+  status: 'idle' as 'idle' | 'listening' | 'transcribing',
   error: undefined as string | undefined,
   preference: vi.fn(),
   streamStart: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('@keeco/shared/pluginUI/speech', () => ({
 vi.mock('../../../../packages/plugins/src/modules/speech/client/useStreamingSpeechInput', () => ({
   useStreamingSpeechInput: () => ({
     supported: true,
-    status: 'idle',
+    status: speech.status,
     error: speech.error,
     startListening: speech.streamStart,
     toggleListening: speech.streamStart,
@@ -46,6 +47,7 @@ const browserStart = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   speech.available = false;
+  speech.status = 'idle';
   speech.error = undefined;
   speech.preference.mockResolvedValue({ mode: 'browser' });
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
@@ -71,7 +73,7 @@ function openComposer() {
   return onValueChange;
 }
 
-it('opens recording directly without starting dictation', async () => {
+it('shows only one microphone and opens recording only after a menu choice', async () => {
   const meeting = vi.fn();
   render(
     <AgentInputComposer
@@ -82,13 +84,23 @@ it('opens recording directly without starting dictation', async () => {
       slotActionsLabel="语音与会议"
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '会议模式' }));
+  const group = await screen.findByRole('group', { name: '语音与会议' });
+  const trigger = await within(group).findByRole('button', { name: '语音与会议' });
+  expect(within(group).getAllByRole('button')).toHaveLength(1);
+  expect(trigger.textContent).toBe('');
+  fireEvent.click(trigger);
+  expect(speech.streamStart).not.toHaveBeenCalled();
+  expect(meeting).not.toHaveBeenCalled();
+  fireEvent.keyDown(await screen.findByRole('menu', { name: '语音与会议' }), { key: 'Escape' });
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '会议模式' }));
   expect(meeting).toHaveBeenCalledOnce();
   expect(browserStart).not.toHaveBeenCalled();
   expect(speech.streamStart).not.toHaveBeenCalled();
 });
 
-it('starts dictation directly beside the recording action', async () => {
+it('starts dictation only after choosing it from the microphone menu', async () => {
   speech.available = true;
   speech.preference.mockResolvedValue({ mode: 'stream' });
   const meeting = vi.fn();
@@ -101,7 +113,7 @@ it('starts dictation directly beside the recording action', async () => {
       slotActionsLabel="语音与会议"
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '语音输入' }));
+  await startDictation('语音与会议');
   expect(speech.streamStart).toHaveBeenCalledOnce();
   expect(meeting).not.toHaveBeenCalled();
 });
@@ -120,8 +132,12 @@ it('disables dictation during a meeting without exposing redundant settings', as
       onConfigureActions={settings}
     />
   );
-  const mic = await screen.findByRole('button', { name: '语音输入' });
-  expect((mic as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(await screen.findByRole('button', { name: '语音与会议' }));
+  const mic = await screen.findByRole('menuitem', { name: '语音输入' });
+  expect(mic.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('menuitem', { name: '会议模式' }).getAttribute('aria-disabled')).not.toBe(
+    'true'
+  );
   expect(screen.queryByText('语音与录制设置')).toBeNull();
   expect(settings).not.toHaveBeenCalled();
   expect(browserStart).not.toHaveBeenCalled();
@@ -132,9 +148,21 @@ it('disables dictation during a meeting without exposing redundant settings', as
   );
 });
 
-async function startDictation() {
-  fireEvent.click(await screen.findByRole('button', { name: '语音输入' }));
+async function startDictation(label = '语音与录制') {
+  fireEvent.click(await screen.findByRole('button', { name: label }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '语音输入' }));
 }
+
+it('stops active dictation in one click without opening another menu', async () => {
+  speech.available = true;
+  speech.status = 'listening';
+  openComposer();
+  const stop = await screen.findByRole('button', { name: '停止语音输入' });
+  speech.streamStop.mockClear();
+  fireEvent.click(stop);
+  expect(speech.streamStop).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
 it('explains unavailable local ASR inline without starting recognition or changing the draft', async () => {
   const change = openComposer();
   await startDictation();

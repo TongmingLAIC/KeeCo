@@ -1,0 +1,109 @@
+/* Agent faces: a member's initial on its role tint, its state in a corner badge.
+   Faces also render in portaled popovers, so only root-level --keeco-* tokens apply. */
+.sess-agent-face {
+  --sess-agent-face-size: 20px;
+  /* The shared avatar sets a fixed initial size; a stacked 16px face needs a smaller one. */
+  --name-avatar-font-size: calc(var(--sess-agent-face-size) * 0.6);
+  display: inline-flex;
+  flex: 0 0 auto;
+  position: relative;
+}
+.sess-agent-face-badge {
+  display: none;
+  position: absolute;
+  /* The badge sits mostly outside the face so it covers as little of the initial as possible. */
+  left: -4px;
+  bottom: -4px;
+  width: 10px;
+  height: 10px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--keeco-radius-round);
+  outline: 2px solid var(--keeco-color-bg-container);
+  color: var(--keeco-color-bg-container);
+}
+.sess-agent-face[data-state] .sess-agent-face-badge {
+  display: inline-flex;
+}
+.sess-agent-face:is([data-state='running'], [data-state='waiting']) .sess-agent-face-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+}
+.sess-agent-face[data-state='running'] .sess-agent-face-badge {
+  background: var(--keeco-color-primary);
+}
+.sess-agent-face[data-state='running'] .sess-agent-face-badge::after {
+  animation: sess-agent-breathe 1.8s ease-in-out infinite;
+}
+.sess-agent-face[data-state='waiting'] .sess-agent-face-badge {
+  background: var(--keeco-color-warning);
+}
+.sess-agent-face[data-state='completed'] .sess-agent-face-badge {
+  background: var(--keeco-color-success);
+}
+.sess-agent-face[data-state='failed'] .sess-agent-face-badge {
+  background: var(--keeco-color-error);
+}
+/* An exclamation drawn in two strokes; no icon reads at this size. */
+.sess-agent-face[data-state='failed'] .sess-agent-face-badge::before {
+  content: '';
+  width: 2px;
+  height: 4px;
+  margin-top: -3px;
+  border-radius: var(--keeco-radius-pill);
+  background: currentColor;
+}
+.sess-agent-face[data-state='failed'] .sess-agent-face-badge::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  width: 2px;
+  height: 2px;
+  border-radius: var(--keeco-radius-round);
+  background: currentColor;
+}
+.sess-agent-face[data-state='stopped'] .sess-agent-face-badge::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: var(--keeco-radius-checkbox);
+  background: var(--keeco-color-bg-container);
+}
+.sess-agent-face[data-state='stopped'] .sess-agent-face-badge {
+  background: var(--keeco-color-text-tertiary);
+}
+/* A small pulse around the dot; the face stays readable inside a 16px stack. */
+@keyframes sess-agent-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.12;
+  }
+  50% {
+    transform: scale(1.4);
+    opacity: 0.32;
+  }
+}
+
+.sess-agent-faces {
+  display: inline-flex;
+  align-items: center;
+}
+.sess-agent-faces > .sess-agent-face {
+  border-radius: var(--keeco-radius-round);
+  outline: 2px solid var(--keeco-color-bg-container);
+}
+/* Faces overlap by a quarter so every initial stays readable. */
+.sess-agent-faces > .sess-agent-face + .sess-agent-face {
+  margin-inline-start: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sess-agent-face[data-state='running'] .sess-agent-face-badge::after {
+    animation: none;
+  }
+}

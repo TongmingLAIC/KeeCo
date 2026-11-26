@@ -11,9 +11,18 @@ vi.mock('../../shared/api/agentAttachments', () => ({
   downloadAgentAttachment: vi.fn(async () => {}),
   readAgentAttachmentBlob: vi.fn(async () => new Blob(['hello']))
 }));
+const mobile = vi.hoisted(() => ({ native: false, capabilities: vi.fn(), perform: vi.fn() }));
+vi.mock('@keeco/shared/api/mobileNativeTransport', () => ({
+  hasMobileNativeCarrier: () => mobile.native
+}));
+vi.mock('@keeco/shared/api/mobileDevice', () => ({
+  mobileDeviceCapabilities: mobile.capabilities,
+  performMobileDeviceAction: mobile.perform
+}));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  mobile.native = false;
 });
 
 it('retries a failed preview without closing its file tab', async () => {
@@ -82,4 +91,47 @@ it('shares ordinary file actions outside the tab bar and hides inactive file act
   expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
   rerender(<SessionTabs {...props} />);
   expect(readAgentAttachmentBlob).toHaveBeenCalledTimes(1);
+});
+
+it('offers 转发文件 on the mobile carrier and shares the exported attachment', async () => {
+  mobile.native = true;
+  mobile.capabilities.mockResolvedValue(['file.share']);
+  mobile.perform.mockResolvedValue({ status: 'completed' });
+  const entry = {
+    kind: 'attachment' as const,
+    id: 'attachment',
+    name: 'notes.txt',
+    mediaType: 'text/plain',
+    version: null,
+    updatedAt: '2026-10-13T00:00:00Z',
+    sizeBytes: 5
+  };
+  const props = {
+    tabs: [{ key: 'file', kind: 'file' as const, title: entry.name, entry }],
+    active: 'file',
+    full: false,
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+    onHide: vi.fn(),
+    onNew: vi.fn(),
+    onToggleFull: vi.fn(),
+    documentPane: null,
+    renderTab: (tab: { key: string }, actionsContainer: HTMLElement | null) =>
+      tab.key === 'file' ? (
+        <FilePreviewTab entry={entry} actionsContainer={actionsContainer} onClose={() => {}} />
+      ) : null
+  };
+  render(<SessionTabs {...props} />);
+  await screen.findByText('hello');
+  // Capability discovery drives the share button; it is not shown until the
+  // device reports file.share.
+  const share = await screen.findByRole('button', { name: '转发文件' });
+  fireEvent.click(share);
+  await waitFor(() =>
+    expect(mobile.perform).toHaveBeenCalledWith(
+      'file.share',
+      { attachmentId: 'attachment' },
+      expect.any(AbortSignal)
+    )
+  );
 });

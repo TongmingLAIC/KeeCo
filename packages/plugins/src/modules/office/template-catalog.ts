@@ -216,6 +216,18 @@ function stableJson(text: string): string | null {
   }
 }
 
+/** A shipped template states in its catalog copy whether new documents keep its structure. */
+function declaredStructure(manifest: string | null): boolean | undefined {
+  try {
+    const catalog = (
+      JSON.parse(manifest ?? 'null') as { catalog?: { preserveStructure?: unknown } }
+    ).catalog;
+    return typeof catalog?.preserveStructure === 'boolean' ? catalog.preserveStructure : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Keep a person's confirmed page purposes when a shipped file gains layout detail. */
 function mergeBuiltinManifest(key: string, stored: string, fresh: string): string {
   try {
@@ -441,6 +453,8 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     const bytes = await this.blobs.get(row.tenantId, revision.artifactId);
     if (digestOf(bytes) !== revision.digest)
       throw new OfficeServiceError('unavailable', '模板文件与修订摘要不一致。');
+    const preserveStructure =
+      row.createdBy === OFFICE_TEMPLATE_ACTOR ? declaredStructure(revision.manifest) : undefined;
     return {
       bytes,
       source: {
@@ -451,7 +465,8 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
         kind: row.kind
       },
       revisionNumber: revision.revisionNumber,
-      key: row.key
+      key: row.key,
+      ...(preserveStructure === undefined ? {} : { preserveStructure })
     };
   }
 
@@ -815,7 +830,9 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
           name: spec.name,
           description: spec.description,
           tags: spec.tags,
-          palette: spec.palette
+          palette: spec.palette,
+          // Shipped templates are blank forms: filling them may add paragraphs or table rows.
+          preserveStructure: spec.fixedStructure === true
         }
       });
     } catch {

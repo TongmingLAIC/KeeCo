@@ -1,5 +1,20 @@
 import type { Context, Plugin as CordisPlugin } from '@keeco/cordis';
 
+/** The session host publishes this registration port in the active Cordis scope. */
+export interface SessionCapabilityRegistry {
+  register(
+    context: Context,
+    capabilities: readonly string[],
+    options?: { initiallyVisible?: readonly string[] }
+  ): void;
+}
+
+declare module '@keeco/cordis' {
+  interface Context {
+    sessionCapabilities: SessionCapabilityRegistry;
+  }
+}
+
 /** KeeCo catalog declarations; the Cordis kernel neither interprets nor owns them. */
 export interface PluginMetadata {
   session?: {
@@ -27,13 +42,7 @@ export function sessionCapabilityModule(
       name,
       inject: ['sessionCapabilities'],
       apply(ctx) {
-        const host = ctx.get('sessionCapabilities') as {
-          register(
-            context: Context,
-            capabilities: readonly string[],
-            options: { initiallyVisible: readonly string[] }
-          ): void;
-        };
+        const host = ctx.get('sessionCapabilities')!;
         host.register(ctx, capabilities, { initiallyVisible });
       }
     }

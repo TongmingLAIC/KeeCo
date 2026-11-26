@@ -4,7 +4,7 @@ import type { PeerSessionDirectoryGroup } from '@keeco/contracts';
 import {
   mergeDirectoryGroups,
   mapDirectoryDevices
-} from '../packages/plugins/src/modules/connections/service/src/session-directory.js';
+} from '../packages/connections/src/session-directory.js';
 
 const deviceId = newEntityId(),
   sessionId = newEntityId();

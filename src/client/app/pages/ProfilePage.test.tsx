@@ -884,7 +884,7 @@ describe('ProfilePage', () => {
 
     renderProfile('/profile/api-keys');
 
-    expect(screen.getByRole('columnheader', { name: '用途' })).toBeTruthy();
+    expect(screen.getByText('用途')).toBeTruthy();
     expect(screen.getByText('接入 Coding 工具')).toBeTruthy();
     expect(screen.getByText('sk-new-c...g-key')).toBeTruthy();
     const listCopy = screen.getByRole('button', { name: '复制 Codex local' });
@@ -1061,8 +1061,16 @@ describe('ProfilePage', () => {
     expect(screen.getByLabelText('个人用量排行图')).toBeTruthy();
     expect(screen.getAllByRole('table').length).toBeGreaterThan(0);
     expect(screen.getByRole('columnheader', { name: '请求数' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '输入 Token' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '输出 Token' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: '本结算周期模型明细' });
+    expect(within(table).getByRole('columnheader', { name: '合计 Token' })).toBeTruthy();
+    const total = within(table).getByRole('button', { name: '合计' });
+    expect(total.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(total);
+    const detail = document.getElementById(total.getAttribute('aria-controls')!)!;
+    expect(within(detail).getByText('输入 Token')).toBeTruthy();
+    expect(within(detail).getByText('输出 Token')).toBeTruthy();
+    expect(within(detail).getByText('显式缓存读取')).toBeTruthy();
+    expect(total.getAttribute('aria-expanded')).toBe('true');
     expect(screen.queryByRole('heading', { name: '费用建议' })).toBeNull();
     expect(screen.getAllByText('客服智能体').length).toBeGreaterThan(0);
     expect(container.querySelector('.profile-billing-dashboard-grid')).toBeTruthy();

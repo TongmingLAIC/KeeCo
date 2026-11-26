@@ -95,8 +95,8 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       CREATE TABLE agent_call_correlations(run_id TEXT,call_id TEXT,kind TEXT,dispatch_state TEXT,intent TEXT,receipt TEXT);
       CREATE TABLE document_sync_heads(tenant_id TEXT,owner_user_id TEXT,document_id TEXT,version INT,content_digest TEXT,format TEXT,source_name TEXT);
       CREATE TABLE artifacts(id TEXT,tenant_id TEXT,created_by TEXT,status TEXT,name TEXT,media_type TEXT,digest TEXT);
-      CREATE TABLE session_inputs(id TEXT,session_id TEXT,tenant_id TEXT,actor_type TEXT,actor_id TEXT,content TEXT,authority_ceiling TEXT,claim TEXT);
-      CREATE TABLE session_questions(session_id TEXT,tenant_id TEXT,question_id TEXT,asked_by_run TEXT,status TEXT,follow_up_requested INT);`);
+      CREATE TABLE session_inputs(id TEXT,session_id TEXT,tenant_id TEXT,actor_type TEXT,actor_id TEXT,content TEXT,authority_ceiling TEXT,claim TEXT,input_seq INT);
+      CREATE TABLE session_questions(session_id TEXT,tenant_id TEXT,question_id TEXT,asked_by_run TEXT,status TEXT,follow_up_requested INT,source_input_seq INT,follow_up_input_id TEXT);`);
     valid = true;
     settings = new Map();
     documentId = newEntityId();
@@ -665,7 +665,9 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     runs.set(next.id, next);
     expect(await allows(next)).toBe(false);
     const question = newEntityId();
-    db.prepare('INSERT INTO session_inputs VALUES(?,?,?,?,?,?,?,?)').run(
+    db.prepare(
+      'INSERT INTO session_inputs(id,session_id,tenant_id,actor_type,actor_id,content,authority_ceiling,claim) VALUES(?,?,?,?,?,?,?,?)'
+    ).run(
       newEntityId(),
       root.input.sessionContext!.sessionId,
       root.tenantId,
@@ -675,14 +677,9 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       JSON.stringify({ continuationRunId: root.id }),
       JSON.stringify({ claimedByRun: next.id })
     );
-    db.prepare('INSERT INTO session_questions VALUES(?,?,?,?,?,?)').run(
-      root.input.sessionContext!.sessionId,
-      root.tenantId,
-      question,
-      root.id,
-      'answered',
-      1
-    );
+    db.prepare(
+      'INSERT INTO session_questions(session_id,tenant_id,question_id,asked_by_run,status,follow_up_requested) VALUES(?,?,?,?,?,?)'
+    ).run(root.input.sessionContext!.sessionId, root.tenantId, question, root.id, 'answered', 1);
     expect(await allows(next)).toBe(true);
     // A freshly constructed authority reads the persisted decision/receipts (no cache).
     db.close();
@@ -732,7 +729,9 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     };
     runs.set(next.id, next);
     expect(await allows(next)).toBe(false);
-    db.prepare('INSERT INTO session_inputs VALUES(?,?,?,?,?,?,?,?)').run(
+    db.prepare(
+      'INSERT INTO session_inputs(id,session_id,tenant_id,actor_type,actor_id,content,authority_ceiling,claim) VALUES(?,?,?,?,?,?,?,?)'
+    ).run(
       newEntityId(),
       root.input.sessionContext!.sessionId,
       root.tenantId,

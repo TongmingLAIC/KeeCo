@@ -1,4 +1,4 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
@@ -57,25 +57,28 @@ export function WorkspaceMobileNav({
       </header>
       <div className="mobile-menu-scroll">
         <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
-          {entries.map(({ key, label, href, Icon, matches }) => (
-            <Link
-              key={key}
-              to={href}
-              aria-current={matches(location.pathname, location.search) ? 'page' : undefined}
-              onClick={(event) => {
-                event.preventDefault();
-                if (!(history?.beforeNavigate?.() ?? true)) return;
-                const retained = [...surfaces]
-                  .reverse()
-                  .find((item) => matches(item.location.pathname, item.location.search));
-                if (retained) activateApplication(retained.id, href);
-                else navigate(href);
-              }}
-            >
-              <Icon size={24} aria-hidden />
-              <span>{label}</span>
-            </Link>
-          ))}
+          {entries.map(({ key, label, href, icon, matches }) => {
+            const active = matches(location.pathname, location.search);
+            return (
+              <Link
+                key={key}
+                to={href}
+                aria-current={active ? 'page' : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (!(history?.beforeNavigate?.() ?? true)) return;
+                  const retained = [...surfaces]
+                    .reverse()
+                    .find((item) => matches(item.location.pathname, item.location.search));
+                  if (retained) activateApplication(retained.id, href);
+                  else navigate(href);
+                }}
+              >
+                <NavigationIcon name={icon} active={active} />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
         </nav>
         {history?.mobileSidebarHistory && (
           <nav className="sess-history sess-history-sheet" aria-label={interfaceCopy('会话历史')}>
@@ -93,7 +96,7 @@ export function WorkspaceMobileNav({
             onClick={guardLink}
             aria-label={interfaceCopy('设置')}
           >
-            <spectrumIcons.settings size={20} aria-hidden />
+            <NavigationIcon name="settings" size={20} />
             <span>{interfaceCopy('设置')}</span>
           </Link>
         ) : (

@@ -39,7 +39,11 @@ export function firstInputTextOf(
   admission: Pick<SessionAdmissionStore, 'listInputs'>
 ): NonNullable<SessionTitlesOptions['firstInputText']> {
   return async (scope, sessionId) => {
-    const [first] = await admission.listInputs(scope, sessionId, { afterSeq: 0, limit: 1 });
+    const [first] = await admission.listInputs(scope, sessionId, {
+      afterSeq: 0,
+      limit: 1,
+      withAuthorityCeiling: false
+    });
     return first ? (inputExcerptOf(first.content).excerpt ?? null) : null;
   };
 }

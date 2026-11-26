@@ -47,6 +47,62 @@ interface WorkbookReceipt {
 }
 
 describe('XLSX through the Document-backed Office service', () => {
+  test('saves accumulated range clears followed by cell edits from the reported request', async () => {
+    const office = setup();
+    let created = (await office.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '保存复现' }),
+      'repro-create'
+    )) as WorkbookReceipt;
+    created = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [{ type: 'mergeCells', sheetId: 's1', range: 'H2:H3' }]
+      }),
+      'repro-merge'
+    )) as WorkbookReceipt;
+    const clear = (range: string, rows: number, columns: number) => ({
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range,
+      values: Array.from({ length: rows }, () => Array(columns).fill(null))
+    });
+    const cell = (cell: string, number: number) => ({
+      type: 'setTableCell',
+      sheetId: 's1',
+      cell,
+      number
+    });
+    const commands = [
+      clear('D2:I5', 4, 6),
+      clear('J1:J4', 4, 1),
+      clear('D10:D10', 1, 1),
+      cell('E10', 9),
+      cell('F10', 8),
+      cell('F11', 8),
+      clear('D9:G15', 7, 4),
+      cell('D9', 6),
+      cell('D10', 5)
+    ];
+    const saved = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands
+      }),
+      'repro-save'
+    )) as WorkbookReceipt;
+    expect(saved.version).toBe(3);
+  });
+
   test('creates, saves, and reads a targeted cell from a durable revision', async () => {
     const onCommit = vi.fn(async () => {});
     const office = setup(onCommit);

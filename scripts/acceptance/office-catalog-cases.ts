@@ -24,8 +24,8 @@ const wordTemplates: [string, string, string][] = [
   ['report.docx', '工作进展情况报告', 'official-doc'],
   ['special-report.docx', '专项工作进展报告', 'word-report'],
   ['project-brief.docx', '项目立项书', 'word-report'],
-  ['project-plan.docx', '试点实施计划', 'word-report'],
-  ['project-minutes.docx', '项目决议与行动清单', 'word-report'],
+  ['project-plan.docx', '项目实施计划', 'word-report'],
+  ['project-minutes.docx', '项目会议纪要', 'word-report'],
   ['project-status.docx', '项目进度周报', 'word-report'],
   ['project-change.docx', '项目变更申请单', 'word-report'],
   ['project-acceptance.docx', '项目验收交接单', 'word-report']
@@ -47,8 +47,8 @@ for (const [file, name, skill] of wordTemplates) {
 const presentationCases = [
   {
     file: 'pitch.pptx',
-    name: '品牌包装提案',
-    pages: 6,
+    name: '方案提案',
+    pages: 8,
     requiredText: ['海岸挂耳咖啡', '潮线', '灯塔', '600'],
     facts:
       '海岸挂耳咖啡准备首批 400 套六包挂耳礼盒，客户将在门店柜台选稿。A 款「潮线」和 B 款「灯塔」均使用折叠纸盒。按盒体内托、印刷装饰、装配三项看，A 每套分别 6、2、1.5 元，B 分别 7、2.5、1.5 元。总费用不含运费和打样费。设计师周三带两套白样，采购核对隔片、取袋空间和封口，过检后由店长选一款。客户要求先打 A 样，一个工作日内回样。实际签样与量产均待确认。'
@@ -56,7 +56,7 @@ const presentationCases = [
   {
     file: 'special-report.pptx',
     name: '季度经营复盘',
-    pages: 10,
+    pages: 14,
     requiredText: ['纸间工作室', '春桥图录', '780'],
     facts:
       '纸间工作室上季签收 40 单、本季 44 单。按合同只计入一个报价类型。单页、骑马订、精装三类收入（万元）由 50/30/20 变成 50/35/25，毛利由 16/9/5 变成 15/8/4。金额均不含税。春桥图录精装合同签收 9,000 元。纸料印装、打样、外协插单、运费原估 5,300/500/0/200 元，实记 5,300/800/320/360 元，追加成本共 780 元。没有补收。建议未来四周仅在新精装合同中，将本例的多一轮样、外协插单、增送一批分别另报 400、400、200 元；备选为基础价统一上调 5%。建议销售每周核对流失原因，同期至少 8 份报价后七天签约率比上月低 10 个百分点即暂停。四周后经理核对至少 5 笔签收单、毛利率是否达到 20%，再决定是否延续。试行尚待批准。单笔原因可核对，整季原因仍待抽查。'
@@ -72,7 +72,7 @@ for (const { file, name, pages, requiredText, facts } of presentationCases) {
     requiredText,
     prompt: `不要提问。请用内容模板「${name}」（key=builtin.office.template.${file}）完成恰好 ${pages} 页的演示稿。先 listtemplates、create、inspect，保留模板页序和已有版式。以下为此次虚构验收材料。
 ${facts}
-用这些材料填写封面、正文、图注、原生表格和图表。移除不适用于本案的示例图片。缺少的材料写待确认。按页 render，核对数据与结论，再 export 交付可下载演示稿。`
+用这些材料填写封面、正文、图注、原生表格和图表，替换全部方括号提示和占位数值。缺少的材料写待确认。按页 render，核对数据与结论，再 export 交付可下载演示稿。`
   };
 }
 

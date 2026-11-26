@@ -1,6 +1,8 @@
 # 桌面外部智能体连接
 
-受信内置连接插件包含 `keeco-codex-connection`、`keeco-claude-code-connection`、`keeco-opencode-connection`、`keeco-zcode-connection` 和 `keeco-workbuddy-connection`，版本均为 `0.1.0`。分别使用 Codex 官方 App Server、Claude Code 官方结构化 print 接口、OpenCode 原生 ACP、ZCode App Server v1 和 WorkBuddy A2A 1.0 stdio 接口。插件在 KeeCo 后端运行，对方保持原运行时；不注入代码，不读取其私有 transcript，不复制已有登录凭据。
+每个提供方的子目录包含独立的 `kind: Agent` 根清单 `keeco.yaml`、Cordis 入口和发行包定义。`npm run bundles:build` 生成可分别安装的桌面 Bundle。智能体目录从发行清单读取显示名称、简介、图标、协议、提及别名和安装指南；本机程序的安装与连接状态由桌面宿主检测。
+
+Codex、Claude Code、OpenCode、ZCode、WorkBuddy、DeepSeek Harness、OpenClaw、Hermes Agent 和 Cursor 使用原有的 `external.<provider>.run`、`status`、`reconcile` 能力。Kimi Work 的插件只提供项目与会话索引和会话历史。桌面宿主负责插件启停、账号授权和运行时资源。
 
 各连接复用同一套 Cordis 工具生命周期、Run／Call 执行绑定、账号能力授权及共享会话。外部协议映射按提供方隔离，宿主启动时只恢复一次账本，装配其他插件不会误将已有插件的任务标记为中断。
 
@@ -9,6 +11,7 @@
 1. 打开“设置 → 本地智能体”，查看扫描结果。没有安装时执行选项禁用，可打开官方安装指南，完成安装后点击“重新扫描”。自定义程序位置沿用下文的受信本地配置。
 2. 在 KeeCo 内完成连接与模型配置：Codex 可用 ChatGPT 登录或 Responses 兼容服务；Claude Code 可用订阅登录或 Messages 兼容服务；OpenCode、ZCode、WorkBuddy 使用 Chat Completions 兼容服务。API Key 加密保存，不回显，不复制其他应用的凭据。在“设置 → 能力与授权”允许对应委托能力。
 3. 在普通会话输入 `@codex`、`@claude`、`@opencode`、`@zcode` 或 `@workbuddy` 并选择执行者，再输入明确的文本任务。未安装／未授权项不可选择，可以查看安装和启用条件。当前一次选择一个执行者。
+4. 在智能体详情打开“查看项目与会话”，按项目浏览原应用记录。支持续聊的会话可选择“在 KeeCo 中继续”。完成原目录授权并发送消息后，这条会话会进入 KeeCo 会话列表。
 
 提及选择单独提交到后端，按所选提供方限制工具；不是仅在文本中加上名字。复用现有会话编排模型和授权工具执行，外部收到的任务须与本次输入一致。完成状态需要实际外部调用终态，普通助手回答不能替代。当前不自动传递附件、其他插件或全部会话记忆；运行中补充改为下一轮发送。安装后重新扫描无需重启 KeeCo；本地 YAML 配置修改仍按宿主既有加载流程生效。
 

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { releasePluginDeclaration } from '@keeco/contracts';
 import { readHostBundle, supportsHostPlatform } from '@keeco/plugins/composition/portable';
+import { runtimeHostFamily } from '@keeco/plugins/composition';
 import { Context } from '@keeco/cordis';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { SqliteDatabase } from '@keeco/storage';
@@ -17,6 +18,20 @@ it('rejects a native mobile OS identity outside the ABI vocabulary', () => {
     ok: false,
     reason: 'native platform must be ios or android'
   });
+});
+
+it('offers system calendars only on hosts with a native calendar implementation', async () => {
+  const bundle = await readHostBundle('calendar');
+  expect(['macos', 'ios', 'android'].map((os) => supportsHostPlatform(bundle, os))).toEqual([
+    true,
+    true,
+    true
+  ]);
+  expect(['windows', 'linux', 'web'].map((os) => supportsHostPlatform(bundle, os))).toEqual([
+    false,
+    false,
+    false
+  ]);
 });
 
 it('admits only manifest-declared mobile systems, independently of the mobile runtime entry', async () => {
@@ -45,6 +60,14 @@ it('honors separate Windows and macOS declarations without bypassing the runtime
   expect(supportsHostPlatform(restricted, 'win32')).toBe(false);
   expect(supportsHostPlatform(restricted, 'ios')).toBe(false);
   expect(supportsHostPlatform({ ...restricted, platforms: ['web'] }, 'darwin')).toBe(false);
+});
+
+it('maps each host operating system to the runtime family an installed Bundle declares', () => {
+  for (const platform of ['darwin', 'win32', 'linux'])
+    expect(runtimeHostFamily(platform), platform).toBe('desktop');
+  for (const platform of ['ios', 'android'])
+    expect(runtimeHostFamily(platform), platform).toBe('mobile');
+  expect(runtimeHostFamily('web')).toBe('web');
 });
 
 it('does not register or list Android-only or desktop-only plugins on iOS', async () => {

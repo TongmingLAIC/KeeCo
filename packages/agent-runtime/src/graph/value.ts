@@ -305,6 +305,28 @@ export function chargeGraphValue(
   }
 }
 
+/** Keys, brackets and commas of a container evaluation built; its children were charged where produced. */
+export function chargeGraphContainer(
+  value: GraphValue,
+  budget: GraphEvaluationBudget,
+  depth = 0
+): void {
+  budget.visit(depth);
+  const kind = graphDataProperty(value, 'kind');
+  if (kind === 'array') {
+    const items = graphDataProperty(value, 'items');
+    if (!Array.isArray(items)) return invalid();
+    budget.visit(depth, items.length + 2);
+    return;
+  }
+  if (kind !== 'object') return invalid();
+  const fields = graphDataProperty(value, 'fields');
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return invalid();
+  for (const key of graphFieldNames(fields))
+    budget.visit(depth, utf8ByteLength(JSON.stringify(key)) + 2);
+  budget.visit(depth, 2);
+}
+
 export function graphValuesEqual(
   left: GraphValue,
   right: GraphValue,

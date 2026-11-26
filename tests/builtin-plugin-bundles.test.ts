@@ -6,8 +6,15 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins/composition';
 import { toBundlePackageSupply } from '@keeco/imports';
+import {
+  permissionControlPlugin,
+  permissionControlProjection
+} from '@keeco/plugins/permission-control';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
+import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
   InMemoryPluginPlatformStore,
@@ -24,6 +31,117 @@ import {
   readHostBundle,
   restoreLocalBundleResources
 } from '../apps/api/src/builtin-bundles.js';
+
+it('preserves the permission plugin stop and uninstall across provisioning and allows explicit reinstall', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const bundle = await readHostBundle('permission-control');
+  const context = new Context();
+  const composition = openComposition(
+    context,
+    bundle.entries.map((entry) => ({ ...entry, disabled: true }))
+  );
+  const owner: HostBundleOwner = new HostBundleOwner({
+    bundles: [bundle],
+    composition,
+    platform: 'desktop',
+    service: (): StandardPluginService => service
+  });
+  const commands = new SessionCommandPlugins(
+    context,
+    (id) => owner.lifetime(bundle.supply.packageKey, id).active
+  );
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true },
+    owners: { 'bundle-host': owner, 'session-command': commands }
+  });
+  commands.setService(service);
+  const permissionCommand = async () =>
+    (await commands.list(actor)).find((command) => command.id === 'permission');
+  const activityAvailable = () => composition.snapshot()[0]?.runtime?.ui?.active;
+  try {
+    await composition.mountAll([
+      {
+        name: bundle.supply.packageKey,
+        plugin: permissionControlPlugin,
+        projection: permissionControlProjection
+      }
+    ]);
+    expect(activityAvailable()).toBe(false);
+    expect(await permissionCommand()).toBeUndefined();
+    const installed = await initializeHostBundle(service, actor, bundle);
+    expect(installed.observedState).toBe('active');
+    expect(activityAvailable()).toBe(true);
+    expect(await permissionCommand()).toMatchObject({
+      command: '/permission',
+      plugin: bundle.supply.packageKey
+    });
+    expect(
+      (await service.listInstallations(actor)).map(({ revision }) => revision.packageKey)
+    ).not.toContain('keeco-command-permission');
+
+    const stopped = await service.disable(actor, installed.id, installed.controlVersion);
+    expect(activityAvailable()).toBe(false);
+    expect(await permissionCommand()).toBeUndefined();
+    expect(await initializeHostBundle(service, actor, bundle)).toEqual(stopped);
+
+    const removed = await service.revoke(actor, stopped.id, stopped.controlVersion, 'uninstall');
+    expect(await initializeHostBundle(service, actor, bundle)).toEqual(removed);
+    expect(activityAvailable()).toBe(false);
+
+    const options = { enabled: false, reinstallKey: 'explicit-reinstall' };
+    const reinstalled = await initializeHostBundle(service, actor, bundle, options);
+    expect(reinstalled.id).not.toBe(installed.id);
+    expect(reinstalled.observedState).toBe('installed_disabled');
+    expect(await initializeHostBundle(service, actor, bundle, options)).toEqual(reinstalled);
+    await service.enable(actor, reinstalled.id, reinstalled.controlVersion);
+    expect(activityAvailable()).toBe(true);
+    expect(await permissionCommand()).toBeDefined();
+  } finally {
+    await composition.dispose();
+    await context.fiber.dispose();
+  }
+});
+
+it('recovers a pre-index installation from identical bundle bytes without changing its identity or intent', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'keeco-host-index-'));
+  const db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
+  try {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const identity = { kind: 'local-owner' as const, id: newEntityId() };
+    const store = await SqliteStandardPluginStore.open(db, async () => identity);
+    const service = new StandardPluginService(store, {
+      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      authority: { authorize: async () => true }
+    });
+    const bundle = await readHostBundle('codex');
+    const legacy = structuredClone(bundle);
+    delete legacy.supply.manifestIndex;
+    const installed = await initializeHostBundle(service, actor, legacy, { enabled: false });
+    const snapshot = await service.inspect(actor, installed.id);
+    expect(snapshot.revision.manifestIndex?.root).toBe('Agent/keeco/codex');
+    expect(snapshot.control.manifestBindings).toHaveLength(1);
+    for (const replay of ['startup', 'completed import']) {
+      await store.transactStandard(actor.tenantId, (state) => {
+        delete state.revisions[0]!.manifestIndex;
+        delete state.controls[0]!.manifestBindings;
+      });
+      if (replay === 'startup') await initializeHostBundle(service, actor, bundle);
+      else await service.importPackage(actor, bundle.supply, 'host:' + bundle.supply.digest);
+      const repaired = await service.inspect(actor, installed.id);
+      expect(repaired.revision.manifestIndex).toEqual(snapshot.revision.manifestIndex);
+      expect(repaired.installation).toEqual(installed);
+      expect(repaired.control.manifestBindings).toEqual(snapshot.control.manifestBindings);
+    }
+  } finally {
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 it('assembles a host Bundle with the original Loader and fences reads/writes after a stop', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-builtin-bundle-'));
@@ -95,7 +213,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN assets');
     await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN user_scope_id');
     await db.query(
-      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version=2"
+      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version>1"
     );
     await db.query("UPDATE keeco_schema_versions SET version=1 WHERE domain='standard-plugins'");
     const migrated = await SqliteStandardPluginStore.open(db, async () => identity);
@@ -294,10 +412,13 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
         new InMemoryArtifactMetaStore(),
         new InMemoryBlobStore()
       );
+      await SqliteRunStore.open(db);
+      const skills = await createLocalSkillServices(db, artifacts);
       const service = new StandardPluginService(store, {
         artifacts,
         authority: { authorize: async () => true },
         owners: {
+          'agent-skill': skills.owner,
           'bundle-host': {
             acquire: async (context) => ({
               resourceId: newEntityId(),
@@ -368,46 +489,48 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
   }
 );
 
-it.each(['@keeco/plugins/appweave', '@keeco/bundle-appweave', '@keeco/appweave'])(
-  'does not restore or advertise a withdrawn native installation at %s',
-  async (packageKey) => {
-    const actor: StandardActor = {
-      tenantId: newEntityId(),
-      subjectKind: 'user',
-      subjectId: newEntityId()
-    };
-    const store = new InMemoryPluginPlatformStore();
-    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
-    const service = new StandardPluginService(store, {
-      artifacts,
-      authority: { authorize: async () => true }
-    });
-    const fixture = await readHostBundle('klein');
-    const supply = { ...fixture.supply, packageKey };
-    const row = await previousInstallation(
-      store,
-      actor,
-      artifacts,
-      supply,
-      'native-weave',
-      'enabled'
-    );
-    expect(await service.listRevisions(actor)).toEqual([]);
-    expect(await service.listInstallations(actor)).toEqual([]);
-    expect(await service.updatablePackages(actor, new Map())).toEqual([]);
-    expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
-      restored: 0,
-      failed: 0
-    });
-    await expect(service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
-      code: 'invalid_package'
-    });
-    await expect(service.importPackage(actor, supply, 'native-reimport')).rejects.toMatchObject({
-      code: 'invalid_package'
-    });
-    expect((await service.inspect(actor, row.id)).revision.packageKey).toBe(packageKey);
-  }
-);
+it.each([
+  'appweave-mcp',
+  '@keeco/plugins/http-request',
+  '@keeco/bundle-http-request',
+  '@keeco/http-request'
+])('does not restore or advertise a retired installation at %s', async (packageKey) => {
+  const actor: StandardActor = {
+    tenantId: newEntityId(),
+    subjectKind: 'user',
+    subjectId: newEntityId()
+  };
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const service = new StandardPluginService(store, {
+    artifacts,
+    authority: { authorize: async () => true }
+  });
+  const fixture = await readHostBundle('klein');
+  const supply = { ...fixture.supply, packageKey };
+  const row = await previousInstallation(
+    store,
+    actor,
+    artifacts,
+    supply,
+    'native-weave',
+    'enabled'
+  );
+  expect(await service.listRevisions(actor)).toEqual([]);
+  expect(await service.listInstallations(actor)).toEqual([]);
+  expect(await service.updatablePackages(actor, new Map())).toEqual([]);
+  expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
+    restored: 0,
+    failed: 0
+  });
+  await expect(service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
+    code: 'invalid_package'
+  });
+  await expect(service.importPackage(actor, supply, 'native-reimport')).rejects.toMatchObject({
+    code: 'invalid_package'
+  });
+  expect((await service.inspect(actor, row.id)).revision.packageKey).toBe(packageKey);
+});
 
 it('isolates account Bundle admission while retaining the host-owned shared service', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-shared-bundle-'));

@@ -17,3 +17,4 @@ export {
 } from './text-layout.js';
 export { restoreFontMetrics, type EmbeddedFontMetrics } from './render-font.js';
 export { planTextBodyEdit } from './text-edit.js';
+export { graphemeSegments } from 'unicode-segmenter/grapheme';

@@ -11,6 +11,7 @@ import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { prepareToolInput, type DriverPatch } from '@keeco/agent-runtime';
 import { personalLocalRegistrations } from '@keeco/plugins';
 import type { DelegationOrderIdentity, DelegationOrderPayload } from '@keeco/session';
+import { createHttpRequestProviderPlugin } from './helpers/http-request-connector.js';
 import {
   startPersonalLocal,
   type LocalHostKeyChannel,
@@ -355,6 +356,8 @@ describe('A2 runs-ledger boot (real entry)', () => {
 
   it('pauses the actual host native tool before dispatch and dismisses it through the authenticated API', async () => {
     const runtime = await boot({ admissionRuns: true });
+    expect(runtime.runtime.context.connections.registry.providerOf('http-request')).toBeNull();
+    await runtime.runtime.context.plugin(createHttpRequestProviderPlugin());
     const config = await loadConfig(join(directory, 'local.yaml'));
     const bootstrap = await runtime.owners.bootstrap({
       ip: '127.0.0.1',
@@ -499,6 +502,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
     'seals and dispatches native connector operations through the actual owner host (%s)',
     async (connectionState) => {
       const runtime = await boot({ admissionRuns: true });
+      await runtime.runtime.context.plugin(createHttpRequestProviderPlugin());
       const owner = await runtime.owners.current();
       if (!owner) throw new Error('Expected real device owner');
       await seedCatalog(runtime, owner.tenantId);

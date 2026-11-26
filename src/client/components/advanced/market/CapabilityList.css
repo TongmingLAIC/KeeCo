@@ -157,6 +157,14 @@ button.capability-item-main {
   position: relative;
   z-index: 1;
 }
+@media (hover: hover) {
+  .capability-list-item:not(:hover, :focus-within)
+    > .capability-item-actions
+    > .keeco-icon-button[aria-haspopup='menu']:not(.ant-dropdown-open) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 /* Two columns by default. Wider sections add a column so cards stay near the same size.
    Card height is the title row, one tag row, and a two-line body. A source line adds one row. */
 .capability-list[data-layout='grid'] {

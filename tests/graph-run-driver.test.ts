@@ -1,6 +1,7 @@
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { setImmediate } from 'node:timers';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -24,10 +25,12 @@ import {
   type ToolCapability,
   type ModelContentPart,
   prepareToolInput,
-  type ModelClient
+  type ModelClient,
+  type ServiceObservation
 } from '@keeco/agent-runtime';
 import {
   GraphDriver,
+  SandboxedGraphRuntime,
   compileGraphPlan,
   graphObject,
   parseGraphValue,
@@ -165,7 +168,8 @@ for (const backend of ['memory', 'pg'] as const) {
       targetStore = store,
       model: ModelClient = new EchoModelAdapter(),
       tools: ToolCapability[] = [],
-      context?: AgentContextComposer
+      context?: AgentContextComposer,
+      observations?: ServiceObservation[]
     ) {
       return new AgentRunService({
         store: targetStore,
@@ -175,6 +179,7 @@ for (const backend of ['memory', 'pg'] as const) {
         now: () => currentTime,
         graph: port,
         ...(context ? { context } : {}),
+        ...(observations ? { onObservation: (observation) => observations.push(observation) } : {}),
         targets: [new LocalTrustedTarget(model, tools)],
         maxConcurrentAttempts: 2
       });
@@ -1084,6 +1089,151 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(calls.every((c) => c.attemptCount === 1)).toBe(true);
     });
 
+    // Both sizes pass the 64 transitions one step() call used to stop at. Every transition
+    // re-validates the whole growing state, so 1000 items take about half a minute: the
+    // in-memory backend carries that case and PostgreSQL repeats the multi-slice path smaller.
+    const loopSizes = backend === 'memory' ? [70, 1000] : [70, 300];
+    it.each(loopSizes)(
+      'runs a pure-data loop of %i items to completion without the recovery tick',
+      async (count) => {
+        const api = service(adapter(compile(looping())));
+        const items = Array.from({ length: count }, (_, index) => `item ${index}`);
+        // Counts event loop turns: a data-only run has no receipt to wait for, so step
+        // must neither stop early nor starve everything else while it keeps going.
+        let turns = 0;
+        let alive = true;
+        const tick = () => {
+          turns++;
+          if (alive) setImmediate(tick);
+        };
+        setImmediate(tick);
+        try {
+          const run = await submit(api, JSON.stringify(items));
+          expect(turns).toBeGreaterThan(0);
+          expect(await api.dispatchAll()).toBe(0);
+          expect(await fresh.getRun(run.id)).toMatchObject({
+            status: 'succeeded',
+            output: JSON.stringify(items),
+            driverState: { transitions: count + 3 }
+          });
+        } finally {
+          alive = false;
+        }
+      },
+      120_000
+    );
+
+    it.each(loopSizes)(
+      'reaches the call after a pure-data loop of %i items without the recovery tick',
+      async (count) => {
+        const source = looping();
+        source.interface.outputSchemaRef = '#/schemas/text';
+        source.graph.nodes = [
+          ...source.graph.nodes.slice(0, 3),
+          {
+            ...baseNode('model'),
+            kind: 'ModelCall',
+            config: { modelCall: { modelDependencyId: 'model' } },
+            inputs: [
+              { name: 'input', schemaRef: '#/schemas/list', expression: ref('loop.values') }
+            ],
+            outputs: [{ name: 'value', schemaRef: '#/schemas/text' }]
+          },
+          end(ref('model.value'))
+        ];
+        source.graph.controlEdges = [
+          edge('start', 'loop'),
+          edge('loop', 'body', 'body'),
+          edge('body', 'loop', 'success', 'continue'),
+          edge('loop', 'model', 'done'),
+          edge('model', 'end')
+        ];
+        source.dependencyRequirements = [
+          { id: 'model', kind: 'model', revisionDigest: `sha256:${'a'.repeat(64)}` }
+        ];
+        const base = adapter(compile(source));
+        let received: unknown;
+        const api = service({
+          ...base,
+          async prepare(request, run, context) {
+            received = JSON.parse(encodeGraphValue(request.input));
+            return base.prepare(request, run, context);
+          }
+        });
+        const items = Array.from({ length: count }, (_, index) => `item ${index}`);
+        const run = await submit(api, JSON.stringify(items));
+        expect(await fresh.getRun(run.id)).toMatchObject({
+          status: 'running',
+          driverState: { transitions: count + 3, pending: [{ token: { nodeId: 'model' } }] }
+        });
+        expect(await fresh.listCalls(run.id)).toHaveLength(1);
+        expect(received).toEqual(items);
+        expect(await api.dispatchAll()).toBe(1);
+        expect(await fresh.getRun(run.id)).toMatchObject({
+          status: 'succeeded',
+          output: '"echo: fixture"'
+        });
+      },
+      120_000
+    );
+
+    it('carries a value near the byte limit from one node to the next', async () => {
+      const plan = compile(
+        definition(
+          [start(), transform('echo', ref('start.value')), end(ref('echo.value'))],
+          [edge('start', 'echo'), edge('echo', 'end')]
+        )
+      );
+      const api = service(adapter(plan));
+      const text = JSON.stringify('x'.repeat(1_500_000));
+      const run = await submit(api, text);
+      expect(await api.dispatchAll()).toBe(0);
+      expect(await fresh.getRun(run.id)).toMatchObject({ status: 'succeeded', output: text });
+    });
+
+    it('delivers a value near the byte limit to the model node that binds it', async () => {
+      const base = adapter(modelPlan());
+      let received: unknown;
+      const api = service({
+        ...base,
+        async prepare(request, run, context) {
+          received = JSON.parse(encodeGraphValue(request.input));
+          return base.prepare(request, run, context);
+        }
+      });
+      const payload = 'x'.repeat(1_500_000);
+      const run = await submit(api, JSON.stringify(payload));
+      expect(received).toBe(payload);
+      expect(await api.dispatchAll()).toBe(1);
+      expect(await fresh.getRun(run.id)).toMatchObject({
+        status: 'succeeded',
+        output: JSON.stringify(`echo: ${payload}`)
+      });
+    });
+
+    it('stops stepping after repeated stale writes instead of spinning, then resumes', async () => {
+      const api = service(adapter(compile(looping())));
+      const commit = store.commitDriver.bind(store);
+      let attempts = 0;
+      const stale = (): ReturnType<RunStore['commitDriver']> =>
+        Promise.resolve({ outcome: 'rejected', reason: 'version-conflict' });
+      // The initial checkpoint commits; every later transition loses to a competing writer.
+      const competing = vi
+        .spyOn(store, 'commitDriver')
+        .mockImplementation((input) => (++attempts === 1 ? commit(input) : stale()));
+      const run = await submit(api, JSON.stringify(['one', 'two']));
+      competing.mockRestore();
+      expect(attempts).toBeGreaterThan(1);
+      expect(attempts).toBeLessThanOrEqual(65);
+      expect(await fresh.getRun(run.id)).toMatchObject({ status: 'running' });
+      expect(await fresh.listCalls(run.id)).toHaveLength(0);
+      await api.step(run.id);
+      expect(await fresh.getRun(run.id)).toMatchObject({
+        status: 'succeeded',
+        output: '["one","two"]'
+      });
+    });
+
     it('lets existing cancellation stop graph calls without completing the graph', async () => {
       const plan = modelPlan(),
         api = service(adapter(plan)),
@@ -1588,9 +1738,231 @@ for (const backend of ['memory', 'pg'] as const) {
       changed.graph.nodes.find((node) => node.kind === 'End')!.inputs[0]!.expression =
         literal('changed');
       const port = adapter(compileGraphPlan(changed));
-      await expect(service(port, fresh).recover()).rejects.toThrow(/plan/);
+      const observations: ServiceObservation[] = [];
+      await service(port, fresh, undefined, undefined, undefined, observations).recover();
       expect((await fresh.getRun(run.id))?.status).toBe('running');
       expect((await fresh.listCalls(run.id))[0]?.attemptCount).toBe(0);
+      expect(observations).toContainEqual(
+        expect.objectContaining({
+          name: 'run.recovery_failed',
+          level: 'error',
+          runId: run.id,
+          message: expect.stringContaining('plan')
+        })
+      );
+    });
+
+    /** The workflow port maps a model response onto declared outputs without a size check. */
+    function oversizedReceiptPort(plan: GraphPlan, sandbox?: SandboxedGraphRuntime) {
+      const base = adapter(plan);
+      let oversized: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        ...(sandbox ? { driver: (current: GraphPlan) => sandbox.driver(current) } : {}),
+        decode: (request, call, run) =>
+          run.id === oversized
+            ? {
+                port: 'success',
+                outputs: graphObject([
+                  [
+                    request.node.outputs[0]!.name,
+                    { kind: 'string', value: 'x'.repeat(2 * 1024 * 1024) }
+                  ]
+                ])
+              }
+            : base.decode(request, call, run)
+      };
+      return { port, mark: (runId: string) => (oversized = runId) };
+    }
+
+    /** Claims the next model calls and records their receipts as a worker that
+     * died before it could continue the runs. */
+    async function crashedWorkerReceipts(contents: readonly string[], at = now) {
+      const claims: NonNullable<Awaited<ReturnType<RunStore['claimDispatch']>>>[] = [];
+      for (const content of contents) {
+        const claim = await fresh.claimDispatch({ workerId: 'crashed', leaseTtlMs: 1000, now: at });
+        if (!claim) throw new Error('Missing model call');
+        claims.push(claim);
+        await fresh.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: {
+            attemptId: claim.attempt.id,
+            leaseGeneration: 1,
+            outcome: 'succeeded',
+            output: { content, toolCalls: [] }
+          },
+          now: at
+        });
+      }
+      return claims;
+    }
+
+    it('fails a run whose receipt the reducer rejects and keeps stepping the runs after it', async () => {
+      const fixture = oversizedReceiptPort(modelPlan());
+      const api = service(fixture.port);
+      const broken = await submit(api);
+      fixture.mark(broken.id);
+      const healthy = await submit(api);
+      await crashedWorkerReceipts(['oversized', 'healthy']);
+      const queued = await submit(api);
+      expect(await api.recover()).toBe(0);
+      const failed = (await fresh.getRun(broken.id))!;
+      expect(failed).toMatchObject({
+        status: 'failed',
+        output: null,
+        failure: {
+          code: 'internal_error',
+          message: expect.stringContaining('graph_state_invalid')
+        }
+      });
+      expect((await fresh.listEvents(broken.id, 0, 100)).events.at(-1)).toMatchObject({
+        type: 'run.failed',
+        payload: { code: 'graph_state_invalid' }
+      });
+      expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+      expect(await api.dispatchAll()).toBe(1);
+      expect((await fresh.getRun(queued.id))?.status).toBe('succeeded');
+      await api.recover();
+      expect((await fresh.getRun(broken.id))?.driverVersion).toBe(failed.driverVersion);
+    });
+
+    it('fails a run whose input the first reduction rejects instead of retrying it on every recovery', async () => {
+      const base = adapter(modelPlan());
+      let invalid: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        async load(run) {
+          const loaded = await base.load(run);
+          return loaded && run.id === invalid
+            ? { ...loaded, input: parseGraphValue('42') }
+            : loaded;
+        }
+      };
+      const api = service(port);
+      // The workflow lane defers initialization to its next tick.
+      const deferred = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '"hello"',
+          tools: [],
+          approvalMode: 'full_access',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 }
+        },
+        { principal, deferInitialization: true }
+      );
+      if (deferred.outcome !== 'created') throw new Error('Expected new run');
+      invalid = deferred.run.id;
+      const healthy = await submit(api);
+      expect(await api.recover()).toBe(0);
+      expect(await fresh.getRun(deferred.run.id)).toMatchObject({
+        status: 'failed',
+        failure: {
+          code: 'internal_error',
+          message: expect.stringContaining('graph_schema_mismatch')
+        }
+      });
+      expect(await api.dispatchAll()).toBe(1);
+      expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+    });
+
+    it.runIf(process.platform === 'darwin')(
+      'fails the same run when the reducer runs in the OS sandbox',
+      async () => {
+        const sandbox = new SandboxedGraphRuntime();
+        const fixture = oversizedReceiptPort(modelPlan(), sandbox);
+        const api = service(fixture.port);
+        try {
+          const broken = await submit(api);
+          fixture.mark(broken.id);
+          const healthy = await submit(api);
+          await crashedWorkerReceipts(['oversized', 'healthy']);
+          expect(await api.recover()).toBe(0);
+          expect(await fresh.getRun(broken.id)).toMatchObject({
+            status: 'failed',
+            output: null,
+            failure: {
+              code: 'internal_error',
+              message: expect.stringContaining('graph_state_invalid')
+            }
+          });
+          expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+        } finally {
+          await api.quiesce();
+          await sandbox.close();
+        }
+      },
+      60_000
+    );
+
+    it('keeps stepping later runs and scanning leases when one run fails to recover', async () => {
+      const base = adapter(modelPlan());
+      let unavailable: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        async load(run) {
+          if (run.id === unavailable) throw new Error('fixture plan storage unavailable');
+          return base.load(run);
+        }
+      };
+      const observations: ServiceObservation[] = [];
+      const api = service(port, store, undefined, undefined, undefined, observations);
+      const broken = await submit(api);
+      const settled = await crashedWorkerReceipts([broken.id], currentTime);
+      unavailable = broken.id;
+      const adopted = await submit(api);
+      await crashedWorkerReceipts([adopted.id], currentTime);
+      const leased = await submit(api, '"hello"', 10, 2);
+      const claimed = await fresh.claimDispatch({
+        workerId: 'crashed',
+        leaseTtlMs: 1000,
+        now: currentTime
+      });
+      expect([settled[0]?.run.id, claimed?.run.id]).toEqual([broken.id, leased.id]);
+      currentTime = new Date(currentTime.getTime() + 2000);
+      expect(await api.recover()).toBe(1);
+      expect((await fresh.getRun(adopted.id))?.status).toBe('succeeded');
+      expect((await fresh.getRun(broken.id))?.status).toBe('running');
+      expect(observations).toContainEqual(
+        expect.objectContaining({
+          name: 'run.recovery_failed',
+          level: 'error',
+          runId: broken.id,
+          message: 'fixture plan storage unavailable'
+        })
+      );
+      // The expired lease was still scanned, and its run stepped after the scan.
+      expect(await fresh.listCalls(leased.id)).toMatchObject([
+        { status: 'failed', error: { code: 'attempt_budget' }, attemptCount: 1 }
+      ]);
+      expect((await fresh.getRun(leased.id))?.status).toBe('failed');
+    });
+
+    it('fails the node when its tool receipts cannot be reduced instead of throwing on every step', async () => {
+      const f = multiCallFixture();
+      const tool: ToolCapability = {
+        ...f.tools[0]!,
+        async run() {
+          return { modelContentParts: 'not an array' };
+        }
+      };
+      const api = service(f.port, store, f.model, [tool]);
+      try {
+        const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+        expect(await api.dispatchAll()).toBe(2);
+        const failed = (await fresh.getRun(run.id))!;
+        expect(failed).toMatchObject({
+          status: 'failed',
+          output: null,
+          failure: {
+            code: 'internal_error',
+            message: expect.stringContaining('invalid_tool_media')
+          }
+        });
+        await api.recover();
+        expect((await fresh.getRun(run.id))?.driverVersion).toBe(failed.driverVersion);
+      } finally {
+        await api.quiesce();
+      }
     });
   });
 }

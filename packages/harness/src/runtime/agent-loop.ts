@@ -1,4 +1,4 @@
-import { ensureOutputContinuation } from './output-continuation.js';
+import { discardLegacyOutputContinuations } from './output-continuation.js';
 /**
  * Agent loop (C10): the concrete driver factory — creates scoped loop agents,
  * publishes them through the agent/session registries, and owns their ordered
@@ -51,15 +51,10 @@ import z from '@keeco/schemastery';
 import { agentEvents, assembleContextFor } from './agent.js';
 import { nativeModelBoundary } from '../model-input.js';
 import {
-  AGENT_RECOVERY_DECISION,
   DecisionBlockedError,
   DecisionWaitingError,
-  decideLoopBoundary,
-  applyLoopDecision,
-  reviewAgentCompletion,
   reviewAgentToolFailures
 } from './decision-loop.js';
-import type { DecisionRecord } from './decision.js';
 import type {
   Agent,
   AssistantStreamFrame,
@@ -113,6 +108,7 @@ import {
   LlmDispatchBlockedError,
   LlmInputRefreshRequired,
   LlmContextRecoveryRequired,
+  resolveRetryPolicy,
   markAgentLoopRequest
 } from './models.js';
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
@@ -446,7 +442,7 @@ export class SystemPromptProjection {
 /** Tracks the last retained runtime-context snapshot without owning its commit. */
 export class RuntimeContextProjection {
   /** `undefined` means no snapshot ever existed; `null` means none is retained. */
-  private retained: { seq: SessionSeq; text: string | undefined } | null | undefined;
+  private retained: { seq: SessionSeq; message: UserMessage } | null | undefined;
 
   /**
    * Restore projection state once, then follow authoritative session events.
@@ -459,7 +455,7 @@ export class RuntimeContextProjection {
       if (event.type !== 'user/message' || !isOwned(event.data)) continue;
       this.retained ??= null;
       if (surface.has(event.seq)) {
-        this.retained = { seq: event.seq, text: textOf(event.data) };
+        this.retained = { seq: event.seq, message: event.data };
         break;
       }
     }
@@ -467,7 +463,7 @@ export class RuntimeContextProjection {
     ctx.on('session/event', (subject, event) => {
       if (subject !== session) return;
       if (event.type === 'user/message' && isOwned(event.data)) {
-        this.retained = { seq: event.seq, text: textOf(event.data) };
+        this.retained = { seq: event.seq, message: event.data };
       } else if (
         this.retained &&
         isReplacementSurfaceEvent(event) &&
@@ -487,7 +483,19 @@ export class RuntimeContextProjection {
   project(current: string, sections: readonly ContextSnapshotSection[]): UserMessage | undefined {
     if (this.retained === undefined && current.length === 0) return;
     const snapshot = current.length === 0 ? CLEARED : current;
-    if (this.retained?.text === snapshot) return;
+    const previous = this.retained?.message;
+    if (previous && textOf(previous) === snapshot) {
+      // Section identity can change the model roles even when the joined bytes match.
+      const source = previous.source;
+      const prior = source.kind === SOURCE && source.form === 'snapshot' ? source.sections : [];
+      if (
+        prior.length === sections.length &&
+        prior.every(
+          (section, i) => section.name === sections[i]!.name && section.text === sections[i]!.text
+        )
+      )
+        return;
+    }
     return createUserMessage({
       content: [{ type: 'text' as const, text: snapshot }],
       // The cleared marker has no contributions left to attribute.
@@ -1748,9 +1756,6 @@ export class ReactLoopAgent implements Agent {
           await this.dispatch.serial('agent/turn-stopping', { turn, signal });
           signal.throwIfAborted();
         }
-        if (turnEnds?.kind === 'completed' && this.inbox.nextStep.length === 0) {
-          await reviewAgentCompletion(this, this.loopCtx, { turn, step }, signal);
-        }
         if (turnEnds && this.inbox.nextStep.length === 0) break;
         target = 'next-step';
       }
@@ -2007,28 +2012,14 @@ export class ReactLoopAgent implements Agent {
             () => Promise.resolve<RequestErrorAction>(undefined)
           );
           signal.throwIfAborted();
-          if (action?.kind !== 'retry')
+          const retryPolicy =
+            preparedCall?.retryPolicy ?? resolveRetryPolicy(undefined, 'agent/request-error');
+          if (
+            action?.kind !== 'retry' ||
+            (retryPolicy.mode === 'normal' && recoveryAttempt >= retryPolicy.maxRetries)
+          )
             throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
-          const recovery = await decideLoopBoundary(
-            this.loopCtx,
-            this.session,
-            {
-              point: AGENT_RECOVERY_DECISION,
-              turn,
-              step,
-              occurrence: `turn:${turn}:step:${step}:model-failure:${++recoveryAttempt}`,
-              state: snapshotJsonValue({ source: 'model', failure: finish.failure })!,
-              // Host retry policy remains authoritative; a decision cannot introduce a forbidden retry.
-              candidates: ['retry', 'propagate', 'block'],
-              fallback: 'retry'
-            },
-            signal
-          );
-          signal.throwIfAborted();
-          await this.recordDecisionApplied(recovery.record, recovery.choice);
-          if (recovery.choice !== 'retry') {
-            throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
-          }
+          recoveryAttempt++;
           continue;
         }
 
@@ -2058,8 +2049,7 @@ export class ReactLoopAgent implements Agent {
         if (finish.kind === 'max-tokens') {
           await streamed.discard();
           signal.throwIfAborted();
-          ensureOutputContinuation(this, signal);
-          return null;
+          return { kind: 'max-tokens' };
         }
 
         const toolCalls = message.content.filter((block) => block.type === 'tool-call');
@@ -2083,13 +2073,6 @@ export class ReactLoopAgent implements Agent {
         throw error;
       }
     }
-  }
-
-  private async recordDecisionApplied(
-    record: DecisionRecord | undefined,
-    choice: string
-  ): Promise<void> {
-    await applyLoopDecision(this.loopCtx, this.session, record, choice);
   }
 
   /** Resolve request config and bind its adapter before admitting model-visible input. */
@@ -3098,6 +3081,7 @@ export class AgentLoop extends Service implements AgentFactory {
                 session.append(event.type, event.data);
             }
           }
+          if (source === 'resume') discardLegacyOutputContinuations(prepared.agent);
           await this.appendUnstoredSuffix(stored, session);
           return await prepared.publish(source);
         },

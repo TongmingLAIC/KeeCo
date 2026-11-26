@@ -1,4 +1,4 @@
-import { StandardPluginError } from '@keeco/plugin-platform';
+import { readStandardState, StandardPluginError } from '@keeco/plugin-platform';
 import { Inject } from '@keeco/cordis';
 import {
   createPluginTarget,
@@ -56,9 +56,14 @@ export class BundleSession {
     ]);
   }
 
-  async owned(actor: StandardActor, id: string) {
+  async owned(actor: StandardActor, id: string, metadataOnly = false) {
     try {
-      const snapshot = await this.options.service.inspect(actor, id);
+      const snapshot = metadataOnly
+        ? (await this.options.service.installationContext(actor, 'bundle-host')).find(
+            (row) => row.installation.id === id && row.codeApproved
+          )
+        : await this.options.service.inspect(actor, id);
+      if (!snapshot) return null;
       const component = snapshot.revision.components.find((row) => row.kind === 'bundle-host');
       const generation = this.options.bootstrap.installationGeneration(id);
       const observation = generation?.snapshot(false);
@@ -75,15 +80,17 @@ export class BundleSession {
         snapshot.control.phase !== 'idle'
       )
         return null;
-      const context = await this.options.service.authorizeComponent(
-        actor,
-        id,
-        component.id,
-        snapshot.installation.controlVersion,
-        snapshot.revision.digest
-      );
-      if (!(await this.options.service.codeApproved(context))) return null;
-      const pkg = await this.options.store.transactStandard(actor.tenantId, (state) =>
+      if (!metadataOnly) {
+        const context = await this.options.service.authorizeComponent(
+          actor,
+          id,
+          component.id,
+          snapshot.installation.controlVersion,
+          snapshot.revision.digest
+        );
+        if (!(await this.options.service.codeApproved(context))) return null;
+      }
+      const pkg = await readStandardState(this.options.store, actor.tenantId, (state) =>
         state.packages.find((row) => row.id === snapshot.installation.packageId)
       );
       if (!pkg || pkg.status !== 'available') return null;
@@ -93,11 +100,15 @@ export class BundleSession {
     }
   }
 
-  async handles(actor: StandardActor, selection: SessionPluginSelection) {
+  async handles(actor: StandardActor, selection: SessionPluginSelection, metadataOnly = false) {
     if ('cordis' in selection) return false;
     try {
-      const revision = (await this.options.service.inspect(actor, selection.installationId))
-        .revision;
+      const revision = metadataOnly
+        ? (await this.options.service.installationContext(actor, 'bundle-host')).find(
+            (row) => row.installation.id === selection.installationId
+          )?.revision
+        : (await this.options.service.inspect(actor, selection.installationId)).revision;
+      if (!revision) return false;
       return (
         !this.options.hostBundle?.(revision.digest) &&
         revision.components.some((row) => row.kind === 'bundle-host')
@@ -108,13 +119,18 @@ export class BundleSession {
     }
   }
 
-  async catalog(actor: { tenantId: string; userId: string }): Promise<CordisPluginDocument[]> {
+  async catalog(
+    actor: { tenantId: string; userId: string },
+    metadataOnly = false
+  ): Promise<CordisPluginDocument[]> {
     const principal: StandardActor = {
       tenantId: actor.tenantId,
       subjectId: actor.userId,
       subjectKind: 'user'
     };
-    const rows = await this.options.service.listInstallations(principal, 'bundle-host');
+    const rows = await this.options.service[
+      metadataOnly ? 'installationContext' : 'listInstallations'
+    ](principal, 'bundle-host');
     const result: CordisPluginDocument[] = [];
     for (const row of rows.filter((entry) => entry.installation.observedState !== 'tombstoned')) {
       if (
@@ -122,16 +138,17 @@ export class BundleSession {
         hasUnsupportedBundleDeclaration(row.revision)
       )
         continue;
-      const owned = await this.owned(principal, row.installation.id);
+      const owned = await this.owned(principal, row.installation.id, metadataOnly);
       const capability = owned && nativeCapability(this.options, row.installation.id);
       let hasSession = false;
       if (owned)
         for (const entry of owned.generation.mountedEntries().filter((entry) => !entry.disabled))
-          hasSession ||= (await nativeSessionModule(owned.generation, entry.id)).sessionFacet;
+          hasSession ||= (await nativeSessionModule(owned.generation, entry.id, metadataOnly))
+            .sessionFacet;
       const available = !!owned && (!!capability?.operations.length || hasSession);
       const browser = parsePluginPackageMetadata(row.revision.originalManifest).runtime?.bundle;
       const browserStartUrl =
-        available && (browser?.browserPages || browser?.browserReads)
+        !metadataOnly && available && (browser?.browserPages || browser?.browserReads)
           ? await this.options.browserStartUrl?.(
               principal,
               row.installation.id,
@@ -174,12 +191,17 @@ export class BundleSession {
     return result;
   }
 
-  async compose(principal: ExecutionPrincipal, selection: SessionPluginSelection) {
+  async compose(
+    principal: ExecutionPrincipal,
+    selection: SessionPluginSelection,
+    metadataOnly = false
+  ) {
     if (principal.subject.kind !== 'user' || 'cordis' in selection)
       throw new Error('Bundle selection requires a user and installation');
     const owned = await this.owned(
       { tenantId: principal.tenantId, subjectId: principal.subject.id, subjectKind: 'user' },
-      selection.installationId
+      selection.installationId,
+      metadataOnly
     );
     if (
       !owned ||
@@ -223,7 +245,7 @@ export class BundleSession {
     }
     const composition: BoundSessionPlugin[] = [];
     for (const entry of owned.generation.mountedEntries().filter((entry) => !entry.disabled)) {
-      const registration = await nativeSessionModule(owned.generation, entry.id);
+      const registration = await nativeSessionModule(owned.generation, entry.id, metadataOnly);
       if (!registration.sessionFacet) continue;
       composition.push({
         selection: pinned,
@@ -250,7 +272,7 @@ export class BundleSession {
   authority(base: PluginAuthority): PluginAuthority {
     return {
       listInstallations: async (tenant) => {
-        const current = await this.options.store.transactStandard(tenant, (state) =>
+        const current = await readStandardState(this.options.store, tenant, (state) =>
           state.installations.map(
             ({ id, packageId, controlVersion, desiredState, observedState, revokedAt }) => ({
               id,
@@ -269,7 +291,7 @@ export class BundleSession {
         ];
       },
       listPackages: async (tenant) => {
-        const current = await this.options.store.transactStandard(tenant, (state) =>
+        const current = await readStandardState(this.options.store, tenant, (state) =>
           state.packages.map(({ id, packageKey, version, digest, status }) => ({
             id,
             packageKey,
@@ -289,7 +311,7 @@ export class BundleSession {
           return base.validateTool?.(principal, tool) ?? true;
         const pin = tool.plugin;
         if (!pin) return false;
-        const standard = await this.options.store.transactStandard(principal.tenantId, (state) =>
+        const standard = await readStandardState(this.options.store, principal.tenantId, (state) =>
           state.installations.some((row) => row.id === pin.installationId)
         );
         if (!standard) return base.validateTool?.(principal, tool) ?? true;

@@ -5,8 +5,26 @@ import type { SqliteResult, SqliteStatement, SqliteValue } from '@keeco/storage'
 import type { SqliteStoreDatabase } from './sqlite.js';
 import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 import { discussionReviewGuard } from './discussion-review.js';
+import { dispatchedEarlierSql, releasedRunSql, sentNowInputSql } from './queue-position.js';
 import type { RunRecord } from '../domain/state.js';
 import type { SubmitRunInput } from './port.js';
+
+/** Current authorization facts; transcript text and driver state are not authorization inputs. */
+export type SessionRunRevalidation = Pick<
+  RunRecord,
+  | 'id'
+  | 'tenantId'
+  | 'workspaceId'
+  | 'idempotencyKey'
+  | 'binding'
+  | 'sessionId'
+  | 'sessionStopEpoch'
+  | 'runRole'
+> & {
+  input: Pick<RunRecord['input'], 'principal'> & {
+    sessionContext?: Omit<NonNullable<RunRecord['input']['sessionContext']>, 'sections'>;
+  };
+};
 
 /**
  * T08 neutral port: the session-side facts the RunStore's SQLite submit and
@@ -79,13 +97,13 @@ export interface SqliteSessionLedgerQueries {
   /** Guarded claim writes composed into the store's Run-insert transaction. */
   claimStatements(input: SubmitRunInput, runRole: 'root' | 'continuation'): SqliteStatement[];
   /** Read-set for revalidation; the store passes its freshly read Run row. */
-  revalidateStatements(run: RunRecord): SqliteStatement[];
-  companionStatements?(run: RunRecord): SqliteStatement[];
+  revalidateStatements(run: SessionRunRevalidation): SqliteStatement[];
+  companionStatements?(run: SessionRunRevalidation): SqliteStatement[];
   /** Original accepted Session input proof for a local application invocation. */
   nativeSubjectGuards?(run: RunRecord): Promise<SqliteStatement[] | null>;
   /** Re-derive the shared revalidate verdict from that row and the results. */
   interpretRevalidate(
-    run: RunRecord,
+    run: SessionRunRevalidation,
     results: SqliteResult[]
   ): { ok: true } | { ok: false; reason: string; message: string };
 }
@@ -384,11 +402,20 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
       input.idempotencyKey,
       input.sessionContext
     );
+    // A message the user sent now leaves a held queue, and so does a child Run
+    // that continues it: the lineage starts at the parent, which already exists.
+    const child = admission.role === 'child';
     return [
       {
-        sql: `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision
+        sql: `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision,
+          ${child ? releasedRunSql('sessions', '?') : sentNowInputSql('sessions', 'i.id = ?')} AS sent_now
           FROM sessions WHERE id = ? AND tenant_id = ? AND workspace_id = ?`,
-        params: [admission.sessionId, input.tenantId, input.workspaceId]
+        params: [
+          child ? String(admission.parentRunId ?? '') : admission.inputId,
+          admission.sessionId,
+          input.tenantId,
+          input.workspaceId
+        ]
       },
       principalType
         ? {
@@ -467,8 +494,14 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
                     AND (q.asked_by_run IS NULL OR q.asked_by_run = json_extract(i.authority_ceiling, '$.continuationRunId'))
                 ) ans ON ans.answered_id = current.id
                 WHERE older.session_id = ? AND older.tenant_id = ?
-                  AND older.input_seq < current.input_seq AND older.kind IN ('advance','queue')
-                  AND (older.status IN ('accepted','attached') OR (older.status = 'queued' AND ans.answered_id IS NULL))
+                  AND older.kind IN ('advance','queue')
+                  -- Earlier means dispatched first, in the scheduler's order.
+                  AND ${dispatchedEarlierSql('older', 'current')}
+                  AND (older.status IN ('accepted','attached')
+                    OR (older.status = 'queued' AND ans.answered_id IS NULL
+                      -- A message sent now passes earlier queued sends, but never a delegation answer.
+                      AND NOT (COALESCE(current.queue_position, 0) < 0 AND COALESCE(older.queue_position, 0) >= 0
+                        AND NOT (older.actor_type = 'service' AND older.actor_id = 'delegation'))))
                 LIMIT 1`,
               params: [admission.inputId, admission.sessionId, input.tenantId]
             },
@@ -499,6 +532,8 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
       | {
           lifecycle: string;
           dispatch_paused: number;
+          /** Released from a held queue: this Run's own message, or the one its mainline ancestor claimed. */
+          sent_now: number;
           stop_epoch: number | null;
           main_run_id: string | null;
           policy_revision: number | string;
@@ -507,7 +542,7 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     if (
       !session ||
       session.lifecycle !== 'open' ||
-      Boolean(session.dispatch_paused) ||
+      (Boolean(session.dispatch_paused) && !session.sent_now) ||
       (session.stop_epoch ?? null) !== admission.stopEpoch
     )
       return { reason: 'session_stopped' };
@@ -560,13 +595,15 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
         // guards here are the durable defense (CAS failure rolls back the Run
         // insert with the claim). Timestamps are A03's INTEGER epoch-ms.
         sql: `UPDATE sessions SET main_run_id = ?, updated_at = ?
-          WHERE id = ? AND tenant_id = ? AND lifecycle = 'open' AND NOT dispatch_paused
+          WHERE id = ? AND tenant_id = ? AND lifecycle = 'open'
+            AND (NOT dispatch_paused OR ${sentNowInputSql('sessions', 'i.id = ?')})
             AND stop_epoch IS ?${admission.policyRevision !== undefined ? ' AND policy_revision = ?' : ''}`,
         params: [
           input.runId,
           input.now.getTime(),
           admission.sessionId,
           input.tenantId,
+          admission.inputId,
           admission.stopEpoch,
           ...(admission.policyRevision !== undefined
             ? ([admission.policyRevision] as SqliteValue[])
@@ -595,7 +632,7 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     ];
   }
 
-  revalidateStatements(run: RunRecord): SqliteStatement[] {
+  revalidateStatements(run: SessionRunRevalidation): SqliteStatement[] {
     // The store hands over its freshly read Run record, so every statement is
     // fully parameterized — no read-then-parameterize gap.
     const principal = run.input.principal;
@@ -621,13 +658,15 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
         sql: `SELECT 1 AS member FROM sessions s JOIN session_memberships m
             ON m.session_id = s.id AND m.tenant_id = s.tenant_id
           WHERE s.id = ? AND s.tenant_id = ? AND s.lifecycle = 'open'
-            AND NOT s.dispatch_paused AND s.stop_epoch IS ?
+            AND (NOT s.dispatch_paused OR ${releasedRunSql('s', '?')})
+            AND s.stop_epoch IS ?
             AND m.principal_type = ? AND m.principal_id = ? AND m.status = 'active'
             AND m.role IN ('owner','editor')
             AND (m.history_grant OR COALESCE(m.history_from_input_seq, s.next_input_seq) <= ?)`,
         params: [
           run.sessionId!,
           run.tenantId,
+          run.id,
           run.sessionStopEpoch ?? null,
           principal?.subject.kind === 'user' ? 'human' : 'service',
           principal?.subject.id ?? '',
@@ -644,7 +683,7 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     ];
   }
 
-  companionStatements(run: RunRecord): SqliteStatement[] {
+  companionStatements(run: SessionRunRevalidation): SqliteStatement[] {
     return [
       {
         sql: `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS owner_id,
@@ -664,7 +703,7 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     ];
   }
   interpretRevalidate(
-    run: RunRecord,
+    run: SessionRunRevalidation,
     results: SqliteResult[]
   ): { ok: true } | { ok: false; reason: string; message: string } {
     const denied = (reason: string) => ({

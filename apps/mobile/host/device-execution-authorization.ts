@@ -2,7 +2,7 @@ import type { RunRecord } from '@keeco/agent-runtime/portable';
 import type { InteractionStore } from '@keeco/interaction-runtime';
 import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 import type { DeviceExecutionRequest } from '../src/trusted-device-execution.js';
 
 /** Resolves an already-declared native tool invocation. Never populated by native or UI claims. */

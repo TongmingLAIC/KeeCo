@@ -1,3 +1,4 @@
+import { applyProviderPatch } from './record-patches.js';
 import { migrateAssetRecord, mergeAssetLocalization } from '@keeco/contracts';
 import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
@@ -93,17 +94,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
         patch.expectedConnection.credentialRef !== record.credentialRef)
     )
       throw new CatalogError('modelhub_conflict', 409, 'Connection changed, reload before saving');
-    const updated: ProviderRecord = {
-      ...record,
-      ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
-      ...(patch.credentialRef !== undefined ? { credentialRef: patch.credentialRef } : {}),
-      ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
-      ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
-      ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
-      ...(patch.status !== undefined ? { status: patch.status } : {}),
-      updatedAt: new Date()
-    };
+    const updated = { ...applyProviderPatch(record, patch), updatedAt: new Date() };
     this.providers.set(id, updated);
     return clone(updated);
   }

@@ -35,7 +35,8 @@ describe('desktop composer launch options', () => {
         }
       })
     ).toMatchObject({
-      permission: 'on_demand',
+      // An unknown permission falls back to the task default, never to full access.
+      permission: 'on_risk',
       modelParameters: { valid: 1 },
       capabilityMode: 'auto'
     });

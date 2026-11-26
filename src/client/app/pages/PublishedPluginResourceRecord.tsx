@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
@@ -23,7 +24,12 @@ import type { PluginDetailSection } from '@keeco/components/advanced/market/Plug
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
-import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
+import {
+  packagePurpose,
+  pluginCatalogLabels,
+  pluginCatalogPlacement,
+  pluginPurposes
+} from './pluginDirectory';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
 import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
@@ -181,7 +187,7 @@ export function PublishedPluginResourceRecord({
         factsHeading={copy('关于')}
         facts={[
           ...(category === 'plugins'
-            ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
+            ? [{ label: copy('分区'), value: copy(pluginCatalogLabels[pluginCatalogPlacement(pkg)]) }]
             : []),
           category === 'plugins'
             ? { label: copy('用途'), value: copy(pluginPurposes[packagePurpose(pkg)]) }
@@ -376,11 +382,7 @@ function PublishedInstallation({
         {copy(installationStatus(current))} {result?.effective?.version?.label}
       </p>
       {state.isError && (
-        <ContentState
-          tone="error"
-          title={copy('暂时无法读取安装状态。')}
-          actions={<Button onClick={() => void state.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('暂时无法读取安装状态。')} onRetry={state.refetch} />
       )}
       {result && !state.isError && (
         <>

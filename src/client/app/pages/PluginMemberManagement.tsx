@@ -352,6 +352,7 @@ export function PluginMemberManagement({
         onBack={returnToPlugin}
         backLabel={copy('返回插件详情')}
         backInlineLabel={copy('返回')}
+        references={member?.references}
         facts={pkg.originalVersion ? [{ label: copy('插件版本'), value: pkg.originalVersion }] : []}
         actions={
           install && (

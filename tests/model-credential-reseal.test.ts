@@ -7,6 +7,7 @@ import {
   type ProviderPatch,
   type ProviderRecord
 } from '@keeco/model-gateway';
+import { applyProviderPatch } from '../packages/model-gateway/src/catalog/record-patches.js';
 
 /**
  * P1 rotation closure: stored provider credentials sealed by a retired master
@@ -73,7 +74,7 @@ class FakeStore implements Store {
     if (this.options.hideFromUpdate?.has(id)) return null;
     const existing = this.rows.find((row) => row.id === id);
     if (!existing) return null;
-    const updated = { ...existing, ...patch, updatedAt: new Date() };
+    const updated = { ...applyProviderPatch(existing, patch), updatedAt: new Date() };
     this.rows = this.rows.map((row) => (row.id === id ? updated : row));
     this.updates.push({ id, patch });
     return updated;

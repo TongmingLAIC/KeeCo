@@ -381,8 +381,25 @@
   flex: 0 0 auto;
 }
 .office-word-split-command .keeco-button.office-word-split-arrow {
-  min-width: 16px;
-  width: 16px;
+  min-width: 20px;
+  width: 20px;
+  padding-inline: 0;
+}
+.office-word-split-arrow > svg {
+  flex-shrink: 0;
+}
+.office-word-split-command
+  .keeco-button.office-word-split-arrow:not(:disabled):is(
+    :hover,
+    :focus-visible,
+    [aria-expanded='true']
+  ) {
+  color: var(--keeco-color-primary-on-soft, var(--ant-color-primary-text));
+  background: var(--keeco-color-primary-soft, var(--ant-color-primary-bg));
+}
+.office-word-split-command .keeco-button.office-word-split-arrow:focus-visible {
+  outline: 2px solid var(--keeco-color-primary, var(--ant-color-primary));
+  outline-offset: 1px;
 }
 .office-word-split-command:hover {
   background: var(--ant-color-fill-quaternary);
@@ -455,6 +472,7 @@
 .office-word-color-panel {
   width: 228px;
   max-height: calc(100dvh - 48px);
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -466,6 +484,10 @@
   width: 100%;
   min-height: 24px;
   height: 24px;
+}
+.office-word-color-reset > .keeco-button:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--keeco-color-primary-on-soft, var(--ant-color-primary-text));
+  background: var(--keeco-color-primary-soft, var(--ant-color-primary-bg));
 }
 .office-word-color-grid {
   display: grid;
@@ -504,6 +526,9 @@
 .office-word-color-recent > .office-word-color-grid {
   display: flex;
 }
+.office-word-color-recent > .office-word-color-grid:empty {
+  display: none;
+}
 .office-word-empty-color {
   flex: 0 0 21px;
   height: 21px;
@@ -518,6 +543,7 @@
   width: 100%;
   justify-content: flex-start;
   gap: 8px;
+  padding-inline: 0;
 }
 .office-word-custom-color .keeco-button > svg:last-child {
   margin-left: auto;

@@ -12,6 +12,7 @@ import {
 import { Button } from '@keeco/components/basic';
 import { Check, Circle, CircleAlert, Clock3, LoaderCircle } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { dependencyLayout } from '@keeco/shared/graph/dependencyLayout';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { taskStatus, type CollaborationTask } from './collaborationTasks';
 import '@xyflow/react/dist/style.css';
@@ -62,45 +63,16 @@ const nodeTypes = { task: TaskCard };
 /** Order the visible facts by dependency depth. Unresolved cycles stay visible with their actual edges. */
 export function taskLayout(tasks: CollaborationTask[]) {
   const byId = new Map(tasks.map((task) => [task.id, task]));
-  const remaining = new Map<string, number>();
-  const dependents = new Map<string, string[]>();
-  const edges = [];
-  const depth = new Map<string, number>();
-  const ready: string[] = [];
-  for (const task of tasks) {
-    const waits = [...new Set(task.waits)].filter((id) => byId.has(id));
-    remaining.set(task.id, waits.length);
-    if (!waits.length) {
-      ready.push(task.id);
-      depth.set(task.id, 0);
-    }
-    for (const id of waits) {
-      const next = dependents.get(id) ?? [];
-      next.push(task.id);
-      dependents.set(id, next);
-      edges.push({
-        id: JSON.stringify([id, task.id]),
-        source: id,
-        target: task.id,
-        markerEnd: { type: MarkerType.ArrowClosed }
-      });
-    }
-  }
-  for (const id of ready) {
-    for (const next of dependents.get(id) ?? []) {
-      depth.set(next, Math.max(depth.get(next) ?? 0, depth.get(id)! + 1));
-      const count = remaining.get(next)! - 1;
-      remaining.set(next, count);
-      if (!count) ready.push(next);
-    }
-  }
-  const last = Math.max(0, ...depth.values()) + 1;
-  const columns: CollaborationTask[][] = [];
-  for (const task of tasks) {
-    const col = remaining.get(task.id) ? last : depth.get(task.id)!;
-    (columns[col] ??= []).push(task);
-  }
-  return { columns, edges };
+  const { columns, edges } = dependencyLayout(
+    tasks.map((task) => ({
+      id: task.id,
+      dependsOn: task.waits
+    }))
+  );
+  return {
+    columns: columns.map((column) => column.map((node) => byId.get(node.id)!)),
+    edges: edges.map((edge) => ({ ...edge, markerEnd: { type: MarkerType.ArrowClosed } }))
+  };
 }
 
 export default function TaskDependencyGraph({

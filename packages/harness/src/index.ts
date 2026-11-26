@@ -7,6 +7,7 @@ export * from './runtime/output-continuation.js';
  */
 
 export * from './runtime/decision.js';
+export * from './runtime/tool-decision.js';
 export * from './runtime/strategy.js';
 export * from './runtime/context-policy.js';
 export * from './runtime/model-selection.js';
@@ -18,7 +19,6 @@ export {
   DecisionWaitingError,
   waitingHumanDecision,
   resumeHumanLoopDecision,
-  reviewAgentCompletion,
   reviewAgentToolFailures,
   repeatedToolFailureSteps
 } from './runtime/decision-loop.js';

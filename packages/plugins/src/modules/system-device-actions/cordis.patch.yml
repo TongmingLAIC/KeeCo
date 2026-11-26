@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-system-device-actions
-      name: '@keeco/plugins/device-actions'

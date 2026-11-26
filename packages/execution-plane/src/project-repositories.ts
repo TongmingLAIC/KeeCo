@@ -2,12 +2,12 @@ import { personalDataOwnerRef } from '@keeco/identity';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
+import { ConnectorInvokeError } from '@keeco/connections';
 import {
-  ConnectorInvokeError,
   type RepositoryPushContext,
   type RepositoryPushHost,
   type RepositoryPushSource
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import { ProjectError, readOwnedProject, type ProjectGitIndexPort } from '@keeco/plugins/sessions';
 import {
   NativeRepositoryPushTransport,

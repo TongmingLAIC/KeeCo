@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@keeco/components/basic/Controls';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import { FileNavigationRail } from './FileNavigationRail';
-import { FileNavigator } from './FileNavigator';
+import { FileNavigator, appendDirectoryPage, reloadDirectory } from './FileNavigator';
 import { MaterialPreviewLayout } from '../resourceDocument/MaterialPreviewLayout';
 import { formatByteSize } from '../../../shared/domain/artifactPayload';
 import type { ExplorerEntry, ExplorerDirectory, FileNavigatorProps } from './FileNavigator';
@@ -44,11 +46,19 @@ export function FileDirectoryNavigator<T extends ExplorerEntry>({
     error?: string;
   }>();
   const [refresh, setRefresh] = useState(0);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState('');
+  const paging = useRef<AbortController | null>(null);
   const current = state?.parent === parent ? state : undefined;
+  const latestDirectory = useRef(current);
+  latestDirectory.current = current;
   useEffect(() => {
     const controller = new AbortController();
+    const previous = latestDirectory.current;
+    setMoreBusy(false);
+    setMoreError('');
     setState(undefined);
-    void load(parent, controller.signal).then(
+    void reloadDirectory(load, parent, controller.signal, previous?.data?.entries.length).then(
       (data) => {
         if (!controller.signal.aborted) setState({ parent, data });
       },
@@ -60,8 +70,41 @@ export function FileDirectoryNavigator<T extends ExplorerEntry>({
           });
       }
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      paging.current?.abort();
+      paging.current = null;
+    };
   }, [load, parent, revision, refresh]);
+  const loadMore = async () => {
+    const cursor = current?.data?.nextCursor;
+    if (!cursor || paging.current) return;
+    const controller = new AbortController();
+    paging.current = controller;
+    setMoreBusy(true);
+    setMoreError('');
+    try {
+      const page = await load(parent, controller.signal, cursor);
+      if (!controller.signal.aborted) {
+        setState((previous) =>
+          previous?.data && previous.parent === parent
+            ? {
+                parent,
+                data: appendDirectoryPage(previous.data, page)
+              }
+            : previous
+        );
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted)
+        setMoreError(reason instanceof Error ? reason.message : interfaceCopy('文件读取失败'));
+    } finally {
+      if (paging.current === controller) {
+        paging.current = null;
+        setMoreBusy(false);
+      }
+    }
+  };
   const entries = [...(current?.data?.entries ?? [])].sort(
     (a, b) => Number(b.folder) - Number(a.folder) || names.compare(a.name, b.name)
   );
@@ -174,7 +217,23 @@ export function FileDirectoryNavigator<T extends ExplorerEntry>({
             typeof toolbar === 'function' ? toolbar(parent, parents.at(-2) ?? null) : toolbar
           }
           notice={notice}
-          footer={current?.data?.notice && <span role="status">{current.data.notice}</span>}
+          footer={
+            (current?.data?.notice || moreError || current?.data?.nextCursor) && (
+              <>
+                {current?.data?.notice && <span role="status">{current.data.notice}</span>}
+                {moreError && (
+                  <StatusNotice as="span" tone="error">
+                    {moreError}
+                  </StatusNotice>
+                )}
+                {current?.data?.nextCursor && (
+                  <Button loading={moreBusy} onClick={() => void loadMore()}>
+                    {interfaceCopy('加载更多文件')}
+                  </Button>
+                )}
+              </>
+            )
+          }
           centerEmpty
           emptyContent={emptyState}
         />

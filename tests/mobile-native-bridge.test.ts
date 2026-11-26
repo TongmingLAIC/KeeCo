@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { sessionControlActionSchema, sessionControlRequestSchema } from '@keeco/contracts';
 import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
 import { describe, expect, it } from 'vitest';
 
@@ -290,6 +291,29 @@ describe('native bridge client adapter', () => {
       'options' in action ? [...action.options] : [...action.values]
     );
     expect(admitted.sort()).toEqual(declared.sort());
+  });
+
+  it('keeps the Android session control validator in step with the shared contract', () => {
+    const source = readFileSync(
+      new URL(
+        '../apps/mobile/android/app/src/main/java/ac/cn/tlaic/keeco/KeecoNativeBridge.kt',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const validator = source.match(
+      /private fun validSessionControlPayload[\s\S]*?\n {4}\}\n/u
+    )?.[0];
+    expect(validator).toBeDefined();
+    const quoted = (block: string) =>
+      Array.from(block.matchAll(/"([^"]+)"/gu), (match) => match[1]);
+    // Every control field the contract defines crosses the bridge, and no other does.
+    const fields = validator!.match(/val allowed = setOf\(([^)]*)\)/u)![1]!;
+    expect(quoted(fields).sort()).toEqual(
+      ['sessionId', ...Object.keys(sessionControlRequestSchema.shape)].sort()
+    );
+    const actions = validator!.match(/action !in setOf\(([^)]*)\)/u)![1]!;
+    expect(quoted(actions).sort()).toEqual([...sessionControlActionSchema.options].sort());
   });
 
   it('reads only a shaped carrier, so a browser keeps the bridge unavailable', () => {
@@ -1974,4 +1998,63 @@ it('preserves bilingual model names and rejects unknown translation fields', () 
       displayName: { en: 'x'.repeat(201) }
     }).ok
   ).toBe(false);
+});
+
+it('validates the queued-append control without exposing trusted preflight fields', () => {
+  const input = {
+    sessionId: 'session-local-1',
+    controlToken: 'append-gesture',
+    action: 'steer_queued',
+    inputId: 'queued-input',
+    targetRunId: 'live-run',
+    expectedControlRevision: 3
+  };
+  expect(validateMobileNativeOperationPayload('session.control', input)).toMatchObject({
+    ok: true
+  });
+  for (const key of ['targetRunId', 'inputId', 'expectedControlRevision']) {
+    const incomplete: Record<string, unknown> = { ...input };
+    delete incomplete[key];
+    expect(validateMobileNativeOperationPayload('session.control', incomplete)).toMatchObject({
+      ok: false
+    });
+  }
+  expect(
+    validateMobileNativeOperationPayload('session.control', { ...input, steerAuthorityCeiling: {} })
+  ).toMatchObject({ ok: false });
+});
+
+it('validates send-now and move controls together with the move anchor', () => {
+  const base = {
+    sessionId: 'session-local-1',
+    controlToken: 'queue-gesture',
+    inputId: 'queued-input',
+    expectedControlRevision: 3
+  };
+  expect(
+    validateMobileNativeOperationPayload('session.control', { ...base, action: 'send_queued' })
+  ).toMatchObject({ ok: true });
+  // The anchor is the queued message this one is placed before; null is the end.
+  for (const beforeInputId of ['later-input', null]) {
+    const moved = { ...base, action: 'reorder_queued', beforeInputId };
+    expect(validateMobileNativeOperationPayload('session.control', moved)).toEqual({
+      ok: true,
+      value: moved
+    });
+  }
+  // A move states where it goes, and both controls name their message and revision.
+  const { beforeInputId: _anchor, ...unanchored } = {
+    ...base,
+    action: 'reorder_queued',
+    beforeInputId: null
+  };
+  for (const payload of [
+    unanchored,
+    { ...base, action: 'reorder_queued', beforeInputId: '' },
+    { ...base, action: 'reorder_queued', beforeInputId: 7 },
+    { sessionId: base.sessionId, controlToken: base.controlToken, action: 'send_queued' }
+  ])
+    expect(validateMobileNativeOperationPayload('session.control', payload)).toMatchObject({
+      ok: false
+    });
 });

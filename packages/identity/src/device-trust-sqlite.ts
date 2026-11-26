@@ -25,7 +25,7 @@ import {
   type PairingPurpose
 } from './device-trust.js';
 import { isUniqueViolation, type SqliteOwnerDatabase } from './account-store-sqlite.js';
-import { effectiveTrustNow, trustFloorBump } from './trust-clock.js';
+import { checkpointObservedExpiries, effectiveTrustNow, trustFloorBump } from './trust-clock.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 
 export interface SqliteDeviceTrustOptions {
@@ -1150,7 +1150,8 @@ export class SqliteDeviceTrustStore
   }
 
   async outboundCredentialOf(targetScope: string): Promise<OutboundCredentialLookup | null> {
-    const { effective } = await effectiveTrustNow(this.db, this.now);
+    const trustTime = await effectiveTrustNow(this.db, this.now);
+    const { effective } = trustTime;
     const row = (
       await this.db.query(
         'SELECT device_key,key_key_id,generation,expires_at,base_url,target_tenant_id,learned_at,updated_at,account_link_id,account_id,device_id FROM identity_outbound_target_credentials WHERE target_scope=?',
@@ -1180,8 +1181,11 @@ export class SqliteDeviceTrustStore
         : String(row['expires_at']);
     // Floored-time judgement lives HERE (H14): the row stays on disk answering
     // `unavailable`, so a rolled-back clock cannot revive the deadline and a
-    // later rotation can still recover the enrollment.
+    // later rotation can still recover the enrollment. Persist the observed
+    // expiry when rejecting so clock rollback after restart stays closed even
+    // while background relay scans are idle.
     if (expiresAt !== null && expiresAt <= effective) {
+      await checkpointObservedExpiries(this.db, trustTime, [expiresAt]);
       return { kind: 'unavailable', reason: '该目标凭据已过离线硬期限，需轮换后恢复。' };
     }
     // Sealed-at-rest discipline (P1 repair): a row without a keyring id is
@@ -1195,7 +1199,8 @@ export class SqliteDeviceTrustStore
     if (keyKeyId === null) throw new DeviceTrustError('OUTBOUND_CREDENTIAL_UNSEALED', 409);
     const deviceKey = await this.unsealOutboundKey(targetScope, String(row['device_key']));
     // Read the key and link in one final snapshot after OS-keystore waits.
-    const currentTime = (await effectiveTrustNow(this.db, this.now)).effective;
+    const currentTrustTime = await effectiveTrustNow(this.db, this.now);
+    const currentTime = currentTrustTime.effective;
     const live = (
       await this.db.query(
         `WITH links AS (
@@ -1210,15 +1215,24 @@ export class SqliteDeviceTrustStore
       )
     ).rows[0];
     const effectiveAfterRead = Math.max(Date.parse(currentTime), this.now().getTime());
+    const expiredAfterRead = expiresAt !== null && Date.parse(expiresAt) <= effectiveAfterRead;
     if (
       !live ||
       Object.keys(row).some((key) => row[key] !== live[key]) ||
       (Number(live.link_count) > 0 &&
         (Number(live.active_links) !== 1 || live.link_state !== 'connected')) ||
       (live.link_id ?? null) !== link.id ||
-      (expiresAt !== null && Date.parse(expiresAt) <= effectiveAfterRead)
-    )
+      expiredAfterRead
+    ) {
+      if (expiredAfterRead) {
+        await checkpointObservedExpiries(
+          this.db,
+          { ...currentTrustTime, effective: new Date(effectiveAfterRead).toISOString() },
+          [expiresAt]
+        );
+      }
       return { kind: 'unavailable', reason: '目标凭据或账号连接已变化。' };
+    }
 
     return {
       kind: 'ok',

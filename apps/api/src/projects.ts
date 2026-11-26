@@ -615,8 +615,23 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/files',
     use(['projects.files.read'], async (actor, request) => {
-      const query = request.query as Record<string, string | undefined>;
-      return requireFiles().list(actor, idOf(request), query.prefix || undefined);
+      const query = z
+        .object({
+          prefix: z.string().optional(),
+          page: z.literal('1').optional(),
+          cursor: z
+            .string()
+            .max(1024)
+            .regex(/^[df]:.+$/s)
+            .optional()
+        })
+        .parse(request.query);
+      const files = requireFiles();
+      const id = idOf(request);
+      const prefix = query.prefix || undefined;
+      return query.page || query.cursor
+        ? files.list(actor, id, prefix, { after: query.cursor })
+        : files.list(actor, id, prefix);
     })
   );
   app.get(

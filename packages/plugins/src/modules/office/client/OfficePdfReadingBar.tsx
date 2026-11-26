@@ -74,10 +74,14 @@ export function OfficePdfReadingBar({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            const requested = Number(address);
-            if (Number.isInteger(requested) && requested >= 1 && requested <= count)
-              onPageChange(requested);
-            else setAddress(String(page));
+            const text = address.trim();
+            const requested = /^\d+$/.test(text) ? Number(text) : NaN;
+            if (requested >= 1 && requested <= count) {
+              setAddress(String(requested));
+              if (requested !== page) onPageChange(requested);
+            } else {
+              setAddress(String(page));
+            }
           }}
         >
           <TextInput
@@ -127,13 +131,23 @@ export function OfficePdfReadingBar({
         >
           <Minus size={14} />
         </Button>
-        <span className="office-pdf-zoom-value" title={interfaceCopy('适应页面')}>
+        <Button
+          type="text"
+          size="small"
+          className="office-pdf-zoom-value"
+          aria-label={interfaceCopy('适应页面')}
+          title={interfaceCopy('适应页面')}
+          disabled={!onZoom}
+          onClick={() => {
+            if (zoom !== 1) onZoom?.(1);
+          }}
+        >
           {zoom !== undefined && zoom !== 1
             ? `${Math.round(zoom * 100)}%`
             : scale && Number.isFinite(scale)
               ? `${Math.round(scale * 100)}%`
               : interfaceCopy('适应页面')}
-        </span>
+        </Button>
         <Button
           type="text"
           size="small"

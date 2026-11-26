@@ -2,7 +2,7 @@
 // port (Node default installed by the barrel; portable hosts install their
 // own) so this module stays Node-builtin-free.
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
-import type { ToolApprovalMode } from '@keeco/contracts';
+import { permissionDisposition, toolPermissionRule, type ToolApprovalMode } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '../execution/binding.js';
 import type { CallRecord, RunRecord } from './state.js';
 import { runDeadlineExceeded } from './state.js';
@@ -77,7 +77,11 @@ export function reconcileCallApproval(run: RunRecord, call: CallRecord, now: Dat
     };
     return true;
   }
-  if (!call.approval || call.approval.decidedBy?.startsWith(MODE_CHANGE_APPROVER)) {
+  if (
+    !call.approval ||
+    call.approval.decidedBy?.startsWith(MODE_CHANGE_APPROVER) ||
+    call.approval.decidedBy?.startsWith('policy:recheck:')
+  ) {
     call.approval = createCallApproval(run, call);
     return true;
   }
@@ -118,14 +122,21 @@ export type ApprovalDecisionResult =
  * retry-safe write is still a write: idempotence never waives approval. */
 export function requiresToolApproval(
   mode: ToolApprovalMode | undefined,
-  call: Pick<CallRecord, 'kind' | 'sideEffect'> & Partial<Pick<CallRecord, 'approval'>>
+  call: Pick<CallRecord, 'kind' | 'sideEffect'> &
+    Partial<Pick<CallRecord, 'approval' | 'capabilityId' | 'input'>>
 ): boolean {
-  return (
-    call.kind === 'tool' &&
-    (call.approval?.requiresAuthorization === true ||
-      mode === 'always_ask' ||
-      (mode === 'on_demand' && call.sideEffect !== 'none'))
-  );
+  if (call.kind !== 'tool') return false;
+  const rule = toolPermissionRule({
+    mode,
+    sideEffect: call.sideEffect,
+    authority:
+      call.approval?.requiresAuthorization || call.approval?.reason === 'delegation-required'
+        ? 'missing'
+        : 'granted',
+    mandatory: call.approval?.reason === 'mandatory-confirmation',
+    sessionOwned: call.approval?.decidedBy === 'policy:session-owned'
+  });
+  return permissionDisposition(rule) !== 'allow';
 }
 
 function canonical(value: unknown): string {
@@ -172,7 +183,7 @@ export type ApprovalWaiver =
 
 export const APPROVAL_POLICY_PREFIX = 'policy:';
 
-/** Decides a waiver before the call is recorded; failures must resolve to null. */
+/** Decides a waiver before the call is recorded; an unavailable authority must deny the call. */
 export interface ToolApprovalPolicy {
   waiver(input: {
     runId: string;
@@ -192,10 +203,23 @@ export function createCallApproval(
   call: CallRecord,
   waiver?: ApprovalWaiver | null
 ): CallApproval | null {
+  if (call.kind !== 'tool') return null;
   const mode = effectiveApprovalMode(run) ?? 'on_demand';
-  const required = waiver === 'authorization-required' || waiver === 'confirmation-required';
+  const rule = toolPermissionRule({
+    mode,
+    sideEffect: call.sideEffect,
+    authority:
+      waiver === 'authorization-denied'
+        ? 'denied'
+        : waiver === 'authorization-required'
+          ? 'missing'
+          : 'granted',
+    mandatory: waiver === 'confirmation-required',
+    sessionOwned: waiver === 'session-owned'
+  });
+  const disposition = permissionDisposition(rule);
   const requestedAt = call.createdAt.toISOString();
-  if (waiver === 'authorization-denied')
+  if (disposition === 'deny')
     return {
       requestDigest: approvalDigest(run, call),
       status: 'rejected',
@@ -205,9 +229,13 @@ export function createCallApproval(
       mode
     };
   // Persist capability authorization even for reads, so dispatch rechecks revocation.
-  if (!required && waiver !== 'persistent-grant' && (!mode || !requiresToolApproval(mode, call)))
+  if (
+    rule === 'session-owned' &&
+    toolPermissionRule({ mode, sideEffect: call.sideEffect }) === 'allow'
+  )
     return null;
-  if (waiver && !required)
+  if (rule === 'allow' && waiver !== 'persistent-grant') return null;
+  if (disposition === 'allow')
     return {
       requestDigest: approvalDigest(run, call),
       status: 'approved',
@@ -219,11 +247,12 @@ export function createCallApproval(
   return {
     requestDigest: approvalDigest(run, call),
     status: 'pending',
-    ...(required ? { requiresAuthorization: true } : {}),
+    // Older ledger readers use this flag for every non-waivable approval.
+    ...(rule === 'delegation' || rule === 'mandatory' ? { requiresAuthorization: true } : {}),
     reason:
-      waiver === 'confirmation-required'
+      rule === 'mandatory'
         ? 'mandatory-confirmation'
-        : waiver === 'authorization-required'
+        : rule === 'delegation'
           ? 'delegation-required'
           : 'operation-confirmation',
     requestedAt,
@@ -250,8 +279,14 @@ export function reconcilePendingCallApproval(
     runDeadlineExceeded(run, now)
   )
     return false;
+  if (call.approval.reason === 'mandatory-confirmation' && waiver !== 'authorization-denied')
+    return false;
   const next = createCallApproval(run, { ...call, approval: null }, waiver);
-  if (next?.status === 'pending') return false;
+  if (next?.status === 'pending') {
+    if (call.approval.reason === next.reason && call.approval.mode === next.mode) return false;
+    call.approval = next;
+    return true;
+  }
   call.approval = {
     ...call.approval,
     status: next?.status ?? 'approved',
@@ -260,6 +295,41 @@ export function reconcilePendingCallApproval(
     decidedBy:
       next?.decidedBy ?? `${APPROVAL_POLICY_PREFIX}recheck:${run.approvalPolicy?.revision ?? 0}`
   };
+  return true;
+}
+
+export function shouldRecheckCallApproval(call: {
+  kind: CallRecord['kind'];
+  approval?: CallApproval | null | undefined;
+}): boolean {
+  const prior = call.approval;
+  return (
+    call.kind === 'tool' &&
+    (!prior ||
+      prior.status === 'pending' ||
+      (prior.status === 'approved' && prior.decidedBy?.startsWith(APPROVAL_POLICY_PREFIX) === true))
+  );
+}
+
+/** A queued call can acquire a requirement after admission. Keep an exact
+ * human decision, but present a fresh ask when a policy waiver has expired. */
+export function recheckUnstartedCallApproval(
+  run: RunRecord,
+  call: CallRecord,
+  waiver: ApprovalWaiver | null,
+  now: Date
+): boolean {
+  const prior = call.approval;
+  if (prior && prior.requestDigest !== approvalDigest(run, call)) return false;
+  if (prior?.status === 'pending') return reconcilePendingCallApproval(run, call, waiver, now);
+  if (
+    prior &&
+    (prior.status === 'rejected' || !prior.decidedBy?.startsWith(APPROVAL_POLICY_PREFIX))
+  )
+    return false;
+  const current = createCallApproval(run, { ...call, approval: null }, waiver);
+  if (current?.status !== 'pending') return false;
+  call.approval = current;
   return true;
 }
 

@@ -24,7 +24,7 @@ import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
 import { dataAnswerReferences, dataAnswerDeliveryError } from './delivery.js';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import type { DataSettings } from './settings.js';
-export const DATA_DISPLAY_NAME = '灵玑 • DataMind';
+export const DATA_DISPLAY_NAME = 'DataMind';
 /** Default presentation only; every operation retains the existing grant and dispatch checks. */
 export const DATA_INITIAL_TOOLS = [
   'data.ingest',

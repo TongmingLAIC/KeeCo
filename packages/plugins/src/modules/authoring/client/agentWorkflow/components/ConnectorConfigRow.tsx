@@ -184,7 +184,7 @@ export function ConnectorConfigRow({
                 return (
                   <section key={connector.connectorId} style={{ marginBottom: 24 }}>
                     <h3>{connector.title}</h3>
-                    {['github', 'gitee', 'http-request'].includes(connector.connectorId) && (
+                    {connector.kind === 'service' && (
                       <Button
                         type="text"
                         disabled={disabled}
@@ -195,26 +195,24 @@ export function ConnectorConfigRow({
                         {interfaceCopy('连接 {{v0}}', { v0: connector.title })}
                       </Button>
                     )}
-                    {account &&
-                      account.status !== 'revoked' &&
-                      ['github', 'gitee'].includes(connector.connectorId) && (
-                        <Button
-                          type="text"
-                          disabled={disabled}
-                          onClick={() =>
-                            setConnect({
-                              provider: connector.connectorId as ServiceProvider,
-                              target: {
-                                connectionId: account.connectionId,
-                                provider: connector.connectorId as 'github' | 'gitee',
-                                accountLabel: account.accountLabel
-                              }
-                            })
-                          }
-                        >
-                          {interfaceCopy('重新授权')}
-                        </Button>
-                      )}
+                    {account && account.status !== 'revoked' && connector.kind === 'service' && (
+                      <Button
+                        type="text"
+                        disabled={disabled}
+                        onClick={() =>
+                          setConnect({
+                            provider: connector.connectorId as ServiceProvider,
+                            target: {
+                              connectionId: account.connectionId,
+                              provider: connector.connectorId,
+                              accountLabel: account.accountLabel
+                            }
+                          })
+                        }
+                      >
+                        {interfaceCopy('重新授权')}
+                      </Button>
+                    )}
                     <Select
                       style={{ width: '100%' }}
                       aria-label={interfaceCopy('{{v0}} 账号', { v0: connector.title })}

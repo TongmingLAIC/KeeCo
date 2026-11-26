@@ -1,9 +1,10 @@
+import { feishuCredentialAuthorization } from './credentialAuthorization';
 import type {
   ResourceInstallationProvider,
   ResourceInstallationView,
   InstallationFieldProps
 } from '@keeco/shared/pluginUI/resourceInstallation';
-import { FeishuCalendarField } from '@keeco/plugins/connections/client/FeishuCalendarField';
+import { FeishuCalendarField } from '@keeco/plugins/feishu/client/FeishuCalendarField';
 
 function CalendarEditor({ dependencyChanged, ...props }: InstallationFieldProps) {
   return <FeishuCalendarField {...props} credentialChanged={dependencyChanged} />;
@@ -23,6 +24,7 @@ const calendarView: ResourceInstallationView = {
     if (field.kind === 'secret-reference')
       return {
         authorizationProvider: 'feishu',
+        authorization: feishuCredentialAuthorization,
         label: field.key === 'credential' ? '飞书账号' : undefined
       };
     if (field.kind === 'string-list' && field.key === 'calendarIds')

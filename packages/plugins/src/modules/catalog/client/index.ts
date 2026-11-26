@@ -41,7 +41,7 @@ const domains: Record<LegacyPurpose, string[]> = {
     'system-device-actions',
     'channels',
     'klein',
-    'lingji-community',
+    'linkee-community',
     'protocol-a2a'
   ],
   content: [

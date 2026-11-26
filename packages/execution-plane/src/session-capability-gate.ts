@@ -98,7 +98,14 @@ export function createCapabilityGatedAdmission(
     if (!intended.length || canServeCapabilities(intended)) return true;
     if (!options.firstInputCapabilities) return false;
     const candidate =
-      input ?? (await admission.listInputs(scope, sessionId, { pendingOnly: true, limit: 1 }))[0];
+      input ??
+      (
+        await admission.listInputs(scope, sessionId, {
+          pendingOnly: true,
+          limit: 1,
+          withAuthorityCeiling: true
+        })
+      )[0];
     const restricted = candidate ? options.firstInputCapabilities(candidate) : null;
     return restricted !== null && canServeCapabilities(restricted);
   };

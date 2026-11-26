@@ -27,8 +27,8 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
     locales.set(key, messages);
   }
   for (const [locale, fields] of Object.entries(metadata.i18n ?? {})) {
-    add(locale, 'name', fields.displayName);
-    add(locale, 'description', fields.summary);
+    add(locale, 'name', fields.title);
+    add(locale, 'description', fields.description);
     add(locale, 'developer', fields.developer);
     add(locale, 'source', fields.source);
   }
@@ -46,11 +46,12 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
     }
   }
   return {
-    name: metadata.displayName ?? metadata.name,
-    description: metadata.summary ?? '',
+    name: metadata.title ?? metadata.name,
+    description: metadata.description ?? '',
     ...(metadata.developer ? { developer: metadata.developer } : {}),
     ...(metadata.source ? { source: metadata.source } : {}),
     ...(metadata.icon ? { icon: metadata.icon } : {}),
+    ...(metadata.references ? { references: metadata.references } : {}),
     ...(locales.size
       ? {
           i18n: normalizeAssetI18n({
@@ -155,21 +156,47 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
       if (row[key] !== undefined) cap[key] = translatedInput(row[key], readJson);
     return cap;
   });
-  const named = (rows: Record<string, Fields> | undefined, field: string, target = field) =>
-    ordered(rows).map(([id, { order: _order, [field]: members, metadata: rowMeta, ...other }]) => ({
+  const publicActions = ordered(spec.publicActions).map(
+    ([id, { order: _order, implementations, metadata: rowMeta, ...other }]) => ({
       id,
       ...other,
       ...(rowMeta && fields(rowMeta, 'metadata').i18n
         ? { translations: fields(rowMeta, 'metadata').i18n }
         : {}),
-      ...(members ? { [target]: sortedFields(members, field).map(([name]) => name) } : {})
-    }));
+      ...(implementations
+        ? {
+            implementations: sortedFields(implementations, 'implementations').map(([name]) => name)
+          }
+        : {})
+    })
+  );
+  const capabilityGroups = ordered(spec.operationGroups).map(
+    ([id, { title, description, operations, metadata: rowMeta }]) => {
+      const i18n = rowMeta ? fields(rowMeta, 'metadata').i18n : undefined;
+      return {
+        id,
+        title,
+        ...(description !== undefined ? { summary: description } : {}),
+        ...(i18n
+          ? {
+              translations: Object.fromEntries(
+                Object.entries(fields(i18n, 'i18n')).map(([locale, value]) => {
+                  const { title, description } = fields(value, 'i18n.' + locale);
+                  return [locale, { title, summary: description }];
+                })
+              )
+            }
+          : {}),
+        capabilities: sortedFields(operations!, 'operations').map(([name]) => name)
+      };
+    }
+  );
   return {
-    displayName: metadata.displayName ?? metadata.name,
-    summary: metadata.summary ?? metadata.displayName ?? metadata.name,
+    displayName: metadata.title ?? metadata.name,
+    summary: metadata.description ?? metadata.title ?? metadata.name,
     ...(metadata.developer ? { developer: metadata.developer } : {}),
     ...(metadata.source ? { source: metadata.source } : {}),
-    purpose: metadata.purpose ?? 'other',
+    purpose: metadata.purpose ?? (resource.kind === 'Agent' ? 'agents' : 'other'),
     ...(metadata.section ? { section: metadata.section } : {}),
     ...(metadata.i18n ? { translations: metadata.i18n } : {}),
     ...(metadata.tags
@@ -196,10 +223,8 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
           }))
         }
       : {}),
-    ...(spec.publicActions ? { publicActions: named(spec.publicActions, 'implementations') } : {}),
-    ...(spec.operationGroups
-      ? { capabilityGroups: named(spec.operationGroups, 'operations', 'capabilities') }
-      : {}),
+    ...(spec.publicActions ? { publicActions } : {}),
+    ...(spec.operationGroups ? { capabilityGroups } : {}),
     ...(spec.platforms ? { platforms: spec.platforms } : {}),
     capabilities
   };

@@ -2,21 +2,26 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: directory
+  version: 1.0.0
   icon: icon.svg
-  displayName: 通讯录
-  summary: 查询和维护本机所有者的联系人。
+  title: 通讯录
+  description: 查询和维护本机所有者的联系人。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: Personal contacts
-      summary: Find and maintain contacts belonging to the local owner.
+      title: Personal contacts
+      description: Find and maintain contacts belonging to the local owner.
   tags:
     zh-CN:
       - 联系人
     en:
       - Contacts
 spec:
+  patches:
+    insert:
+      - id: keeco-personal-contacts
+        name: '@keeco/plugins/directory'
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     directory.read:

@@ -35,6 +35,21 @@ const item = (id: string, extra: Partial<HighlightView> = {}): HighlightView => 
   dismissedAt: null,
   ...extra
 });
+const LONE_SURROGATE = /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+it('truncates titles and excerpts without splitting a surrogate pair at the limit', () => {
+  const titlePrefix = '重点'.repeat(29) + 'x';
+  const excerptPrefix = '摘录'.repeat(899) + 'x';
+  const cards = buildSessionRecommendations(
+    [item(`${titlePrefix}🚀`, { excerpt: `${excerptPrefix}🚀后续` })],
+    now
+  );
+  expect(cards).toHaveLength(1);
+  expect(cards[0]!.title).toBe(titlePrefix);
+  expect(LONE_SURROGATE.test(cards[0]!.title)).toBe(false);
+  expect(cards[0]!.prompt).toContain(excerptPrefix);
+  expect(LONE_SURROGATE.test(cards[0]!.prompt)).toBe(false);
+});
 it('produces no generic fallback and grounds cards in current highlights', () => {
   expect(buildSessionRecommendations([], now)).toEqual([]);
   const cards = buildSessionRecommendations([item('上线验收')], now);

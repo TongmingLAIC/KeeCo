@@ -1,24 +1,28 @@
 # KeeCo 原生 Cordis 插件接入
 
+应用可以通过插件贡献多种业务能力。宿主负责连接、鉴权、凭据、生命周期及资源授权；参见[应用与宿主标准能力](APPLICATION-HOST-CAPABILITIES.md)。
+
 ## 插件的统一定义
 
 在插件市场，一个 KeeCo 插件是按包名和版本发布、由宿主安装的 Bundle。一个 Bundle 可以包含多个 Cordis 模块。作者交付三部分，内置插件和第三方插件遵循相同的定义。
 
-| 部分     | 写在哪里                         | 作者定义什么                                                                                                                    |
-| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| 发行身份 | `package.json`                   | `name`、`version` 标识发行包。`keeco.runtime.bundle.patch` 指向包内一个 patch 路径或一组有序路径。                              |
-| 能力声明 | patch 中独立的 `- keeco:` 行     | 产品名称、简介、用途和能力列表。每个操作声明所需权限。纯计算操作写 `permissions: []`，仅装配模块的包可以写 `capabilities: []`。 |
-| 实现入口 | patch 的 `insert` 条目和对应模块 | Cordis 按条目加载模块。能力通过 `entry` 关联所属条目，宿主在启用及调用时核对实际绑定。                                          |
+| 部分     | 写在哪里                                  | 作者定义什么                                                                                           |
+| -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 发行身份 | `package.json`                            | `name`、`version` 标识发行包。`keeco.runtime.bundle.patch` 指向发行包内一个 patch 路径或一组有序路径。 |
+| 能力声明 | `keeco.yaml` 的元数据与 `spec.operations` | 产品名称、简介、用途和操作列表。每个操作声明所需权限。纯计算操作写 `permissions: []`。                 |
+| 实现入口 | `keeco.yaml` 的 `spec.patches` 和对应模块 | Cordis 按 `insert` 条目加载模块。操作通过 `entry` 关联所属条目，宿主在启用及调用时核对实际绑定。       |
+
+构建器将 `keeco.yaml` 的声明生成 Bundle patch。直接发行原生 Cordis Bundle 的第三方插件也可使用下文的 patch 格式。
 
 外部账号、应用身份、权限目录和资源选择按功能需要接入。作者声明「更新日程需要个人身份和写权限」，宿主记录「哪位用户授权了哪次安装操作哪些资源」。详情页由 KeeCo 排版，将当前插件的连接和授权事项逐行平铺，在功能说明之前展示各自的状态和操作。以飞书为例，个人账号和应用身份用于认证，日历来源用于选择同步范围，修改日程还要核验相应的操作授权。当前飞书的身份行和日历来源选择器由客户端接入。[飞书清单](../../packages/plugins/src/modules/feishu/keeco.yaml) · [详情页接入](../../src/client/app/pages/PluginLibraryRecord.tsx)
 
 ## 内置插件的发行包
 
-业务插件通过同一个 npm 包 `@keeco/plugins` 导出。飞书的入口是 `@keeco/plugins/feishu`。飞书的 `keeco.yaml` 声明连接、授权范围与操作，`cordis.patch.yml` 登记模块入口。构建器读取这两个文件、`plugin.package.json` 和包内实现，生成带 Bundle 1.1 声明的独立发行目录。发行清单的 `name` 为 `@keeco/plugins`，`keeco.runtime.bundle.entry` 为 `./feishu`。两者组成 KeeCo 安装记录使用的插件标识，Patch 的 `insert.name` 也指向这个入口。构建时会把该入口及其引用的插件实现编成包内的 ESM 模块。数据库、系统日历和凭据等宿主服务仍通过现有接口提供。
+业务插件通过同一个 npm 包 `@keeco/plugins` 导出。飞书的 `keeco.yaml` 声明连接、授权范围、操作和 Cordis 模块入口。`plugin.package.json` 提供发行身份、模块导出和宿主平台，并将 `keeco.runtime.bundle.patch` 指向构建产物 `keeco.v1alpha1.generated.patch.json`。发行清单中的 `name: '@keeco/plugins'` 和 `keeco.runtime.bundle.entry: './feishu'` 组成安装使用的标识 `@keeco/plugins/feishu`，也是 `spec.patches.insert` 中的模块名。构建器从 `keeco.yaml` 生成带 Bundle 1.1 契约的 patch，并将入口实现编成包内 ESM 模块。
 
 在仓库根目录运行 `npm run bundles:build`。产出的 `dist/plugins/feishu/` 可以在插件市场选择「从本地导入」时作为目录打开，也可以用 `npm pack ./dist/plugins/feishu` 打包。预装清单和本地目录使用同一组文件字节。宿主根据发行物摘要和当前平台选择执行方式，单独导入遵循正常的代码批准和安装授权流程。
 
-## cordis.patch.yml 字段参考
+## 原生 Bundle patch 字段参考
 
 以下为当前新导入 Bundle 使用的 `1.1`。文件根节点是 YAML 列表。一个 Bundle 的所有 patch 合计有一条独立的 `keeco` 声明，其余行按顺序装配 Cordis 条目。历史 `1.0` 声明仍可读取。拟议的 `keeco.auth`、`keeco.resources`、`keeco.settings` 属于后续格式设计，当前 `1.1` 会将它们识别为未知字段。[声明 Schema](../../packages/contracts/src/plugin-capability-declaration.ts) · [Bundle 解析器](../../packages/harness/src/bundle-patch.ts)
 
@@ -30,7 +34,7 @@
 | `displayName`         | 是   | 插件显示名。                                                                                      |
 | `summary`             | 是   | 插件简介。                                                                                        |
 | `purpose`             | 是   | 用途，取 `integrations`、`content`、`tasks`、`agents`、`platform` 或 `other`。                    |
-| `section`             | 否   | 插件目录分区，取 `lingji`（灵玑）、`builtin`（内置）、`apps`（应用插件）或 `other`（其他）。      |
+| `section`             | 否   | 插件目录分区，取 `linkee`（灵玑）、`builtin`（内置）、`apps`（应用插件）或 `other`（其他）。      |
 | `tags`                | 否   | 应用自定义的有序标签数组，每项包含 `zh-CN` 和 `en` 两个文本。最多 32 项，每种文本最多 80 个字符。 |
 | `capabilities`        | 是   | 本版本的能力接口数组。                                                                            |
 | `translations`        | 否   | 以语言为键，每种语言同时提供 `displayName` 和 `summary`。                                         |
@@ -69,7 +73,7 @@ tags:
 | 权限中的 `request`             | `method`、`origin`、`path`、`body?`                                                                 | 方法支持 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`。请求须绑定 `target` 和允许的 HTTPS 来源。`path` 包含一个 `{target.id}` 路径段。`body.input` 指向已声明的输入字段，适用于 POST、PUT、PATCH。                                        |
 | 顶层 `keeco.permissions[]`     | `id`、`resourceType`、`title`、`description`、`group`、`effect`、`hosts?`                           | 权限目录项。例如白板用 `whiteboard.read` 命名读取权限，相应操作的 `action` 使用这个动作。`hosts` 可选 `desktop`、`web`、`mobile`。                                                                                                   |
 
-`effect` 的取值是 `none`、`idempotent` 或 `external-unknown`。无副作用的外部请求只允许 GET。授权结果、实际连接 ID、授权人及有效期由宿主保存。[白板权限目录](../../packages/plugins/src/modules/whiteboard/cordis.patch.yml) · [授权记录契约](../../packages/contracts/src/plugin-capability-declaration.ts)
+`effect` 的取值是 `none`、`idempotent` 或 `external-unknown`。无副作用的外部请求只允许 GET。授权结果、实际连接 ID、授权人及有效期由宿主保存。[白板权限目录](../../packages/plugins/src/modules/whiteboard/keeco.yaml) · [授权记录契约](../../packages/contracts/src/plugin-capability-declaration.ts)
 
 ### 连接提供方
 
@@ -84,7 +88,9 @@ tags:
 | `secretInput`    | `fields`                                                                                                       | 每个字段包含 `name`、`label`、`secret`。清单描述输入项，实际值由凭据服务保管。                                                                                                                                                         |
 | `accountInfo`    | `url`、`subject`、`label?`                                                                                     | `url` 指向账号信息端点，`subject` 和 `label` 用 JSON Pointer 提取账号标识和显示名。                                                                                                                                                    |
 
-飞书给不同认证方法指定不同的默认 scope。HTTP 请求插件通过两个输入项收集服务地址和访问令牌。[飞书连接声明](../../packages/plugins/src/modules/feishu/keeco.yaml) · [HTTP 请求连接声明](../../packages/plugins/src/modules/connectors/http-request/cordis.patch.yml)
+飞书给不同认证方法指定不同的默认 scope。连接声明应属于用户实际使用的服务，并说明账号与权限用途。[飞书连接声明](../../packages/plugins/src/modules/feishu/keeco.yaml)
+
+智能体调用的是「查询日程」「读取仓库」等具体业务能力。宿主依据该能力的声明和当前授权，解析服务端点、绑定凭据并执行 HTTP 请求，保留出站限制与审计。通用 HTTP 传输仅供宿主内部使用，不注册为插件、可发现能力或供模型选择的 GET／POST 工具。界面按需要展示实际服务与操作；需要用户授权时，也说明具体账号、资源与用途。
 
 ### 公开操作与分组
 
@@ -147,7 +153,7 @@ tags:
 
 ## 工具契约
 
-在发行包的 `cordis.patch.yml` 中使用 `keeco.specVersion: '1.1'`。用 `capabilities[].entry` 引用同一发行包的 `insert.id`，用 `connections[]` 声明账号认证方式、作用域及允许的 HTTPS 端点。每项操作分别声明资源类型、动作和目标，可指定凭据身份、scope 组合以及受限请求。内置和第三方使用同一格式。[完整示例与字段](../integration/open-plugin-registration-rfc.md)
+在 `keeco.yaml` 中用 `spec.operations` 声明操作，并用每项操作的 `entry` 引用对应的 `spec.patches` 中的 `insert.id`。`spec.connections` 声明账号认证方式、作用域及允许的 HTTPS 端点。每项操作分别声明资源类型、动作和目标，可指定凭据身份、scope 组合以及受限请求。构建器将这些字段转换为 Bundle 1.1 的 `capabilities` 和 `connections`。[清单编写指南](../standards/keeco-manifest/v1alpha1/authoring.md#插件的运行模块与操作) · [原生 Bundle 字段](../integration/open-plugin-registration-rfc.md)
 
 ```js
 export default {

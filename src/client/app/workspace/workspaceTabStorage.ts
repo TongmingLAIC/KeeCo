@@ -50,9 +50,16 @@ function descriptor(value: unknown): SessionTab | undefined {
       ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {})
     };
   if (
-    ['changes', 'goals', 'participants', 'fork', 'start', 'browser', 'computer'].includes(
-      String(kind)
-    )
+    [
+      'changes',
+      'goals',
+      'participants',
+      'collaboration',
+      'fork',
+      'start',
+      'browser',
+      'computer'
+    ].includes(String(kind))
   )
     return { key, title, kind } as SessionTab;
   if (

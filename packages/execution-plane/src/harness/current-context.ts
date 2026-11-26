@@ -22,7 +22,7 @@ export function nativeCurrentRunContext(
   capacityOf?: NativeCapacityResolver
 ): GovernedHistoryProjection {
   return {
-    async project(invocation, request) {
+    async project(invocation, request, hasNativeSessionHistory) {
       // The sealed identity rides the return value instead of closure
       // assignment — control-flow analysis cannot narrow closure-written
       // locals at the use site (review 2026-10-09 #1).
@@ -56,22 +56,20 @@ export function nativeCurrentRunContext(
             ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {}),
             ...(run.input.context ? { reference: run.input.context } : {})
           }),
-          media: [
-            ...(run.input.materialParts?.length
-              ? [
-                  {
-                    role: 'user' as const,
-                    content: 'Authorized task materials',
-                    contentParts: run.input.materialParts
-                  }
-                ]
-              : []),
-            ...sessionContextTranscript(
-              run.input.sessionContext?.sections.filter((section) =>
-                section.contentParts?.some((part) => part.type !== 'text' || part.source)
-              ) ?? []
-            )
-          ],
+          taskMedia: run.input.materialParts?.length
+            ? [
+                {
+                  role: 'user' as const,
+                  content: 'Authorized task materials',
+                  contentParts: run.input.materialParts
+                }
+              ]
+            : [],
+          historyMedia: sessionContextTranscript(
+            run.input.sessionContext?.sections.filter((section) =>
+              section.contentParts?.some((part) => part.type !== 'text' || part.source)
+            ) ?? []
+          ),
           modelCatalogId: run.binding.model?.modelCatalogId ?? null,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };
@@ -99,7 +97,11 @@ export function nativeCurrentRunContext(
       const projected = await composer.projectHistory({
         ...facts,
         iteration: 0,
-        transcript: [...sealed.media, ...request.transcript],
+        transcript: [
+          ...sealed.taskMedia,
+          ...(hasNativeSessionHistory ? [] : sealed.historyMedia),
+          ...request.transcript
+        ],
         tools: request.tools,
         ...(request.instructions ? { instructions: request.instructions } : {}),
         ...(capacity ? { capacity } : {}),
@@ -124,7 +126,8 @@ export function nativeCurrentRunContext(
           if (
             resolveComposer() !== composer ||
             !isDeepStrictEqual(rechecked.facts, facts) ||
-            !isDeepStrictEqual(rechecked.media, sealed.media)
+            !isDeepStrictEqual(rechecked.taskMedia, sealed.taskMedia) ||
+            !isDeepStrictEqual(rechecked.historyMedia, sealed.historyMedia)
           )
             throw new Error('native_current_context_changed');
           await withAgentBindingUse(

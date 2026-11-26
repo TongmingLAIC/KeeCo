@@ -1,6 +1,8 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import { ConnectionsService, createRepositoryHostingConnector } from '@keeco/connections';
+import { ConnectionsService } from '@keeco/connections';
+import { createRepositoryHostingConnector } from '@keeco/repository-hosting';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -51,7 +53,7 @@ async function fixture(configured = true, realExchange = false, localOwner = fal
   });
   for (const provider of ['github', 'gitee'] as const)
     connections.registerAdapter(
-      createRepositoryHostingConnector(provider, {
+      createRepositoryHostingConnector(repositoryProtocol(provider), {
         transport: {
           get: async ({ token }) => ({
             status: 200,

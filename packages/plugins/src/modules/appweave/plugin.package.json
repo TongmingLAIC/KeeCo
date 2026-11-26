@@ -1,0 +1,41 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "织语",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./appweave": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./appweave/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "dist/plugin.mjs",
+    "THIRD_PARTY_LICENSES",
+    "engine",
+    "patches",
+    "runtime",
+    "guides",
+    "toolchain.mjs",
+    "upstream.lock.json"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./appweave"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

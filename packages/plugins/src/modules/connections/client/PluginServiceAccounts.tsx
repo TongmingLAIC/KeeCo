@@ -1,6 +1,5 @@
+import type { AccountPresentation } from './AccountPresentation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { GithubOutlined } from '@ant-design/icons';
-import giteeLogo from '@keeco/shared/assets/logos/communications/gitee.svg';
 import {
   PluginConnectionMessage,
   PluginConnectionSection,
@@ -18,22 +17,16 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
-import { FeishuConnectionDialog } from '@keeco/plugins/feishu/client';
-import { TencentConnectionDialog } from '../tencent-meeting/client/dialog';
 import { managedConnectionSchema, type ManagedConnection } from '@keeco/contracts';
 import { BookMarked, Link2, Plus, RefreshCw, UserRound } from 'lucide-react';
 import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
-import { CaldavConnectionDialog } from '../tencent-meeting/client/caldav-connection';
-import { TencentConnectionMethods } from '../tencent-meeting/client/methods';
 import { isIndexedConnection } from './connectionRows';
 import { listConnections } from './connectionAttempt';
 import { PluginAccountGrant } from './PluginAccountGrant';
 export { PluginAccountGrant };
-import type { ServiceProvider } from './ConnectServiceForm';
-export type PluginAccountProvider = ServiceProvider | 'feishu' | 'tencent-meeting';
+export type PluginAccountProvider = string;
 import { ConnectServiceForm, type ServiceCredentialTarget } from './ConnectServiceForm';
 import './PluginServiceAccounts.css';
-import { RepositoryBrowserDialog } from '@keeco/plugins/projects/client/RepositoryBrowserDialog';
 
 import {
   PluginAccessPanel,
@@ -60,12 +53,14 @@ const methodLabels = {
 
 export function PluginServiceAccounts({
   provider,
+  presentation,
   embedded = false,
   summary = false,
   compact = false,
   readOnly = false
 }: {
   provider: PluginAccountProvider;
+  presentation?: AccountPresentation;
   /** Omit the section title when a parent already names 连接与授权. */
   embedded?: boolean;
   summary?: boolean;
@@ -73,6 +68,13 @@ export function PluginServiceAccounts({
   readOnly?: boolean;
 }) {
   useInterfaceLanguage();
+  const ui: AccountPresentation = presentation ?? { title: provider, connectorIds: [provider] };
+  const ConnectForm = ui.ConnectForm ?? ConnectServiceForm;
+  const ConnectionDialog = ui.ConnectionDialog;
+  const SecondaryConnectionDialog = ui.SecondaryConnectionDialog;
+  const ConnectionMethods = ui.ConnectionMethods;
+  const ResourceDialog = ui.ResourceDialog;
+  const accountName = ui.accountName ?? serviceAccountName;
   const { user } = useAuth();
   const client = useQueryClient();
   const accounts = useQuery({
@@ -85,12 +87,7 @@ export function PluginServiceAccounts({
     queryFn: () => apiGet<ServiceCatalog>('/api/v1/connectors'),
     retry: false
   });
-  const connectorIds =
-    provider === 'feishu'
-      ? ['feishu-calendar']
-      : provider === 'tencent-meeting'
-        ? ['tencent-meeting-cli', 'tencent-meeting-calendar']
-        : [provider];
+  const connectorIds = ui.connectorIds;
   const services = (catalog.data?.connectors ?? []).filter(
     (item) => item.kind === 'service' && connectorIds.includes(item.connectorId)
   );
@@ -110,9 +107,9 @@ export function PluginServiceAccounts({
   const [target, setTarget] = useState<ServiceCredentialTarget>();
   const [busy, setBusy] = useState(false);
   const [repositoryAccount, setRepositoryAccount] = useState<string>();
-  const repository = provider === 'github' || provider === 'gitee';
-  const tencent = provider === 'tencent-meeting';
-  const accountPanel = repository || tencent;
+  const hasResourceBrowser = !!ResourceDialog;
+  const hasConnectionMethods = !!ConnectionMethods;
+  const accountPanel = hasResourceBrowser || hasConnectionMethods;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const subjectId = authSubjectId(user);
   const currentSubject = useRef(subjectId);
@@ -131,16 +128,8 @@ export function PluginServiceAccounts({
   async function disconnect(connectionId: string) {
     assertActive();
     const connection = connections.find((item) => item.connectionId === connectionId);
-    if (provider === 'feishu' || provider === 'tencent-meeting') {
-      await apiCommand(`/api/v1/connectors/${provider}`, {
-        action:
-          connection?.connectorId === 'tencent-meeting-calendar'
-            ? 'disconnect-calendar'
-            : 'disconnect',
-        connectionId
-      });
-    } else
-      await apiCommand(`/api/v1/connections/${encodeURIComponent(connectionId)}/disconnect`, {});
+    if (connection && ui.disconnect) await ui.disconnect(connection);
+    else await apiCommand(`/api/v1/connections/${encodeURIComponent(connectionId)}/disconnect`, {});
     await refreshAccounts();
   }
   function browseRepositories(connectionId: string) {
@@ -150,7 +139,7 @@ export function PluginServiceAccounts({
         icon={<BookMarked size={16} aria-hidden />}
         onClick={() => setRepositoryAccount(connectionId)}
       >
-        {interfaceCopy('代码仓库')}
+        {interfaceCopy(ui.resourceTitle ?? '打开资源')}
       </Button>
     );
   }
@@ -161,13 +150,13 @@ export function PluginServiceAccounts({
   }
   const hasAccounts = connections.length > 0 || indexed.length > 0;
   const [detailsId, setDetailsId] = useState<string>();
-  const tencentWeb = services.some((entry) => entry.connectorId === 'tencent-meeting-cli');
-  const tencentCalendar = services.some(
-    (entry) => entry.connectorId === 'tencent-meeting-calendar'
+  const primaryAvailable = services.some((entry) => entry.connectorId === ui.primaryConnectorId);
+  const secondaryAvailable = services.some(
+    (entry) => entry.connectorId === ui.secondaryConnectorId
   );
-  const hasTencentWebAccount = connections.some(
+  const hasPrimaryAccount = connections.some(
     (item) =>
-      item.connectorId === 'tencent-meeting-cli' && item.status !== 'revoked' && isOwner(item)
+      item.connectorId === ui.primaryConnectorId && item.status !== 'revoked' && isOwner(item)
   );
   const summaryRows =
     summary || compact
@@ -195,17 +184,17 @@ export function PluginServiceAccounts({
             .map((row) => ({
               id: row.connectionId,
               webAuthorization:
-                row.authorizationMethod === 'oauth' || row.connectorId === 'tencent-meeting-cli',
-              label: serviceAccountName(row.accountLabel, row.connectorId),
+                row.authorizationMethod === 'oauth' || row.connectorId === ui.primaryConnectorId,
+              label: accountName(row.accountLabel, row.connectorId),
               status: statusLabels[row.status]
             }))
         ]
       : [];
-  const tencentMethods = tencent && (
-    <TencentConnectionMethods
-      webAvailable={tencentWeb}
-      calendarAvailable={tencentCalendar}
-      hasWebAccount={hasTencentWebAccount}
+  const connectionMethods = ConnectionMethods && (
+    <ConnectionMethods
+      webAvailable={primaryAvailable}
+      calendarAvailable={secondaryAvailable}
+      hasWebAccount={hasPrimaryAccount}
       onWeb={() => {
         setOpen(true);
       }}
@@ -231,7 +220,7 @@ export function PluginServiceAccounts({
               }
               refresh={refreshAccounts}
               repositoryAction={
-                repository &&
+                hasResourceBrowser &&
                 !readOnly &&
                 connections.some(
                   (item) => item.connectionId === row.connectionId && item.status === 'active'
@@ -274,7 +263,7 @@ export function PluginServiceAccounts({
             ).map((id) => ({ id, title: supported.find((op) => op.id === id)?.title ?? id }));
             const remove = canManage && (
               <DisconnectAccountButton
-                name={serviceAccountName(connection.accountLabel, connection.connectorId)}
+                name={accountName(connection.accountLabel, connection.connectorId)}
                 detail={interfaceCopy(
                   'KeeCo 将停止使用这个账号。第三方平台的授权可前往该平台管理。'
                 )}
@@ -286,6 +275,7 @@ export function PluginServiceAccounts({
                 <ServiceAccountRow
                   key={connection.connectionId}
                   connection={connection}
+                  displayName={accountName(connection.accountLabel, connection.connectorId)}
                   statusLabel={interfaceCopy(statusLabels[connection.status])}
                   ownership={ownership}
                   method={method}
@@ -306,30 +296,31 @@ export function PluginServiceAccounts({
                       : undefined
                   }
                 >
-                  {!readOnly && (canManage || (repository && connection.status === 'active')) && (
-                    <>
-                      {repository &&
-                        connection.status === 'active' &&
-                        browseRepositories(connection.connectionId)}
-                      {repository && canManage && (
-                        <Button
-                          type={connection.status === 'active' ? 'text' : 'primary'}
-                          disabled={!service}
-                          onClick={() => {
-                            setTarget({
-                              connectionId: connection.connectionId,
-                              provider,
-                              accountLabel: connection.accountLabel
-                            });
-                            setOpen(true);
-                          }}
-                        >
-                          {interfaceCopy('重新授权')}
-                        </Button>
-                      )}
-                      {remove}
-                    </>
-                  )}
+                  {!readOnly &&
+                    (canManage || (hasResourceBrowser && connection.status === 'active')) && (
+                      <>
+                        {hasResourceBrowser &&
+                          connection.status === 'active' &&
+                          browseRepositories(connection.connectionId)}
+                        {hasResourceBrowser && canManage && (
+                          <Button
+                            type={connection.status === 'active' ? 'text' : 'primary'}
+                            disabled={!service}
+                            onClick={() => {
+                              setTarget({
+                                connectionId: connection.connectionId,
+                                provider,
+                                accountLabel: connection.accountLabel
+                              });
+                              setOpen(true);
+                            }}
+                          >
+                            {interfaceCopy('重新授权')}
+                          </Button>
+                        )}
+                        {remove}
+                      </>
+                    )}
                 </ServiceAccountRow>
               );
             }
@@ -361,18 +352,18 @@ export function PluginServiceAccounts({
       }
       aria-label={interfaceCopy('账号与授权')}
     >
-      {!compact && !summary && (!embedded || (!readOnly && !tencent)) && (
+      {!compact && !summary && (!embedded || (!readOnly && !hasConnectionMethods)) && (
         <header>
           {!embedded && <h2>{interfaceCopy('账号与授权')}</h2>}
-          {tencent && !readOnly && service && accounts.isSuccess && !hasAccounts && (
-            <StatusNotice as="span" tone="warning" className="tencent-connection-empty">
+          {hasConnectionMethods && !readOnly && service && accounts.isSuccess && !hasAccounts && (
+            <StatusNotice as="span" tone="warning" className="connection-empty">
               {interfaceCopy('尚未连接账号')}
             </StatusNotice>
           )}
-          {!readOnly && !tencent && (
+          {!readOnly && !hasConnectionMethods && (
             <Button
-              type={repository && !hasAccounts ? 'primary' : 'text'}
-              icon={repository && <Plus size={16} aria-hidden />}
+              type={hasResourceBrowser && !hasAccounts ? 'primary' : 'text'}
+              icon={hasResourceBrowser && <Plus size={16} aria-hidden />}
               disabled={!service || accounts.isPending || accounts.isError}
               onClick={() => {
                 setTarget(undefined);
@@ -387,7 +378,7 @@ export function PluginServiceAccounts({
       {!compact && !summary && !accountPanel && (
         <dl className="plugin-service-facts">
           <dt>{interfaceCopy('连接方式')}</dt>
-          <dd>{provider === 'feishu' ? 'OAuth' : 'Bearer Token'}</dd>
+          <dd>{ui.defaultAuthentication ?? interfaceCopy('按提供方声明')}</dd>
         </dl>
       )}
       {!compact && catalog.isError && (
@@ -433,7 +424,10 @@ export function PluginServiceAccounts({
               variant="outlined"
               icon={<Link2 size={16} />}
               onClick={() => {
-                if (tencent && !services.some((s) => s.connectorId === 'tencent-meeting-cli'))
+                if (
+                  hasConnectionMethods &&
+                  !services.some((s) => s.connectorId === ui.primaryConnectorId)
+                )
                   setCalendarOpen(true);
                 else setOpen(true);
               }}
@@ -448,7 +442,9 @@ export function PluginServiceAccounts({
           <PluginConnectionSection
             label={interfaceCopy('已连接的账号')}
             title={interfaceCopy(
-              tencent && !tencentWeb && tencentCalendar ? '日历同步' : '账号认证'
+              hasConnectionMethods && !primaryAvailable && secondaryAvailable
+                ? '日历同步'
+                : '账号认证'
             )}
           >
             {accounts.isSuccess &&
@@ -491,11 +487,11 @@ export function PluginServiceAccounts({
               <PluginConnectionMessage>{interfaceCopy('尚未连接账号')}</PluginConnectionMessage>
             ) : (
               !readOnly &&
-              (!tencent || !hasTencentWebAccount) && (
+              (!hasConnectionMethods || !hasPrimaryAccount) && (
                 <ConnectAccountRow
                   centered={!summaryRows.length}
                   label={interfaceCopy(
-                    tencent && !tencentWeb
+                    hasConnectionMethods && !primaryAvailable
                       ? '配置日历同步'
                       : summaryRows.length
                         ? '连接另一个账号'
@@ -503,7 +499,7 @@ export function PluginServiceAccounts({
                   )}
                   onConnect={() => {
                     setTarget(undefined);
-                    if (tencent && !tencentWeb) setCalendarOpen(true);
+                    if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
                     else setOpen(true);
                   }}
                 />
@@ -512,7 +508,7 @@ export function PluginServiceAccounts({
           </PluginConnectionSection>
           {accounts.isSuccess && (!!service || summaryRows.length > 0) && (
             <PluginAccessPanel
-              title={interfaceCopy(repository ? '代码仓库访问权限' : '操作授权')}
+              title={interfaceCopy(ui.accessTitle ?? '操作授权')}
               action={interfaceCopy(summaryRows.length && !readOnly ? '管理权限' : '查看权限')}
             >
               {summaryRows.length ? (
@@ -526,7 +522,7 @@ export function PluginServiceAccounts({
               ) : (
                 <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
               )}
-              {tencentWeb && tencentCalendar && !readOnly && (
+              {primaryAvailable && secondaryAvailable && !readOnly && (
                 <Button type="primary" onClick={() => setCalendarOpen(true)}>
                   {interfaceCopy('配置日历同步')}
                 </Button>
@@ -561,34 +557,25 @@ export function PluginServiceAccounts({
           }
         />
       ) : summary ? null : !hasAccounts ? (
-        tencent && !readOnly && service ? null : (
+        hasConnectionMethods && !readOnly && service ? null : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('尚未连接账号')} />
         )
       ) : (
         accountRows()
       )}
       {!summary &&
-        tencent &&
+        hasConnectionMethods &&
         !readOnly &&
         service &&
         !accounts.isError &&
         !accounts.isPending &&
         !compact &&
-        tencentMethods}
-      {(provider === 'github' || provider === 'gitee' || provider === 'http-request') && (
+        connectionMethods}
+      {!ConnectionDialog && (
         <Modal
           title={
-            <ConnectionDialogTitle
-              mark={
-                provider === 'github' ? (
-                  <GithubOutlined />
-                ) : provider === 'gitee' ? (
-                  <img src={giteeLogo} alt="" />
-                ) : undefined
-              }
-            >
-              {interfaceCopy(target ? '重新授权' : '连接账号')} ·{' '}
-              {provider === 'github' ? 'GitHub' : provider === 'gitee' ? 'Gitee' : 'HTTP'}
+            <ConnectionDialogTitle mark={ui.icon}>
+              {interfaceCopy(target ? '重新授权' : '连接账号')} · {ui.title}
             </ConnectionDialogTitle>
           }
           open={open}
@@ -601,7 +588,7 @@ export function PluginServiceAccounts({
           overlaySize="compact"
           destroyOnHidden
         >
-          <ConnectServiceForm
+          <ConnectForm
             showTitle={false}
             fixedProvider={provider}
             connection={target}
@@ -613,41 +600,27 @@ export function PluginServiceAccounts({
           />
         </Modal>
       )}
-      {provider === 'feishu' && open && (
-        <FeishuConnectionDialog
-          open
-          returnAfterAuthorization
+      {ConnectionDialog && open && (
+        <ConnectionDialog
           onClose={() => setOpen(false)}
           onConnected={refreshAccounts}
           assertActive={assertActive}
-          onSelectCalendar={async () => {}}
         />
       )}
-      {provider === 'tencent-meeting' && open && (
-        <TencentConnectionDialog
-          returnAfterAuthorization
-          onClose={() => setOpen(false)}
-          onConnected={refreshAccounts}
-          assertActive={assertActive}
-          onSync={async () => {}}
-          onSelectCalendar={async () => {}}
-        />
-      )}
-      {tencent && calendarOpen && (
-        <CaldavConnectionDialog
-          open
-          returnAfterAuthorization
+      {SecondaryConnectionDialog && calendarOpen && (
+        <SecondaryConnectionDialog
           onClose={() => setCalendarOpen(false)}
           onConnected={refreshAccounts}
           assertActive={assertActive}
-          onSelectCalendar={async () => {}}
         />
       )}
-      <RepositoryBrowserDialog
-        open={Boolean(repositoryAccount)}
-        onClose={() => setRepositoryAccount(undefined)}
-        initialConnectionId={repositoryAccount}
-      />
+      {ResourceDialog && (
+        <ResourceDialog
+          open={Boolean(repositoryAccount)}
+          onClose={() => setRepositoryAccount(undefined)}
+          initialConnectionId={repositoryAccount}
+        />
+      )}
     </section>
   );
 }

@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 
-it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'refuses an unavailable authorization source before approval-mode fallback (%s)',
   async (mode) => {
     const run = {

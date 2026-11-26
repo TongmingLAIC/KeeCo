@@ -1,3 +1,4 @@
+import { messagingIdentityPolicy as identityPolicy } from '@keeco/plugins/composition/messaging-applications';
 import { describe, expect, it } from 'vitest';
 import {
   ChannelBindingService,
@@ -65,10 +66,77 @@ const ACTIVE_USER = new UserReaderFake(new Map([['tenant-1:user-1', { status: 'a
 const OWNER: ChannelActor = { tenantId: 'tenant-1', userId: 'user-1' };
 
 describe('channel binding service — legacy fidelity', () => {
+  it('pins codes to an active installation and rejects old codes after reactivation', async () => {
+    let enabled = false,
+      version = 1;
+    const bindings = new BindingRepoFake(),
+      audit = new AuditFake();
+    const service = new ChannelBindingService({
+      identityPolicy,
+      codes: new InMemoryChannelBindingCodeStore(),
+      bindings,
+      users: ACTIVE_USER,
+      audit,
+      captureInstallation: async () => {
+        if (!enabled) throw CHANNEL_BINDING_CODE_INVALID;
+        const captured = version;
+        return Object.assign(
+          async () => {
+            if (!enabled || captured !== version) throw CHANNEL_BINDING_CODE_INVALID;
+          },
+          { key: String(captured) }
+        );
+      }
+    });
+    await expect(service.issue(OWNER, 'telegram')).rejects.toBe(CHANNEL_BINDING_CODE_INVALID);
+    enabled = true;
+    const old = await service.issue(OWNER, 'telegram');
+    enabled = false;
+    await expect(service.bind('telegram', 'tg-1', 'alice', old)).rejects.toBe(
+      CHANNEL_BINDING_CODE_INVALID
+    );
+    enabled = true;
+    const previous = await service.issue(OWNER, 'telegram');
+    version++;
+    await expect(service.bind('telegram', 'tg-1', 'alice', previous)).rejects.toBe(
+      CHANNEL_BINDING_CODE_INVALID
+    );
+    const current = await service.issue(OWNER, 'telegram');
+    await service.bind('telegram', 'tg-1', 'alice', current, OWNER.tenantId);
+    expect(bindings.bound).toHaveLength(1);
+    expect(audit.records.map((record) => record.action)).toEqual([
+      'identity.channel_binding.fail',
+      'identity.channel_binding.fail',
+      'identity.channel_binding.bind'
+    ]);
+  });
+
+  it('rechecks callback authority after resolving the code owner and never writes a stale binding', async () => {
+    const bindings = new BindingRepoFake();
+    const service = new ChannelBindingService({
+      identityPolicy,
+      codes: new InMemoryChannelBindingCodeStore(),
+      bindings,
+      users: ACTIVE_USER
+    });
+    const code = await service.issue(OWNER, 'telegram');
+    await expect(
+      service.bind('telegram', 'tg-1', 'alice', code, OWNER.tenantId, async () => {
+        throw new Error('rotated');
+      })
+    ).rejects.toBe(CHANNEL_BINDING_CODE_INVALID);
+    expect(bindings.bound).toHaveLength(0);
+  });
+
   it('issues and binds in one round trip; the code is single-use', async () => {
     const codes = new InMemoryChannelBindingCodeStore();
     const bindings = new BindingRepoFake();
-    const service = new ChannelBindingService({ codes, bindings, users: ACTIVE_USER });
+    const service = new ChannelBindingService({
+      identityPolicy,
+      codes,
+      bindings,
+      users: ACTIVE_USER
+    });
     const code = await service.issue(OWNER, 'telegram');
     expect(code).toMatch(/^[0-9a-f]{10}$/);
     await service.bind('telegram', 'tg-4242', 'alice', code);
@@ -87,6 +155,7 @@ describe('channel binding service — legacy fidelity', () => {
 
   it('rejects code issuance for enterprise providers', async () => {
     const service = new ChannelBindingService({
+      identityPolicy,
       codes: new InMemoryChannelBindingCodeStore(),
       bindings: new BindingRepoFake(),
       users: ACTIVE_USER
@@ -99,6 +168,7 @@ describe('channel binding service — legacy fidelity', () => {
   it('carries forty bits of entropy: 32 issued codes are distinct lowercase hex', async () => {
     const codes = new InMemoryChannelBindingCodeStore();
     const service = new ChannelBindingService({
+      identityPolicy,
       codes,
       bindings: new BindingRepoFake(),
       users: ACTIVE_USER
@@ -116,6 +186,7 @@ describe('channel binding service — legacy fidelity', () => {
     const codes = new InMemoryChannelBindingCodeStore();
     const audit = new AuditFake();
     const service = new ChannelBindingService({
+      identityPolicy,
       codes,
       bindings: new BindingRepoFake(),
       users: ACTIVE_USER,
@@ -151,6 +222,7 @@ describe('channel binding service — legacy fidelity', () => {
       new Map([['tenant-1:user-1', { status: 'deactivated' }]])
     );
     const service = new ChannelBindingService({
+      identityPolicy,
       codes,
       bindings: new BindingRepoFake(),
       users: deactivated,
@@ -171,6 +243,7 @@ describe('channel binding service — legacy fidelity', () => {
   it('validates the legacy field bounds', async () => {
     const codes = new InMemoryChannelBindingCodeStore();
     const service = new ChannelBindingService({
+      identityPolicy,
       codes,
       bindings: new BindingRepoFake(),
       users: ACTIVE_USER
@@ -196,6 +269,7 @@ describe('channel binding service — legacy fidelity', () => {
   it('a re-issue replaces the previous in-flight code for the provider', async () => {
     const codes = new InMemoryChannelBindingCodeStore();
     const service = new ChannelBindingService({
+      identityPolicy,
       codes,
       bindings: new BindingRepoFake(),
       users: ACTIVE_USER
@@ -222,6 +296,7 @@ describe('channel identity access — legacy fidelity', () => {
       boundAt: new Date()
     });
     const access = {
+      identityPolicy,
       bindings,
       users: ACTIVE_USER,
       tenants: new TenantReaderFake('active')
@@ -247,7 +322,12 @@ describe('channel identity access — legacy fidelity', () => {
     });
     await expect(
       resolveChannelActor(
-        { bindings, users: ACTIVE_USER, tenants: new TenantReaderFake('suspended') },
+        {
+          identityPolicy,
+          bindings,
+          users: ACTIVE_USER,
+          tenants: new TenantReaderFake('suspended')
+        },
         'telegram',
         'telegram',
         'tg-4242'
@@ -256,6 +336,7 @@ describe('channel identity access — legacy fidelity', () => {
     await expect(
       resolveChannelActor(
         {
+          identityPolicy,
           bindings,
           users: new UserReaderFake(new Map([['tenant-1:user-1', { status: 'deactivated' }]])),
           tenants: new TenantReaderFake('active')
@@ -284,7 +365,7 @@ describe('channel identity access — legacy fidelity', () => {
     const users = new UserReaderFake(new Map([['tenant-9:user-9', { status: 'active' }]]));
     await expect(
       resolveChannelActor(
-        { bindings, users, tenants: new TenantReaderFake('active'), enterprise },
+        { identityPolicy, bindings, users, tenants: new TenantReaderFake('active'), enterprise },
         'feishu',
         'corp-1',
         'ou-x'
@@ -293,7 +374,7 @@ describe('channel identity access — legacy fidelity', () => {
     // A binding from another tenant is unbound; a missing corp tenant too.
     await expect(
       resolveChannelActor(
-        { bindings, users, tenants: new TenantReaderFake('active'), enterprise },
+        { identityPolicy, bindings, users, tenants: new TenantReaderFake('active'), enterprise },
         'feishu',
         'corp-other',
         'ou-x'

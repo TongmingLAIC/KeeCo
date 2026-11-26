@@ -17,7 +17,7 @@ import {
   type ProviderDefinition
 } from '@keeco/connections';
 import type { Principal, HostFacts } from '@keeco/contracts';
-import { httpRequestProviderDefinition } from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+import { httpRequestProviderDefinition } from './helpers/http-request-connector.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

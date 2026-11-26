@@ -6,10 +6,13 @@ import type { WordImage } from './OfficeWordContent';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
-export type ReadWordImage = (target: {
-  blockId: string;
-  imageId: string;
-}) => Promise<OfficeDocument>;
+export type ReadWordImage = (
+  target: {
+    blockId: string;
+    imageId: string;
+  },
+  signal?: AbortSignal
+) => Promise<OfficeDocument>;
 
 export function OfficeWordImage({
   document,
@@ -35,20 +38,25 @@ export function OfficeWordImage({
     setSource('');
     setError('');
     if (!image.previewable) return;
-    let active = true,
-      url = '';
+    const controller = new AbortController();
+    let url = '';
     const target = { blockId, imageId: image.imageId };
     void (
       read
-        ? read(target)
-        : invokeOffice('render', {
-            documentId: document.documentId,
-            targetVersion: document.version,
-            target
-          })
+        ? read(target, controller.signal)
+        : invokeOffice(
+            'render',
+            {
+              documentId: document.documentId,
+              targetVersion: document.version,
+              target
+            },
+            undefined,
+            controller.signal
+          )
     )
       .then((view) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (
           view.documentId !== document.documentId ||
           view.version !== document.version ||
@@ -63,10 +71,10 @@ export function OfficeWordImage({
         setSource(url);
       })
       .catch(() => {
-        if (active) setError('此图片暂时无法预览，原件已保留。');
+        if (!controller.signal.aborted) setError('此图片暂时无法预览，原件已保留。');
       });
     return () => {
-      active = false;
+      controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
   }, [

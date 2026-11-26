@@ -14,7 +14,7 @@ import {
   rm,
   writeFile
 } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import yaml from 'js-yaml';
@@ -69,13 +69,20 @@ export async function materializeWorkspaceLinks(root, lock) {
     const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
     if (manifest.type !== 'module') throw new Error(`Workspace must be ESM: ${manifest.name}`);
     await json(join(destination, 'package.json'), manifest);
+    const declaredFiles = new Set(manifest.files ?? []);
     for (const path of await files(source)) {
       const rel = relative(source, path);
       if (rel === 'package.json' || rel.split(sep).includes('node_modules')) continue;
-      if (!/\.(js|mjs|json)$/.test(rel)) continue;
+      const isJavaScript = /\.(js|mjs)$/.test(rel);
+      // Asset exports resolve inside this materialized package, as do their sibling files.
+      const isAsset =
+        rel.endsWith('.json') ||
+        ['keeco.yaml', 'icon.svg', 'SKILL.md'].includes(basename(rel)) ||
+        declaredFiles.has(posix(rel));
+      if (!isJavaScript && !isAsset) continue;
       const target = join(destination, rel);
       await mkdir(dirname(target), { recursive: true });
-      if (rel.endsWith('.json')) {
+      if (!isJavaScript) {
         await copyFile(path, target);
         continue;
       }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import {
@@ -424,6 +425,21 @@ describe('builtin session runtime tools', () => {
     ]);
   });
 
+  it('requires a final answer or checkpoint reuse at agent.finish dispatch time', () => {
+    const finish = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null }
+    }).find((tool) => tool.id === 'agent.finish')!;
+    // The runtime refusal finish_summary_required is now a readable schema violation.
+    const empty = finish.schema.safeParse({ status: 'completed' });
+    expect(empty.success).toBe(false);
+    if (!empty.success) expect(empty.error.issues[0]?.message).toContain('Supply summary');
+    expect(finish.schema.safeParse({ status: 'completed', summary: 'Done' }).success).toBe(true);
+    expect(
+      finish.schema.safeParse({ status: 'completed', reuseCheckpointReply: true }).success
+    ).toBe(true);
+  });
+
   it('uses the latest native plan to validate completion indexes without inventing legacy driver state', async () => {
     const steps = [
       { text: 'Read', status: 'completed' },
@@ -515,7 +531,7 @@ describe('builtin session runtime tools', () => {
       (entry) => entry.id === 'session.title'
     )!;
     await expect(
-      title.run({ title: 'Title', mode: 'auto' }, sessionRunRecord(), undefined, {
+      title.run({ title: 'Title' }, sessionRunRecord(), undefined, {
         callId: 'call-title'
       })
     ).rejects.toThrow('session_title_unavailable');
@@ -1614,10 +1630,20 @@ describe('builtin memory tools', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
-  it('keeps the historical memory.write input contract', () => {
-    expect(memoryWriteToolSchema.parse({}).scope).toBe('personal');
-    expect(memoryWriteToolSchema.parse({}).intent).toBe('explicit');
+  it('keeps the memory.write defaults and refuses writes the memory port would refuse', () => {
+    expect(memoryWriteToolSchema.parse({ text: 'note' }).scope).toBe('personal');
+    expect(memoryWriteToolSchema.parse({ text: 'note' }).intent).toBe('explicit');
     expect(memoryWriteToolSchema.safeParse({ scope: 'unknown' }).success).toBe(false);
+    // No text and no forget used to parse as an empty write that the port then
+    // refused with memory_text_required; it is now a readable field violation.
+    const empty = memoryWriteToolSchema.safeParse({});
+    expect(empty.success).toBe(false);
+    if (!empty.success) expect(empty.error.issues[0]?.message).toContain('Supply the memory text');
+    expect(memoryWriteToolSchema.safeParse({ forget: true }).success).toBe(true);
+    // explicit_forget_required, likewise stated up front.
+    expect(memoryWriteToolSchema.safeParse({ forget: true, intent: 'preference' }).success).toBe(
+      false
+    );
   });
 });
 
@@ -1743,6 +1769,58 @@ describe('builtin browser module', () => {
     );
   });
 
+  it('forwards every declared observe parameter to the service', async () => {
+    const requests: unknown[] = [];
+    const invoke = createBrowserUseToolAccess({
+      async observe(input: unknown) {
+        requests.push((input as { request: unknown }).request);
+        return { error: { code: 'resource_busy', message: 'busy', recovery: 'retry' } };
+      }
+    } as never);
+    const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
+    await invoke(
+      'browser.observe',
+      { modes: ['dom'], textBudgetBytes: 512, imageLongEdgePx: 640 },
+      context
+    );
+    await invoke('browser.observe', { modes: ['dom'] }, context);
+    // imageLongEdgePx was documented but dropped before: it is forwarded when
+    // supplied and stays absent when omitted.
+    expect(requests[0]).toStrictEqual({
+      modes: ['dom'],
+      textBudgetBytes: 512,
+      imageLongEdgePx: 640
+    });
+    expect(requests[1]).toEqual({ modes: ['dom'] });
+    expect(Object.hasOwn(requests[1] as object, 'imageLongEdgePx')).toBe(false);
+  });
+
+  it('takes any UUID as the invocation idempotency key and refuses other text first', async () => {
+    let acts = 0;
+    const invoke = createBrowserUseToolAccess({
+      async act() {
+        acts += 1;
+        return { receipt: { id: 'receipt' } };
+      }
+    } as never);
+    const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
+    // The operation ledger dedupes on the exact text only: no UUID version is
+    // required, so a model is not asked to hand-craft a v7 identifier.
+    for (const invocationId of [newEntityId(), '11111111-1111-4111-8111-111111111111'])
+      await invoke('browser.act', { invocationId, action: {} }, context);
+    expect(acts).toBe(2);
+    await expect(
+      invoke('browser.act', { invocationId: 'action-1', action: {} }, context)
+    ).rejects.toThrow();
+    expect(acts).toBe(2);
+    // The published description states that contract and shows an example.
+    const act = BROWSER_TOOL_WHITELIST.find((tool) => tool.id === 'browser.act')!;
+    const published = (act.schema as { properties: { invocationId: { description: string } } })
+      .properties.invocationId;
+    expect(published.description).toContain('UUID');
+    expect(published.description).not.toContain('v7');
+  });
+
   it('mounts as a Cordis service and releases the provider on fiber disposal', async () => {
     let closed = false;
     let closes = 0;
@@ -1795,6 +1873,58 @@ describe('builtin computer module', () => {
     await expect(invoke('computer.observe', {}, context)).rejects.toThrow(
       'computer_resource_required'
     );
+  });
+
+  it('forwards every declared observe parameter to the service', async () => {
+    const requests: unknown[] = [];
+    const invoke = createComputerUseToolAccess({
+      async observe(input: unknown) {
+        requests.push((input as { request: unknown }).request);
+        return { error: { code: 'resource_busy', message: 'busy', recovery: 'retry' } };
+      }
+    } as never);
+    const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
+    await invoke(
+      'computer.observe',
+      { modes: ['ax'], textBudgetBytes: 512, imageLongEdgePx: 640 },
+      context
+    );
+    await invoke('computer.observe', {}, context);
+    // imageLongEdgePx was documented but dropped before: it is forwarded when
+    // supplied and stays absent when omitted.
+    expect(requests[0]).toStrictEqual({
+      modes: ['ax'],
+      textBudgetBytes: 512,
+      imageLongEdgePx: 640
+    });
+    expect(requests[1]).toEqual({ modes: ['image'] });
+    expect(Object.hasOwn(requests[1] as object, 'imageLongEdgePx')).toBe(false);
+  });
+
+  it('takes any UUID as the invocation idempotency key and refuses other text first', async () => {
+    let acts = 0;
+    const invoke = createComputerUseToolAccess({
+      async act() {
+        acts += 1;
+        return { receipt: { id: 'receipt' } };
+      }
+    } as never);
+    const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
+    // The operation ledger dedupes on the exact text only: no UUID version is
+    // required, so a model is not asked to hand-craft a v7 identifier.
+    for (const invocationId of [newEntityId(), '11111111-1111-4111-8111-111111111111'])
+      await invoke('computer.act', { invocationId, action: {} }, context);
+    expect(acts).toBe(2);
+    await expect(
+      invoke('computer.act', { invocationId: 'action-1', action: {} }, context)
+    ).rejects.toThrow();
+    expect(acts).toBe(2);
+    // The published description states that contract and shows an example.
+    const act = COMPUTER_TOOL_WHITELIST.find((tool) => tool.id === 'computer.act')!;
+    const published = (act.schema as { properties: { invocationId: { description: string } } })
+      .properties.invocationId;
+    expect(published.description).toContain('UUID');
+    expect(published.description).not.toContain('v7');
   });
 
   it('mounts as a Cordis service and releases the provider on fiber disposal', async () => {

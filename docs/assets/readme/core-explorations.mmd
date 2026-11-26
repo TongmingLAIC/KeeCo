@@ -1,0 +1,10 @@
+flowchart TB
+    Person[Person] <-->|Connect · Continue| Agent[Personal agent]
+    Capabilities[Models · Skills · Plugins · Memory] -->|Compose| Agent
+    Agent <-->|Collaborate · Coordinate| Work[Shared tasks and context]
+    Peers[People and other agents] <--> Work
+    Work -->|Co-create| Results[Documents · Code · Work products]
+    Work -. Collective Intelligence .-> Review[Multiple perspectives and evaluation]
+    Results --> Review
+    Review -. Co-evolve .-> Experience[Validated experience]
+    Experience -.-> Agent

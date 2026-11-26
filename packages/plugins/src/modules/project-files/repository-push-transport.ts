@@ -1,3 +1,4 @@
+import { repositoryProtocol } from '../../composition/repository-protocols.js';
 import { lstat, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,8 +42,22 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
     await input.validate();
     await input.source.validate();
     input.signal.throwIfAborted();
-    if (!['github', 'gitee'].includes(input.repository.provider)) throw unavailable();
-    const host = input.repository.provider === 'github' ? 'github.com' : 'gitee.com';
+    // Origins come only from trusted application declarations, never from a stored URL.
+    let origin: URL;
+    try {
+      origin = new URL(repositoryProtocol(input.repository.provider).web);
+    } catch {
+      throw new ProjectError('project_denied', '仓库提供方不受支持。');
+    }
+    if (
+      origin.protocol !== 'https:' ||
+      origin.port ||
+      origin.username ||
+      origin.password ||
+      origin.pathname !== '/'
+    )
+      throw new ProjectError('project_denied', '仓库提供方地址无效。');
+    const host = origin.hostname;
     const owner = repositorySegmentSchema.parse(input.repository.owner);
     const name = repositorySegmentSchema.parse(input.repository.name);
     const remote = `https://${host}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`;

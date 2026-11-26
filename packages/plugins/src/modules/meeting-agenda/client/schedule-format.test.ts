@@ -10,6 +10,13 @@ import {
   observedLabel
 } from './schedule-format';
 
+it('rejects a rolled-over date or 24:00 for an explicit fixed offset', () => {
+  const local = agendaZone('UTC', new Date('2026-02-28T12:00:00Z'));
+  expect(agendaDraftInstant('2026-02-30T09:00', '+08:00', local)).toBeNull();
+  expect(agendaDraftInstant('2026-02-28T24:00', '+08:00', local)).toBeNull();
+  expect(agendaDraftInstant('2026-02-28T09:00', '+08:00', local)).toBe('2026-02-28T09:00+08:00');
+});
+
 afterEach(() => i18n.changeLanguage('zh-CN'));
 it('formats English calendar chrome without translating a user calendar name', async () => {
   await i18n.changeLanguage('en-US');

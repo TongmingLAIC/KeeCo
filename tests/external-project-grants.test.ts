@@ -208,7 +208,8 @@ it('proposes the saved project folder and follows replacement, without accepting
       if (actor.userId !== w.account || id !== projectId || !path)
         throw new Error('project_folder_unavailable');
       return { path, validate: async () => {} };
-    }
+    },
+    async (actor, id) => (actor.userId === w.account && id === w.session ? projectId : undefined)
   );
   const choose = (body: object) =>
     app.inject({
@@ -219,7 +220,36 @@ it('proposes the saved project folder and follows replacement, without accepting
     });
   const first = await choose({ projectId });
   expect(first.statusCode).toBe(200);
-  expect(first.json().grant).toMatchObject({ path: w.project, state: 'pending' });
+  const grant = first.json().grant;
+  expect(grant).toMatchObject({ path: w.project, state: 'pending', projectId });
+  const active = (id = projectId) =>
+    app.inject({
+      method: 'GET',
+      url: `/api/v1/external-agents/codex/projects/active?projectId=${id}`
+    });
+  expect((await active()).json().grant).toBeNull();
+  await w.grants.decide(w.account, 'codex', grant.id, true);
+  expect((await active()).json().grant).toMatchObject({ id: grant.id, state: 'active' });
+  const activeInSession = (sessionId: string) =>
+    app.inject({
+      method: 'GET',
+      url: `/api/v1/external-agents/codex/projects/active?sessionId=${sessionId}&projectId=${projectId}`
+    });
+  expect((await activeInSession(w.session)).json().grant).toMatchObject({ id: grant.id });
+  expect((await activeInSession(newEntityId())).json().grant).toBeNull();
+  const reopened = new ExternalProjectGrants(w.db, w.data);
+  await reopened.initialize();
+  expect((await choose({ projectId })).json().grant.id).toBe(grant.id);
+  const access = await reopened.resolve(w.account, 'codex', grant.id, w.session, projectId);
+  await expect(
+    reopened.resolve(w.account, 'codex', grant.id, newEntityId(), projectId)
+  ).resolves.toMatchObject({ path: w.project });
+  await expect(
+    reopened.resolve(w.account, 'codex', grant.id, w.session, newEntityId())
+  ).rejects.toThrow('revoked');
+  await reopened.decide(w.account, 'codex', grant.id, false);
+  await expect(access.validate()).rejects.toThrow('revoked');
+  expect((await active()).json().grant).toBeNull();
   path = replacement;
   expect((await choose({ projectId })).json().grant).toMatchObject({
     path: replacement,

@@ -1,28 +1,13 @@
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'esbuild';
-import { resolve } from 'node:path';
+import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
 let script: string;
 let css: string;
 
 beforeAll(async () => {
-  const { outputFiles } = await build({
-    entryPoints: ['tests/fixtures/session-task-graph.tsx'],
-    bundle: true,
-    write: false,
-    outdir: 'out',
-    jsx: 'automatic',
-    conditions: ['browser'],
-    alias: {
-      '@keeco/components': resolve('src/client/components'),
-      '@keeco/shared': resolve('src/client/shared')
-    },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
-  });
-  script = outputFiles.find((file) => file.path.endsWith('.js'))!.text;
-  css = outputFiles.find((file) => file.path.endsWith('.css'))!.text;
+  ({ script, css } = await buildSessionGraphFixture('tests/fixtures/session-task-graph.tsx'));
   browser = await chromium.launch();
 });
 afterAll(async () => {

@@ -134,7 +134,7 @@ it('shows the active model capabilities in the expanded touch composer', () => {
   );
   act(() => screen.getByRole('textbox', { name: '消息输入' }).focus());
   fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-  expect(screen.getByLabelText('模型能力').textContent).toContain('图片理解');
+  expect(screen.queryByLabelText('模型能力')).toBeNull();
 });
 
 it('keeps task selection in the extension menu and preserves the mobile draft', () => {
@@ -224,7 +224,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
   open();
-  fireEvent.click(screen.getByRole('option', { name: '追求目标' }));
+  fireEvent.click(screen.getByRole('option', { name: '设定目标' }));
   expect(goal).toHaveBeenCalledOnce();
   rerender(
     <App>

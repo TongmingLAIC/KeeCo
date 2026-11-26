@@ -67,6 +67,27 @@ beforeEach(() => {
 });
 
 describe('artifact GC versus references', () => {
+  it('isolates the retained expiry and metadata from input and returned references', async () => {
+    const artifact = await upload('isolated reference');
+    const expiresAt = new Date('2099-01-01T00:00:00Z');
+    const metadata = { labels: ['original'] };
+    const reference = {
+      tenantId: artifact.tenantId,
+      artifactId: artifact.id,
+      digest: artifact.digest,
+      blobKey: artifact.blobKey,
+      owner: 'session',
+      referenceId: 'run:isolated'
+    };
+    await references.retain({ ...reference, expiresAt, metadata });
+    expiresAt.setTime(0);
+    metadata.labels.push('input mutation');
+    const [listed] = await references.list(artifact.tenantId, artifact.id);
+    expect(listed?.metadata).toEqual({ labels: ['original'] });
+    if (!listed?.expiresAt) throw new Error('Expected a retained expiry');
+    listed.expiresAt.setTime(0);
+    expect(await references.retained(reference)).toBe(true);
+  });
   it('keeps bytes pinned by a live external reference, then releases them (S08)', async () => {
     const record = await upload('kept');
     const blobKey = record.blobKey!;

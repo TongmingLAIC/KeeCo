@@ -183,51 +183,225 @@
   font-size: var(--keeco-font-caption);
 }
 
-.memory-core-address {
+.memory-core {
+  display: grid;
+  gap: var(--keeco-space-6);
+  container-type: inline-size;
+}
+.memory-core .plugin-account-box {
+  display: grid;
+  padding: 0;
+  background: var(--keeco-color-bg-container);
+}
+.memory-core .plugin-personal-account,
+.memory-setting-card {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--keeco-space-3);
-  border-top: 1px solid var(--keeco-color-split);
-  padding-block: var(--keeco-space-3);
-  font-size: var(--keeco-font-caption);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 68px;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+}
+.memory-core .plugin-account-identity {
+  padding-block: 0;
+}
+.memory-core .plugin-connection-icon,
+.memory-setting-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--keeco-radius-md);
+}
+.memory-setting-icon {
   color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
 }
-.memory-core-address code {
-  color: var(--keeco-color-text-body);
-  overflow-wrap: anywhere;
+.memory-library-entry .memory-setting-icon {
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
 }
-
-.memory-core-registry {
+.memory-service-meta,
+.memory-core-controls,
+.memory-setting-label,
+.memory-open-action {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-block: var(--keeco-space-3);
-  gap: var(--keeco-space-3);
 }
-.memory-core-registry a {
+.memory-service-meta {
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+}
+.memory-service-meta > [role='status'] {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-1);
 }
-
-.memory-scope-links {
-  margin-top: var(--keeco-space-4);
-  padding-inline: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
+.memory-core[data-ready='true'] .memory-service-meta > [role='status']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--keeco-color-success);
 }
-.memory-scope-links ul {
-  list-style: none;
+.memory-service-meta code {
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.memory-core-controls {
+  gap: var(--keeco-space-2);
+}
+.memory-setting-card {
+  width: 100%;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  text-align: start;
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+}
+.memory-setting-card:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.memory-setting-card:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.memory-setting-label {
+  min-width: 0;
+  gap: var(--keeco-space-3);
+}
+.memory-setting-copy {
+  display: grid;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+}
+.memory-setting-copy strong,
+.memory-address-form label,
+.memory-dialog-section h3 {
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+.memory-setting-copy small,
+.memory-dialog-section small,
+.memory-address-form > p,
+.memory-dialog-section > p {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.memory-open-action {
+  flex: none;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-primary-on-soft);
+  font-size: var(--keeco-font-label);
+}
+.memory-setting-card > svg {
+  flex: none;
+}
+.memory-core .plugin-account-box > [role='alert'] {
   margin: 0;
-  padding: 0;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
 }
-.memory-scope-links li {
+.memory-connection-picker,
+.memory-address-form {
+  display: grid;
+  min-width: 0;
+}
+.memory-connection-picker {
+  gap: var(--keeco-space-5);
+}
+.memory-address-form {
+  gap: var(--keeco-space-2);
+}
+.memory-address-form > p,
+.memory-dialog-section h3,
+.memory-dialog-section > p {
+  margin: 0;
+}
+.memory-address-form > button {
+  justify-self: end;
+  margin-top: var(--keeco-space-2);
+}
+.memory-dialog-section {
+  padding-top: var(--keeco-space-4);
   border-top: 1px solid var(--keeco-color-split);
 }
-.memory-scope-links li a {
+.memory-dialog-section > header,
+.memory-dialog-section h3,
+.memory-dialog-section li button {
   display: flex;
   align-items: center;
+  gap: var(--keeco-space-2);
+}
+.memory-dialog-section > header {
   justify-content: space-between;
+  flex-wrap: wrap;
+}
+.memory-dialog-section h3 svg {
+  color: var(--keeco-color-text-secondary);
+}
+.memory-dialog-section > p,
+.memory-dialog-section ul {
+  margin-top: var(--keeco-space-3);
+}
+.memory-dialog-section ul {
+  list-style: none;
+  margin-bottom: 0;
+  padding: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  overflow: hidden;
+}
+.memory-dialog-section li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.memory-dialog-section li button {
+  width: 100%;
   min-height: 44px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 0;
+  color: var(--keeco-color-text-body);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.memory-dialog-section li button:hover:enabled {
+  background: var(--keeco-color-bg-fill);
+}
+.memory-dialog-section li button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.memory-dialog-section li button > :last-child {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--keeco-color-primary-on-soft);
+}
+.memory-management-dialog .mcp-drawer-sharing {
+  height: auto;
+}
+.memory-management-dialog .mcp-drawer-sharing .mcp-sharing-content {
+  overflow: visible;
+  padding: 0;
+}
+.memory-management-dialog .mcp-grant-footer {
+  margin-top: var(--keeco-space-4);
+  padding: var(--keeco-space-4) 0 0;
+}
+@container (max-width: 32rem) {
+  .memory-core .plugin-personal-account,
+  .memory-setting-card {
+    padding-inline: var(--keeco-space-3);
+  }
+  .memory-service-meta code {
+    flex-basis: 100%;
+  }
 }

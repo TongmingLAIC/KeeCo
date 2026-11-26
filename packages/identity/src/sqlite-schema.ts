@@ -236,11 +236,12 @@ CREATE TABLE identity_audit_log (
  *   value is stored — a relay/rendezvous that sees traffic never holds a
  *   usable credential, and consuming one only ever binds a device row to the
  *   INVITING account; it transfers no other right (H07/I03/I12).
- * - `identity_trust_clock`: monotonic floor of every timestamp this authority
- *   has ever written. Trust decisions compare against max(now, floor), so a
- *   rolled-back wall clock can never un-expire a credential or stretch an
- *   invitation (H14 — deadlines do not extend; unverifiable monotonic time
- *   means re-verification, not leniency).
+ * - `identity_trust_clock`: monotonic floor of committed trust writes and
+ *   observed peer expiry checkpoints. Trust decisions compare against
+ *   the latest of wall time, the persisted floor, and this handle's observed
+ *   floor, so a rolled-back wall clock cannot revive a previously
+ *   observed expiry or committed timestamp (H14 — deadlines do not extend;
+ *   wholly unobserved offline intervals require re-verification or trusted time).
  */
 export function identitySqliteSchemaV2(): IdentitySqliteStatement[] {
   return [
@@ -341,10 +342,12 @@ CREATE TABLE identity_account_id_history (
  *
  * Cached authorization decisions replayed while the authority is unreachable.
  * `expires_at` is a HARD deadline computed from floored effective time (H14:
- * clock rollback never extends it); every lookup resolves the credential
- * first, so a retired/blocked/expired generation (rotation, revocation,
- * account merge) invalidates the cache implicitly — there is no
- * cache-coherence write to forget. One entry per (device, scope key).
+ * committed writes and evicted expired cache rows do not extend across clock
+ * rollback; wholly unobserved offline expiries still require re-verification
+ * or trusted time). Every lookup resolves the credential first, so a
+ * retired/blocked/expired generation (rotation, revocation, account merge)
+ * invalidates the cache implicitly — there is no cache-coherence write to
+ * forget. One entry per (device, scope key).
  */
 export function identitySqliteSchemaV4(): IdentitySqliteStatement[] {
   return [

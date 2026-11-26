@@ -1,10 +1,11 @@
 import { App, ConfigProvider } from 'antd';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { buildCenterNavigation, buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
+import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 
 vi.mock('@keeco/shared/branding', () => ({
   useBranding: () => ({
@@ -42,7 +43,7 @@ describe('AdminConsoleLayout', () => {
 
   afterEach(cleanup);
 
-  it('keeps the header, navigation and tab strip outside the route page', () => {
+  it('keeps the header, navigation and tab strip outside the route page', async () => {
     render(
       <ConfigProvider>
         <App>
@@ -78,8 +79,17 @@ describe('AdminConsoleLayout', () => {
     expect(screen.getByRole('button', { name: '关闭标签页：企业' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'KeeCo · 返回应用' }).getAttribute('href')).toBe('/');
     expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
-    const docsButton = screen.getByRole('link', { name: '帮助文档' });
+    const menuTrigger = screen.getByRole('button', { name: '应用菜单' });
+    expect(menuTrigger.closest('.console-sidebar-footer')).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '帮助文档' })).toBeNull();
+    fireEvent.click(menuTrigger);
+    const tools = within(await screen.findByRole('menu', { name: '应用菜单' }));
+    const docsButton = tools.getByRole('menuitem', { name: '帮助文档' });
     expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/workspaces');
+    expect(tools.getByRole('menuitem', { name: '账号设置' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('banner')).queryByRole('button', { name: '应用菜单' })
+    ).toBeNull();
   });
 
   it('keeps the current page while searching compact navigation and restores the trigger on Escape', () => {
@@ -110,8 +120,10 @@ describe('AdminConsoleLayout', () => {
       );
       const trigger = screen.getByRole('button', { name: '管理导航' });
       const draft = screen.getByRole('textbox', { name: '页内草稿' });
+      expect(screen.queryByRole('button', { name: '应用菜单' })).toBeNull();
       fireEvent.click(trigger);
       const search = screen.getByRole('textbox', { name: '搜索管理页面' });
+      expect(screen.getByRole('button', { name: '应用菜单' })).toBeTruthy();
       expect(document.activeElement).toBe(search);
       expect(screen.queryByRole('main')).toBeNull();
       fireEvent.click(screen.getByRole('menuitem', { name: 'AI 资源供给' }));
@@ -152,25 +164,30 @@ describe('AdminConsoleLayout', () => {
   });
 
   it('collapses the navigation without moving the page or replacing its chrome', async () => {
+    const leave = vi.fn(async () => {});
     render(
       <ConfigProvider>
         <App>
           <MemoryRouter initialEntries={['/tenant/agent/packages?tid=tenant-1']}>
-            <AdminConsoleLayout
-              surface="admin"
-              activeKey="agent-packages"
-              items={buildTenantNavigation('tenant-1')}
-              rootLabel="租户控制台"
-              ariaLabel="租户控制台导航"
-              pageLabel="租户控制台"
-              excludedGroups={['platform-settings']}
-              account={{
-                user: null,
-                onLogout: () => undefined
-              }}
+            <ManagementToolbarContext.Provider
+              value={{ name: '示例企业', busy: false, error: '', leave }}
             >
-              <div>content</div>
-            </AdminConsoleLayout>
+              <AdminConsoleLayout
+                surface="admin"
+                activeKey="agent-packages"
+                items={buildTenantNavigation('tenant-1')}
+                rootLabel="租户控制台"
+                ariaLabel="租户控制台导航"
+                pageLabel="租户控制台"
+                excludedGroups={['platform-settings']}
+                account={{
+                  user: null,
+                  onLogout: () => undefined
+                }}
+              >
+                <div>content</div>
+              </AdminConsoleLayout>
+            </ManagementToolbarContext.Provider>
           </MemoryRouter>
         </App>
       </ConfigProvider>
@@ -184,6 +201,13 @@ describe('AdminConsoleLayout', () => {
     expect(screen.getByRole('navigation', { name: '租户控制台导航' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: '搜索管理页面' })).toBeNull();
     expect(screen.getByRole('main').textContent).toContain('content');
+    const menuTrigger = screen.getByRole('button', { name: '应用菜单' });
+    fireEvent.keyDown(menuTrigger, { key: 'ArrowDown' });
+    const scope = await screen.findByRole('menuitem', { name: /更换管理企业.*示例企业/ });
+    fireEvent.click(scope);
+    expect(leave).toHaveBeenCalledOnce();
+    fireEvent.keyDown(scope, { key: 'Escape' });
+    expect(document.activeElement).toBe(menuTrigger);
     fireEvent.click(screen.getByRole('button', { name: '展开菜单' }));
     expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
   });
@@ -242,7 +266,7 @@ describe('AdminConsoleLayout', () => {
 
   it('returns from an enterprise deep link to the app without carrying the management scope', async () => {
     renderConsole('/console/tags?tid=tenant-1');
-    fireEvent.click(screen.getByRole('button', { name: /账户菜单/ }));
+    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '返回应用' }));
     expect(screen.getByTestId('console-path').textContent).toBe('/');
   });

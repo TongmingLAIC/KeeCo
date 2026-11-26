@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import { createPluginTarget, type ExecutionPrincipal } from '@keeco/agent-runtim
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import { openComposition } from '@keeco/plugins';
 import { Context } from '@keeco/cordis';
+import { SessionPluginContextCache } from '../apps/api/src/session-plugin-context.js';
 import { StandardMcpSession } from '../apps/api/src/standard-mcp-session.js';
 import { cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
 import { readySessionSelections } from '../apps/api/src/session-catalog.js';
@@ -241,6 +242,33 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
     source: 'http-session',
     delegatedBy: null
   };
+  const authorization = vi.spyOn(h.service, 'authorizeComponent');
+  const policyCalls = h.policyCalls.length;
+  const metadata = await session.catalog(currentActor(), true);
+  function currentActor() {
+    return { tenantId: actor.tenantId, userId: actor.subjectId };
+  }
+  expect(metadata).toEqual(documents);
+  const other = await session.catalog({ tenantId: actor.tenantId, userId: 'other-user' }, true);
+  expect(
+    other.every((row) => !row.sessionExecution && row.sessionInstallation?.scopeKind === 'tenant')
+  ).toBe(true);
+  const described = await session.compose(user, metadata[0]!.sessionExecution!.selection, true);
+  expect(described).toHaveLength(1);
+  expect(authorization).not.toHaveBeenCalled();
+  expect(h.policyCalls.length).toBe(policyCalls);
+  await session.compose(user, metadata[0]!.sessionExecution!.selection);
+  expect(authorization).toHaveBeenCalled();
+  authorization.mockRestore();
+  // Cached facts cannot authorize a later use after the live policy is withdrawn.
+  h.mcpPermission.allowed = false;
+  expect(await session.compose(user, metadata[0]!.sessionExecution!.selection, true)).toEqual(
+    described
+  );
+  await expect(session.compose(user, metadata[0]!.sessionExecution!.selection)).rejects.toThrow(
+    'MCP selected tool unavailable'
+  );
+  h.mcpPermission.allowed = true;
   const selections = documents.map((document) => document.sessionExecution!.selection);
   expect(readySessionSelections(documents)).toEqual([]);
   for (const selection of selections)
@@ -352,4 +380,55 @@ it('discovers a foreign owner through durable facts, keeps dispatch local, and c
     (await session.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }))[0]
       ?.sessionExecution
   ).toBeUndefined();
+});
+
+it('invalidates cached schema pins when an MCP server serves an updated tool catalog', async () => {
+  const cache = new SessionPluginContextCache();
+  const h = harness({ onCatalogChange: () => cache.invalidate() });
+  cleanup.push(() => h.owner.close());
+  const peer = await loopbackPeer();
+  cleanup.push(() => peer.close());
+  const active = await activate(h, peer);
+  const target = createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]);
+  const session = new StandardMcpSession(
+    h.service,
+    h.owner,
+    h.installedStore,
+    target,
+    principal.workspaceId
+  );
+  const user: ExecutionPrincipal = {
+    tenantId: actor.tenantId,
+    workspaceId: principal.workspaceId,
+    subject: { kind: 'user', id: actor.subjectId },
+    source: 'http-session',
+    delegatedBy: null
+  };
+  const selection = {
+    installationId: active.row.id,
+    controlVersion: active.row.controlVersion,
+    operations: [`${COMPONENT_ID}#echo`]
+  };
+  const load = vi.fn(() => session.compose(user, selection, true));
+  const first = await cache.read('unchanged-installation-version', load);
+  peer.catalog = [
+    {
+      name: 'echo',
+      description: 'Updated schema',
+      inputSchema: {
+        type: 'object',
+        properties: { value: { type: 'string' }, format: { type: 'string' } }
+      }
+    }
+  ];
+  await h.owner.listTools(
+    { ...invocationFor(active.row, active.revision), tool: first[0]! },
+    COMPONENT_ID
+  );
+  const updated = await cache.read('unchanged-installation-version', load);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(updated[0]!.plugin!.provider).not.toEqual(first[0]!.plugin!.provider);
+  expect((await h.service.inspect(actor, active.row.id)).installation.controlVersion).toBe(
+    active.row.controlVersion
+  );
 });

@@ -138,3 +138,23 @@ it('does not reuse an old prepared copy after local edits change', async () => {
     finish(response());
   });
 });
+
+it.each([{ version: 4 }, { digest: 'different-bytes' }])(
+  'cancels a pending clipboard write when the same workbook revision changes (%o)',
+  async (patch) => {
+    const hook = renderHook(({ document }) => useOfficeSheetClipboard(document, 's1', {}, true), {
+      initialProps: { document: view }
+    });
+    act(() => hook.result.current.copy(event(), 'A1:B2'));
+    const payload = write.mock.calls[0][0][0].data['text/plain'];
+    const signal = vi.mocked(invokeOffice).mock.calls[0]?.[3];
+    expect(signal?.aborted).toBe(false);
+    hook.rerender({ document: { ...view, ...patch } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      finish(response());
+    });
+    await expect(payload).rejects.toThrow();
+    expect(hook.result.current.state.kind).toBe('idle');
+  }
+);

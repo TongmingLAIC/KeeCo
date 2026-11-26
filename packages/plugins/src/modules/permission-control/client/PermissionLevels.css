@@ -1,0 +1,69 @@
+.permission-levels-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  margin-block-end: var(--keeco-space-3);
+}
+
+.permission-levels-header > h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.permission-levels-list {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permission-level-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  overflow-wrap: anywhere;
+}
+
+.permission-level-card[data-default] {
+  border-color: var(--keeco-color-primary-border);
+  background: var(--keeco-color-primary-soft);
+}
+
+.permission-level-card > strong {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+
+.permission-level-card > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.permission-level-card[data-default] > p {
+  color: var(--keeco-color-primary-on-soft);
+}
+
+.permission-level-default-badge {
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-primary);
+  color: var(--keeco-color-on-primary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-medium);
+  white-space: nowrap;
+}
+
+.permission-levels-boundary {
+  margin: var(--keeco-space-3) 0 0;
+}

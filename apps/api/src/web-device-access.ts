@@ -26,15 +26,17 @@ export function registerWebDeviceAccess(
     const devices = await deps.access.list(accountId);
     return {
       mode: 'cloud',
-      connections: devices.map((device) => ({
-        id: device.id,
-        deviceId: device.id,
-        accountId,
-        name: device.name,
-        baseUrl: `${request.protocol}://${request.host}`,
-        state: device.revoked ? 'revoked' : 'connected',
-        availability: device.revoked ? 'stopped' : 'available'
-      }))
+      connections: devices
+        .filter((device) => !device.revoked)
+        .map((device) => ({
+          id: device.id,
+          deviceId: device.id,
+          accountId,
+          name: device.name,
+          baseUrl: `${request.protocol}://${request.host}`,
+          state: 'connected' as const,
+          availability: 'available' as const
+        }))
     };
   });
   app.post('/api/v1/account/device-access/:id/revoke', async (request, reply) => {

@@ -50,6 +50,7 @@ export function observedOutputLimit(
       return { ...request, body: { ...body, max_tokens: entry.maximum } };
     },
     remember(maximum: number) {
+      limits.delete(key);
       if (limits.size >= 1024) limits.delete(limits.keys().next().value!);
       limits.set(key, { maximum, expires: Date.now() + 5 * 60_000 });
     }

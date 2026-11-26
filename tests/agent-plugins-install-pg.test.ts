@@ -8,7 +8,12 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { ArtifactService, PgArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { PgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
-import { PLUGIN_SCHEMA, parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
+import {
+  PLUGIN_SCHEMA,
+  importManifestPackage,
+  parseAgentPluginPackage,
+  toStandardPackageSupply
+} from '@keeco/imports';
 
 // Root-only isolated rehearsal; never connect merely because a local config exists.
 const configPath = resolve(
@@ -55,7 +60,11 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
             {
               path: 'plugin.json',
               content: Buffer.from(
-                JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'pg-plugin', version: 'autumn' })
+                JSON.stringify({
+                  $schema: PLUGIN_SCHEMA,
+                  name: 'pg-plugin',
+                  version: kind === 'enterprise' ? '1.0.0' : 'autumn'
+                })
               )
             }
           ]
@@ -89,6 +98,26 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
           rev.packageId
         );
         expect((await reopened.inspect(actor, install.id)).revision.assets).toEqual(rev.assets);
+        if (kind === 'enterprise') {
+          const composed = importManifestPackage([
+            {
+              path: 'keeco.yaml',
+              content: Buffer.from(
+                'apiVersion: keeco.dev/v1alpha1\nkind: Agent\nmetadata: {name: reviewer, version: 1.0.0}\nspec: {dependencies: {provider: {package: pg-plugin, version: "^1.0.0"}}}'
+              )
+            }
+          ]).supply;
+          const archive = await service.importPackage(actor, composed, 'composed');
+          const parent = await service.install(actor, {
+            packageId: archive.packageId,
+            idempotencyKey: 'parent'
+          });
+          const saved = await reopened.inspect(actor, parent.id);
+          expect(saved.control.manifestBindings?.[0]?.providers.provider).toMatchObject({
+            installationId: install.id,
+            digest: rev.digest
+          });
+        }
         const race = await Promise.allSettled([
           service.disable(actor, install.id, 1),
           reopened.disable(actor, install.id, 1)

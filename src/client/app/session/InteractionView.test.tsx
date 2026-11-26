@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InteractionView } from './InteractionView';
@@ -839,6 +839,43 @@ it('shows how to take control when a viewer clicks the browser', async () => {
   expect(actionBodies()).toHaveLength(0);
 });
 
+it('floats the agent status and takeover button over the page, not in the toolbar', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'agent_step' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const card = screen.getByRole('group', { name: '浏览器控制' });
+  expect(card.dataset.mode).toBe('agent');
+  expect(within(card).getByRole('status').textContent).toBe('智能体操作中');
+  const takeover = within(card).getByRole('button', { name: '接管' });
+  expect(
+    screen
+      .getByRole('navigation', { name: '浏览器导航' })
+      .closest('.workspace-browser-toolbar')
+      ?.contains(takeover)
+  ).toBe(false);
+});
+
+it('collapses the floating card to the handback button once the human holds control', async () => {
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'agent',
+    waitingOn: 'agent_step'
+  };
+  installFetchRoutes(routes);
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const card = screen.getByRole('group', { name: '浏览器控制' });
+
+  routes.mode = 'human';
+  routes.waitingOn = 'human_input';
+  fireEvent.click(within(card).getByRole('button', { name: '接管' }));
+  const handback = await within(card).findByRole('button', { name: '交还给智能体' });
+  expect(card.dataset.mode).toBe('human');
+  expect(within(card).queryByRole('status')).toBeNull();
+  expect(within(card).queryByRole('button', { name: '接管' })).toBeNull();
+  expect(handback.querySelector('.workspace-browser-handoff-label')).toBeNull();
+});
+
 it('refreshes the agent pointer on the first motion paint and keeps one request per burst', async () => {
   installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
   render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
@@ -1580,4 +1617,1088 @@ it('clears the saved address and never offers reopening on a denied state read',
   expect(location).toHaveBeenCalledWith('');
   expect(screen.queryByDisplayValue('https://example.test/private')).toBeNull();
   expect(screen.queryByRole('button', { name: '重新打开网页' })).toBeNull();
+});
+
+it('deduplicates state polling during replacement recovery and pauses state/pageInfo polling while hidden', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+  const baseRoute = fetchMock.getMockImplementation()!;
+  let stateCalls = 0;
+  let navigationCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/state')) {
+      stateCalls++;
+      return Promise.resolve(
+        jsonResponse({
+          resourceId: 'r1',
+          status: 'active',
+          controlMode: 'agent',
+          controller: null,
+          waitingOn: 'nothing',
+          fence: 3,
+          revision: 4,
+          eventCursor: 'e1',
+          lastFrameAt: null,
+          browserPage: { recovery: 'opening', url: 'https://example.test/reopening' }
+        })
+      );
+    }
+    if (url.pathname.endsWith('/navigation') && (!init?.method || init.method === 'GET')) {
+      navigationCalls++;
+    }
+    return baseRoute(input, init);
+  });
+
+  try {
+    render(<InteractionView resourceId="r1" resourceKind="browser" layout="workspace" active />);
+    await act(async () => {});
+    await act(async () => {});
+    const initialStates = stateCalls;
+    const initialNavs = navigationCalls;
+    expect(initialStates).toBe(1);
+    expect(initialNavs).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(stateCalls - initialStates).toBe(1);
+    expect(navigationCalls - initialNavs).toBe(2);
+
+    const hiddenStates = stateCalls;
+    const hiddenNavs = navigationCalls;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(stateCalls).toBe(hiddenStates);
+    expect(navigationCalls).toBe(hiddenNavs);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {});
+    expect(stateCalls).toBe(hiddenStates + 1);
+    expect(navigationCalls).toBe(hiddenNavs + 1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(navigationCalls).toBe(hiddenNavs + 2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(stateCalls).toBe(hiddenStates + 2);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('keeps 60s controllerToken renewal active while hidden so >5m human leases stay alive', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  const baseRoute = fetchMock.getMockImplementation()!;
+  let tokenCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/controller-token')) tokenCalls++;
+    return baseRoute(input, init);
+  });
+
+  try {
+    render(<InteractionView resourceId="r1" active />);
+    await act(async () => {});
+    await act(async () => {});
+    expect(tokenCalls).toBe(1);
+    expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy();
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(360_000);
+    });
+
+    expect(tokenCalls).toBe(7);
+    expect(screen.queryByText(/控制权已失效/)).toBeNull();
+    expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('ignores a stale pre-takeover /state response that settles after takeover finishes', async () => {
+  vi.useFakeTimers();
+  const routes = {
+    transport: 'none',
+    mode: 'agent' as 'agent' | 'human',
+    waitingOn: 'agent_step' as TestRoutes['waitingOn']
+  };
+  installFetchRoutes(routes);
+  const baseRoute = fetchMock.getMockImplementation()!;
+  let stateCalls = 0;
+  let resolveStalePoll: ((response: Response) => void) | undefined;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/state')) {
+      stateCalls++;
+      if (stateCalls === 2) {
+        return new Promise((resolve) => {
+          resolveStalePoll = resolve;
+        });
+      }
+      return Promise.resolve(
+        jsonResponse({
+          resourceId: 'r1',
+          status: 'active',
+          controlMode: routes.mode,
+          controller: null,
+          waitingOn: routes.waitingOn,
+          fence: 3,
+          revision: 4,
+          eventCursor: 'e1',
+          lastFrameAt: null
+        })
+      );
+    }
+    return baseRoute(input, init);
+  });
+
+  try {
+    render(<InteractionView resourceId="r1" resourceKind="browser" layout="workspace" active />);
+    await act(async () => {});
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(stateCalls).toBe(2);
+
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    fireEvent.click(screen.getByRole('button', { name: '接管' }));
+    await act(async () => {});
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+
+    resolveStalePoll?.(
+      jsonResponse({
+        resourceId: 'r1',
+        status: 'active',
+        controlMode: 'agent',
+        controller: null,
+        waitingOn: 'agent_step',
+        fence: 3,
+        revision: 4,
+        eventCursor: 'e1',
+        lastFrameAt: null
+      })
+    );
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '接管' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('coalesces concurrent /state probes and runs an immediate refresh after returning visible mid-flight', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+  const baseRoute = fetchMock.getMockImplementation()!;
+  let stateCalls = 0;
+  let navCalls = 0;
+  let resolveDeferredState: ((response: Response) => void) | undefined;
+  let failNextNav = false;
+  let deferNextState = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/state')) {
+      stateCalls++;
+      if (deferNextState) {
+        deferNextState = false;
+        return new Promise((resolve) => {
+          resolveDeferredState = resolve;
+        });
+      }
+      return Promise.resolve(
+        jsonResponse({
+          resourceId: 'r1',
+          status: 'active',
+          controlMode: 'agent',
+          controller: null,
+          waitingOn: 'nothing',
+          fence: 3,
+          revision: 4,
+          eventCursor: 'e1',
+          lastFrameAt: null
+        })
+      );
+    }
+    if (url.pathname.endsWith('/navigation') && (!init?.method || init.method === 'GET')) {
+      navCalls++;
+      if (failNextNav) {
+        failNextNav = false;
+        return Promise.resolve(jsonResponse({ error: 'lost' }, 404));
+      }
+    }
+    return baseRoute(input, init);
+  });
+
+  try {
+    render(<InteractionView resourceId="r1" resourceKind="browser" layout="workspace" active />);
+    await act(async () => {});
+    await act(async () => {});
+    expect(stateCalls).toBe(1);
+    expect(navCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(navCalls).toBe(2);
+
+    deferNextState = true;
+    failNextNav = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(navCalls).toBe(3);
+    expect(stateCalls).toBe(2);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(stateCalls).toBe(2);
+    expect(navCalls).toBe(3);
+
+    resolveDeferredState?.(
+      jsonResponse({
+        resourceId: 'r1',
+        status: 'active',
+        controlMode: 'agent',
+        controller: null,
+        waitingOn: 'nothing',
+        fence: 3,
+        revision: 4,
+        eventCursor: 'e1',
+        lastFrameAt: null
+      })
+    );
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(stateCalls).toBe(3);
+    expect(navCalls).toBe(4);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('retains control after the renewal deadline and renews again after 60s', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let tokenCalls = 0;
+  let renewalSignal: AbortSignal | null | undefined;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/controller-token') && ++tokenCalls === 2) {
+      renewalSignal = init?.signal;
+      return new Promise(() => {});
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" />);
+    await act(async () => {});
+    expect(tokenCalls).toBe(1);
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => vi.advanceTimersByTimeAsync(75_000));
+    expect(renewalSignal?.reason).toBeInstanceOf(DOMException);
+    expect(renewalSignal?.reason.name).toBe('TimeoutError');
+    expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy();
+    expect(screen.queryByText(/控制权已失效/)).toBeNull();
+
+    await act(async () => vi.advanceTimersByTimeAsync(59_999));
+    expect(tokenCalls).toBe(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(tokenCalls).toBe(3);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('waits for an in-flight renewal before requesting a controller token on reconnect', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let tokenCalls = 0;
+  let finishRenewal!: (response: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/controller-token') && ++tokenCalls === 2)
+      return new Promise((resolve) => {
+        finishRenewal = resolve;
+      });
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(tokenCalls).toBe(2);
+    await act(async () => {
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(tokenCalls).toBe(2);
+
+    await act(async () => finishRenewal(jsonResponse({ error: 'old fence' }, 409)));
+    expect(tokenCalls).toBe(3);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(screen.queryByText(/控制权已失效/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['takeover', 'resume'] as const)(
+  'reconciles control after reconnect interrupts %s',
+  async (transfer) => {
+    vi.useFakeTimers();
+    const takingOver = transfer === 'takeover';
+    const routes: TestRoutes = {
+      transport: 'cdp-screencast',
+      mode: takingOver ? 'agent' : 'human',
+      waitingOn: takingOver ? 'agent_step' : 'human_input'
+    };
+    const calls = installFetchRoutes(routes);
+    const route = fetchMock.getMockImplementation()!;
+    let finishTransfer!: (response: Response) => void;
+    let finishReconciliation: (() => void) | undefined;
+    const stateReads = () => calls.filter((call) => call.endsWith('/state')).length;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (String(input).endsWith(`/${transfer}`))
+        return new Promise((resolve) => {
+          finishTransfer = resolve;
+        });
+      const response = route(input, init);
+      if (String(input).endsWith('/state') && stateReads() === 3)
+        return new Promise((resolve) => {
+          finishReconciliation = () => resolve(response);
+        });
+      return response;
+    });
+    const tokenReads = () => calls.filter((call) => call.endsWith('/controller-token')).length;
+    try {
+      render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+      await act(async () => {});
+      const socket = FakeWebSocket.instances[0]!;
+      await act(async () => {
+        socket.serverOpen();
+        socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      });
+
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: takingOver ? '接管' : '交还给智能体' }))
+      );
+      expect(finishTransfer).toBeDefined();
+      routes.mode = 'human';
+      routes.waitingOn = 'human_input';
+      await act(async () => {
+        socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(stateReads()).toBe(2);
+      expect(tokenReads()).toBe(takingOver ? 0 : 1);
+
+      await act(async () => vi.advanceTimersByTimeAsync(1500));
+      expect(stateReads()).toBe(2);
+
+      if (!takingOver) {
+        routes.mode = 'agent';
+        routes.waitingOn = 'agent_step';
+      }
+      await act(async () =>
+        finishTransfer(
+          jsonResponse(
+            takingOver
+              ? { controlMode: 'human', nodeConfirmed: true, inFlightUnknown: [] }
+              : { controlMode: 'agent', fence: 5 }
+          )
+        )
+      );
+      expect(finishReconciliation).toBeDefined();
+      await act(async () => vi.advanceTimersByTimeAsync(1500));
+      expect(stateReads()).toBe(3);
+      await act(async () => finishReconciliation?.());
+      expect(tokenReads()).toBe(1);
+      expect(
+        screen.getByRole('button', { name: takingOver ? '交还给智能体' : '接管' })
+      ).toBeTruthy();
+      if (!takingOver) expect(screen.getByText('智能体操作中')).toBeTruthy();
+      expect(stateReads()).toBe(3);
+      expect(FakeWebSocket.instances).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+it('opens the replacement read-only lane while workflow handback is still pending', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input'
+  };
+  const calls = installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let finishTransfer!: (response: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (new URL(String(input), 'http://localhost').pathname.endsWith('/resume')) {
+      calls.push('POST /api/v1/interactions/r1/resume');
+      return new Promise((resolve) => {
+        finishTransfer = resolve;
+      });
+    }
+    return route(input, init);
+  });
+  let finishHandback!: () => void;
+  const handback = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishHandback = resolve;
+      })
+  );
+  const continuation = { sessionId: 's1', installationId: 'i1', controlVersion: 2 };
+  try {
+    render(
+      <InteractionView
+        resourceId="r1"
+        layout="workspace"
+        resourceKind="browser"
+        onWorkflowHandback={handback}
+      />
+    );
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '交还给智能体' })));
+    await act(async () => {
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () =>
+      finishTransfer(jsonResponse({ controlMode: 'agent', fence: 5, continuation }))
+    );
+    expect(handback).toHaveBeenCalledWith(continuation);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const replacement = FakeWebSocket.instances[1]!;
+    await act(async () => {
+      replacement.serverOpen();
+      replacement.receive({
+        wireVersion: 1,
+        lane: 'watch_result',
+        resourceId: 'r1',
+        admitted: true
+      });
+    });
+    expect(replacement.sent.map((message) => JSON.parse(message))).toEqual([
+      expect.objectContaining({ lane: 'watch', ticketRef: 'ticket-1' })
+    ]);
+    expect(calls.filter((call) => call.endsWith('/controller-token'))).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '交还给智能体' })).toBeNull();
+  } finally {
+    await act(async () => finishHandback?.());
+    vi.useRealTimers();
+  }
+});
+
+it('discards a bootstrap token that settles after the state poll reports loss of control', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = { transport: 'none', mode: 'human', waitingOn: 'human_input' };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let finishToken!: (response: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/controller-token'))
+      return new Promise((resolve) => {
+        finishToken = resolve;
+      });
+    if (String(input).endsWith('/state') && routes.mode === 'agent')
+      return Promise.resolve(
+        jsonResponse({ resourceId: 'r1', controlMode: 'agent', waitingOn: 'agent_step', fence: 4 })
+      );
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    expect(finishToken).toBeDefined();
+
+    routes.mode = 'agent';
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(screen.getByText('智能体操作中')).toBeTruthy();
+
+    await act(async () => finishToken(jsonResponse({ controllerToken: 'late-token' })));
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '交还给智能体' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('drops the controller token when control returns to the agent during page replacement', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let stateCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (!String(input).endsWith('/state')) return route(input, init);
+    const human = ++stateCalls === 1;
+    return Promise.resolve(
+      jsonResponse({
+        resourceId: 'r1',
+        status: 'active',
+        controlMode: human ? 'human' : 'agent',
+        waitingOn: human ? 'human_input' : 'agent_step',
+        fence: human ? 3 : 4,
+        browserPage: { recovery: 'opening' }
+      })
+    );
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '接管' })).toBeNull();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(stateCalls).toBe(2);
+    expect(screen.getByText('智能体操作中')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not probe state when a pending pageInfo request fails while hidden', async () => {
+  vi.useFakeTimers();
+  const calls = installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'agent_step' });
+  const route = fetchMock.getMockImplementation()!;
+  let finishNavigation: ((response: Response) => void) | undefined;
+  let navCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/navigation') && ++navCalls === 2)
+      return new Promise((resolve) => {
+        finishNavigation = resolve;
+      });
+    return route(input, init);
+  });
+  const stateReads = () => calls.filter((call) => call.endsWith('/state')).length;
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(750));
+    expect(finishNavigation).toBeDefined();
+    expect(stateReads()).toBe(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => finishNavigation?.(jsonResponse({ error: 'denied' }, 403)));
+    expect(stateReads()).toBe(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    expect(stateReads()).toBe(2);
+    expect(navCalls).toBe(3);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('aborts pageInfo recovery backoff on hide and reads again only on visibility return', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'agent_step' });
+  const route = fetchMock.getMockImplementation()!;
+  const navigationSignals: (AbortSignal | null | undefined)[] = [];
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/navigation')) {
+      navigationSignals.push(init?.signal);
+      if (navigationSignals.length === 2)
+        return Promise.resolve(jsonResponse({ error: 'restarting' }, 502));
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(750));
+    expect(navigationSignals).toHaveLength(2);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(navigationSignals[1]?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(navigationSignals).toHaveLength(2);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    expect(navigationSignals).toHaveLength(3);
+    expect(navigationSignals[2]?.aborted).toBe(false);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('waits for visibility before probing state on bootstrap and removes the wait on unmount', async () => {
+  const calls = installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'agent_step' });
+  const stateReads = () => calls.filter((call) => call.endsWith('/state')).length;
+  const changeVisibility = (value: DocumentVisibilityState) => {
+    Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+  };
+  try {
+    changeVisibility('hidden');
+    const paused = render(
+      <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />
+    );
+    await act(async () => {});
+    expect(stateReads()).toBe(0);
+    paused.unmount();
+
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => changeVisibility('visible'));
+    expect(stateReads()).toBe(1);
+    expect(calls.filter((call) => call.endsWith('/view'))).toHaveLength(1);
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it.each([
+  { status: 200, page: { status: 'closed' } },
+  { status: 200, page: { status: 'active' } },
+  { status: 403, page: { error: 'denied' } }
+])(
+  'ignores a stale pageInfo recovery response ($status, $page) after takeover',
+  async ({ status, page }) => {
+    vi.useFakeTimers();
+    const routes: TestRoutes = { transport: 'none', mode: 'agent', waitingOn: 'agent_step' };
+    installFetchRoutes(routes);
+    const route = fetchMock.getMockImplementation()!;
+    let failNavigation = false;
+    let deferState = false;
+    let finishRecovery: ((response: Response) => void) | undefined;
+    const onLocation = vi.fn();
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (String(input).endsWith('/navigation') && failNavigation) {
+        failNavigation = false;
+        return Promise.resolve(jsonResponse({ error: 'denied' }, 403));
+      }
+      if (String(input).endsWith('/state') && deferState) {
+        deferState = false;
+        return new Promise((resolve) => {
+          finishRecovery = resolve;
+        });
+      }
+      return route(input, init);
+    });
+    try {
+      render(
+        <InteractionView
+          resourceId="r1"
+          resourceKind="browser"
+          layout="workspace"
+          onLocation={onLocation}
+        />
+      );
+      await act(async () => {});
+      failNavigation = true;
+      deferState = true;
+      await act(async () => vi.advanceTimersByTimeAsync(750));
+      expect(finishRecovery).toBeDefined();
+
+      routes.mode = 'human';
+      routes.waitingOn = 'human_input';
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: '接管' })));
+      expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+
+      await act(async () =>
+        finishRecovery?.(
+          jsonResponse(
+            {
+              resourceId: 'r1',
+              controlMode: 'agent',
+              waitingOn: 'agent_step',
+              fence: 3,
+              ...page
+            },
+            status
+          )
+        )
+      );
+      expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+      expect(onLocation).not.toHaveBeenCalledWith('');
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+it('does not apply an opening-recovery poll older than the known fence', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  let stateCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (!String(input).endsWith('/state')) return route(input, init);
+    return Promise.resolve(
+      jsonResponse({
+        resourceId: 'r1',
+        controlMode: 'agent',
+        waitingOn: 'nothing',
+        status: 'closed',
+        ...(++stateCalls === 1 ? { fence: 5, browserPage: { recovery: 'opening' } } : { fence: 4 })
+      })
+    );
+  });
+  try {
+    render(<InteractionView resourceId="r1" resourceKind="browser" layout="workspace" />);
+    await act(async () => {});
+    expect(screen.getByText('正在重新打开网页')).toBeTruthy();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(stateCalls).toBe(2);
+    expect(screen.getByText('正在重新打开网页')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['bootstrap', 'pageInfo fallback', 'bootstrap hidden again'])(
+  'reads fresh state after visibility return during a pending %s probe',
+  async (source) => {
+    vi.useFakeTimers();
+    const bootstrapping = source !== 'pageInfo fallback';
+    installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    const route = fetchMock.getMockImplementation()!;
+    let stateCalls = 0;
+    let navCalls = 0;
+    let finishOldProbe: ((response: Response) => void) | undefined;
+    const onLocation = vi.fn();
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+      if (String(input).endsWith('/state') && ++stateCalls === (bootstrapping ? 1 : 2))
+        return new Promise((resolve) => {
+          finishOldProbe = resolve;
+        });
+      if (
+        String(input).endsWith('/navigation') &&
+        ++navCalls === 2 &&
+        source === 'pageInfo fallback'
+      )
+        return Promise.resolve(jsonResponse({ error: 'denied' }, 403));
+      return route(input, init);
+    });
+    try {
+      render(
+        <InteractionView
+          resourceId="r1"
+          resourceKind="browser"
+          layout="workspace"
+          onLocation={onLocation}
+        />
+      );
+      await act(async () => {});
+      if (!bootstrapping) await act(async () => vi.advanceTimersByTimeAsync(750));
+      expect(finishOldProbe).toBeDefined();
+
+      const beforeVisible = stateCalls;
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {});
+      if (!bootstrapping) expect(stateCalls).toBe(beforeVisible + 1);
+      if (source === 'bootstrap hidden again') {
+        expect(stateCalls).toBe(beforeVisible + 1);
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        fireEvent(document, new Event('visibilitychange'));
+      }
+      await act(async () => finishOldProbe?.(jsonResponse({ error: 'old denial' }, 403)));
+      if (source === 'bootstrap hidden again') {
+        expect(stateCalls).toBe(beforeVisible + 1);
+        Object.defineProperty(document, 'visibilityState', {
+          value: 'visible',
+          configurable: true
+        });
+        await act(async () => fireEvent(document, new Event('visibilitychange')));
+      }
+      expect(stateCalls).toBe(
+        source === 'bootstrap hidden again' ? beforeVisible + 2 : beforeVisible + 1
+      );
+      expect(onLocation).toHaveBeenLastCalledWith('https://example.test/');
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  }
+);
+
+it('keeps 60s human lease renewal active across a hidden WebSocket reconnect', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
+  const route = fetchMock.getMockImplementation()!;
+  let tokenCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/controller-token')) tokenCalls++;
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+    expect(tokenCalls).toBe(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      socket.onclose?.({ code: 1006, reason: 'network drop' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    await act(async () => vi.advanceTimersByTimeAsync(360_000));
+    expect(tokenCalls).toBe(7);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    await act(async () => {});
+    expect(tokenCalls).toBe(8);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(screen.getByRole('button', { name: '交还给智能体' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('aborts the shared /state probe on hide so 502 backoff does not continue while hidden', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'agent_step' });
+  const route = fetchMock.getMockImplementation()!;
+  const stateSignals: (AbortSignal | null | undefined)[] = [];
+  let failState502 = true;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (String(input).endsWith('/state')) {
+      stateSignals.push(init?.signal);
+      if (failState502) {
+        failState502 = false;
+        return Promise.resolve(jsonResponse({ error: 'restarting' }, 502));
+      }
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" resourceKind="browser" layout="workspace" active />);
+    await act(async () => {});
+    expect(stateSignals).toHaveLength(1);
+    expect(stateSignals[0]?.aborted).toBe(false);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(stateSignals[0]?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(stateSignals).toHaveLength(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    await act(async () => {});
+    expect(stateSignals).toHaveLength(2);
+    expect(stateSignals[1]?.aborted).toBe(false);
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('reopens the read-only watch lane during /resume once /state reports the agent fence', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let finishResume!: (response: Response) => void;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (new URL(String(input), 'http://localhost').pathname.endsWith('/resume')) {
+      return new Promise((resolve) => {
+        finishResume = resolve;
+      });
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '交还给智能体' })));
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => {
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: '交还给智能体' })).toBeNull();
+    await act(async () => finishResume(jsonResponse({ controlMode: 'agent', fence: 5 })));
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps acquiring controller token and 60s keepalive when hidden takeover triggers WS reconnect', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'agent',
+    waitingOn: 'agent_step'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let finishTakeover!: (response: Response) => void;
+  let tokenCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    if (pathname.endsWith('/takeover')) {
+      return new Promise((resolve) => {
+        finishTakeover = resolve;
+      });
+    }
+    if (pathname.endsWith('/controller-token')) tokenCalls++;
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '接管' }));
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    await act(async () => {
+      finishTakeover(
+        jsonResponse({ controlMode: 'human', nodeConfirmed: true, inFlightUnknown: [] })
+      );
+    });
+    expect(tokenCalls).toBe(1);
+
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    expect(tokenCalls).toBe(4);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('aborts a stalled /resume request on its 15s deadline and unblocks watch lane reconnect', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let resumeSignal: AbortSignal | null | undefined;
+  let viewCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    if (pathname.endsWith('/view')) viewCalls++;
+    if (pathname.endsWith('/resume')) {
+      resumeSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('The operation was aborted.', 'AbortError')),
+          { once: true }
+        );
+      });
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+    expect(viewCalls).toBe(1);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '交还给智能体' })));
+    await act(async () => {
+      socket.onclose?.({ code: 1006, reason: 'network drop' });
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(resumeSignal?.aborted).toBe(false);
+    expect(viewCalls).toBe(1);
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(resumeSignal?.aborted).toBe(true);
+    expect(viewCalls).toBe(2);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

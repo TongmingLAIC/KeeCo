@@ -87,6 +87,8 @@ export function usePeerSessionDirectory(refresh = 0, kee = false) {
     refreshingDevices: new Set(
       devices.filter((_, i) => reads[i]?.isFetching).map((d) => d.deviceId)
     ),
+    refetchDirectory: index.refetch,
+    isDirectoryFetching: index.isFetching,
     refetch,
     refreshDevice: (deviceId: string) =>
       reads[devices.findIndex((d) => d.deviceId === deviceId)]?.refetch(),

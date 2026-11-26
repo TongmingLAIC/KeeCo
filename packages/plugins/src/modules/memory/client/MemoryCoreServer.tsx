@@ -1,289 +1,286 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState } from 'react';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ConnectAccountRow,
+  ArrowRight,
+  Cable,
+  ChevronRight,
+  Database,
+  Server,
+  Share2,
+  type LucideIcon
+} from 'lucide-react';
+import { Modal, Switch } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import {
   PluginAccountRow,
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, Server } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
-import {
-  scopedMemorySections,
-  pluginMemoryScopeHref,
-  pluginMemoryLibraryHref
-} from '@keeco/plugins/memory/client/sections';
-import { apiGet } from '@keeco/shared/api/client';
+import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import type { MemoryServerStatus } from '@keeco/plugins/memory/public';
+import type { MemoryServerStatus } from '../public';
+import { useMemoryLibraries } from './useMemoryLibraries';
+import { scopedMemoryApi } from './api/scopedMemory';
+import { pluginMemoryLibraryHref, pluginMemoryScopeHref, scopedMemorySections } from './sections';
+import { MemoryManagementDialog, type MemoryManagementTarget } from './MemoryManagementDialog';
 import './MemoryPluginOverview.css';
-import { pluginMemberHref } from '@keeco/shared/pluginUI/catalogLinks';
 
-const states = {
-  connected: ['已连接本机 LinkeeMem', '此插件以客户端模式使用本机已有的记忆服务。'],
-  client: ['使用本机已有的 LinkeeMem', '核对服务地址后连接。需要令牌时，请在连接设置中授权。'],
-  offline: ['无法连接已选的记忆服务', '请检查服务是否正在运行，或在连接设置中更新授权。'],
-  discovery: ['无法检测本机记忆服务', '请确认宿主能够读取本机监听端口，然后重试。'],
-  embedded: ['内置记忆引擎已就绪', '当前部署为 KeeCo 会话提供记忆服务。'],
-  running: [
-    '记忆服务已启动',
-    'KeeCo 会话可使用内置记忆引擎。为其他客户端授权后，它们也可以读写指定范围的记忆。'
-  ],
-  install: ['安装内置记忆引擎', 'KeeCo 会先查找本机已有的 LinkeeMem 服务，找不到时启动内置服务。'],
-  stopped: ['记忆服务尚未启动', '启动服务后，可以为外部客户端分配记忆访问权限。'],
-  engine: ['记忆引擎启动失败', '请检查宿主运行状态，然后重试启动。'],
-  listener: ['对外服务启动失败', '请检查本机监听端口是否被占用，然后重试启动。'],
-  unavailable: ['记忆服务端不可用', '当前宿主尚未配置对外提供记忆服务的运行环境。'],
-  loading: ['正在检查记忆服务', ''],
-  unknown: ['无法读取记忆服务状态', '']
+const base = '/api/v1/standard-plugins/builtins/memory';
+const serverTitles = {
+  starting: '正在启动记忆服务…',
+  running: '记忆服务已启动',
+  embedded: '内置记忆引擎已就绪',
+  stopped: '记忆服务尚未启动',
+  unavailable: '记忆服务端不可用',
+  failed: '记忆引擎启动失败',
+  loading: '正在检查记忆服务',
+  unknown: '状态待确认'
 } as const;
 
-export function MemoryCoreServer({
-  installed,
-  busy,
-  start
-}: {
-  installed: boolean;
-  busy: boolean;
-  start(endpoint?: string): void;
-}) {
+export function MemoryCoreServer(props: { installed: boolean; busy: boolean }) {
+  const { user } = useAuth();
+  return (
+    <MemoryServicePanel key={JSON.stringify([authSubjectId(user), user?.tenantId])} {...props} />
+  );
+}
+
+function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boolean }) {
   const { user } = useAuth();
   const owner = authSubjectId(user);
+  const local = user?.kind === 'local-owner';
+  const location = useLocation();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const server = useQuery({
     queryKey: ['linkeemem-server', user?.tenantId, owner, installed],
-    queryFn: ({ signal }) =>
-      apiGet<MemoryServerStatus>('/api/v1/standard-plugins/builtins/memory/server', {
-        signal,
-        ...(!installed ? { query: { prepare: '1' } } : {})
-      }),
+    queryFn: ({ signal }) => apiGet<MemoryServerStatus>(base + '/server', { signal }),
     enabled: !!owner,
+    refetchInterval: (q) =>
+      (q.state.data?.localServer ?? q.state.data)?.state === 'starting' ? 1500 : false,
     retry: false
   });
-  let state: keyof typeof states = 'install';
-  if (server.isPending) state = 'loading';
-  else if (server.isError || !server.data) state = 'unknown';
-  else if (server.data.state === 'unavailable') state = 'unavailable';
-  else if (!installed && server.data.state === 'client') state = 'client';
-  else if (installed || server.data.reason === 'discovery') {
-    if (server.data.state === 'failed')
-      state =
-        server.data.reason === 'discovery'
-          ? 'discovery'
-          : server.data.reason === 'listener'
-            ? 'listener'
-            : 'engine';
-    else if (server.data.state === 'client' && server.data.reason === 'connection')
-      state = 'offline';
-    else state = server.data.state;
-  }
-  const canInstall = !installed && (state === 'install' || state === 'client');
-  const clientMode = state === 'client' || state === 'connected' || state === 'offline';
-  const [title, detail] = states[state] ?? states.unknown;
-  const manageSharing = state === 'running' && user?.kind === 'local-owner';
-
-  const memberHref =
-    clientMode && server.data?.installationId
-      ? pluginMemberHref('linkeemem', 'mcp', {
-          member: 'mcp:linkeemem',
-          installation: server.data.installationId
-        })
-      : pluginMemberHref('linkeemem', 'sharing');
-
+  const { libraries } = useMemoryLibraries();
+  const legacy =
+    server.data?.state === 'connected' || server.data?.state === 'client' ? server.data : undefined;
+  const host = server.data?.localServer ?? (legacy ? undefined : server.data);
+  const state = server.isError
+    ? 'unknown'
+    : server.isPending
+      ? 'loading'
+      : host?.state === 'client' || host?.state === 'connected'
+        ? 'unknown'
+        : (host?.state ?? 'stopped');
+  const ready = state === 'running' || state === 'embedded';
+  const [dialog, setDialog] = useState<MemoryManagementTarget | null>(() =>
+    ['#connect-memory', '#detect-memory'].includes(location.hash)
+      ? { kind: 'connections', discover: location.hash === '#detect-memory' }
+      : null
+  );
+  const scopes = useQuery({
+    queryKey: ['memory-scopes', user?.tenantId, owner],
+    queryFn: ({ signal }) => scopedMemoryApi.scopes({ signal }),
+    enabled: ready && !!owner,
+    retry: false
+  });
+  const scopeSummary = scopedMemorySections
+    .filter(({ value }) => scopes.data?.some((row) => row.kind === value))
+    .map(({ label }) => label)
+    .join(' · ');
+  const connected = libraries.data?.connections?.filter((row) => row.canBrowse) ?? [];
+  const libraryHref = ready
+    ? pluginMemoryScopeHref()
+    : connected.length
+      ? pluginMemoryLibraryHref(connected.length === 1 ? connected[0]?.installationId : undefined)
+      : undefined;
+  const title =
+    host?.reason === 'listener' && state === 'failed' ? '对外服务启动失败' : serverTitles[state];
+  const refresh = async () => {
+    await Promise.all(
+      [
+        ['linkeemem-server'],
+        ['plugin-installations'],
+        ['custom-mcp-connectors'],
+        ['ui-plugin-state'],
+        ['mcp-registry']
+      ].map((queryKey) => client.invalidateQueries({ queryKey }))
+    );
+  };
+  const control = useMutation({
+    mutationFn: async (action: 'start' | 'stop') => {
+      if (action === 'stop') {
+        await apiCommand(base + '/server/stop', {});
+        return;
+      }
+      const { server: started } = await apiCommand<{ server: MemoryServerStatus }>(
+        base + '/install',
+        {
+          mode: 'server',
+          idempotencyKey: createClientIdempotencyKey('plugin-install')
+        }
+      );
+      if (!['running', 'embedded'].includes(started.state))
+        throw new Error('memory_engine_unavailable');
+    },
+    onSettled: async (_data, error, action) => {
+      await refresh();
+      if (!error && action === 'start' && here.current)
+        navigate(pluginMemoryScopeHref(), { state: location.state });
+    }
+  });
+  const blocked = busy || control.isPending;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!control.isPending) return;
+    const timer = window.setTimeout(() => setSlow(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [control.isPending]);
+  const progress = copy(control.variables === 'stop' ? '正在停止记忆服务…' : '正在启动记忆服务…');
   return (
-    <section className="memory-plugin-overview memory-core" aria-label={copy('内置记忆引擎')}>
+    <section className="memory-core" data-ready={ready}>
+      {state === 'unknown' && (
+        <LoadFailure title={copy('无法读取记忆服务状态')} onRetry={server.refetch} />
+      )}
       <PluginConnectionSection title={copy('MCP 服务')}>
-        {canInstall ? (
-          <ConnectAccountRow
-            centered
-            hint={copy(detail)}
-            label={copy(clientMode ? '安装并连接' : '安装并启动服务')}
-            disabled={busy}
-            onConnect={() => start(clientMode ? server.data?.endpoint : undefined)}
-          />
-        ) : (
-          <PluginAccountRow
-            heading
-            icon={<Server size={18} />}
-            name={copy(title)}
-            status={detail && copy(detail)}
-          >
-            {state === 'running' || state === 'embedded' || state === 'connected' ? (
-              <Link
-                className="memory-plugin-primary"
-                to={
-                  state === 'connected'
-                    ? pluginMemoryLibraryHref(server.data?.installationId)
-                    : pluginMemoryScopeHref()
+        <PluginAccountRow
+          heading
+          name={copy(local ? '本机服务' : '记忆服务')}
+          icon={<Server size={18} />}
+          status={
+            <span className="memory-service-meta">
+              <span role="status">{control.isPending ? progress : copy(title)}</span>
+              {ready && host?.origin && (
+                <code aria-label={copy('服务监听地址')}>{host.origin}</code>
+              )}
+            </span>
+          }
+        >
+          <div className="memory-core-controls">
+            {local && (
+              <Switch
+                aria-label={copy('启用本机记忆服务')}
+                checked={ready}
+                loading={control.isPending || state === 'starting'}
+                disabled={
+                  blocked || ['loading', 'starting', 'unknown', 'unavailable'].includes(state)
                 }
-              >
-                {copy('打开记忆')}
-                <ArrowRight size={15} aria-hidden />
-              </Link>
-            ) : state === 'client' && installed && server.data?.requiresAuthorization ? (
-              <Link className="memory-plugin-primary" to={memberHref}>
-                {copy('配置访问令牌')}
-              </Link>
-            ) : state === 'unknown' || (!installed && state === 'discovery') ? (
-              <Button onClick={() => void server.refetch()}>{copy('重试')}</Button>
-            ) : state !== 'loading' && state !== 'unavailable' ? (
-              <Button
-                type="primary"
-                disabled={busy}
-                onClick={() => start(clientMode ? server.data?.endpoint : undefined)}
-              >
-                {copy(
-                  state === 'offline' ? '重新连接' : state === 'client' ? '连接此服务' : '重试启动'
-                )}
-              </Button>
-            ) : null}
-          </PluginAccountRow>
-        )}
-        {((state === 'running' && server.data?.origin) ||
-          (clientMode && server.data?.endpoint)) && (
-          <div className="memory-core-address">
-            <span>{copy(clientMode ? '连接地址' : '服务监听地址')}</span>
-            <code>{clientMode ? server.data?.endpoint : server.data?.origin}</code>
-            {state === 'running' && (
-              <MemoryServiceDiscovery
-                owner={owner}
-                tenant={user?.tenantId}
-                busy={busy}
-                start={start}
+                onChange={(enabled) => {
+                  setSlow(false);
+                  control.mutate(enabled ? 'start' : 'stop');
+                }}
               />
             )}
           </div>
+        </PluginAccountRow>
+        {control.isError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {copy(
+              control.variables === 'stop'
+                ? '停止服务失败，请重试。'
+                : '启动失败，请检查服务状态并重试。'
+            )}
+          </StatusNotice>
+        )}
+        {libraryHref && !control.isPending && (
+          <Link
+            className="memory-setting-card memory-library-entry"
+            to={libraryHref}
+            state={location.state}
+            aria-label={copy('打开记忆')}
+          >
+            <RowLabel
+              icon={Database}
+              title={copy('记忆库')}
+              detail={ready ? scopeSummary : connected.map((row) => row.name).join(' · ')}
+            />
+            <span className="memory-open-action">
+              {copy('打开记忆')} <ArrowRight size={15} aria-hidden />
+            </span>
+          </Link>
+        )}
+        {ready && scopes.isError && (
+          <LoadFailure title={copy('无法读取记忆范围。')} onRetry={scopes.refetch} />
         )}
       </PluginConnectionSection>
-      {(state === 'running' || state === 'embedded') && (
-        <MemoryScopeLinks owner={owner} tenant={user?.tenantId} />
-      )}
-      {(manageSharing || (clientMode && installed && server.data?.installationId)) && (
-        <div className="memory-core-registry">
-          <Link to={memberHref}>
-            {copy(clientMode ? '连接设置' : '管理共享')}
-            <ArrowRight size={14} aria-hidden />
-          </Link>
-        </div>
+      <PluginConnectionSection title={copy('共享与连接')}>
+        {local && state === 'running' && (
+          <button
+            type="button"
+            className="memory-setting-card"
+            aria-haspopup="dialog"
+            onClick={() => setDialog({ kind: 'sharing' })}
+          >
+            <RowLabel
+              icon={Share2}
+              title={copy('管理共享')}
+              detail={copy('按客户端设置记忆范围和读写权限。')}
+            />
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          className="memory-setting-card"
+          aria-haspopup="dialog"
+          onClick={() => setDialog({ kind: 'connections' })}
+        >
+          <RowLabel
+            icon={Cable}
+            title={copy('连接其他服务端')}
+            detail={copy('配置外部 LinkeeMem 服务的地址和凭据。')}
+          />
+          <ChevronRight size={16} aria-hidden />
+        </button>
+        {libraries.isError && (
+          <LoadFailure title={copy('无法读取独立记忆库')} onRetry={libraries.refetch} />
+        )}
+      </PluginConnectionSection>
+      {dialog && <MemoryManagementDialog target={dialog} onClose={() => setDialog(null)} />}
+      {control.isPending && slow && (
+        <Modal
+          open
+          overlaySize="compact"
+          title={progress}
+          footer={null}
+          onCancel={() => setSlow(false)}
+        >
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('完成后会自动更新服务状态。')}
+          </StatusNotice>
+        </Modal>
       )}
     </section>
   );
 }
 
-function MemoryServiceDiscovery({
-  owner,
-  tenant,
-  busy,
-  start
+function RowLabel({
+  icon: Icon,
+  title,
+  detail
 }: {
-  owner: string | null | undefined;
-  tenant: string | null | undefined;
-  busy: boolean;
-  start(endpoint: string): void;
+  icon: LucideIcon;
+  title: string;
+  detail?: string;
 }) {
-  const { hash } = useLocation();
-  const [requested, setRequested] = useState(false);
-  const open = requested || hash === '#detect-memory';
-  const scan = useQuery({
-    queryKey: ['linkeemem-discovery', tenant, owner],
-    queryFn: ({ signal }) =>
-      apiGet<MemoryServerStatus>('/api/v1/standard-plugins/builtins/memory/server', {
-        signal,
-        query: { prepare: '1' }
-      }),
-    enabled: open && !!owner,
-    refetchOnWindowFocus: false,
-    retry: false
-  });
-  const target = scan.data?.state === 'client' ? scan.data.endpoint : undefined;
   return (
-    <>
-      <Button
-        type="text"
-        disabled={busy || scan.isFetching}
-        onClick={() => {
-          if (open) void scan.refetch();
-          else setRequested(true);
-        }}
-      >
-        {copy('检测本机服务')}
-      </Button>
-      {open &&
-        (scan.isFetching ? (
-          <StatusNotice as="span" tone="loading" role="status">
-            {copy('正在检测本机服务…')}
-          </StatusNotice>
-        ) : scan.isError ? (
-          <StatusNotice as="span" tone="warning" role="alert">
-            {copy('无法检测本机记忆服务')}
-          </StatusNotice>
-        ) : target ? (
-          <>
-            <code>{target}</code>
-            <Button disabled={busy} onClick={() => start(target)}>
-              {copy('连接此服务')}
-            </Button>
-          </>
-        ) : (
-          <StatusNotice as="span" tone="info" role="status">
-            {copy('未检测到独立 LinkeeMem 服务。请先在本机启动服务，再重新检测。')}
-          </StatusNotice>
-        ))}
-    </>
-  );
-}
-
-function MemoryScopeLinks({
-  owner,
-  tenant
-}: {
-  owner: string | undefined | null;
-  tenant: string | undefined | null;
-}) {
-  const [open, setOpen] = useState(false);
-  const scopes = useQuery({
-    queryKey: ['memory-scopes', tenant, owner],
-    queryFn: ({ signal }) => scopedMemoryApi.scopes({ signal }),
-    enabled: open && !!owner,
-    retry: false
-  });
-  const sections = scopedMemorySections.filter(({ value }) =>
-    scopes.data?.some((scope) => scope.kind === value)
-  );
-  return (
-    <Disclosure
-      className="memory-scope-links"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <Disclosure.Summary>{copy('可访问的记忆范围')}</Disclosure.Summary>
-      {open &&
-        (scopes.isError ? (
-          <StatusNotice as="p" tone="warning" role="alert">
-            {copy('无法读取记忆范围。')}{' '}
-            <Button onClick={() => void scopes.refetch()}>{copy('重试')}</Button>
-          </StatusNotice>
-        ) : scopes.isPending ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {copy('加载中')}
-          </StatusNotice>
-        ) : sections.length ? (
-          <ul>
-            {sections.map(({ value, label }) => (
-              <li key={value}>
-                <Link to={pluginMemoryScopeHref(value)}>
-                  {label}
-                  <ArrowRight size={14} aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{copy('当前账号没有可访问的记忆范围。')}</p>
-        ))}
-    </Disclosure>
+    <span className="memory-setting-label">
+      <span className="memory-setting-icon" aria-hidden>
+        <Icon size={18} />
+      </span>
+      <span className="memory-setting-copy">
+        <strong>{title}</strong>
+        {detail && <small>{detail}</small>}
+      </span>
+    </span>
   );
 }

@@ -299,6 +299,9 @@ export function nativeInputRecoveryPlan(
   const anchor = events.find((event) => Number(event.seq) === boundary.seq);
   if (
     !anchor ||
+    (!replay &&
+      anchor.type === 'user/message' &&
+      anchor.data.source.kind === 'output-continuation') ||
     !contains(
       anchor.type === 'user/message'
         ? anchor.data

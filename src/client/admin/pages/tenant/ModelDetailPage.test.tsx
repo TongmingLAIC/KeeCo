@@ -65,50 +65,66 @@ it('saves a ModelHub parameter DSL as structured protocol capability data', asyn
 });
 
 const checkSavedChatModel = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const { catalogRows, providerRows, refetch, protocolRouteGraphData, saveGraph, verifyGraph } =
-  vi.hoisted(() => ({
-    catalogRows: [] as Array<Record<string, unknown>>,
-    providerRows: [] as Array<Record<string, unknown>>,
-    refetch: vi.fn(),
-    saveGraph: vi.fn<(graph: unknown) => Promise<void>>().mockResolvedValue(undefined),
-    verifyGraph: vi.fn(async () => ({
-      status: 'ok',
-      failedCount: 0,
-      okCount: 1,
-      openEdgeCount: 1,
-      edges: []
-    })),
-    protocolRouteGraphData: {
-      modelId: 'model-1',
-      protocols: [
+const {
+  catalogRows,
+  providerRows,
+  providerRouteRows,
+  refetch,
+  protocolRouteGraphData,
+  saveGraph,
+  verifyGraph
+} = vi.hoisted(() => ({
+  catalogRows: [] as Array<Record<string, unknown>>,
+  providerRows: [] as Array<Record<string, unknown>>,
+  providerRouteRows: [] as Array<Record<string, unknown>>,
+  refetch: vi.fn(),
+  saveGraph: vi.fn<(graph: unknown) => Promise<void>>().mockResolvedValue(undefined),
+  verifyGraph: vi.fn(async () => ({
+    status: 'ok',
+    failedCount: 0,
+    okCount: 1,
+    openEdgeCount: 1,
+    edges: []
+  })),
+  protocolRouteGraphData: {
+    modelId: 'model-1',
+    protocols: [
+      'openai.chat',
+      'openai.responses',
+      'anthropic.messages',
+      'gemini.generate_content',
+      'openai.embeddings',
+      'ark.chat'
+    ],
+    edges: Array.from({ length: 36 }, (_, index) => ({
+      ingressProtocol: [
         'openai.chat',
         'openai.responses',
         'anthropic.messages',
         'gemini.generate_content',
         'openai.embeddings',
         'ark.chat'
-      ],
-      edges: Array.from({ length: 36 }, (_, index) => ({
-        ingressProtocol: [
-          'openai.chat',
-          'openai.responses',
-          'anthropic.messages',
-          'gemini.generate_content',
-          'openai.embeddings',
-          'ark.chat'
-        ][Math.floor(index / 6)],
-        upstreamProtocol: [
-          'openai.chat',
-          'openai.responses',
-          'anthropic.messages',
-          'gemini.generate_content',
-          'openai.embeddings',
-          'ark.chat'
-        ][index % 6],
-        strategy: index === 0 ? 'native' : 'reject'
-      }))
+      ][Math.floor(index / 6)],
+      upstreamProtocol: [
+        'openai.chat',
+        'openai.responses',
+        'anthropic.messages',
+        'gemini.generate_content',
+        'openai.embeddings',
+        'ark.chat'
+      ][index % 6],
+      strategy: index === 0 ? 'native' : 'reject'
+    })),
+    routing: {
+      version: 1,
+      strategy: 'priority',
+      maxAttempts: 1,
+      retryStatuses: [429],
+      requiredTags: ['zone-a'],
+      cooldownMs: 5_000
     }
-  }));
+  }
+}));
 
 vi.mock('@keeco/shared/auth', () => ({
   useCan: () => true,
@@ -134,7 +150,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useGrants: () => ({ data: [], isLoading: false, error: null }),
   useModelSpecs: () => ({ data: [], isLoading: false, error: null }),
   useProtocolSpecs: () => ({ data: [], isLoading: false, error: null }),
-  useProviderRoutes: () => ({ data: [], isLoading: false, error: null, refetch }),
+  useProviderRoutes: () => ({ data: providerRouteRows, isLoading: false, error: null, refetch }),
   useProtocolRouteGraph: () => ({
     data: protocolRouteGraphData,
     dataUpdatedAt: 1,
@@ -157,6 +173,15 @@ describe('ModelDetailPage', () => {
     verifyGraph.mockClear();
     catalogRows.length = 0;
     providerRows.length = 0;
+    providerRouteRows.length = 0;
+    protocolRouteGraphData.routing = {
+      version: 1,
+      strategy: 'priority',
+      maxAttempts: 1,
+      retryStatuses: [429],
+      requiredTags: ['zone-a'],
+      cooldownMs: 5_000
+    };
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -202,6 +227,11 @@ describe('ModelDetailPage', () => {
       providerKey: 'openai',
       baseUrl: 'https://api.openai.com',
       status: 'active'
+    });
+    providerRouteRows.push({
+      modelId: 'model-1',
+      providerId: 'provider-1',
+      complianceTags: ['zone-a', 'zone-b']
     });
   });
 
@@ -283,6 +313,14 @@ describe('ModelDetailPage', () => {
     fireEvent.click(screen.getByText('同优先级按权重分配'));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '最大尝试次数' }));
     fireEvent.click(screen.getByText('3', { selector: '.ant-select-item-option-content' }));
+    expect(screen.getByText(/仅在供应商返回429且尚未输出内容时切换通道/)).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '重试状态码' }));
+    fireEvent.click(screen.getByText('503', { selector: '.ant-select-item-option-content' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '必需标签' }));
+    fireEvent.click(screen.getByText('zone-b', { selector: '.ant-select-item-option-content' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: '冷却时间' }), {
+      target: { value: '12000' }
+    });
     expect(screen.getByText('有未保存修改')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '保存路由' }));
     await waitFor(() =>
@@ -290,7 +328,14 @@ describe('ModelDetailPage', () => {
         expect.objectContaining({
           modelId: 'model-1',
           edges: protocolRouteGraphData.edges,
-          routing: expect.objectContaining({ version: 1, strategy: 'weighted', maxAttempts: 3 })
+          routing: expect.objectContaining({
+            version: 1,
+            strategy: 'weighted',
+            maxAttempts: 3,
+            retryStatuses: [429, 503],
+            requiredTags: ['zone-a', 'zone-b'],
+            cooldownMs: 12000
+          })
         })
       )
     );

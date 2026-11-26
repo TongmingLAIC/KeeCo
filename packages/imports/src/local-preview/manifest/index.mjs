@@ -1,5 +1,5 @@
 import { Validator } from '@cfworker/json-schema';
-import { declaredProviderSchema, parseResourceIcon } from '@keeco/contracts';
+import { declaredProviderSchema, isPluginReferenceUrl, parseResourceIcon } from '@keeco/contracts';
 import semver from 'semver';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
 import schema from './resource.schema.json' with { type: 'json' };
@@ -17,6 +17,15 @@ const kinds = {
   mcps: 'Mcp',
   workflows: 'Workflow'
 };
+
+/** Preserve the established key spelling for the default namespace. */
+export function manifestResourceKey(kind, name, namespace = 'default') {
+  return namespace === 'default' ? kind + '/' + name : kind + '/' + namespace + '/' + name;
+}
+
+export function manifestMemberKey(group, alias, ref, namespace) {
+  return manifestResourceKey(kinds[group], ref.name ?? alias, ref.namespace ?? namespace);
+}
 
 function fail(location, message) {
   throw new Error(location + ' — ' + message);
@@ -120,6 +129,9 @@ function normalizeCollections(resource) {
   for (const group of Object.keys(spec.contains ?? {}))
     spec.contains[group] = nameMap(spec.contains[group]);
 
+  for (const [alias, dependency] of Object.entries(spec.dependencies ?? {})) {
+    if (typeof dependency === 'string') spec.dependencies[alias] = { manifest: dependency };
+  }
   for (const operation of Object.values(spec.operations ?? {})) {
     operation.permissions ??= {};
     for (const permission of Object.values(operation.permissions)) {
@@ -166,6 +178,16 @@ function readResource(doc, i) {
     fail(location + issue.instanceLocation, issue.error);
   }
   const { metadata } = resource;
+  if (metadata.references)
+    metadata.references = metadata.references.map((entry, index) => {
+      const link = typeof entry === 'string' ? { url: entry } : entry;
+      if (!isPluginReferenceUrl(link.url))
+        fail(
+          location + '.metadata.references[' + index + ']',
+          'expected an absolute HTTP(S) URL without credentials'
+        );
+      return link;
+    });
   if (resource.spec?.sourceName !== undefined && !['Skill', 'Mcp'].includes(resource.kind))
     fail(location + '.spec.sourceName', 'only Skill and Mcp have external component names');
   if (metadata.icon !== undefined && !parseResourceIcon(metadata.icon))
@@ -190,8 +212,6 @@ function readResource(doc, i) {
   }
   // Keep the original extension maps available to callers of the alpha format.
   const legacy = {
-    displayName: metadata.annotations?.['keeco.dev/display-name'],
-    summary: metadata.annotations?.['keeco.dev/summary'],
     purpose: metadata.labels?.['keeco.dev/purpose'],
     section: metadata.labels?.['keeco.dev/section']
   };
@@ -213,15 +233,19 @@ export function parseManifest(source) {
   const resources = new Map();
   for (const [i, doc] of documents.entries()) {
     const resource = readResource(doc, i);
-    const key = resource.kind + '/' + resource.metadata.name;
+    const key = manifestResourceKey(
+      resource.kind,
+      resource.metadata.name,
+      resource.metadata.namespace
+    );
     if (resources.has(key)) fail(key, 'duplicate resource');
     resources.set(key, resource);
   }
   const owners = new Map();
-  for (const [key, { spec }] of resources) {
+  for (const [key, { spec, metadata }] of resources) {
     for (const [group, refs] of Object.entries(spec.contains ?? {})) {
-      for (const name of Object.keys(refs)) {
-        const member = kinds[group] + '/' + name;
+      for (const [name, ref] of Object.entries(refs)) {
+        const member = manifestMemberKey(group, name, ref, metadata.namespace);
         const location = key + '.spec.contains.' + group + '.' + name;
         if (!resources.has(member)) fail(location, 'missing ' + member);
         if (owners.has(member)) fail(location, 'already owned by ' + owners.get(member));
@@ -236,10 +260,43 @@ export function parseManifest(source) {
   for (const [key, { spec }] of resources)
     if (key !== root && (spec.targets || spec.agentPlugins))
       fail(key + '.spec', 'publication settings belong to the root');
+  for (const [key, resource] of resources) {
+    if (resource.spec.hostEntry && (resource.kind !== 'Skill' || !owners.has(key)))
+      fail(key + '.spec.hostEntry', 'only a contained Skill can use a native host entry');
+    const version = resource.metadata.version;
+    if (
+      version !== undefined &&
+      (key !== root ||
+        !semver.valid(version) ||
+        !/^[0-9]/.test(version) ||
+        version.trim() !== version)
+    )
+      fail(key + '.metadata.version', 'declare one SemVer release version on the root resource');
+  }
   const dependencies = resources.get(root).spec.dependencies ?? {};
-  for (const [name, dep] of Object.entries(dependencies))
-    if (!dep.version.trim() || semver.validRange(dep.version) === null)
-      fail(root + '.spec.dependencies.' + name + '.version', 'invalid SemVer range');
+  for (const [name, dep] of Object.entries(dependencies)) {
+    const field = root + '.spec.dependencies.' + name;
+    if (
+      dep.version !== undefined &&
+      (!dep.version.trim() || semver.validRange(dep.version) === null)
+    )
+      fail(field + '.version', 'invalid SemVer range');
+    if (dep.manifest) {
+      let url;
+      try {
+        url = new URL(dep.manifest);
+      } catch {
+        fail(field + '.manifest', 'invalid manifest URL');
+      }
+      if (
+        url.href !== dep.manifest ||
+        url.username ||
+        url.password ||
+        (url.protocol === 'keeco:' && !isManifestResourceName(url.pathname.split('/')[1]))
+      )
+        fail(field + '.manifest', 'expected a canonical plugin manifest URL');
+    }
+  }
 
   // A bare id may select the local resource or a dependency alias exporting the same id.
   // Normalize both author forms before exposing resources to the assembler.
@@ -253,7 +310,9 @@ export function parseManifest(source) {
           group,
           Object.fromEntries(
             refs.map((name) => {
-              const local = resources.has(kinds[group] + '/' + name);
+              const local = resources.has(
+                manifestMemberKey(group, name, {}, resource.metadata.namespace)
+              );
               const external = Object.hasOwn(dependencies, name);
               if (local && external)
                 fail(
@@ -268,7 +327,7 @@ export function parseManifest(source) {
     );
   }
   const connected = new Set([root]);
-  for (const [key, { spec }] of resources) {
+  for (const [key, { spec, metadata }] of resources) {
     const path = new Set();
     let current = key;
     while (!connected.has(current)) {
@@ -286,7 +345,7 @@ export function parseManifest(source) {
           if (!Object.hasOwn(dependencies, ref.dependency))
             fail(location, 'unknown dependency ' + ref.dependency);
         } else {
-          const target = kinds[group] + '/' + (ref.name ?? alias);
+          const target = manifestMemberKey(group, alias, ref, metadata.namespace);
           if (!resources.has(target)) fail(location, 'missing ' + target);
         }
       }

@@ -8,15 +8,19 @@ export type ApplicationStorageConfiguration =
 export function selectApplicationStorage(
   config: Pick<AppConfig, 'storage' | 'personal' | 'database'>
 ): ApplicationStorageConfiguration {
-  if (config.database && config.personal?.dataRoot)
+  const database = config.database;
+  const dataRoot = config.personal?.dataRoot;
+  if (database && dataRoot)
     throw new Error(
       'Configure exactly one application database; SQLite and PostgreSQL cannot both own this instance.'
     );
-  const inferred = config.database ? 'postgresql' : config.personal?.dataRoot ? 'sqlite' : null;
-  const engine = config.storage?.engine ?? inferred;
-  if (!engine || engine !== inferred)
+  const selected: ApplicationStorageConfiguration | null = database
+    ? { engine: 'postgresql', database }
+    : dataRoot
+      ? { engine: 'sqlite', dataRoot }
+      : null;
+  const engine = config.storage?.engine;
+  if (!selected || (engine !== undefined && engine !== selected.engine))
     throw new Error('Application storage engine must match its configured database location.');
-  return engine === 'postgresql'
-    ? { engine, database: config.database! }
-    : { engine, dataRoot: config.personal!.dataRoot };
+  return selected;
 }

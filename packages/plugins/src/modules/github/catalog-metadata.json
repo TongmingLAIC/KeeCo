@@ -1,0 +1,20 @@
+{
+  "connector-github": {
+    "name": "GitHub",
+    "summary": "连接 GitHub 账号，按授权范围读取仓库、分支并执行已开放的仓库操作。",
+    "tags": ["连接", "代码"],
+    "english": [
+      "GitHub",
+      "Connect a GitHub account to read repositories and branches and perform supported repository operations within granted scopes."
+    ]
+  },
+  "connectors-github": {
+    "name": "GitHub 服务适配",
+    "summary": "提供 GitHub 外部应用的服务端操作。",
+    "tags": ["工具"],
+    "english": [
+      "GitHub service adapter",
+      "Provide server-side operations for the GitHub application."
+    ]
+  }
+}

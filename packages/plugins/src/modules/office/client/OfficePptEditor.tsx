@@ -27,6 +27,7 @@ import {
   List,
   ListOrdered,
   MessageSquareText,
+  PaintRoller,
   Sparkles,
   Subscript,
   Superscript,
@@ -72,10 +73,12 @@ import {
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -404,6 +407,8 @@ export function OfficePptEditor({
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  // Format painter: a copied text style waiting for the next object click.
+  const [painter, setPainter] = useState<PptTextStylePatch>();
   const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
   const [localText, setLocalText] = useState<Record<string, string>>({});
   const [annotationRequest, setAnnotationRequest] = useState<object>();
@@ -856,6 +861,57 @@ export function OfficePptEditor({
       { type: 'setElementStyle', elementId: element.elementId, ...patch }
     ]);
   };
+  // The format painter copies the source object's explicit text styling and
+  // re-applies it to the next object the reader clicks. Only fields that are
+  // actually set travel: copying an inherited size would pin it, and clearing
+  // is a separate action. Highlight needs a colour value even when unset, so it
+  // is deliberately left out — that is what 清除格式 is for.
+  const painterPatch = (source: OfficeElement): PptTextStylePatch => ({
+    ...(source.fontSizePt !== undefined ? { fontSizePt: source.fontSizePt } : {}),
+    ...(source.bold !== undefined ? { bold: source.bold } : {}),
+    ...(source.italic !== undefined ? { italic: source.italic } : {}),
+    ...(source.underline !== undefined ? { underline: source.underline } : {}),
+    ...(source.strike !== undefined ? { strike: source.strike } : {}),
+    ...(source.characterSpacingPt !== undefined
+      ? { characterSpacingPt: source.characterSpacingPt }
+      : {}),
+    ...(source.textColor ? { textColor: source.textColor } : {}),
+    ...(source.fontLatin ? { fontLatin: source.fontLatin } : {}),
+    ...(source.fontEa ? { fontEa: source.fontEa } : {}),
+    ...(source.align ? { align: source.align } : {})
+  });
+  const copyFormat = () => {
+    if (!element || locked) return;
+    const patch = painterPatch(element);
+    setPainter(Object.keys(patch).length ? patch : undefined);
+  };
+  const applyFormat = (target: OfficeElement) => {
+    if (!painter || locked) return;
+    apply(`style:${target.elementId}`, [
+      { type: 'setElementStyle', elementId: target.elementId, ...painter }
+    ]);
+    setPainter(undefined);
+  };
+  const formatPainterAction = (
+    <TextButton
+      type="text"
+      size="small"
+      autoInsertSpace={false}
+      aria-label={interfaceCopy('格式刷')}
+      aria-pressed={Boolean(painter)}
+      title={
+        painter
+          ? interfaceCopy('已复制格式 · 点击目标对象套用')
+          : element
+            ? interfaceCopy('格式刷 · 复制所选对象的文字格式')
+            : interfaceCopy('格式刷 · 请先选择一个对象')
+      }
+      disabled={locked || !element}
+      onClick={copyFormat}
+    >
+      <PaintRoller size={14} />
+    </TextButton>
+  );
   // Paragraph-level formatting (bullet / indent) targets every paragraph that
   // intersects the text selection, or all paragraphs when nothing is selected.
   // Unlike character styles it never goes through setElementStyle, which has
@@ -1684,25 +1740,31 @@ export function OfficePptEditor({
     <OfficeShapeGallery
       inline={inline}
       disabled={locked}
-      onInsert={(preset, label) =>
+      onInsert={(preset, label) => {
+        const arrowLine = ARROW_LINE_PRESETS.has(preset);
+        const doubleArrow = preset === 'twoEndArrowStraight';
         add({
           type: 'insertDrawing',
           slideId: slide.slideId,
           layers: [
             {
-              kind: preset,
+              kind: arrowLine ? 'line' : preset,
               name: label,
               x: 30,
               y: 30,
               w: 40,
               h: 30,
-              fill: 'accent1',
+              // Line presets are stroke-only: their fill region is degenerate,
+              // so inserting them without a fill matches how PowerPoint saves lines.
+              ...(preset === 'line' || arrowLine ? {} : { fill: 'accent1' }),
               stroke: 'accent1',
-              strokeWidth: 1.5
+              strokeWidth: 1.5,
+              ...(arrowLine ? { tailEnd: 'triangle' as const } : {}),
+              ...(doubleArrow ? { headEnd: 'triangle' as const } : {})
             }
           ]
-        })
-      }
+        });
+      }}
     />
   );
   // Compare the deck's active theme by id, not by its translated label: the
@@ -1767,6 +1829,29 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // Slide size is deck-level, so the checked entry comes from the inspected
+  // aspect ratio rather than any element selection.
+  const slideSize = officePptSlideSize(inspect?.pageWidthEmu, inspect?.pageHeightEmu);
+  const slideSizeAction =
+    locked || !session.document
+      ? undefined
+      : (size: 'standard' | 'widescreen') =>
+          apply(`slideSize:${size}`, [{ type: 'setSlideSize', size }]);
+  // Z-order is per-object: only a single top-level selection can be restacked.
+  const orderTarget =
+    selectedIds.length === 1 &&
+    element &&
+    !element.parentId &&
+    ['shape', 'picture', 'table', 'chart'].includes(element.kind)
+      ? element
+      : undefined;
+  const reorder = (order: 'forward' | 'backward' | 'front' | 'back') => {
+    if (!orderTarget || locked) return;
+    apply(`order:${order}:${orderTarget.elementId}`, [
+      { type: 'setElementOrder', elementId: orderTarget.elementId, order }
+    ]);
+  };
+  const orderAction = orderTarget && !locked ? reorder : undefined;
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1841,7 +1926,15 @@ export function OfficePptEditor({
     />
   ) : null;
   return (
-    <div className="office-ppt-editor office-content-surface">
+    <div
+      className="office-ppt-editor office-content-surface"
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape' && painter) {
+          event.preventDefault();
+          setPainter(undefined);
+        }
+      }}
+    >
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
@@ -1851,7 +1944,11 @@ export function OfficePptEditor({
         fontTools={fontTools}
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
+        onOrder={orderAction}
+        orderDisabled={locked || !orderTarget}
         backgroundAction={backgroundAction}
+        slideSize={slideSize}
+        onSlideSize={slideSizeAction}
         alignmentActions={
           textStyleEnabled ? (
             <>
@@ -1935,6 +2032,7 @@ export function OfficePptEditor({
         themeAction={themeAction}
         shapeAction={shapeAction}
         clearFormatAction={clearFormatAction}
+        formatPainterAction={formatPainterAction}
         insertActions={
           <>
             {textBoxAction}
@@ -1956,6 +2054,12 @@ export function OfficePptEditor({
             event.preventDefault();
             event.stopPropagation();
             cancelGesture();
+          }
+          // Escape also cancels a pending format painter before it can paint.
+          if (event.key === 'Escape' && painter) {
+            event.preventDefault();
+            event.stopPropagation();
+            setPainter(undefined);
           }
         }}
       >
@@ -2275,6 +2379,13 @@ export function OfficePptEditor({
                       })}
                       aria-pressed={selectedIds.includes(item.elementId)}
                       onClick={(event) => {
+                        // A pending format painter consumes the click: paint the
+                        // target and drop the copy instead of moving the selection.
+                        if (painter && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+                          select(item);
+                          applyFormat(item);
+                          return;
+                        }
                         if (event.metaKey || event.ctrlKey) select(item, 'toggle');
                         else if (event.shiftKey) select(item, 'range');
                         else if (!selectedIds.includes(item.elementId) || selectedIds.length === 1)

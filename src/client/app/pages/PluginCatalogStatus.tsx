@@ -1,5 +1,6 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
+import { CircleArrowUp } from 'lucide-react';
 import type { PluginPackage } from './pluginLibraryPresentation';
 
 export type CatalogInstallation = {
@@ -10,8 +11,9 @@ export type CatalogInstallation = {
 
 export function catalogStatus(
   rows: CatalogInstallation[],
-  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement'>
+  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement' | 'platformState'>
 ) {
+  if (pkg.platformState) return pkg.platformState;
   if (pkg.hostRequirement) return pkg.hostRequirement;
   if (!rows.length) return 'not-installed';
   const states = new Set(
@@ -40,6 +42,7 @@ export function catalogStatusLabel(state: string) {
   if (state === 'not-connected') return copy('未连接');
   if (state === 'installed_disabled') return copy('已停用');
   if (state === 'other-version') return copy('已安装其他版本');
+  if (state === 'update-available') return copy('有更新');
   if (state === 'mixed') return copy('多个安装状态');
   return pluginStatusLabels[state] ?? copy('待确认');
 }
@@ -53,6 +56,7 @@ export function PluginCatalogStatus({
 }) {
   return (
     <span className="plugin-catalog-status" data-state={state}>
+      {state === 'update-available' && <CircleArrowUp size={14} aria-hidden />}
       {label ?? catalogStatusLabel(state)}
     </span>
   );

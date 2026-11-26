@@ -301,7 +301,6 @@
 .provider-inline-detail .provider-save-result {
   grid-column: 1 / -1;
 }
-.console-workspace:has(.provider-inline-detail) > .admin-page-tabs,
-.admin-pro-layout-content:has(.provider-inline-detail) > .console-scope-control {
+.console-workspace:has(.provider-inline-detail) > .admin-page-tabs {
   display: none;
 }

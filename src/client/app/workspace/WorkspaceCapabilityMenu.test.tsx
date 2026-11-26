@@ -39,12 +39,15 @@ it('restores the retained category and its query rather than resetting navigatio
   );
 });
 
-it('keeps available updates on the direct capability link', () => {
+it('shows available updates in the capability link tooltip', async () => {
   render(
     <MemoryRouter>
       <WorkspaceCapabilityMenu active updateCount={2} />
     </MemoryRouter>
   );
-  expect(screen.getByTitle('2 个插件可更新').textContent).toContain('2');
+  const entry = screen.getByRole('link', { name: '能力' });
+  expect(entry.textContent).toContain('2');
+  fireEvent.focus(entry);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('能力 · 2 个插件可更新');
   expect(screen.queryByRole('button', { name: '更新' })).toBeNull();
 });

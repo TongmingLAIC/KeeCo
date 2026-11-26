@@ -282,6 +282,9 @@ export async function hydrateSessionItems(
           ...(input.actorType === 'service' && input.actorId === 'goal-continuation'
             ? { origin: 'goal-continuation' }
             : {}),
+          ...(input.actorType === 'service' && input.actorId === 'task-handoff'
+            ? { origin: 'task-handoff' }
+            : {}),
           text: typeof content === 'string' ? content : (content?.text ?? ''),
           attachmentVersionIds: input.attachmentVersionIds,
           status: input.status

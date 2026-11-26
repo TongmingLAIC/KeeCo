@@ -11,7 +11,7 @@ export function useMemoryLibraries(enabled = true) {
   const libraries = useQuery({
     queryKey,
     queryFn: ({ signal }) =>
-      apiGet<{ connections: MemoryLibraryRegistration[] }>(
+      apiGet<{ connections: MemoryLibraryRegistration[]; hostedStarting?: boolean }>(
         '/api/v1/standard-plugins/mcp-registrations',
         { signal, query: { integration: linkeeMemConnection.serverName } }
       ),
@@ -19,7 +19,8 @@ export function useMemoryLibraries(enabled = true) {
     staleTime: 0,
     refetchInterval: (q) =>
       q.state.status !== 'error' &&
-      q.state.data?.connections?.some((row) => ['activating', 'releasing'].includes(row.status))
+      (q.state.data?.hostedStarting ||
+        q.state.data?.connections?.some((row) => ['activating', 'releasing'].includes(row.status)))
         ? 2000
         : false,
     refetchOnWindowFocus: 'always',

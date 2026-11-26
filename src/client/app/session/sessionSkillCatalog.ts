@@ -1,4 +1,8 @@
-import { appStoreSessionSelectionSchema, type AppStoreSessionSelection } from '@keeco/contracts';
+import {
+  appStoreSessionSelectionSchema,
+  isLocalSkillPackage,
+  type AppStoreSessionSelection
+} from '@keeco/contracts';
 import { assetDisplayView } from '../../shared/assetLocalization';
 import type { InstalledSkillCatalog } from '@keeco/contracts';
 import { readInstalledSkillCatalog } from '../../shared/api/installedSkillCatalog';
@@ -22,6 +26,8 @@ export type InstalledSessionSkill = {
   /** Every still-usable receipt, including versions older than the catalog head. */
   availableRevisionIds?: string[];
   versionLabels?: string[];
+  /** False for a skill a person cannot name in a message on its own, such as one inside a plugin. */
+  userInvocable: boolean;
 };
 
 /** The plugin resource host resolves the publication and installation; item IDs are not skill IDs. */
@@ -66,6 +72,11 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
       latestRevisionStatus: 'ready',
       latestRevisionRevoked: false,
       enterpriseProvided: entry.source.kind === 'published' && entry.source.enterprise,
+      // A plugin's member skills serve that plugin. A SKILL.md imported on its own
+      // also arrives as a generated single-skill package and stays invocable.
+      userInvocable:
+        entry.invocation?.user !== false &&
+        !(entry.source.kind === 'standard' && !isLocalSkillPackage(entry.source.packageKey)),
       ...(pin.storeInstallationId ? { storeInstallationId: pin.storeInstallationId } : {}),
       ...(preferred.selections.length > 1 ||
       preferred.selections.some((s) => s.storeInstallationRevisionId)

@@ -180,6 +180,7 @@ function SurfacePanel({
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
+          collectLoadFailures={!home && surface.id !== 'session'}
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }

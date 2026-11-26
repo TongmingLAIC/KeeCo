@@ -113,6 +113,8 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     ownedBy: model.ownedBy,
     contextLength: model.contextLength ?? null,
     ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    ...(model.vision ? { vision: true } : {}),
+    ...(model.reasoning ? { reasoning: true } : {}),
     createdAt: null
   }));
   return {
@@ -197,6 +199,7 @@ function parseBody<T>(schema: ZodType<T>, request: FastifyRequest, reply: Fastif
 function providerInput(body: {
   providerKey: string;
   name: string;
+  alias?: string | undefined;
   baseUrl: string;
   apiKey?: string | null | undefined;
   rpmLimit?: number | null | undefined;
@@ -207,6 +210,7 @@ function providerInput(body: {
   return {
     providerKey: body.providerKey,
     name: body.name,
+    ...(body.alias !== undefined ? { alias: body.alias } : {}),
     baseUrl: body.baseUrl,
     apiKey: body.apiKey ?? null,
     rpmLimit: body.rpmLimit ?? null,
@@ -218,6 +222,7 @@ function providerInput(body: {
 
 function providerPatch(body: {
   name?: string | undefined;
+  alias?: string | undefined;
   baseUrl?: string | undefined;
   apiKey?: string | null | undefined;
   rpmLimit?: number | null | undefined;
@@ -228,6 +233,7 @@ function providerPatch(body: {
   // JSON null and absent both mean "unchanged" (legacy Go pointer semantics).
   return {
     ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(body.alias !== undefined ? { alias: body.alias } : {}),
     ...(body.baseUrl !== undefined ? { baseUrl: body.baseUrl } : {}),
     ...(body.apiKey != null ? { apiKey: body.apiKey } : {}),
     ...(body.rpmLimit !== undefined ? { rpmLimit: body.rpmLimit } : {}),

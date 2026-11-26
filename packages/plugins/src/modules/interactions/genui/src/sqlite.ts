@@ -1,4 +1,5 @@
 import type { SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import type { SessionSurface, SurfaceActionResult } from '@keeco/contracts';
 import type { SessionTenantScope } from '@keeco/session';
@@ -8,15 +9,30 @@ import { canonicalActionParams, type GenuiStore, type SurfaceActionClaim } from 
 export class SqliteGenuiStore implements GenuiStore {
   private constructor(private readonly db: SqliteDatabase) {}
   static async open(db: SqliteDatabase): Promise<SqliteGenuiStore> {
-    await db.migrate('genui', 1, [
-      {
-        sql: 'CREATE TABLE session_surfaces(surface_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,data_revision INTEGER NOT NULL,facts TEXT NOT NULL)'
-      },
-      {
-        sql: 'CREATE TABLE surface_action_executions(action_token TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,surface_id TEXT NOT NULL,fingerprint TEXT,intent TEXT,outcome TEXT NOT NULL,input_ref TEXT,executed_at INTEGER NOT NULL,projected_at INTEGER)'
-      },
-      { sql: 'CREATE INDEX genui_pending_actions ON surface_action_executions(executed_at)' }
-    ]);
+    await db.coordinate('genui:initialize', async () => {
+      await applyDomainMigrations(db, 'genui', [
+        {
+          version: 1,
+          statements: [
+            {
+              sql: 'CREATE TABLE session_surfaces(surface_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,data_revision INTEGER NOT NULL,facts TEXT NOT NULL)'
+            },
+            {
+              sql: 'CREATE TABLE surface_action_executions(action_token TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,surface_id TEXT NOT NULL,fingerprint TEXT,intent TEXT,outcome TEXT NOT NULL,input_ref TEXT,executed_at INTEGER NOT NULL,projected_at INTEGER)'
+            },
+            { sql: 'CREATE INDEX genui_pending_actions ON surface_action_executions(executed_at)' }
+          ]
+        },
+        {
+          version: 2,
+          statements: [
+            {
+              sql: "CREATE INDEX IF NOT EXISTS genui_pending_unprojected_actions_idx ON surface_action_executions(executed_at, action_token) WHERE (outcome='pending' OR projected_at IS NULL) AND intent IS NOT NULL"
+            }
+          ]
+        }
+      ]);
+    });
     await db.migrate('genui-identities', 1, [
       {
         sql: 'CREATE TABLE genui_surface_identities(tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,source_call_id TEXT NOT NULL,surface_id TEXT NOT NULL UNIQUE,PRIMARY KEY(tenant_id,session_id,source_call_id))'

@@ -36,6 +36,7 @@ export interface ResourceMemoryMaterials {
     readonly sourceDigest: string;
     readonly queryDigest: string;
     readonly maxBytes: number | null;
+    readonly omittedMaterialCount?: number | undefined;
     readonly materials: readonly {
       readonly key: string;
       readonly revision: string;
@@ -85,6 +86,7 @@ const materialsSchema = z.strictObject({
       sourceDigest: z.string().min(1),
       queryDigest: z.string().min(1),
       maxBytes: z.number().int().nonnegative().nullable(),
+      omittedMaterialCount: z.number().int().nonnegative().optional(),
       materials: z.array(
         z.strictObject({
           key: z.string().min(1),

@@ -318,7 +318,7 @@ describe('database/bound model clients over a loopback provider', () => {
     expect(provider.requests).toHaveLength(0);
   });
 
-  it('omits application output caps even when legacy maxTokens is configured', async () => {
+  it('uses the shared output default when legacy maxTokens is configured', async () => {
     const { service, store, credentials } = await makeCatalog();
     const provider = await loopbackProvider();
     await seed(service, { baseUrl: provider.baseUrl, apiKey: 'sk-loop-0001' });
@@ -333,7 +333,7 @@ describe('database/bound model clients over a loopback provider', () => {
     const response = await generate(client);
     expect(response.content).toBe('loopback says hi');
     expect(provider.requests).toHaveLength(1);
-    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
+    expect(provider.requests[0]!.body).toHaveProperty('max_tokens', 25_600);
     expect(provider.requests[0]!.body['model']).toBe('gpt-loopback-upstream');
   });
 

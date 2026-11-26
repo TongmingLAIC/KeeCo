@@ -78,3 +78,33 @@ it('shows denied or unavailable configuration without an editable form', async (
   expect(await screen.findByText('没有平台配置权限')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '保存配置' })).toBeNull();
 });
+
+it('shows the tenant callback URL from the application configuration without revealing secrets', async () => {
+  api.get.mockResolvedValue({
+    scope: 'tenant',
+    writable: true,
+    configured: true,
+    title: 'Telegram',
+    callbackPath: '/integrations/telegram/tenants/enterprise/events',
+    schema: {
+      type: 'object',
+      properties: {
+        verificationToken: { type: 'string', title: 'Webhook secret', writeOnly: true }
+      }
+    },
+    values: {},
+    effectiveValues: {},
+    configuredFields: [],
+    secretFieldsSet: ['verificationToken'],
+    controlVersion: 1,
+    applyOutcome: 'applied'
+  });
+  mount();
+  expect(
+    await screen.findByText(
+      new URL('/integrations/telegram/tenants/enterprise/events', window.location.origin).href
+    )
+  ).toBeTruthy();
+  expect((screen.getByLabelText('Webhook secret') as HTMLInputElement).value).toBe('');
+  expect(screen.getByText('凭据已保存 · 后续操作使用')).toBeTruthy();
+});

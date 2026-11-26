@@ -1,6 +1,6 @@
 import { placePicture } from './picture.js';
 import { canvasBox } from './drawing.js';
-import { chartLayout, compactBarLabels } from './chart-layout.js';
+import { chartAxisScale, chartLayout, compactBarLabels } from './chart-layout.js';
 import { bytesEqual, utf8Encode, utf8Decode } from './bytes.js';
 import { chartColumnName, chartWorkbook, fitsChartWorkbook } from './chart-workbook.js';
 import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
@@ -264,6 +264,8 @@ export function applyInsertSlide(
     );
   if (!source || !layout)
     throw new OfficeError('unsupportedFeature', 'A native slide layout is required.');
+  // A blank page without a named layout inherits only this layout
+  // relationship; its placeholder geometry stays the fixed blank-slide template.
   const named = command.layout ? layoutGeometry(parts, command.layout) : undefined;
   if (!named && command.layout && layoutGeometry(parts, 'cover'))
     throw new OfficeError('operationInvalid', `这份演示文稿没有版式 ${command.layout}。`);
@@ -803,7 +805,7 @@ function chartXml(
   const axes =
     kind === 'pie' || kind === 'doughnut'
       ? ''
-      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
   const titleXml = title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1800" b="1"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : '';
@@ -894,7 +896,10 @@ export function applyInsertChart(
     command.chartType,
     command.title,
     command.categories,
-    command.series
+    command.series,
+    undefined,
+    undefined,
+    chartAxisScale(command.series.flatMap((series) => series.values))
   );
   const part = nextPart(parts, 'ppt/charts/chart', '.xml');
   parts.set(
@@ -946,7 +951,10 @@ export function applySetChartData(
     command.chartType,
     command.title,
     command.categories,
-    command.series
+    command.series,
+    undefined,
+    undefined,
+    chartAxisScale(command.series.flatMap((series) => series.values))
   );
   const part = chartPartForElement(parts, element);
   const previousChart = parseXml(requirePart(parts, part));
@@ -1103,9 +1111,25 @@ export function applySetTableCell(
   const cell = tableCell(parts, element, command.row, command.column);
   const body = directChildren(cell, NS.drawing, 'txBody')[0];
   if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
-  const run = elementsByNs(body, NS.drawing, 'rPr')[0];
-  const size = run ? Number(attr(run, 'sz')) : undefined;
-  replaceParagraphs(parts, element.partName, body, command.text, size);
+  const pars = directChildren(body, NS.drawing, 'p');
+  if (!pars.length) {
+    replaceParagraphs(parts, element.partName, body, command.text);
+    return parts;
+  }
+  const bytes = requirePart(parts, element.partName);
+  const par = pars[0]!;
+  const pPr = directChildren(par, NS.drawing, 'pPr')[0];
+  const rPr = elementsByNs(par, NS.drawing, 'rPr')[0];
+  const xml = (node: XmlElement | undefined) =>
+    node ? utf8Decode(bytes.subarray(node.start, node.end)) : '';
+  const p = par.prefix ? par.prefix + ':' : '';
+  const replacement = `<${p}p>${xml(pPr)}<${p}r>${xml(rPr)}<${p}t xml:space="preserve">${escapeXmlText(command.text)}</${p}t></${p}r></${p}p>`;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [
+      { start: par.start, end: pars.at(-1)!.end, bytes: utf8Encode(replacement) }
+    ])
+  );
   return parts;
 }
 

@@ -1,3 +1,5 @@
+import type { AssetI18n } from './asset-localization.js';
+import type { PluginReference } from './plugin-references.js';
 import { z } from 'zod';
 
 /** Native configuration keeps model requests outside the KeeCo model catalog. */
@@ -26,6 +28,15 @@ export const externalAgentProviderSchema = z.enum([
   'hermes-agent'
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
+export const externalAgentDirectoryProviderSchema = externalAgentProviderSchema.extract([
+  'codex',
+  'zcode',
+  'workbuddy',
+  'deepseek-harness',
+  'hermes-agent',
+  'cursor',
+  'openclaw'
+]);
 export const externalAgentSelectionSchema = z.union([
   externalAgentProviderSchema,
   z.templateLiteral(['registered:', z.uuidv7()])
@@ -132,8 +143,14 @@ export interface ExternalAgentActivity {
   truncated?: boolean;
 }
 export interface ExternalAgentAvailability {
+  namespace?: string;
+  references?: PluginReference[];
+  description?: string;
+  icon?: string;
+  i18n?: AssetI18n;
   /** Declared adapter interface, not evidence of a successful live handshake. */
   connectionProtocol?: string;
+  supportedProtocols?: string[];
   modelContentPolicy?:
     typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;
   provider: ExternalAgentProvider;

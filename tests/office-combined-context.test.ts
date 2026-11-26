@@ -36,6 +36,7 @@ import {
   ToolCallId,
   SessionId
 } from '@keeco/harness/runtime/types';
+import { joinContextSections } from '@keeco/harness/runtime/context';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { invocationFor } from './fixtures/dsh-run-path/helpers.js';
 
@@ -365,6 +366,25 @@ describe('combined Office context policy', () => {
   it('merges native container and live transcript adoption without weakening either final validator', async () => {
     const f = await fixture();
     try {
+      const snapshot = f.run.input.sessionContext!;
+      const historicalMedia = {
+        role: 'input' as const,
+        text: 'Earlier attachment',
+        inputId: 'media-input',
+        contentParts: [
+          {
+            type: 'image' as const,
+            source: { kind: 'attachment' as const, attachmentId: 'earlier', mediaType: 'image/png' }
+          }
+        ]
+      };
+      snapshot.sections = [historicalMedia, ...snapshot.sections];
+      f.run.input.materialParts = [
+        {
+          type: 'file',
+          source: { kind: 'attachment', attachmentId: 'current', mediaType: 'text/plain' }
+        }
+      ];
       const history = await f.history.assemble({
         runId: f.run.id,
         snapshot: f.run.input.sessionContext!,
@@ -436,14 +456,17 @@ describe('combined Office context policy', () => {
         async () => invocation,
         nativeCurrentRunContext(f.runs, () => f.composer)
       );
+      const sections = [
+        { name: `keeco-session:transcript:${snapshot.digest}`, text: history.text }
+      ];
       const options = {
         provider: 'route',
         model: 'fixture',
         sessionId: SessionId('runtime'),
         messages: [
           createUserMessage({
-            source: { kind: 'runtime-context' },
-            content: [{ type: 'text', text: history.text }]
+            source: { kind: 'runtime-context', form: 'snapshot', sections },
+            content: [{ type: 'text', text: joinContextSections(sections) }]
           }),
           ...f.current.map((entry) =>
             entry.role === 'user'
@@ -482,6 +505,12 @@ describe('combined Office context policy', () => {
       };
       await consume();
       expect(sent!.contextPack!.historyAdoption!.entries).toHaveLength(3);
+      expect(
+        sent!.contextPack!.historyAdoption!.entries.every((entry) => !entry.containerDigest)
+      ).toBe(true);
+      expect(
+        sent!.transcript.filter((entry) => entry.contentParts).map((entry) => entry.contentParts)
+      ).toEqual([historicalMedia.contentParts, f.run.input.materialParts]);
       assertContextPackInput(sent!, sent!.contextPack!);
       revokeOnDispatch = 'history';
       await expect(consume()).rejects.toThrow('source_denied');

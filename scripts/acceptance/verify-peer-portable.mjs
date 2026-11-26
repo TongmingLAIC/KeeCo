@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ['packages/plugins/src/modules/connections/service/src/portable.ts'],
+  entryPoints: ['packages/connections/src/portable.ts'],
   alias: trustedAliases(root),
   bundle: true,
   platform: 'browser',

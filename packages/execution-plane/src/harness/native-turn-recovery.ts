@@ -1,6 +1,5 @@
 import {
   foldInputProcessing,
-  reviewAgentCompletion,
   isRunInputProcessed,
   sealModelDispatchInput,
   validNativeModelEntry,
@@ -11,7 +10,7 @@ import {
 import { agentEvents, type Agent } from '@keeco/harness/runtime/agent';
 import { assembleAssistantStream, lastAssistantStreamChunk } from '@keeco/harness/runtime/models';
 import type { SessionEvent, TurnEndReason } from '@keeco/harness/runtime/session';
-import type { UserMessage } from '@keeco/harness/runtime/types';
+import type { MessageId, UserMessage } from '@keeco/harness/runtime/types';
 import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 
 export interface NativeTurnRecoveryPlan {
@@ -21,6 +20,7 @@ export interface NativeTurnRecoveryPlan {
   readonly finish: boolean;
   readonly restored: ReadonlySet<string>;
   readonly contexts: readonly UserMessage[];
+  readonly legacyContinuationIds: readonly MessageId[];
 }
 const digest = (value: unknown) => sealModelDispatchInput({ value: value ?? null }).requestDigest;
 
@@ -159,7 +159,8 @@ export function nativeTurnRecoveryPlan(
           turnClaims.add(message.source.inputId);
     if (event.seq > assistant.seq)
       for (const message of [...inserted, ...removed])
-        if (target === 'next-step') continuations.set(message.id, message);
+        if (target === 'next-step' && message.source.kind !== 'output-continuation')
+          continuations.set(message.id, message);
   }
   const surfaced = new Set(
     events.flatMap((event) =>
@@ -175,8 +176,7 @@ export function nativeTurnRecoveryPlan(
     (message) => !canceled.has(message.id) && !surfaced.has(message.id) && !queued.has(message.id)
   );
   const hasContinuation =
-    finish.kind === 'max-tokens' ||
-    queues['next-step']!.length > 0 ||
+    queues['next-step']!.some((message) => message.source.kind !== 'output-continuation') ||
     [...continuations.keys()].some((id) => !canceled.has(id)) ||
     claimed.some((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq > boundary.seq);
   const ended = events.some((event) => event.type === 'turn/end' && event.data.turn === turn);
@@ -193,7 +193,17 @@ export function nativeTurnRecoveryPlan(
     reason: { kind: finish.kind === 'max-tokens' ? 'max-tokens' : 'completed' },
     finish: !ended && !hasContinuation,
     restored: new Set(claimed.map((row) => row.inputId)),
-    contexts
+    contexts,
+    legacyContinuationIds:
+      finish.kind === 'max-tokens'
+        ? events.flatMap((event) =>
+            event.seq > assistant.seq &&
+            event.type === 'user/message' &&
+            event.data.source.kind === 'output-continuation'
+              ? [event.data.id]
+              : []
+          )
+        : []
   };
 }
 
@@ -224,8 +234,6 @@ export async function finishRecoveredTurn(
     agentEvents(agent.ctx, agent).serial('agent/turn-stopping', { turn: position.turn, signal })
   );
   signal.throwIfAborted();
-  if (completionReason.kind === 'completed')
-    await reviewAgentCompletion(agent, agent.ctx, position, signal);
   if (!agent.inbox.nextStep.length)
     agent.session.append('turn/end', { turn: position.turn, reason: completionReason });
 }

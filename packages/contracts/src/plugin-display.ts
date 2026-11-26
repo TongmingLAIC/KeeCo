@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PluginReference } from './plugin-references.js';
 import {
   assetTagLists,
   documentAssetLocalization,
@@ -121,6 +122,7 @@ export interface PluginCatalogDisplay {
     Omit<AssetLocalization, 'name' | 'summary'> & {
       name: AssetText;
       summary: AssetText;
+      references?: PluginReference[];
       delivery: Delivery;
       distributionSource: Distribution;
       publisherOrigin: Origin;

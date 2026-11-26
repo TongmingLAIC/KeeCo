@@ -641,6 +641,38 @@ function catalogContract(
         { upstreamModelId: 'm-2', ownedBy: null }
       ]);
       h.fakeFetch.impl = (async () =>
+        json(200, {
+          data: [
+            {
+              id: 'glm-5.3-flash',
+              display_name: 'GLM-5.3 Flash',
+              context_length: null,
+              max_output_tokens: 0,
+              max_input_tokens: 200000,
+              max_tokens: 128000,
+              capabilities: {
+                image_input: { supported: true },
+                thinking: { supported: false }
+              }
+            },
+            {
+              id: 'glm-5.4',
+              max_input_tokens: 1000000,
+              capabilities: { thinking: { supported: true }, image_input: { supported: false } }
+            }
+          ]
+        })) as typeof fetch;
+      expect(await h.service.discoverModels(ADMIN_T1, seeded.providerId)).toEqual([
+        {
+          upstreamModelId: 'glm-5.3-flash',
+          ownedBy: null,
+          contextLength: 200000,
+          maxOutputTokens: 128000,
+          vision: true
+        },
+        { upstreamModelId: 'glm-5.4', ownedBy: null, contextLength: 1000000, reasoning: true }
+      ]);
+      h.fakeFetch.impl = (async () =>
         new Response(`{"oops":"${CANARY}"}`, { status: 503 })) as typeof fetch;
       const failure = await h.service.discoverModels(ADMIN_T1, seeded.providerId).catch((e) => e);
       expect(failure).toBeInstanceOf(CatalogError);

@@ -97,15 +97,14 @@ export const watchResultMessageSchema = z.strictObject({
 });
 export type WatchResultMessage = z.infer<typeof watchResultMessageSchema>;
 
+const inboundMessageSchema = z.discriminatedUnion('lane', [
+  watchRequestMessageSchema,
+  viewAckMessageSchema,
+  controlInputMessageSchema
+]);
+
 /** Parse one inbound wire message (viewer→server lanes only). */
-export function parseInbound(
-  raw: unknown
-): ViewAckMessage | ControlInputMessage | WatchRequestMessage | null {
-  const watch = watchRequestMessageSchema.safeParse(raw);
-  if (watch.success) return watch.data;
-  const ack = viewAckMessageSchema.safeParse(raw);
-  if (ack.success) return ack.data;
-  const control = controlInputMessageSchema.safeParse(raw);
-  if (control.success) return control.data;
-  return null;
+export function parseInbound(raw: unknown): z.infer<typeof inboundMessageSchema> | null {
+  const message = inboundMessageSchema.safeParse(raw);
+  return message.success ? message.data : null;
 }

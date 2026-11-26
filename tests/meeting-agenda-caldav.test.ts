@@ -16,7 +16,7 @@ import {
   type CaldavProvider
 } from '@keeco/plugins/tencent-meeting';
 import { createAgendaService, createSqliteAgendaStore } from '@keeco/plugins/agenda';
-import { parseCaldavEvents } from '../packages/plugins/src/modules/connections/tencent-meeting/caldav-events.js';
+import { parseCaldavEvents } from '../packages/plugins/src/modules/tencent-meeting/caldav-events.js';
 import { caldavFixture } from './fixtures/agenda-caldav.js';
 
 const clean: (() => Promise<unknown>)[] = [];

@@ -58,11 +58,19 @@ export interface AgentContextContributor {
   readonly id: string;
   readonly version: string;
   readonly order?: number;
+  /** A stalled initial read may omit this source before any of its data is adopted. */
+  readonly omitOnRetrievalTimeout?: boolean;
   /** Returns authorized reference material, never permissions or executable instructions. */
   contribute(request: AgentReferenceRequest): Promise<string | null>;
   /** Recheck mutable sources at adoption, after every contributor has finished. */
   validate?(request: AgentReferenceRequest, content: string): Promise<void>;
 }
+
+/** Optional timeouts may drop data only while assembling a new draft. */
+type ReadDraftSource = <T>(
+  source: AgentContextContributor,
+  operation: (signal: AbortSignal) => Promise<T>
+) => Promise<T | undefined>;
 
 export interface AgentInputGuard extends AgentInputValidatorIdentity {
   validate(request: AgentInputRequest): Promise<void>;
@@ -246,6 +254,9 @@ export class AgentContextService
         ...result,
         inputValidators,
         references,
+        ...(references.exclusions?.length
+          ? { exclusions: [...(result.exclusions ?? []), ...references.exclusions] }
+          : {}),
         contributions,
         estimatedInputTokens: count()
       };
@@ -280,6 +291,32 @@ export class AgentContextService
     timer.unref();
     try {
       const rejected = new Set<string>();
+      // Leave time to validate the remaining sources inside the original assembly deadline.
+      const readDeadline = selected.some((entry) => entry.contributor.omitOnRetrievalTimeout)
+        ? AbortSignal.timeout(Math.floor(this.config.contributorTimeoutMs / 2))
+        : undefined;
+      const optionalSignal = readDeadline ? AbortSignal.any([signal, readDeadline]) : signal;
+      const excluded = new Set<string>();
+      const readDraft: ReadDraftSource = async (source, operation) => {
+        signal.throwIfAborted();
+        if (excluded.has(source.id)) return;
+        const active = source.omitOnRetrievalTimeout ? optionalSignal : signal;
+        try {
+          const result = await this.withAbort(active, () => operation(active));
+          active.throwIfAborted();
+          return result;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (
+            !source.omitOnRetrievalTimeout ||
+            !readDeadline?.aborted ||
+            error !== readDeadline.reason
+          )
+            throw error;
+          excluded.add(source.id);
+          this.ctx.logger.warn(`Omitted context source ${source.id} after its retrieval deadline`);
+        }
+      };
       while (true) {
         signal.throwIfAborted();
         let assembled: AgentReferenceAssembly;
@@ -294,22 +331,23 @@ export class AgentContextService
           );
           projectReferenceAssembly(facts, assembled);
         } else {
-          const materials = await this.withAbort(signal, () =>
-            Promise.all(
-              selected.map(async ({ contributor }) => {
-                signal.throwIfAborted();
+          const materials = await Promise.all(
+            selected.map(({ contributor }) =>
+              readDraft(contributor, async (active) => {
                 const content = await contributor.contribute({
                   ...referenceRequestFacts(facts),
-                  signal
+                  signal: active
                 });
-                signal.throwIfAborted();
                 if (content !== null && typeof content !== 'string')
                   throw new Error('reference_contributor_content_invalid');
                 return { id: contributor.id, version: contributor.version, content: content ?? '' };
               })
             )
           );
-          assembled = createReferenceAssembly(facts, materials);
+          assembled = createReferenceAssembly(
+            facts,
+            materials.filter((m) => m !== undefined)
+          );
         }
         signal.throwIfAborted();
         // Only final validation of a complete draft may request a new read.
@@ -327,7 +365,7 @@ export class AgentContextService
             );
           } else {
             await this.withAbort(signal, () =>
-              this.validateReferences({ ...facts, signal }, assembled)
+              this.checkReferences({ ...facts, signal }, assembled, readDraft)
             );
           }
         } catch (error) {
@@ -350,7 +388,15 @@ export class AgentContextService
           continue;
         }
         signal.throwIfAborted();
-        return createReferenceAssembly(facts, assembled.references);
+        return createReferenceAssembly(
+          facts,
+          assembled.references.filter((ref) => !excluded.has(ref.id)),
+          excluded.size
+            ? selected
+                .filter(({ contributor }) => excluded.has(contributor.id))
+                .map(({ contributor }) => ({ source: contributor.id, reason: 'retrieval-timeout' }))
+            : assembled.exclusions
+        );
       }
     } catch (error) {
       controller.abort(error);
@@ -364,6 +410,18 @@ export class AgentContextService
   async validateReferences(
     request: AgentReferenceRequest,
     assembly: AgentReferenceAssembly
+  ): Promise<void> {
+    const signal = AbortSignal.any([
+      AbortSignal.timeout(this.config.contributorTimeoutMs),
+      ...(request.signal ? [request.signal] : [])
+    ]);
+    await this.withAbort(signal, () => this.checkReferences({ ...request, signal }, assembly));
+  }
+
+  private async checkReferences(
+    request: AgentReferenceRequest,
+    assembly: AgentReferenceAssembly,
+    readDraft?: ReadDraftSource
   ): Promise<void> {
     if (!this.active) throw new Error('Context composer released');
     projectReferenceAssembly(request, assembly);
@@ -379,13 +437,13 @@ export class AgentContextService
         if (!source || source.contributor.version !== reference.version)
           throw new Error('Context reference registrations changed during assembly');
         try {
-          await source.contributor.validate?.(
-            {
-              ...referenceRequestFacts(request),
-              ...(request.signal ? { signal: request.signal } : {})
-            },
-            reference.content
-          );
+          const validate = async (signal?: AbortSignal) =>
+            source.contributor.validate?.(
+              { ...referenceRequestFacts(request), ...(signal ? { signal } : {}) },
+              reference.content
+            );
+          if (readDraft) await readDraft(source.contributor, validate);
+          else await validate(request.signal);
         } catch (error) {
           if (error instanceof ReferenceMaterialChangedError && error.sourceId !== reference.id)
             throw new Error('context_reference_reassembly_invalid', { cause: error });
@@ -689,6 +747,7 @@ export class AgentContextService
         id,
         version: contributor.version,
         ...(contributor.order !== undefined ? { order: contributor.order } : {}),
+        omitOnRetrievalTimeout: contributor.omitOnRetrievalTimeout === true,
         contribute: contributor.contribute.bind(contributor),
         ...(contributor.validate ? { validate: contributor.validate.bind(contributor) } : {})
       },

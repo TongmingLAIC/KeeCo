@@ -9,7 +9,7 @@ import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './a
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { recoverConversationPg } from './recovery/pg.js';
 import type { RecoverConversationCommand } from './recovery/model.js';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import type {
   AcceptSubmissionInput,
@@ -17,6 +17,7 @@ import type {
   ClaimQueuedInput,
   DraftCredential,
   InputEvidenceStep,
+  ListInputsOptions,
   SessionAdmissionStore,
   SessionInputRecord,
   SubmissionReceipt,
@@ -54,6 +55,51 @@ const ANSWER_INPUT_SQL = `i.actor_type='service' AND i.actor_id='delegation' AND
     AND q.question_id=i.content->>'questionId' AND q.status='answered' AND q.follow_up_requested
     AND i.authority_ceiling->>'continuationRunId' IS NOT NULL
     AND (q.asked_by_run IS NULL OR q.asked_by_run=i.authority_ceiling->>'continuationRunId'))`;
+/** Queued messages by dispatch order: sent-now first, then assigned positions, then sequence. */
+const QUEUE_ORDER_SQL = `(COALESCE(i.queue_position,0) < 0) DESC, i.queue_position ASC NULLS LAST, i.input_seq ASC`;
+/** Controls that decide about one queued message. */
+const QUEUED_INPUT_ACTIONS: readonly SessionControlIntent['action'][] = [
+  'cancel_queued',
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
+];
+
+/** Interrupts a scope: its live runs and the answer effects a stop must drop. */
+async function interruptScope(
+  client: PoolClient,
+  input: { sessionId: string; tenantId: string; scope: 'session' | 'run' },
+  receipt: SessionControlReceipt
+): Promise<void> {
+  const runs = await client.query<{
+    id: string;
+    run_role: string;
+    parent_run_id: string | null;
+  }>(
+    `WITH RECURSIVE tree AS (
+      SELECT id,run_role,parent_run_id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+        AND status IN ('pending','running','canceling')
+        AND ($3='session' OR (run_role IN ('root','continuation') AND parent_run_id IS NULL))
+      UNION
+      SELECT child.id,child.run_role,child.parent_run_id FROM agent_runs child JOIN tree ON child.parent_run_id=tree.id
+        WHERE child.session_id=$1 AND child.tenant_id=$2 AND child.status IN ('pending','running','canceling')
+    ) SELECT * FROM tree ORDER BY id`,
+    [input.sessionId, input.tenantId, input.scope]
+  );
+  receipt.runIds = runs.rows.map((run) => run.id);
+  await client.query(
+    `UPDATE session_questions SET answer_effects_pending=false,
+      follow_up_requested=false, answer_recovery_after=NULL
+    WHERE tenant_id=$1 AND session_id=$2 AND follow_up_input_id IS NULL
+      AND ($3='session' OR asked_by_run=ANY($4::text[]))`,
+    [input.tenantId, input.sessionId, input.scope, receipt.runIds]
+  );
+  receipt.runId =
+    runs.rows.find(
+      (run) => run.parent_run_id === null && ['root', 'continuation'].includes(run.run_role)
+    )?.id ?? null;
+}
 
 interface InputRow extends QueryResultRow {
   id: string;
@@ -63,19 +109,53 @@ interface InputRow extends QueryResultRow {
   actor_type: string;
   actor_id: string;
   authority_ceiling: unknown;
+  authority_continuation_run_id?: string | null;
+  authority_task_mode?: string | null;
+  authority_question_response_mode?: string | null;
+  authority_trigger?: string | null;
   kind: string;
   target_run_id: string | null;
   expected_control_revision: string | number | null;
   content: unknown;
   attachment_version_ids: unknown;
   status: string;
+  queue_position: number | string | null;
   claim: unknown;
   blocked_reason: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
-function mapInput(row: InputRow): SessionInputRecord {
+const INPUT_COLUMNS = `id, session_id, tenant_id, input_seq, actor_type, actor_id, kind,
+  target_run_id, expected_control_revision, content, attachment_version_ids, status,
+  claim, blocked_reason, created_at, updated_at`;
+
+type InputCeilingMode = 'full' | 'continuation' | 'detail' | 'none';
+
+function detailCeiling(row: InputRow): unknown {
+  const ceiling: Record<string, unknown> = {};
+  if (row.authority_task_mode) ceiling['executionOptions'] = { taskMode: row.authority_task_mode };
+  if (row.authority_continuation_run_id)
+    ceiling['continuationRunId'] = row.authority_continuation_run_id;
+  if (row.authority_question_response_mode)
+    ceiling['questionResponseMode'] = row.authority_question_response_mode;
+  if (row.authority_trigger) ceiling['trigger'] = row.authority_trigger;
+  return Object.keys(ceiling).length > 0 ? ceiling : null;
+}
+
+function inputCeilingColumns(mode: InputCeilingMode): string {
+  if (mode === 'full') return 'authority_ceiling';
+  if (mode === 'continuation')
+    return `authority_ceiling->>'continuationRunId' AS authority_continuation_run_id`;
+  if (mode === 'detail')
+    return `authority_ceiling->'executionOptions'->>'taskMode' AS authority_task_mode,
+    authority_ceiling->>'continuationRunId' AS authority_continuation_run_id,
+    authority_ceiling->>'questionResponseMode' AS authority_question_response_mode,
+    authority_ceiling->>'trigger' AS authority_trigger`;
+  return 'NULL AS authority_ceiling';
+}
+
+function mapInput(row: InputRow, ceiling: InputCeilingMode = 'full'): SessionInputRecord {
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -83,7 +163,16 @@ function mapInput(row: InputRow): SessionInputRecord {
     inputSeq: Number(row.input_seq),
     actorType: row.actor_type as PrincipalType,
     actorId: row.actor_id,
-    authorityCeiling: row.authority_ceiling,
+    authorityCeiling:
+      ceiling === 'full'
+        ? row.authority_ceiling
+        : ceiling === 'continuation'
+          ? row.authority_continuation_run_id
+            ? { continuationRunId: row.authority_continuation_run_id }
+            : null
+          : ceiling === 'detail'
+            ? detailCeiling(row)
+            : null,
     kind: row.kind as SessionInputKind,
     targetRunId: row.target_run_id,
     expectedControlRevision:
@@ -93,6 +182,7 @@ function mapInput(row: InputRow): SessionInputRecord {
       ? (row.attachment_version_ids as string[])
       : [],
     status: row.status as SessionInputStatus,
+    queuePosition: row.queue_position == null ? null : Number(row.queue_position),
     claim: row.claim,
     blockedReason: row.blocked_reason,
     createdAt: new Date(row.created_at),
@@ -198,14 +288,16 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         receipt.outcome = 'permission_denied';
       } else if (receipt.controlRevision !== input.expectedControlRevision) {
         receipt.outcome = 'control_revision_conflict';
-      } else if (input.action === 'cancel_queued' || input.action === 'edit_queued') {
+      } else if (QUEUED_INPUT_ACTIONS.includes(input.action)) {
         const queued = await client.query<{
           status: string;
           input_seq: string;
           actor_type: string;
           actor_id: string;
+          claim: unknown;
+          queue_position: number | null;
         }>(
-          'SELECT status,input_seq,actor_type,actor_id FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
+          'SELECT status,input_seq,actor_type,actor_id,claim,queue_position FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
           [input.inputId, input.sessionId, input.tenantId]
         );
         const row = queued.rows[0];
@@ -244,6 +336,122 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             receipt.outcome = 'edited';
           }
         }
+        if (receipt.outcome === 'withdrawn' && input.action === 'steer_queued') {
+          const target = await client.query<{ id: string }>(
+            `SELECT id FROM agent_runs WHERE id=$1 AND session_id=$2 AND tenant_id=$3
+              AND run_role IN ('root','continuation') AND parent_run_id IS NULL
+              AND status IN ('pending','running') FOR UPDATE`,
+            [input.targetRunId, input.sessionId, input.tenantId]
+          );
+          const claimed = await client.query(
+            'SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1',
+            [input.sessionId, input.tenantId, 'session-input:' + input.inputId]
+          );
+          if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (row!.claim !== null || claimed.rowCount) receipt.outcome = 'not_queued';
+          else if (receipt.dispatchPaused || !target.rows.length)
+            receipt.outcome = 'steer_target_settled';
+          else if (input.steerAuthorityCeiling === undefined) receipt.outcome = 'invalid_request';
+          else {
+            await client.query(
+              `UPDATE session_inputs SET kind='steer',status='accepted',target_run_id=$4,
+                authority_ceiling=$5::jsonb,blocked_reason=NULL,updated_at=$6
+                WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
+              [
+                input.inputId,
+                input.sessionId,
+                input.tenantId,
+                input.targetRunId,
+                JSON.stringify(input.steerAuthorityCeiling),
+                input.now
+              ]
+            );
+            receipt.outcome = 'steered';
+            receipt.runId = input.targetRunId!;
+          }
+        }
+        if (receipt.outcome === 'withdrawn' && input.action === 'send_queued') {
+          const claimed = await client.query(
+            'SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1',
+            [input.sessionId, input.tenantId, 'session-input:' + input.inputId]
+          );
+          const live = (
+            await client.query<{ id: string }>(
+              `SELECT id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+                AND run_role IN ('root','continuation') AND parent_run_id IS NULL
+                AND status IN ('pending','running','canceling')
+              ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+              [input.sessionId, input.tenantId]
+            )
+          ).rows[0];
+          if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (row!.claim !== null || claimed.rowCount) receipt.outcome = 'not_queued';
+          // The task the user saw may be yielding already; another one may not be interrupted.
+          else if (input.targetRunId !== undefined && live?.id !== input.targetRunId)
+            receipt.outcome = 'send_target_settled';
+          else {
+            // Ahead of everything queued, including an earlier "sent now".
+            const lowest = await client.query<{ lowest: number }>(
+              `SELECT MIN(COALESCE(queue_position,0))::int AS lowest FROM session_inputs
+               WHERE session_id=$1 AND tenant_id=$2 AND status='queued'`,
+              [input.sessionId, input.tenantId]
+            );
+            await client.query(
+              `UPDATE session_inputs SET queue_position=$4
+               WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
+              [
+                input.inputId,
+                input.sessionId,
+                input.tenantId,
+                Math.min(Number(lowest.rows[0]?.lowest ?? 0), 0) - 1
+              ]
+            );
+            if (live && live.id) {
+              // The running task yields now; a held queue stays held for the rest.
+              receipt.stopEpoch += 1;
+              await interruptScope(client, input, receipt);
+            }
+            receipt.outcome = 'promoted';
+          }
+        }
+        if (receipt.outcome === 'withdrawn' && input.action === 'reorder_queued') {
+          const claimed = await client.query(
+            'SELECT 1 FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND idempotency_key=$3 LIMIT 1',
+            [input.sessionId, input.tenantId, 'session-input:' + input.inputId]
+          );
+          if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if ((row!.queue_position ?? 0) < 0 || row!.claim !== null || claimed.rowCount)
+            receipt.outcome = 'not_queued';
+          else {
+            const rows = (
+              await client.query<{ id: string; queue_position: number | null }>(
+                `SELECT i.id, i.queue_position FROM session_inputs i
+                 WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.status='queued'
+                 ORDER BY ${QUEUE_ORDER_SQL} FOR UPDATE OF i`,
+                [input.sessionId, input.tenantId]
+              )
+            ).rows.filter((queuedRow) => (queuedRow.queue_position ?? 0) >= 0);
+            const order = rows
+              .map((queuedRow) => queuedRow.id)
+              .filter((id) => id !== input.inputId);
+            const at = input.beforeInputId ? order.indexOf(input.beforeInputId) : -1;
+            if (input.beforeInputId && at < 0) receipt.outcome = 'not_queued';
+            else {
+              order.splice(at < 0 ? order.length : at, 0, input.inputId!);
+              // Positions only order the queue; delivery timing keeps its own clock.
+              for (const [index, id] of order.entries())
+                await client.query(
+                  `UPDATE session_inputs SET queue_position=$4
+                   WHERE id=$1 AND session_id=$2 AND tenant_id=$3 AND status='queued'`,
+                  [id, input.sessionId, input.tenantId, index + 1]
+                );
+              receipt.outcome = 'reordered';
+            }
+          }
+        }
         if (receipt.outcome === 'withdrawn')
           await client.query(
             `UPDATE session_inputs SET status='withdrawn',updated_at=$4 WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
@@ -255,33 +463,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           receipt.dispatchPaused = input.action === 'stop';
         }
         if (input.action === 'stop') {
-          const runs = await client.query<{
-            id: string;
-            run_role: string;
-            parent_run_id: string | null;
-          }>(
-            `WITH RECURSIVE tree AS (
-              SELECT id,run_role,parent_run_id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
-                AND status IN ('pending','running','canceling')
-                AND ($3='session' OR (run_role IN ('root','continuation') AND parent_run_id IS NULL))
-              UNION
-              SELECT child.id,child.run_role,child.parent_run_id FROM agent_runs child JOIN tree ON child.parent_run_id=tree.id
-                WHERE child.session_id=$1 AND child.tenant_id=$2 AND child.status IN ('pending','running','canceling')
-            ) SELECT * FROM tree ORDER BY id`,
-            [input.sessionId, input.tenantId, input.scope]
-          );
-          receipt.runIds = runs.rows.map((run) => run.id);
-          await client.query(
-            `UPDATE session_questions SET answer_effects_pending=false,
-              follow_up_requested=false, answer_recovery_after=NULL
-            WHERE tenant_id=$1 AND session_id=$2 AND follow_up_input_id IS NULL
-              AND ($3='session' OR asked_by_run=ANY($4::text[]))`,
-            [input.tenantId, input.sessionId, input.scope, receipt.runIds]
-          );
-          receipt.runId =
-            runs.rows.find(
-              (run) => run.parent_run_id === null && ['root', 'continuation'].includes(run.run_role)
-            )?.id ?? null;
+          await interruptScope(client, input, receipt);
           const mainline =
             receipt.runIds.length === 0
               ? await client.query<{ status: string }>(
@@ -298,9 +480,17 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         } else receipt.outcome = 'continued';
       }
       if (
-        ['withdrawn', 'edited', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
-          receipt.outcome
-        )
+        [
+          'withdrawn',
+          'edited',
+          'steered',
+          'promoted',
+          'reordered',
+          'stopped',
+          'stopping',
+          'target_settled',
+          'continued'
+        ].includes(receipt.outcome)
       ) {
         receipt.controlRevision += 1;
         await client.query(
@@ -476,8 +666,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       if (
         String(raced['payload_digest']) !== input.payloadDigest &&
         !(
-          raced['receipt'] &&
-          String(raced['payload_digest']) === input.legacyEmptyApplicationsDigest
+          raced['receipt'] && input.legacyAcceptedDigests?.includes(String(raced['payload_digest']))
         )
       ) {
         await client.query('ROLLBACK');
@@ -1069,17 +1258,19 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const ceiling: InputCeilingMode =
+      options?.withAuthorityCeiling === false
+        ? 'none'
+        : options?.withContinuationRunId
+          ? 'continuation'
+          : options?.withDetailCeiling
+            ? 'detail'
+            : 'full';
     const result = await this.pool.query<InputRow>(
-      `SELECT * FROM session_inputs
+      `SELECT ${INPUT_COLUMNS},${inputCeilingColumns(ceiling)} FROM session_inputs
        WHERE session_id = $1 AND tenant_id = $2 AND input_seq > $3
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE((
          SELECT e.payload->'recovery'->'ranges' FROM session_events e WHERE e.session_id=session_inputs.session_id
@@ -1100,7 +1291,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         ...(options?.historyFromInputSeq ? [options.historyFromInputSeq] : [])
       ]
     );
-    return result.rows.map(mapInput);
+    return result.rows.map((row) => mapInput(row, ceiling));
   }
 
   async withdrawQueuedInput(
@@ -1121,6 +1312,61 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       [inputId, sessionId, scope.tenantId]
     );
     return (exists.rowCount ?? 0) === 1 ? 'not_queued' : 'not_found';
+  }
+
+  async releaseQueuedInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // The session row serializes this with claims, as in claimNextQueued.
+      await client.query('SELECT id FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [
+        sessionId,
+        scope.tenantId
+      ]);
+      const row = (
+        await client.query<{ queue_position: number | null; claim: unknown }>(
+          `SELECT queue_position, claim FROM session_inputs
+           WHERE id=$1 AND session_id=$2 AND tenant_id=$3 AND status='queued' FOR UPDATE`,
+          [inputId, sessionId, scope.tenantId]
+        )
+      ).rows[0];
+      let released = false;
+      if (row && row.claim === null) {
+        // Ahead of everything queued, including an earlier release.
+        if ((row.queue_position ?? 0) < 0) released = true;
+        else {
+          const lowest = await client.query<{ lowest: number }>(
+            `SELECT MIN(COALESCE(queue_position,0))::int AS lowest FROM session_inputs
+             WHERE session_id=$1 AND tenant_id=$2 AND status='queued'`,
+            [sessionId, scope.tenantId]
+          );
+          const changed = await client.query(
+            `UPDATE session_inputs SET queue_position=$4,updated_at=$5
+             WHERE id=$1 AND session_id=$2 AND tenant_id=$3 AND status='queued'`,
+            [
+              inputId,
+              sessionId,
+              scope.tenantId,
+              Math.min(Number(lowest.rows[0]?.lowest ?? 0), 0) - 1,
+              now
+            ]
+          );
+          released = (changed.rowCount ?? 0) === 1;
+        }
+      }
+      await commitSessionTransaction(this.pool, client);
+      return released;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async markInputEvidence(
@@ -1178,13 +1424,21 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         `SELECT id, lifecycle, dispatch_paused FROM sessions WHERE id = $1 AND tenant_id = $2 AND keeco_owns_execution(execution_scope) FOR UPDATE`,
         [sessionId, scope.tenantId]
       );
-      if (
-        !session.rows[0] ||
-        session.rows[0]['lifecycle'] !== 'open' ||
-        session.rows[0]['dispatch_paused']
-      ) {
+      if (!session.rows[0] || session.rows[0]['lifecycle'] !== 'open') {
         await commitSessionTransaction(this.pool, client);
         return null;
+      }
+      if (session.rows[0]['dispatch_paused']) {
+        // A held queue releases a message the user sent now, and only that one.
+        const promoted = await client.query(
+          `SELECT 1 FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
+            AND status='queued' AND queue_position < 0 LIMIT 1`,
+          [sessionId, scope.tenantId]
+        );
+        if (!promoted.rowCount) {
+          await commitSessionTransaction(this.pool, client);
+          return null;
+        }
       }
       if (
         (
@@ -1207,10 +1461,11 @@ export class PgSessionAdmission implements SessionAdmissionStore {
              AND NOT EXISTS (SELECT 1 FROM session_inputs pending WHERE pending.session_id=$1
                AND pending.tenant_id=$2 AND pending.kind IN ('advance','queue')
                AND pending.status IN ('accepted','attached'))
-             AND ((${ANSWER_INPUT_SQL}) OR NOT EXISTS (SELECT 1 FROM session_questions q
+             AND (i.queue_position < 0 OR (${ANSWER_INPUT_SQL}) OR NOT EXISTS (SELECT 1 FROM session_questions q
                WHERE q.session_id=$1 AND q.tenant_id=$2 AND q.status='answered' AND q.follow_up_requested
                  AND q.answer_effects_pending AND q.follow_up_input_id IS NULL))
-           ORDER BY (${ANSWER_INPUT_SQL}) DESC, i.input_seq ASC LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,
+           ORDER BY (${ANSWER_INPUT_SQL}) DESC, (i.queue_position < 0) DESC NULLS LAST,
+             i.queue_position ASC NULLS LAST, i.input_seq ASC LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,
           [sessionId, scope.tenantId]
         )
       ).rows[0];
@@ -1344,8 +1599,11 @@ export class PgSessionAdmission implements SessionAdmissionStore {
              AND r.status IN ('pending','running','canceling'))
            OR (s.lifecycle = 'open' AND (
            (s.dispatch_paused AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.status IN ('pending','running','canceling')))
-           OR (i.status = 'queued' AND NOT s.dispatch_paused AND NOT session_has_blocking_question(s.id,s.tenant_id))
-           OR (i.status = 'attached' AND i.kind IN ('advance','queue') AND NOT s.dispatch_paused AND NOT session_has_blocking_question(s.id,s.tenant_id))
+           OR (i.status = 'queued' AND (NOT s.dispatch_paused OR i.queue_position < 0)
+             AND NOT session_has_blocking_question(s.id,s.tenant_id))
+           OR (i.status = 'attached' AND i.kind IN ('advance','queue')
+             AND (NOT s.dispatch_paused OR i.queue_position < 0)
+             AND NOT session_has_blocking_question(s.id,s.tenant_id))
            OR (i.status = 'accepted' AND i.claim IS NULL)
            OR i.status IN ('runtime_received', 'applied')))
          )
@@ -1362,7 +1620,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+    action: SessionControlIntent['action'];
     expectedControlRevision: number;
     now: Date;
   }): Promise<

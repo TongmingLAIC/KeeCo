@@ -290,7 +290,8 @@
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
-  html .sess-composer .sess-dock {
+  html .sess-composer .sess-dock,
+  html .sess-composer .sess-queue {
     border-radius: 20px 20px 0 0;
   }
   html .sess-composer .sess-dock[data-kind] {

@@ -87,7 +87,7 @@ async function browserCookies(context) {
 try {
   await boot();
   const me = await read('/api/v1/me');
-  const scope = { tenantId: me.tenantId };
+  const scope = { tenantId: me.scope.tenantId };
   const { store, admission, delegations } = host.runtime.context.personalLocalSessions;
   const sessionId = newEntityId(),
     runId = newEntityId();
@@ -96,7 +96,7 @@ try {
     sessionId,
     workspaceId: config.runtime.workspaceId,
     ownerType: 'human',
-    ownerId: me.id,
+    ownerId: me.scope.userId,
     title: '执行观测隔离验收',
     now: new Date()
   });
@@ -106,7 +106,7 @@ try {
       eventId,
       type: 'input.accepted',
       source: { kind: 'acceptance', id: eventId, eventId },
-      actor: { type: 'human', id: me.id },
+      actor: { type: 'human', id: me.scope.userId },
       itemId: `input:${newEntityId()}`,
       payload: { text: '验证预置执行事实，不调用模型', inputSeq: 1 },
       occurredAt: new Date()
@@ -118,7 +118,7 @@ try {
     [{ revisionId: pin.revisionId, text: '隔离技能固定内容', sourceTrust: 'hub' }]
   )[0];
   const adoption = {
-    tenantId: me.tenantId,
+    tenantId: me.scope.tenantId,
     runId,
     context: { sessionId, sourceInputSeq: 1 },
     skills: [{ ...pin, name: '隔离材料技能', snapshot }]
@@ -166,7 +166,7 @@ try {
           resourceKeys: [],
           waitFor: index ? [ids[0]] : [],
           createdByType: 'human',
-          createdById: me.id,
+          createdById: me.scope.userId,
           authorityCeiling: {},
           executionScope: 'acceptance-controlled-remote',
           now: new Date()
@@ -219,10 +219,38 @@ try {
   page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   await page.goto(`${origin}/session/${sessionId}`, { waitUntil: 'domcontentloaded' });
-  const welcome = page.getByRole('button', { name: '先看看工作台', exact: true });
-  await welcome.click();
-  const activities = page.getByLabel('协作活动', { exact: true });
-  await activities.locator(':scope > summary').click();
+  // A fresh instance opens on a welcome dialog; dismiss it whichever action it offers.
+  const dismissWelcome = async () => {
+    try {
+      await page
+        .getByRole('button', { name: '先看看工作台', exact: true })
+        .click({ timeout: 5000 });
+    } catch {
+      await page
+        .locator('.ant-modal-close')
+        .first()
+        .click({ timeout: 5000 })
+        .catch(() => {});
+    }
+  };
+  await dismissWelcome();
+  // Collaboration left the timeline: the status row's capsule lists the delegations and
+  // opens the tab that holds every task with its prerequisites.
+  const openTasks = async () => {
+    if (!(await page.getByRole('tab', { name: '协作任务', selected: true }).count())) {
+      await page.getByRole('button', { name: /^协作活动 · / }).click();
+      const capsule = page.getByRole('dialog', { name: '协作活动' });
+      await capsule.waitFor({ state: 'visible' });
+      assert.ok((await capsule.innerText()).includes('隔离任务 2'));
+      await capsule.getByRole('button', { name: /协作任务/ }).click();
+    }
+    // The list is a details element; the capsule's dialog carries the same name.
+    const activities = page.locator('details[aria-label="协作活动"]');
+    await activities.waitFor({ state: 'visible' });
+    await activities.locator(':scope > summary').click();
+    return activities;
+  };
+  let activities = await openTasks();
   assert.ok((await activities.innerText()).includes('完成 1 项 · 待关注 3 项'));
   await activities.getByText('隔离任务 2 · 等待答复', { exact: true }).click();
   assert.ok((await activities.innerText()).includes('依赖任务：隔离任务 1'));
@@ -249,7 +277,7 @@ try {
   await project();
   await project();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await activities.locator(':scope > summary').click();
+  activities = await openTasks();
   assert.ok((await activities.innerText()).includes('完成 1 项 · 待关注 3 项'));
   assert.ok((await activities.innerText()).includes('隔离任务 2 · 结果校验未通过'));
   await check('invalid_result_not_counted_complete_and_updates_do_not_duplicate');

@@ -1,5 +1,50 @@
+import { newEntityId } from '@keeco/ids';
+import type { DriverTranscriptEntry } from '@keeco/agent-protocol';
 import { providerError } from './errors.js';
 import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
+
+/**
+ * Call id for one provider tool call: the wire id when the server sent one, since
+ * the next request replays it, otherwise a minted one. The run ledger keys a tool
+ * dispatch by call id for the whole run, so it can never be empty.
+ */
+export function callIdFrom(wireId: unknown, mint: () => string): string {
+  return typeof wireId === 'string' && wireId.trim() ? wireId : mint();
+}
+
+/**
+ * Call ids for one turn. The wire id is kept as sent the first time it arrives,
+ * since the next request replays it; the run ledger keys a tool dispatch by call
+ * id for the whole run, so a missing or already used one is replaced by a minted
+ * id, and one wire id keeps the same replacement for the whole turn.
+ */
+export function toolCallIds(
+  transcript: readonly DriverTranscriptEntry[],
+  mint: () => string
+): (wireId: unknown) => string {
+  const used = new Set<string>();
+  for (const entry of transcript) {
+    for (const call of entry.toolCalls ?? []) used.add(call.id);
+    if (entry.toolCallId) used.add(entry.toolCallId);
+  }
+  const ids = new Map<string, string>();
+  const allocate = () => {
+    let id: string;
+    do id = mint(); while (used.has(id));
+    used.add(id);
+    return id;
+  };
+  return (wireId) => {
+    if (typeof wireId !== 'string' || !wireId.trim()) return allocate();
+    let id = ids.get(wireId);
+    if (id === undefined) {
+      id = used.has(wireId) ? allocate() : wireId;
+      used.add(id);
+      ids.set(wireId, id);
+    }
+    return id;
+  };
+}
 
 // Keep partial provider content out of serialized/public errors. Only the
 // trusted adapter boundary may promote it to a governed, metered response.
@@ -20,6 +65,12 @@ export function numberField(value: unknown): number {
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
+}
+
+// Some compatible providers omit call IDs. Mint once when settling the response,
+// so transcript replay and tool results use the same identity.
+export function providerToolCallId(id: unknown): string {
+  return typeof id === 'string' && id.trim() ? id : newEntityId();
 }
 
 /** Tool schemas use a JSON object. A parseable fragment is never a completion signal. */
@@ -179,8 +230,7 @@ export function classifyFinishReason(
   hasTools: boolean
 ): ProviderFinishReason {
   const value = (raw ?? '').trim().toLowerCase();
-  if (TOOL_REASONS.has(value) || (hasTools && (STOP_REASONS.has(value) || value === 'stop')))
-    return hasTools ? 'tool_calls' : 'stop';
+  if (TOOL_REASONS.has(value) || (hasTools && STOP_REASONS.has(value))) return 'tool_calls';
   if (LENGTH_REASONS.has(value) || value === 'max_tokens') return 'length';
   if (REFUSED_REASONS.has(value)) return 'refused';
   if (value === 'cancelled' || value === 'canceled') return 'cancelled';
@@ -250,6 +300,17 @@ export function settleTurn(
       'provider_stream_interrupted',
       200,
       'model provider stream ended before the completion finished',
+      next.usage
+    );
+  if (
+    (next.finishReason === 'tool_calls' && !next.toolCalls.length) ||
+    next.toolCalls.some((call) => !call.name.trim()) ||
+    new Set(next.toolCalls.map((call) => call.id)).size !== next.toolCalls.length
+  )
+    throw providerError(
+      'provider_invalid_response',
+      200,
+      'model provider returned missing or ambiguous tool call identity',
       next.usage
     );
   if (!next.content && !next.contentParts?.length && next.toolCalls.length === 0)

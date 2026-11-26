@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: sessions
+  version: 1.0.0
   icon: icon.svg
-  displayName: 会话
-  summary: 维护会话、输入队列与执行记录，供已授权的会话插件使用。
+  title: 会话
+  description: 维护会话、输入队列与执行记录，供已授权的会话插件使用。
   purpose: agents
   section: builtin
   i18n:
     en:
-      displayName: Shared sessions
-      summary: Maintain sessions, input queues and execution records for authorized session plugins.
+      title: Shared sessions
+      description: Maintain sessions, input queues and execution records for authorized session plugins.
   tags:
     zh-CN:
       - 会话
@@ -19,6 +20,10 @@ metadata:
       - Sessions
       - Collaboration
 spec:
+  patches:
+    insert:
+      - id: keeco-sessions
+        name: '@keeco/plugins/sessions'
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     sessions.read:

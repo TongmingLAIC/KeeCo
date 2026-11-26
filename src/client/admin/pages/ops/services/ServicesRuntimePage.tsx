@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 /**
  * 平台「实例与运行时 · 服务监控」页（设计 57:735 族）。
  * 左栏：节点工具行 + 服务清单（真实采集状态）｜右栏：服务元数据（宿主/容器/进程/未知）+
@@ -383,15 +384,10 @@ export function ServicesRuntimePage(): ReactElement {
                   <ContentState title="无权查看服务指标" />
                 ) : metrics.error && !metrics.data ? (
                   <Card size="small">
-                    <ContentState
-                      tone="error"
+                    <LoadFailure
                       title="指标加载失败"
                       description={metrics.error.message}
-                      actions={
-                        <Button type="text" onClick={() => void metrics.refetch()}>
-                          重试
-                        </Button>
-                      }
+                      onRetry={metrics.refetch}
                     />
                   </Card>
                 ) : selected.metrics.length === 0 ? (

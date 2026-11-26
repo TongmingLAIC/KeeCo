@@ -1,6 +1,7 @@
 # connections 浏览器界面
 
-此目录由 connections 插件维护，负责服务连接、设备授权、配对和扫码。
+此目录提供宿主的通用连接界面，负责标准鉴权流程、凭据引用、设备授权、配对和扫码。
+应用通过展示契约贡献品牌文案和业务界面；公共组件不按品牌选择实现。
 应用通过 package.json 中声明的 `@keeco/plugins/connections/client` 浏览器入口使用。
 
 复用 `@keeco/components` 控件以及 `@keeco/shared` 请求、认证与宿主 UI 契约，

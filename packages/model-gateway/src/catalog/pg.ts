@@ -16,7 +16,7 @@ import type {
 import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch } from './port.js';
 
 const PROVIDER_COLUMNS =
-  'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at';
+  'id, tenant_id, provider_key, name, alias, base_url, credential_ref, rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at';
 const MODEL_COLUMNS =
   'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, description, i18n, created_at, updated_at';
 const ROUTE_COLUMNS =
@@ -90,15 +90,16 @@ export class PgModelCatalogStore implements ModelCatalogStore {
   ): Promise<{ outcome: 'created'; provider: ProviderRecord } | { outcome: 'conflict' }> {
     try {
       const result = await this.pool.query(
-        `INSERT INTO model_providers (id, tenant_id, provider_key, name, base_url, credential_ref,
+        `INSERT INTO model_providers (id, tenant_id, provider_key, name, alias, base_url, credential_ref,
             rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now(), now())
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now(), now())
          RETURNING ${PROVIDER_COLUMNS}`,
         [
           input.id,
           input.tenantId,
           input.providerKey,
           input.name,
+          input.alias ?? null,
           input.baseUrl,
           input.credentialRef,
           input.rpmLimit,
@@ -158,6 +159,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
       sets.add(`${name}=COALESCE($?, ${name})`, value, cast);
     };
     set('name', patch.name ?? null);
+    if (patch.alias !== undefined) sets.add('alias=$?', patch.alias, '::text');
     set('base_url', patch.baseUrl ?? null);
     set('credential_ref', patch.credentialRef ?? null, '::text');
     if (patch.rpmLimit !== undefined) sets.add('rpm_limit=$?', patch.rpmLimit, '::int');
@@ -642,6 +644,7 @@ function providerRow(row: QueryResultRow): ProviderRecord {
     tenantId: String(row['tenant_id']),
     providerKey: String(row['provider_key']),
     name: String(row['name']),
+    ...(typeof row['alias'] === 'string' ? { alias: row['alias'] } : {}),
     baseUrl: String(row['base_url']),
     credentialRef: String(row['credential_ref']),
     rpmLimit: row['rpm_limit'] === null ? null : Number(row['rpm_limit']),

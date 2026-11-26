@@ -5,7 +5,8 @@ import {
   fireEvent,
   render as renderView,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
 import type { ReactNode } from 'react';
@@ -36,7 +37,12 @@ const mocks = vi.hoisted(() => ({
   refreshHistory: vi.fn(),
   recentHistory: undefined as SessionLayoutContext['recentHistory'],
   canCloseTab: vi.fn(),
+  getProject: vi.fn(),
   compact: false
+}));
+vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
+  getProject: mocks.getProject
 }));
 vi.mock('react', async (original) => {
   const react = await original<typeof import('react')>();
@@ -145,10 +151,12 @@ vi.mock('./SessionComposerAdapter', () => ({
 vi.mock('./SessionTimeline', () => ({
   default: ({
     onRestore,
-    renderInteraction
+    renderInteraction,
+    tail
   }: {
     onRestore?: (seq: number) => void;
     renderInteraction?: (id: string) => ReactNode;
+    tail?: ReactNode;
   }) => (
     <>
       <p>既有正文</p>
@@ -156,10 +164,10 @@ vi.mock('./SessionTimeline', () => ({
         <div key={id}>{renderInteraction?.(id)}</div>
       ))}
       {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
+      {tail}
     </>
   )
 }));
-vi.mock('./InputQueue', () => ({ default: () => null }));
 vi.mock('./ArtifactPane', () => ({ default: () => null }));
 vi.mock('./ParticipantPane', () => ({ default: () => null }));
 vi.mock('./GoalPane', () => ({ default: () => null }));
@@ -183,6 +191,8 @@ beforeEach(() => {
   mocks.creationsLoaded = true;
   mocks.optimizationsLoaded = true;
   mocks.canCloseTab.mockResolvedValue(true);
+  mocks.getProject.mockReset();
+  mocks.getProject.mockResolvedValue({ project: { id: 'project-one', lifecycle: 'active' } });
   mocks.creations = [];
   mocks.optimizations = [];
   mocks.view = {
@@ -225,6 +235,184 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it('summarizes the running checklist and the members above the composer', async () => {
+  const entry = (itemId: string, kind: string, payload: unknown) => ({
+    itemId,
+    sessionId: 'session-one',
+    kind,
+    parentItemId: null,
+    revision: 1,
+    throughCursor: 'cursor',
+    audience: 'members',
+    payload
+  });
+  const items = [
+    entry('plan:run-one', 'plan', {
+      runId: 'run-one',
+      steps: [
+        { text: '读取目录', status: 'completed' },
+        { text: '整理材料', status: 'in_progress' }
+      ]
+    }),
+    entry('delegation:keeper', 'call', {
+      lastEventType: 'delegation.updated',
+      delegationId: 'keeper',
+      parentRunId: 'run-one',
+      participantKind: 'agent',
+      memberRole: '库管员',
+      title: '核对库存',
+      delegationState: 'dispatched',
+      childRunId: 'child',
+      createdAt: '2026-11-20T10:00:10Z'
+    })
+  ];
+  mocks.view.state = {
+    ...mocks.view.state,
+    liveRun: { runId: 'run-one', status: 'running' },
+    items: Object.fromEntries(items.map((item) => [item.itemId, item])),
+    itemOrder: items.map((item) => item.itemId)
+  } as unknown as UseSessionViewResult['state'];
+  open();
+  const row = await screen.findByRole('group', { name: '会话状态' });
+  // The page hands the row to the timeline, which floats it over the transcript's end. The
+  // strip between the timeline and the composer holds notices only.
+  expect(row.closest('.sess-composer-context')).toBeNull();
+  expect(document.querySelector('.sess-composer-context')?.childElementCount).toBe(0);
+  expect(within(row).getByRole('button', { name: '计划 · 进行中 · 1/2' })).toBeTruthy();
+  const activity = within(row).getByRole('button', { name: '协作活动 · 运行中 · 1' });
+  fireEvent.click(activity);
+  const dialog = await screen.findByRole('dialog', { name: '协作活动' });
+  expect(within(dialog).getByRole('button', { name: '查看库管员的会话' }).textContent).toContain(
+    '核对库存'
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: '查看库管员的会话' }));
+  expect(document.querySelector('.sess-member-conversation')).not.toBeNull();
+  expect(activity.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('opens every task with its prerequisites from the status row', async () => {
+  // A graph participant is recorded as a delegation but has no agent conversation.
+  const item = {
+    itemId: 'delegation:join',
+    sessionId: 'session-one',
+    kind: 'call',
+    parentItemId: null,
+    revision: 1,
+    throughCursor: 'cursor',
+    audience: 'members',
+    payload: {
+      lastEventType: 'delegation.updated',
+      delegationId: 'join',
+      parentRunId: 'run-one',
+      participantKind: 'graph',
+      title: '汇总结果',
+      delegationState: 'waiting_question',
+      waitFor: ['prepare']
+    }
+  };
+  mocks.view.state = {
+    ...mocks.view.state,
+    items: { [item.itemId]: item },
+    itemOrder: [item.itemId]
+  } as unknown as UseSessionViewResult['state'];
+  open();
+  const capsule = await screen.findByRole('button', { name: '协作活动 · 待处理 · 1' });
+  fireEvent.click(capsule);
+  const dialog = await screen.findByRole('dialog', { name: '协作活动' });
+  fireEvent.click(within(dialog).getByRole('button', { name: /协作任务/ }));
+  const tab = await screen.findByRole('tab', { name: '协作任务' });
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+  // The task list and its dependency graph moved out of the timeline into this tab.
+  expect(screen.getByText('汇总结果 · 等待答复')).toBeTruthy();
+  expect(screen.getByText('依赖任务：未载入的任务')).toBeTruthy();
+});
+
+const queuedInput = (
+  id: string,
+  inputSeq: number,
+  text: string
+): import('./types').SessionInputView => ({
+  id,
+  inputSeq,
+  kind: 'queue',
+  status: 'queued',
+  text,
+  claim: null,
+  targetRunId: null,
+  blockedReason: null,
+  createdAt: ''
+});
+
+it('does not carry a pending queue operation into another conversation', async () => {
+  let finish!: () => void;
+  const sendQueued = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+  );
+  mocks.view.sendQueued = sendQueued;
+  mocks.view.state = {
+    ...mocks.view.state,
+    liveRun: { runId: 'run-one', status: 'running' },
+    inputs: [queuedInput('input-one', 1, '第一条'), queuedInput('input-one-b', 2, '另一条')]
+  };
+  function Navigation() {
+    const navigate = useNavigate();
+    return <button onClick={() => navigate('/session/session-two')}>切换会话</button>;
+  }
+  render(
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Navigation />
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const sendNow = screen.getAllByRole('button', { name: '立即' });
+  fireEvent.click(sendNow[0]!);
+  expect(sendQueued).toHaveBeenCalledExactlyOnceWith('input-one');
+  // One queue action at a time: the other message waits for it.
+  expect(sendNow[1]!.hasAttribute('disabled')).toBe(true);
+  mocks.view.state = {
+    ...mocks.view.state,
+    session: { ...mocks.view.state.session!, id: 'session-two' },
+    liveRun: { runId: 'run-two', status: 'running' },
+    inputs: [queuedInput('input-two', 1, '第二条')]
+  };
+  fireEvent.click(screen.getByRole('button', { name: '切换会话' }));
+  expect(screen.getByText('第二条')).toBeTruthy();
+  expect(screen.queryByText('第一条')).toBeNull();
+  expect(screen.getByRole('button', { name: '立即' }).hasAttribute('disabled')).toBe(false);
+  await act(async () => finish());
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '立即' }));
+  await waitFor(() => expect(sendQueued).toHaveBeenLastCalledWith('input-two'));
+});
+
+it.each(['canceling', 'archived', 'viewer'])(
+  'keeps queued content and offers send-now only where the queue can be written when %s',
+  (state) => {
+    mocks.view.sendQueued = vi.fn();
+    mocks.view.state = {
+      ...mocks.view.state,
+      role: state === 'viewer' ? 'viewer' : 'owner',
+      session: {
+        ...mocks.view.state.session!,
+        lifecycle: state === 'archived' ? 'archived' : 'open'
+      },
+      liveRun: { runId: 'run', status: state === 'canceling' ? 'canceling' : 'running' },
+      inputs: [queuedInput('input', 1, '保留排队内容')]
+    };
+    open();
+    expect(screen.getByText('保留排队内容')).toBeTruthy();
+    // A task that is already yielding still lets the message take the lead.
+    expect(screen.queryByRole('button', { name: '立即' }) !== null).toBe(state === 'canceling');
+    if (state !== 'canceling')
+      expect(screen.queryByRole('button', { name: '编辑排队消息 1' })).toBeNull();
+  }
+);
 
 function openChanges() {
   fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
@@ -367,6 +555,28 @@ it('opens a new conversation with the welcome composer instead of an empty timel
   );
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(screen.queryByText('既有正文')).toBeNull();
+  expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('starts a project conversation on the same welcome composer, unlocked once the project is active', async () => {
+  mocks.view.state.session = null;
+  let confirm!: (value: unknown) => void;
+  mocks.getProject.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  // Without the start area nothing fills the column and the composer sticks to the header.
+  expect(screen.getByText('新会话欢迎区')).toBeTruthy();
+  expect(screen.queryByText('既有正文')).toBeNull();
+  expect(screen.getByText('输入已锁定')).toBeTruthy();
+  await act(async () =>
+    confirm({ project: { id: 'project-one', name: '项目一', lifecycle: 'active' } })
+  );
+  expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(screen.getByText('可以输入')).toBeTruthy();
 });
 

@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: todos
+  version: 1.0.0
   icon: icon.svg
-  displayName: 待办
-  summary: 记录待办、到期时间及完成状态。
+  title: 待办
+  description: 记录待办、到期时间及完成状态。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      displayName: To-dos
-      summary: Maintain to-do items, due dates and completion status.
+      title: To-dos
+      description: Maintain to-do items, due dates and completion status.
   tags:
     zh-CN:
       - 待办
@@ -19,6 +20,10 @@ metadata:
       - To-dos
       - Task tracking
 spec:
+  patches:
+    insert:
+      - id: keeco-personal-todos
+        name: '@keeco/plugins/todos'
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     todos.read:

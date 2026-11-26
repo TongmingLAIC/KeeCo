@@ -17,6 +17,10 @@ import { resolveAppearanceFontSizePx } from '@keeco/shared/appearanceTypography'
 import '@xterm/xterm/css/xterm.css';
 import './TerminalPanel.css';
 
+const ACTIVE_POLL_MS = 200;
+// user-terminal/service.ts renews the 15s writable input lease only during readTerminal.
+const HIDDEN_LEASE_KEEPALIVE_MS = 5_000;
+
 export default function TerminalPanel({
   id,
   onTitle,
@@ -51,8 +55,10 @@ export default function TerminalPanel({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const control = useRef(false);
+  const scheduleKeepaliveRef = useRef<(() => void) | undefined>(undefined);
   const sending = useRef(Promise.resolve());
   const releasing = useRef<Promise<unknown>>(Promise.resolve());
+  const hasActiveLease = () => control.current && !!lease.current;
   const fail = (e: unknown) => {
     control.current = false;
     if (screen.current) screen.current.options.disableStdin = true;
@@ -172,12 +178,74 @@ export default function TerminalPanel({
   useEffect(() => {
     if (!visible) return;
     let canceled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let attachedReady = false;
+    let activeRead: { lease: string | null; controller: AbortController } | undefined;
+    let stopped = false;
+    let closed = false;
+    let refreshAfterFlight = false;
+    let lastLeaseId: string | null = null;
+    let lastLeasePollStartedAt: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const isHidden = () => document.visibilityState === 'hidden';
+    const schedule = (lastPollStartedAt?: number) => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (canceled || !attachedReady || stopped) return;
+      if (isHidden()) {
+        if (hasActiveLease()) {
+          const delayMs =
+            lastPollStartedAt === undefined
+              ? HIDDEN_LEASE_KEEPALIVE_MS
+              : Math.max(0, HIDDEN_LEASE_KEEPALIVE_MS - (Date.now() - lastPollStartedAt));
+          timer = setTimeout(() => void poll(), delayMs);
+        }
+        return;
+      }
+      timer = setTimeout(() => void poll(), ACTIVE_POLL_MS);
+    };
+    scheduleKeepaliveRef.current = () => {
+      const takeoverAt = Date.now();
+      lastLeaseId = lease.current;
+      lastLeasePollStartedAt = takeoverAt;
+      if (closed) return;
+      stopped = false;
+      if (activeRead && activeRead.lease !== lease.current) {
+        const stale = activeRead;
+        activeRead = undefined;
+        stale.controller.abort();
+      }
+      if (isHidden()) schedule(takeoverAt);
+      else if (!activeRead) void poll();
+    };
     const poll = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (
+        canceled ||
+        !attachedReady ||
+        stopped ||
+        activeRead ||
+        (isHidden() && !hasActiveLease())
+      ) {
+        return;
+      }
+      const attachedLease = lease.current;
+      const readController = new AbortController();
+      const currentRead = { lease: attachedLease, controller: readController };
+      activeRead = currentRead;
+      const pollStartedAt = Date.now();
+      if (attachedLease) {
+        lastLeaseId = attachedLease;
+        lastLeasePollStartedAt = pollStartedAt;
+      }
       try {
-        const attachedLease = lease.current;
-        const frame = await readTerminal(id, sequence.current, attachedLease ?? undefined);
-        if (canceled) return;
+        const frame = await readTerminal(
+          id,
+          sequence.current,
+          attachedLease ?? undefined,
+          readController.signal
+        );
+        if (canceled || readController.signal.aborted || activeRead !== currentRead) return;
         infoRef.current = frame.info;
         setInfo(frame.info);
         onTitleRef.current(frame.info.title);
@@ -189,18 +257,57 @@ export default function TerminalPanel({
         term.options.disableStdin = !control.current;
         if (term.cols !== frame.info.cols || term.rows !== frame.info.rows)
           term.resize(frame.info.cols, frame.info.rows);
+        // Advance sequence once xterm queues the frame so aborting this read on
+        // takeover before term.write finishes does not replay the same bytes.
+        sequence.current = frame.sequence;
         if (frame.frame) {
           if (frame.frame.type === 'snapshot') term.reset();
           await new Promise<void>((resolve) => term.write(frame.frame!.data, resolve));
         }
-        sequence.current = frame.sequence;
+        if (canceled || readController.signal.aborted || activeRead !== currentRead) return;
         if (frame.info.state === 'close-failed')
           setError(interfaceCopy('结束进程尚未确认，请重试。'));
-        if (!canceled && frame.info.state !== 'closed') timer = setTimeout(() => void poll(), 200);
+        if (frame.info.state === 'closed') {
+          closed = true;
+          stopped = true;
+        }
       } catch (e) {
+        if (
+          readController.signal.aborted ||
+          activeRead !== currentRead ||
+          lease.current !== attachedLease
+        )
+          return;
+        stopped = true;
         if (!canceled) fail(e);
+      } finally {
+        if (activeRead === currentRead) {
+          activeRead = undefined;
+          if (!canceled && !stopped) {
+            if (refreshAfterFlight && !isHidden()) {
+              refreshAfterFlight = false;
+              void poll();
+            } else {
+              refreshAfterFlight = false;
+              schedule(lastLeaseId === lease.current ? lastLeasePollStartedAt : undefined);
+            }
+          }
+        }
       }
     };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        schedule(lastLeaseId && lastLeaseId === lease.current ? lastLeasePollStartedAt : undefined);
+      } else if (activeRead) {
+        refreshAfterFlight = true;
+        clearTimeout(timer);
+        timer = undefined;
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const attach = async () => {
       setError('');
       try {
@@ -216,10 +323,19 @@ export default function TerminalPanel({
           return;
         }
         lease.current = attached.lease;
+        if (attached.lease) {
+          lastLeaseId = attached.lease;
+          lastLeasePollStartedAt = Date.now();
+        }
         control.current = !!attached.lease;
         setWritable(control.current);
         await resize();
-        await poll();
+        attachedReady = true;
+        if (isHidden()) {
+          schedule(lastLeasePollStartedAt);
+        } else {
+          await poll();
+        }
       } catch (e) {
         if (!canceled) fail(e);
       }
@@ -227,7 +343,11 @@ export default function TerminalPanel({
     void attach();
     return () => {
       canceled = true;
+      scheduleKeepaliveRef.current = undefined;
+      activeRead?.controller.abort();
+      activeRead = undefined;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       control.current = false;
       setWritable(false);
       if (lease.current) {
@@ -249,8 +369,10 @@ export default function TerminalPanel({
       });
       lease.current = result.lease;
       control.current = !!result.lease;
+      if (screen.current) screen.current.options.disableStdin = !control.current;
       setWritable(control.current);
       setError('');
+      if (hasActiveLease()) scheduleKeepaliveRef.current?.();
       await resize();
       screen.current?.focus();
     } catch (e) {

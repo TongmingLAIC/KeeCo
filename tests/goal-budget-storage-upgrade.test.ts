@@ -19,7 +19,7 @@ it('serializes concurrent budget initializers on a fresh database', async () => 
           'resource-budgets'
         ])
       ).rows
-    ).toEqual([{ version: 2 }]);
+    ).toEqual([{ version: 3 }]);
   } finally {
     await database.close();
     await rm(directory, { recursive: true, force: true });

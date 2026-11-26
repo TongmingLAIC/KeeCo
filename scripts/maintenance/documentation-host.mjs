@@ -1,11 +1,13 @@
 // Read-only documentation bridge for a release window in which live model
 // streams prevent restarting the primary API. No database, workers or secrets.
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import helmet from '@fastify/helmet';
 import { registerDocumentation } from '../../apps/api/dist/documentation.js';
+import { readCheckoutRelease } from '../lib/release-receipt.mjs';
 
 export async function buildDocumentationHost({
   upstream,
@@ -89,12 +91,15 @@ export async function buildDocumentationHost({
   return app;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
-  const release = JSON.parse(await readFile('release-manifest.json', 'utf8')).release;
-  const app = await buildDocumentationHost({ upstream: process.argv[2], release });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const release = readCheckoutRelease({ fallback: 'development' });
+  const directory = process.env.KEECO_DOCS_DIR ?? 'dist/documentation';
+  const host = process.env.KEECO_DOCS_HOST ?? '0.0.0.0';
+  const port = Number(process.env.KEECO_DOCS_PORT ?? 4310);
+  const app = await buildDocumentationHost({ upstream: process.argv[2], directory, release });
   for (const signal of ['SIGINT', 'SIGTERM'])
     process.once(signal, () => {
       void app.close();
     });
-  await app.listen({ host: '0.0.0.0', port: 4310 });
+  await app.listen({ host, port });
 }

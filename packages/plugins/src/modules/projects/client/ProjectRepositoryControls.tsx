@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
@@ -72,10 +73,7 @@ export function ProjectRepositoryControls({
   return (
     <div className="repository-project-link">
       {current.isError && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {current.error.message}
-          <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
-        </StatusNotice>
+        <LoadFailure title={current.error.message} onRetry={current.refetch} />
       )}
       {current.data && (
         <>

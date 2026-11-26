@@ -7,7 +7,10 @@ import {
 } from '@keeco/agent-runtime';
 import { GovernedLlmAdapter } from '@keeco/execution-plane';
 import { createAssistantMessage, createUserMessage } from '@keeco/harness/runtime/types';
-import { toOpenAiMessages } from '../packages/model-adapters/src/providers/transcript.js';
+import {
+  toAnthropicMessages,
+  toOpenAiMessages
+} from '../packages/model-adapters/src/providers/transcript.js';
 import { parameterProfileOf, parameterProfileDigest } from '@keeco/model-adapters';
 
 it('retains exact reasoning across legacy tool turns without putting it in visible content', () => {
@@ -99,6 +102,21 @@ it('includes replayed reasoning in input size without reporting it as metadata',
   expect(Object.values(measured.components).reduce((sum, value) => sum + value, 0)).toBe(
     measured.totalBytes
   );
+});
+
+it('omits reasoning-only turns from Anthropic Messages and keeps turns that contain an answer', () => {
+  expect(
+    toAnthropicMessages([
+      { role: 'user', content: 'task' },
+      { role: 'assistant', content: '', reasoning: 'unfinished analysis' },
+      { role: 'user', content: 'answer directly' },
+      { role: 'assistant', content: 'answer', reasoning: 'analysis' }
+    ])
+  ).toEqual([
+    { role: 'user', content: 'task' },
+    { role: 'user', content: 'answer directly' },
+    { role: 'assistant', content: [{ type: 'text', text: 'answer' }] }
+  ]);
 });
 
 it('omits reasoning only under an explicit bound transport profile without changing stored history', () => {

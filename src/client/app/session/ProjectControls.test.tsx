@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
@@ -44,6 +45,23 @@ it('keeps project creation in the selector menu without projects', async () => {
   fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
   fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
   expect(await screen.findByRole('button', { name: '添加' })).toBeTruthy();
+});
+
+it('uses the workspace projects icon in the conversation project selector', () => {
+  const { container } = render(
+    <>
+      <NavigationIcon name="projects" />
+      <ProjectPicker projectId={null} onSelect={vi.fn()} />
+    </>
+  );
+  const navigation = container.querySelector('.keeco-navigation-icon .keeco-project-icon');
+  const picker = screen
+    .getByRole('button', { name: '选择项目' })
+    .querySelector('.keeco-project-icon');
+  const pathsOf = (icon: Element | null) =>
+    Array.from(icon?.querySelectorAll('path') ?? [], (path) => path.getAttribute('d'));
+  expect(pathsOf(navigation)).toHaveLength(2);
+  expect(pathsOf(picker)).toEqual(pathsOf(navigation));
 });
 
 it('uses the host selection token, preserves the proposed folder name and returns the server ID', async () => {

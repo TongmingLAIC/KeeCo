@@ -27,7 +27,14 @@ export interface AutomationNotifySink {
 export function automationRunNotifier(sink: AutomationNotifySink) {
   return async (settled: AutomationRunSettled) => {
     const name = settled.run.taskName ?? settled.input.name;
-    const when = new Date(settled.run.scheduledAt).toLocaleString('zh-CN', { hour12: false });
+    // A clock-based schedule carries the zone its owner chose. A task that
+    // reacts to a change has none, so it keeps the server's clock.
+    const schedule = settled.input.schedule;
+    const zone = schedule.kind === 'change' ? undefined : schedule.timezone;
+    const when = new Date(settled.run.scheduledAt).toLocaleString('zh-CN', {
+      hour12: false,
+      ...(zone ? { timeZone: zone } : {})
+    });
     const succeeded = settled.status === 'succeeded';
     await sink.create({
       sourceKey: 'automation-run:' + settled.run.id,

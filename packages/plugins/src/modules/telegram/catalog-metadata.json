@@ -1,0 +1,14 @@
+{
+  "telegram": {
+    "name": "Telegram",
+    "summary": "提供已配置的 Telegram 消息适配。",
+    "tags": ["Telegram", "应用"],
+    "english": ["Telegram", "Adapt messages for configured Telegram connections."]
+  },
+  "telegram-channel": {
+    "name": "Telegram",
+    "summary": "提供已配置的 Telegram 消息适配。",
+    "tags": ["Telegram", "应用"],
+    "english": ["Telegram", "Adapt messages for configured Telegram connections."]
+  }
+}

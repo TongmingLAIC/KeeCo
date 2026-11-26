@@ -1,3 +1,4 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -7,13 +8,13 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { ConnectionsService } from '@keeco/connections';
 import {
-  ConnectionsService,
   createRepositoryHostingConnector,
   RepositorySubmissions,
   repositorySubmissionsTable,
   type RepositoryHostingTransport
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
 
 const cleanup: (() => Promise<unknown> | void)[] = [];
@@ -67,7 +68,7 @@ async function fixture(provider: 'github' | 'gitee') {
     resolveOwnerId: async (tenantId, userId) =>
       tenantId === owner.tenantId && userId === owner.userId ? owner.ownerId : null
   });
-  const adapter = createRepositoryHostingConnector(provider, {
+  const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
     submissions: store,
     transport: { get, post }
   });
@@ -170,7 +171,7 @@ for (const provider of ['github', 'gitee'] as const)
       const reopened = await SqliteDatabase.open(f.filename);
       cleanup.push(() => reopened.close());
       f.service.registerAdapter(
-        createRepositoryHostingConnector(provider, {
+        createRepositoryHostingConnector(repositoryProtocol(provider), {
           submissions: new RepositorySubmissions(reopened, 'sqlite'),
           transport: { get: f.get, post: f.post }
         })
@@ -255,7 +256,7 @@ for (const provider of ['github', 'gitee'] as const)
   });
 
 it('classifies pending and malformed creation receipts conservatively without changing read operations', () => {
-  const adapter = createRepositoryHostingConnector('github');
+  const adapter = createRepositoryHostingConnector(repositoryProtocol('github'));
   for (const submission of [
     undefined,
     null,

@@ -139,7 +139,7 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
     registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
     const contents = {
       'keeco.yaml':
-        'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata: {name: notes}\nspec: {contains: {skills: [brief]}}\n---\napiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata: {name: brief, i18n: {en: {displayName: Meeting Brief}}}\nspec: {path: skills/brief/SKILL.md}',
+        'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata: {name: notes}\nspec: {contains: {skills: [brief]}}\n---\napiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata: {name: brief, i18n: {en: {title: Meeting Brief}}}\nspec: {path: skills/brief/SKILL.md}',
       'skills/brief/SKILL.md':
         '---\nname: brief\ndescription: Meeting brief\n---\nPrepare an agenda.'
     };

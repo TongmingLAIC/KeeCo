@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -9,6 +9,7 @@ import type { SessionClient } from './SessionAccess';
 const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
+const EMPTY_REQUESTS: ConnectionInteractionView[] = [];
 export function useSessionConnectionRequests({
   sessionId,
   scopeKey,
@@ -54,15 +55,17 @@ export function useSessionConnectionRequests({
     refetchOnWindowFocus: 'always'
   });
   const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
-  const requests =
-    active && !denied
-      ? (query.data?.interactions ?? []).filter(
-          (request) => request.status === 'pending' || request.status === 'selected'
-        )
-      : [];
-  const refresh = async () => {
-    if (active && live.current.active && live.current.token === token) await query.refetch();
-  };
+  const requests = useMemo(() => {
+    if (!active || denied) return EMPTY_REQUESTS;
+    const filtered = (query.data?.interactions ?? []).filter(
+      (request) => request.status === 'pending' || request.status === 'selected'
+    );
+    return filtered.length ? filtered : EMPTY_REQUESTS;
+  }, [active, denied, query.data?.interactions]);
+  const { refetch } = query;
+  const refresh = useCallback(async () => {
+    if (active && live.current.active && live.current.token === token) await refetch();
+  }, [active, token, refetch]);
   const respond = async (
     request: ConnectionInteractionView,
     response: ConnectionInteractionResponse
@@ -108,6 +111,7 @@ export function useSessionConnectionRequests({
     requests,
     respond,
     refresh,
+    refreshing: query.isFetching,
     error:
       active && query.isError
         ? query.error instanceof Error

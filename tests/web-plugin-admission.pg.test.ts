@@ -1,4 +1,4 @@
-import { webFeishuInstallation } from '../apps/api/src/web-feishu-installation.js';
+import { webAccountPluginInstallation } from '../apps/api/src/web-application-installation.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -21,16 +21,18 @@ import { WebPluginAdmission } from '../apps/api/src/web-plugin-admission.js';
 const configPath = resolve(
   process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'
 );
-it.skipIf(!existsSync(configPath))(
-  'fences exact account Bundle contributions in the business PostgreSQL transaction',
-  async () => {
+it
+  .skipIf(!existsSync(configPath))
+  .each(['feishu', 'telegram', 'wecom', 'wechat', 'dingtalk'] as const)(
+  'fences %s installation and account Bundle contributions in the business PostgreSQL transaction',
+  async (application) => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Isolated PostgreSQL configuration required');
     const schema = `bundle_admission_${randomBytes(8).toString('hex')}`;
     const marker = randomBytes(16).toString('hex');
     const pool = createPool({ ...config.database, schema, maxConnections: 4 }, () => {});
     const bundle = await readHostBundle('sessions');
-    const feishu = await readHostBundle('feishu');
+    const feishu = await readHostBundle(application);
     const composition = openComposition(new Context(), [...bundle.entries, ...feishu.entries]);
     let created = false;
     try {
@@ -194,7 +196,13 @@ it.skipIf(!existsSync(configPath))(
           }
         }
       );
-      const replica = webFeishuInstallation(pool, feishu.supply.digest, () => true);
+      const replica = webAccountPluginInstallation(
+        pool,
+        feishu.supply.digest,
+        () => true,
+        '@keeco/plugins/' + application,
+        application
+      );
       const enabled = [];
       for (const enterprise of enterprises) {
         await pool.query("INSERT INTO identity_tenants VALUES ($1,'organization','active')", [

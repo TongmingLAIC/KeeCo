@@ -1,6 +1,6 @@
 import { publicSkillSource } from './public-skill-network.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
-import { communitySkillSource } from '@keeco/plugins/lingji-community';
+import { communitySkillSource } from '@keeco/plugins/linkee-community';
 import {
   SkillPublicationSource,
   type PluginResourceServices,
@@ -153,11 +153,49 @@ export async function openLocalSkills(options: {
     ...(options.standard ? { standard: options.standard } : {}),
     workspaceId: options.workspaceId
   };
-  const prepareCatalog = async (tenantId: string) => {
+  // Builtin instruction skills only change through skill-store writes, and every
+  // such write advances skill_owner_state.revision. Reuse a completed catalog
+  // pass while the revision is unchanged instead of re-reading each catalog.
+  const preparedRevisions = new Map<string, number>();
+  const preparingCatalog = new Map<string, Promise<void>>();
+  const skillStoreRevision = async (tenantId: string): Promise<number | null> => {
+    const row = (
+      await options.db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
+    ).rows[0];
+    return row ? Number(row['revision']) : null;
+  };
+  const ensureCatalog = async (tenantId: string) => {
     await coding.ctx.codingSkills.ensure(tenantId);
     await automation.ctx.automationSkills.ensure(tenantId);
     await options.prepareMeetingSkills(tenantId);
     await options.prepareOfficeSkills?.(tenantId);
+  };
+  const prepareCatalog = async (tenantId: string) => {
+    const inFlight = preparingCatalog.get(tenantId);
+    if (inFlight) return inFlight;
+    const initial = await skillStoreRevision(tenantId);
+    if (initial !== null && preparedRevisions.get(tenantId) === initial) return;
+    const existing = preparingCatalog.get(tenantId);
+    if (existing) return existing;
+    const pending = (async () => {
+      for (let pass = 0; pass < 2; pass += 1) {
+        const before = await skillStoreRevision(tenantId);
+        if (before !== null && preparedRevisions.get(tenantId) === before) return;
+        await ensureCatalog(tenantId);
+        const after = await skillStoreRevision(tenantId);
+        if (after === null) return;
+        if (before !== null && after === before) {
+          preparedRevisions.set(tenantId, after);
+          return;
+        }
+      }
+    })();
+    preparingCatalog.set(tenantId, pending);
+    try {
+      await pending;
+    } finally {
+      if (preparingCatalog.get(tenantId) === pending) preparingCatalog.delete(tenantId);
+    }
   };
   registerSkillRoutes(options.app, {
     ...catalogOptions,
@@ -219,10 +257,10 @@ export async function openLocalSkills(options: {
     hub,
     hubClient,
     target,
-    async listInstalled(actor: import('./app-core.js').LocalActor) {
+    async listInstalled(actor: import('./app-core.js').LocalActor, metadataOnly = false) {
       await prepareCatalog(actor.tenantId);
       return installedSkillCatalog(
-        catalogOptions,
+        { ...catalogOptions, metadataOnly },
         actor,
         { owner: { kind: 'local-owner', id: actor.ownerId } },
         true

@@ -122,8 +122,7 @@ export async function nativeRouteCandidates(
   store: ModelCatalogStore,
   binding: AuthorizedNativeBinding,
   request: NativeModelRequest,
-  graph: ProtocolRouteGraph | null,
-  structuredGeneration = false
+  graph: ProtocolRouteGraph | null
 ): Promise<AuthorizedNativeBinding[]> {
   if ('kind' in binding) return [binding];
   const candidates: AuthorizedModelBinding[] = [];
@@ -147,12 +146,7 @@ export async function nativeRouteCandidates(
       continue;
     try {
       if (!inspected.has(route.protocol)) {
-        translateProtocolRequest(
-          request,
-          route.protocol,
-          route.upstreamModelId,
-          structuredGeneration
-        );
+        translateProtocolRequest(request, route.protocol, route.upstreamModelId);
         inspected.set(route.protocol, null);
       }
       const rejected = inspected.get(route.protocol);

@@ -414,6 +414,41 @@ describe('api coverage ledger', () => {
     expect(paramAwareEqual('/api/v1/agents', '/api/v1/agents/')).toBe(true);
   });
 
+  it('matches concrete callers to parameterized routes without widening literal registrations', async () => {
+    const s = await setup();
+    await appendFile(
+      join(s.root, 'src/client/shared/api/endpoints.ts'),
+      [
+        "export const bot = () => apiQuery('/api/v1/providers/feishu/bot-link');",
+        "export const updateBot = () => apiCommand('/api/v1/providers/feishu/bot-link', {});",
+        'export const detail = (id: string) => apiQuery(`/api/v1/providers/${id}/detail`);'
+      ].join('\n')
+    );
+    await appendFile(
+      join(s.root, 'apps/api/src/auth.ts'),
+      [
+        "app.get('/api/v1/providers/:provider/bot-link', async () => ({}));",
+        "app.get('/api/v1/providers/feishu/detail', async () => ({}));"
+      ].join('\n')
+    );
+    const frontend = await discoverFrontend(s.root);
+    const node = await discoverNodeRoutes(s.root);
+    const fresh = buildLedger({ frontend, node, evidenceIndex: s.evidenceIndex });
+    expect(entryByKey(fresh.entries, 'GET /api/v1/providers/feishu/bot-link').node?.route).toBe(
+      'GET /api/v1/providers/:provider/bot-link'
+    );
+    expect(entryByKey(fresh.entries, 'POST /api/v1/providers/feishu/bot-link').node).toBeNull();
+    expect(entryByKey(fresh.entries, 'GET /api/v1/providers/{}/detail').node).toBeNull();
+    const { errors } = await validateLedger({
+      ledger: mergeLedger({ fresh }),
+      frontend,
+      node,
+      evidenceIndex: s.evidenceIndex,
+      root: s.root
+    });
+    expect(errors).toEqual([]);
+  });
+
   // [codex-repro-r2] same-name locals in sibling functions previously collided
   // (file-wide last-initializer-wins): one function's endpoint silently ate
   // the other's. Lexical containers resolve each use against its own scope;

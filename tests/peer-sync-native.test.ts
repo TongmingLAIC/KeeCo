@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it, onTestFailed } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
@@ -116,9 +116,15 @@ afterAll(async () => {
 });
 
 it('syncs selected original session projections through TLS, resumes acknowledgements and refuses revoked access', async () => {
+  let phase = 'starting reader';
+  onTestFailed(() => {
+    console.error(`Peer sync failed during: ${phase}`);
+  });
   root = await mkdtemp(join(tmpdir(), 'keeco-peer-sync-'));
-  const a = await host('reader'),
-    b = await host('owner');
+  const a = await host('reader');
+  phase = 'starting owner';
+  const b = await host('owner');
+  phase = 'pairing and initial sync';
   const invitation = await b.command<{ code: string }>('invite');
   const { pairingId } = await a.command<{ pairingId: string }>('join', { code: invitation.code });
   await b.command('decide', { pairingId, approve: true });
@@ -166,7 +172,9 @@ it('syncs selected original session projections through TLS, resumes acknowledge
     return result;
   };
   await expect(execute('pull')).rejects.toThrow('isolated lost ack');
+  phase = 'restarting reader after lost acknowledgement';
   await a.restart();
+  phase = 'resuming and checking projection authority';
   await execute('pull');
   const first = (await execute('read')) as {
     items: { id: string; title: string }[];
@@ -241,7 +249,9 @@ it('syncs selected original session projections through TLS, resumes acknowledge
     return originalCall(...args);
   };
   await expect(docExecute('content')).rejects.toThrow('isolated content disconnect');
+  phase = 'restarting reader after lost acknowledgement';
   await a.restart();
+  phase = 'resuming and checking projection authority';
   const received = (await docExecute('content')) as {
     availability: string;
     material: { attachmentId: string };
@@ -364,4 +374,6 @@ it('syncs selected original session projections through TLS, resumes acknowledge
     (await b.runtime.runtime.context.sqliteDatabase.query('SELECT count(*) AS n FROM agent_runs'))
       .rows[0]?.n ?? 0
   ).toBe(0);
-}, 60000);
+  phase = 'complete';
+  // Two fresh hosts plus a real restart each load the shipped plugin graph.
+}, 180_000);

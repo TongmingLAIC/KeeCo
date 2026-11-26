@@ -1,6 +1,7 @@
 import { companionBindingAllowed } from '@keeco/contracts';
 import { discussionReviewGuard } from './discussion-review.js';
 import { authorizeMeetingResearch } from './meeting-research-authorization.js';
+import { releasedRunSql } from './queue-position.js';
 import type { PoolClient } from 'pg';
 import type { RunRecord } from '../domain/state.js';
 
@@ -38,6 +39,7 @@ export async function revalidateSessionRun(
   expectedSessionId?: string
 ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
   const result = await database.query<{
+    id: string;
     tenant_id: string;
     workspace_id: string;
     session_id: string | null;
@@ -49,7 +51,7 @@ export async function revalidateSessionRun(
     h2h: boolean;
     enterprise: boolean;
   }>(
-    `SELECT tenant_id, workspace_id, to_jsonb(r)->>'session_id' AS session_id,
+    `SELECT id, tenant_id, workspace_id, to_jsonb(r)->>'session_id' AS session_id,
       to_jsonb(r)->>'session_stop_epoch' AS stop_epoch,
       to_jsonb(r)->>'run_role' AS run_role, idempotency_key, input, binding,
       EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=r.tenant_id AND t.kind IN ('organization','team')) AS enterprise,
@@ -114,7 +116,10 @@ export async function revalidateSessionRun(
     `SELECT 1 FROM sessions s JOIN session_memberships m
        ON m.session_id=s.id AND m.tenant_id=s.tenant_id
      WHERE s.id=$1 AND s.tenant_id=$2 AND s.lifecycle='open'
-       AND NOT s.dispatch_paused AND s.stop_epoch=$3
+       -- A message the user sent now stays authorized while its queue is held,
+       -- and so does a child Run descending from it.
+       AND (NOT s.dispatch_paused OR ${releasedRunSql('s', '$7')})
+       AND s.stop_epoch=$3
        AND m.principal_type=$4 AND m.principal_id=$5 AND m.status='active'
        AND m.role IN ('owner','editor')
        AND (m.history_grant OR COALESCE(m.history_from_input_seq,s.next_input_seq)<=$6)`,
@@ -124,7 +129,8 @@ export async function revalidateSessionRun(
       run.stop_epoch,
       principal.subject.kind === 'user' ? 'human' : 'service',
       principal.subject.id,
-      context.sourceInputSeq
+      context.sourceInputSeq,
+      runId
     ]
   );
   if (!membership.rowCount) return denied('session_authorization_revoked');

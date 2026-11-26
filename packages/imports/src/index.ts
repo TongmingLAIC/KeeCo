@@ -385,7 +385,8 @@ export * from './dsh/market.js';
 export { toBundlePackageSupply } from './local-preview/bundle.js';
 export {
   assembleManifestPackage,
-  bindManifestDependencies
+  bindManifestDependencies,
+  matchManifestDependency
 } from './local-preview/manifest-assembly.js';
 export {
   importManifestPackage,

@@ -14,6 +14,7 @@ import { allowedSessionApplication } from './helpers/session-application.js';
  * passed in full.
  */
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
@@ -293,6 +294,123 @@ describe('SessionService admission (US03, in-memory twin)', () => {
     expect(status).toMatchObject({ status: 'accepted', sessionId: first.sessionId });
     const missing = await h.service.submissionStatus(TENANT, 'u1', 'tok-none');
     expect(missing).toMatchObject({ status: 'not_found' });
+
+    // Omitted `plugins` and explicit `plugins: []` seal different authorities
+    // and must not collide when replaying a submissionToken.
+    const omittedToken = await draft(h);
+    const omittedFirst = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn'
+      }
+    );
+    expect(omittedFirst).toMatchObject({ ok: true, replayed: false });
+    const omittedReplay = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn'
+      }
+    );
+    expect(omittedReplay).toMatchObject({ ok: true, replayed: true });
+    const emptyConflict = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn',
+        plugins: []
+      }
+    );
+    expect(emptyConflict).toMatchObject({ ok: false, code: 'submission_conflict' });
+
+    const emptyToken = await draft(h);
+    const emptyFirst = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      submissionToken: emptyToken,
+      sessionId: first.sessionId,
+      kind: 'queue',
+      text: 'empty queue turn',
+      plugins: []
+    });
+    expect(emptyFirst).toMatchObject({ ok: true, replayed: false });
+    const omittedConflict = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: emptyToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'empty queue turn'
+      }
+    );
+    expect(omittedConflict).toMatchObject({ ok: false, code: 'submission_conflict' });
+
+    // Legacy accepted receipts (both pre-applications-retirement and PR-#267
+    // omitted-applications hashes using `plugins: []`) still replay cleanly.
+    const hashFacts = (facts: unknown) =>
+      createHash('sha256').update(JSON.stringify(facts), 'utf8').digest('hex');
+    for (const applications of [undefined, []] as const) {
+      for (const plugins of [undefined, []] as const) {
+        const legacyToken = await draft(h);
+        const legacyDigest = hashFacts({
+          token: legacyToken,
+          sessionId: first.sessionId,
+          kind: 'queue',
+          targetRunId: null,
+          expectedControlRevision: null,
+          content: 'legacy queue',
+          attachmentVersionIds: [],
+          applications,
+          plugins: [],
+          connectors: [],
+          skills: [],
+          modelId: null,
+          agentId: null,
+          agents: null,
+          knowledgeBaseIds: [],
+          resourceReferences: [],
+          runtimeMode: null,
+          executionOptions: null
+        });
+        const seeded = await h.admission.accept({
+          tenantId: TENANT,
+          workspaceId: WORKSPACE,
+          actor,
+          submissionToken: legacyToken,
+          payloadDigest: legacyDigest,
+          sessionId: first.sessionId,
+          kind: 'queue',
+          content: 'legacy queue',
+          now: new Date()
+        });
+        expect(seeded).toMatchObject({ outcome: 'accepted', disposition: 'queued' });
+        const replayed = await h.service.submit(
+          { tenantId: TENANT, workspaceId: WORKSPACE },
+          actor,
+          {
+            submissionToken: legacyToken,
+            sessionId: first.sessionId,
+            kind: 'queue',
+            text: 'legacy queue',
+            ...(plugins === undefined ? {} : { plugins })
+          }
+        );
+        expect(replayed).toMatchObject({
+          ok: true,
+          replayed: true,
+          inputId: seeded.outcome === 'accepted' ? seeded.inputId : undefined
+        });
+      }
+    }
   });
 
   it('context inputs attach without execution', async () => {
@@ -582,6 +700,62 @@ it('forwards edited text through the HTTP route and resumes object content as us
   }
 });
 
+it('accepts send-now and reorder HTTP controls while preserving queued messages and replay receipts', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const first = await submitText(h, await draft(h), { text: 'current task' });
+  if (!first.ok) throw new Error(first.message);
+  const sessionId = first.sessionId;
+  const waiting = await submitText(h, await draft(h), { text: 'waiting', sessionId });
+  const sent = await submitText(h, await draft(h), { text: 'send now', sessionId });
+  if (!waiting.ok || !sent.ok) throw new Error('queue failed');
+  const app = Fastify();
+  registerSessionRoutes(app, {
+    application: allowedSessionApplication,
+    ...h,
+    workspaceId: WORKSPACE,
+    resolveActor: () => ({ tenantId: TENANT, userId: actor.id })
+  });
+  const control = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: `/api/v1/sessions/${sessionId}/controls`, payload });
+  try {
+    const reordered = await control({
+      controlToken: 'route-reorder-queued',
+      action: 'reorder_queued',
+      inputId: sent.inputId,
+      beforeInputId: waiting.inputId,
+      expectedControlRevision: (await h.store.getSession(scope, sessionId))!.controlRevision
+    });
+    expect(reordered.statusCode).toBe(202);
+    expect(reordered.json()).toMatchObject({ ok: true, outcome: 'reordered' });
+    expect(h.port.cancelled).toEqual([]);
+
+    const payload = {
+      controlToken: 'route-send-queued-now',
+      action: 'send_queued',
+      inputId: sent.inputId,
+      targetRunId: 'run-1',
+      expectedControlRevision: reordered.json().controlRevision
+    };
+    const promoted = await control(payload);
+    expect(promoted.statusCode).toBe(202);
+    expect(promoted.json()).toMatchObject({ ok: true, outcome: 'promoted', runId: 'run-1' });
+    expect(new Set(h.port.cancelled)).toEqual(new Set(['run-1']));
+    const replay = await control(payload);
+    expect(replay.statusCode).toBe(202);
+    expect(replay.json()).toEqual(promoted.json());
+
+    h.store.observeRunStatus('run-1', 'canceled');
+    expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
+    expect(h.port.submitted.at(-1)).toMatchObject({ inputId: sent.inputId, prompt: 'send now' });
+    expect(await h.admission.getInput(scope, sessionId, waiting.inputId)).toMatchObject({
+      status: 'queued'
+    });
+  } finally {
+    await app.close();
+  }
+});
+
 describe('atomic debug admission capacity', () => {
   it('bounds a user queue across sessions and preserves accepted receipts at capacity', async () => {
     const h = harness();
@@ -650,4 +824,221 @@ describe('atomic debug admission capacity', () => {
     );
     expect((await h.admission.accept(inputs[2]!)).outcome).toBe('accepted');
   });
+});
+
+it('atomically appends a queued input to the live run, preserves identity and replays without sending twice', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const first = await submitText(h, await draft(h), { text: 'current' });
+  if (!first.ok) throw new Error(first.message);
+  const queued = await submitText(h, await draft(h), {
+    text: 'next model call',
+    sessionId: first.sessionId
+  });
+  const other = await submitText(h, await draft(h), {
+    text: 'later task',
+    sessionId: first.sessionId
+  });
+  if (!queued.ok || !other.ok) throw new Error('queue failed');
+  const before = await h.admission.getInput(scope, first.sessionId, queued.inputId);
+  const revision = (await h.store.getSession(scope, first.sessionId))!.controlRevision;
+  const intent = {
+    controlToken: 'append-queued-message',
+    action: 'steer_queued' as const,
+    inputId: queued.inputId,
+    targetRunId: 'run-1',
+    expectedControlRevision: revision
+  };
+  const result = await h.service.control(scope, actor, first.sessionId, intent);
+  expect(result).toMatchObject({ ok: true, outcome: 'steered', runId: 'run-1' });
+  expect(await h.admission.getInput(scope, first.sessionId, queued.inputId)).toMatchObject({
+    ...before,
+    kind: 'steer',
+    status: 'accepted',
+    targetRunId: 'run-1',
+    updatedAt: expect.any(Date)
+  });
+  expect(await h.service.control(scope, actor, first.sessionId, intent)).toEqual(result);
+  expect(await h.admission.getInput(scope, first.sessionId, other.inputId)).toMatchObject({
+    status: 'queued'
+  });
+  expect(h.port.cancelled).toEqual([]);
+  expect(h.port.submitted).toHaveLength(1);
+  expect(
+    await h.service.control(scope, actor, first.sessionId, { ...intent, targetRunId: 'foreign' })
+  ).toMatchObject({ ok: false });
+  expect(
+    await h.service.control(scope, actor, first.sessionId, {
+      ...intent,
+      controlToken: 'stale',
+      inputId: other.inputId
+    })
+  ).toMatchObject({ ok: false, code: 'control_revision_conflict' });
+});
+
+it('sends a queued message now: the running task is interrupted and the message leaves first', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const first = await submitText(h, await draft(h), { text: 'current task' });
+  if (!first.ok) throw new Error(first.message);
+  const sessionId = first.sessionId;
+  const waiting = await submitText(h, await draft(h), { text: 'waiting', sessionId });
+  const sent = await submitText(h, await draft(h), { text: 'send now', sessionId });
+  if (!waiting.ok || !sent.ok) throw new Error('queue failed');
+  const intent = {
+    controlToken: 'send-queued-now',
+    action: 'send_queued' as const,
+    inputId: sent.inputId,
+    targetRunId: 'run-1',
+    expectedControlRevision: (await h.store.getSession(scope, sessionId))!.controlRevision
+  };
+  const result = await h.service.control(scope, actor, sessionId, intent);
+  expect(result).toMatchObject({ ok: true, outcome: 'promoted', runId: 'run-1' });
+  expect(new Set(h.port.cancelled)).toEqual(new Set(['run-1']));
+  expect(await h.admission.getInput(scope, sessionId, sent.inputId)).toMatchObject({
+    status: 'queued',
+    queuePosition: -1
+  });
+  // A lost response replays the same decision.
+  expect(await h.service.control(scope, actor, sessionId, intent)).toEqual(result);
+  // Another task than the one the user saw is never interrupted.
+  if (!result.ok) throw new Error(result.message);
+  expect(
+    await h.service.control(scope, actor, sessionId, {
+      ...intent,
+      controlToken: 'other-task',
+      inputId: waiting.inputId,
+      targetRunId: 'run-9',
+      expectedControlRevision: result.controlRevision
+    })
+  ).toMatchObject({ ok: false, code: 'send_target_settled' });
+  expect(await h.admission.getInput(scope, sessionId, waiting.inputId)).toMatchObject({
+    status: 'queued',
+    queuePosition: null
+  });
+  // The task settles: the message sent now starts first and the queue is not held.
+  h.store.observeRunStatus('run-1', 'canceled');
+  expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
+  expect(h.port.submitted.at(-1)).toMatchObject({ inputId: sent.inputId, prompt: 'send now' });
+  h.store.observeRunStatus('run-2', 'succeeded');
+  expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
+  expect(h.port.submitted.at(-1)).toMatchObject({ inputId: waiting.inputId, prompt: 'waiting' });
+});
+
+it('releases only the message sent now from a held queue', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const first = await submitText(h, await draft(h), { text: 'current task' });
+  if (!first.ok) throw new Error(first.message);
+  const sessionId = first.sessionId;
+  const waiting = await submitText(h, await draft(h), { text: 'waiting', sessionId });
+  const sent = await submitText(h, await draft(h), { text: 'send now', sessionId });
+  if (!waiting.ok || !sent.ok) throw new Error('queue failed');
+  const stopped = await h.service.control(scope, actor, sessionId, {
+    controlToken: 'hold-the-queue',
+    action: 'stop',
+    expectedControlRevision: (await h.store.getSession(scope, sessionId))!.controlRevision
+  });
+  if (!stopped.ok) throw new Error(stopped.message);
+  h.store.observeRunStatus('run-1', 'canceled');
+  expect(await h.service.resumeSession(scope, sessionId)).toBe(false);
+  // Without a running task there is nothing to interrupt; the message only moves ahead.
+  expect(
+    await h.service.control(scope, actor, sessionId, {
+      controlToken: 'send-while-held',
+      action: 'send_queued',
+      inputId: sent.inputId,
+      expectedControlRevision: stopped.controlRevision
+    })
+  ).toMatchObject({ ok: true, outcome: 'promoted', runId: null });
+  expect(
+    await h.service.control(scope, actor, sessionId, {
+      controlToken: 'reorder-while-promoted',
+      action: 'reorder_queued',
+      inputId: sent.inputId,
+      expectedControlRevision: stopped.controlRevision + 1
+    })
+  ).toMatchObject({ ok: false, code: 'not_queued' });
+  expect((await h.store.getSession(scope, sessionId))?.dispatchPaused).toBe(true);
+  expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
+  expect(h.port.submitted.at(-1)).toMatchObject({ inputId: sent.inputId });
+  // Everything else keeps waiting for an explicit continue.
+  h.store.observeRunStatus('run-2', 'succeeded');
+  expect(await h.service.resumeSession(scope, sessionId)).toBe(false);
+  expect(await h.admission.getInput(scope, sessionId, waiting.inputId)).toMatchObject({
+    status: 'queued'
+  });
+});
+
+it('moves queued messages by hand and keeps later sends behind the moved ones', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const first = await submitText(h, await draft(h), { text: 'first', kind: 'queue' });
+  if (!first.ok) throw new Error(first.message);
+  const sessionId = first.sessionId;
+  const second = await submitText(h, await draft(h), { text: 'second', sessionId, kind: 'queue' });
+  const third = await submitText(h, await draft(h), { text: 'third', sessionId, kind: 'queue' });
+  if (!second.ok || !third.ok) throw new Error('queue failed');
+  const intent = {
+    controlToken: 'move-by-hand',
+    action: 'reorder_queued' as const,
+    inputId: third.inputId,
+    beforeInputId: first.inputId,
+    expectedControlRevision: (await h.store.getSession(scope, sessionId))!.controlRevision
+  };
+  const result = await h.service.control(scope, actor, sessionId, intent);
+  expect(result).toMatchObject({ ok: true, outcome: 'reordered' });
+  expect(await h.service.control(scope, actor, sessionId, intent)).toEqual(result);
+  // An anchor that is no longer queued leaves the queue untouched.
+  if (!result.ok) throw new Error(result.message);
+  expect(
+    await h.service.control(scope, actor, sessionId, {
+      ...intent,
+      controlToken: 'missing-anchor',
+      inputId: second.inputId,
+      beforeInputId: 'gone',
+      expectedControlRevision: result.controlRevision
+    })
+  ).toMatchObject({ ok: false, code: 'not_queued' });
+  const later = await submitText(h, await draft(h), {
+    text: 'later send',
+    sessionId,
+    kind: 'queue'
+  });
+  if (!later.ok) throw new Error(later.message);
+  const order: string[] = [];
+  for (const run of ['run-1', 'run-2', 'run-3', 'run-4']) {
+    expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
+    order.push(h.port.submitted.at(-1)!.inputId);
+    h.store.observeRunStatus(run, 'succeeded');
+  }
+  expect(order).toEqual([third.inputId, first.inputId, second.inputId, later.inputId]);
+});
+
+it('retains queued content when the target is gone or preflight refuses the append', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const queued = await submitText(h, await draft(h), { text: 'keep me', kind: 'queue' });
+  if (!queued.ok) throw new Error(queued.message);
+  const before = await h.admission.getInput(scope, queued.sessionId, queued.inputId);
+  const intent = {
+    controlToken: 'missing-live-target',
+    action: 'steer_queued' as const,
+    inputId: queued.inputId,
+    targetRunId: 'missing',
+    expectedControlRevision: (await h.store.getSession(scope, queued.sessionId))!.controlRevision
+  };
+  expect(await h.service.control(scope, actor, queued.sessionId, intent)).toMatchObject({
+    ok: false,
+    code: 'steer_target_settled'
+  });
+  expect(await h.admission.getInput(scope, queued.sessionId, queued.inputId)).toEqual(before);
+  h.port.preflight = async () => ({ ok: false, reason: 'model_unavailable' });
+  expect(
+    await h.service.control(scope, actor, queued.sessionId, {
+      ...intent,
+      controlToken: 'refused-preflight'
+    })
+  ).toMatchObject({ ok: false, code: 'model_unavailable' });
+  expect(await h.admission.getInput(scope, queued.sessionId, queued.inputId)).toEqual(before);
 });

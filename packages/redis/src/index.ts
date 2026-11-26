@@ -65,11 +65,12 @@ function parseAddress(address: string): { host: string; port: number } {
 export async function connectRedis(options: RedisConnectionOptions): Promise<RedisConnection> {
   const { host, port } = parseAddress(options.address);
   const maxDelay = options.maxReconnectDelayMs ?? 3_000;
+  const connectTimeout = options.connectTimeoutMs ?? 5_000;
   const client: RedisClientType = createClient({
     socket: {
       host,
       port,
-      connectTimeout: options.connectTimeoutMs ?? 5_000,
+      connectTimeout,
       reconnectStrategy: (retries) => Math.min(50 * 2 ** Math.min(retries, 6), maxDelay),
       ...(options.tls ? { tls: true as const } : {})
     },
@@ -82,11 +83,15 @@ export async function connectRedis(options: RedisConnectionOptions): Promise<Red
   );
   // Initial handshake must settle fast: on some failures (e.g. WRONGPASS) the
   // client's connect() promise stays pending while it retries, so race it
-  // against the first error event and give up cleanly.
+  // against the first error and a deadline that includes the handshake.
   try {
     await new Promise<void>((resolveConnect, rejectConnect) => {
-      const fail = (): void => {
+      const cleanup = () => {
+        clearTimeout(timer);
         client.off('error', fail);
+      };
+      const fail = (): void => {
+        cleanup();
         rejectConnect(
           new RedisError(
             'redis_unavailable',
@@ -94,25 +99,15 @@ export async function connectRedis(options: RedisConnectionOptions): Promise<Red
           )
         );
       };
+      const timer = setTimeout(fail, connectTimeout);
       client.once('error', fail);
-      client.connect().then(
-        () => {
-          client.off('error', fail);
-          resolveConnect();
-        },
-        () => {
-          client.off('error', fail);
-          rejectConnect(
-            new RedisError(
-              'redis_unavailable',
-              'Redis connection failed (address, authentication or TLS); check the redis configuration'
-            )
-          );
-        }
-      );
+      client.connect().then(() => {
+        cleanup();
+        resolveConnect();
+      }, fail);
     });
   } catch (error) {
-    client.destroy();
+    if (client.isOpen) client.destroy();
     throw error;
   }
   return {

@@ -576,6 +576,22 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
     const repeated = await f.post(installPath, { idempotencyKey: 'same-memory-client' });
     expect(repeated.json().id).toBe(id);
     expect((await f.get('/api/v1/mcp/approvals?installationId=' + id)).json().data).toHaveLength(1);
+    expect(
+      (await f.get('/api/v1/standard-plugins/builtins/memory/peers')).json().peers
+    ).toContainEqual({ endpoint: peer.url });
+    const local = await f.post(installPath, { mode: 'server', idempotencyKey: 'also-start-local' });
+    expect(local.statusCode, local.body).toBe(200);
+    expect(local.json().server.state).toBe('running');
+    await f.restart();
+    expect((await f.get(statusPath)).json()).toMatchObject({
+      state: 'connected',
+      endpoint: peer.url,
+      localServer: { state: 'running' }
+    });
+    const stopped = await f.post(statusPath + '/stop', {});
+    expect(stopped.statusCode, stopped.body).toBe(200);
+    expect(stopped.json()).toMatchObject({ state: 'connected', endpoint: peer.url });
+    expect(stopped.json().localServer).toBeUndefined();
     await peer.close();
     peerClosed = true;
     await f.restart();

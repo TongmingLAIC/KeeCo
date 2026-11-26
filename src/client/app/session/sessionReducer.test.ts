@@ -250,11 +250,14 @@ describe('unified session view store', () => {
     expect(state.needsResync).toBe(true);
   });
 
-  it('recovers the live connection on heartbeat without reviving a revoked grant', () => {
+  it('keeps the stream offline through a snapshot refresh and recovers on heartbeat', () => {
     const beat = { type: 'envelope' as const, envelope: { kind: 'heartbeat' as const, at: 'now' } };
-    expect(
-      sessionViewReducer({ ...initialSessionViewState, connection: 'offline' }, beat).connection
-    ).toBe('live');
+    const state = reduce([
+      { type: 'connection', value: 'offline' },
+      { type: 'detailLoaded', detail: detail([]), items: [] }
+    ]);
+    expect(state.connection).toBe('offline');
+    expect(sessionViewReducer(state, beat).connection).toBe('live');
     expect(
       sessionViewReducer({ ...initialSessionViewState, connection: 'revoked' }, beat).connection
     ).toBe('revoked');
@@ -942,4 +945,114 @@ it('retires the tool identity on a provider retry and ignores its late frames', 
   expect(state.previews.call?.tool).toBeUndefined();
   expect(visibleConversationPreviews(state)).toHaveLength(0);
   expect(send(state, { chunkIndex: 1 })).toBe(state);
+});
+
+it('preserves state reference identity on no-op connection, heartbeat, preview_reset, and resynced actions', () => {
+  const loaded = reduce([{ type: 'detailLoaded', detail: detail([]), items: [] }]);
+  expect(loaded.connection).toBe('live');
+  expect(
+    sessionViewReducer(loaded, { type: 'envelope', envelope: { kind: 'heartbeat', at: 't' } })
+  ).toBe(loaded);
+  expect(
+    sessionViewReducer(loaded, { type: 'envelope', envelope: { kind: 'preview_reset' } })
+  ).toBe(loaded);
+  expect(sessionViewReducer(loaded, { type: 'connection', value: 'live' })).toBe(loaded);
+  expect(sessionViewReducer(loaded, { type: 'resynced' })).toBe(loaded);
+
+  const offline = sessionViewReducer(loaded, { type: 'connection', value: 'offline' });
+  expect(offline).not.toBe(loaded);
+  expect(sessionViewReducer(offline, { type: 'connection', value: 'offline' })).toBe(offline);
+
+  const needResync = sessionViewReducer(loaded, {
+    type: 'envelope',
+    envelope: { kind: 'resync_required', reason: 'cursor_expired', policyRevision: 2 }
+  });
+  const cleared = sessionViewReducer(needResync, { type: 'resynced' });
+  expect(cleared.needsResync).toBe(false);
+  expect(sessionViewReducer(cleared, { type: 'resynced' })).toBe(cleared);
+
+  const revoked = sessionViewReducer(loaded, { type: 'connection', value: 'revoked' });
+  expect(
+    sessionViewReducer(revoked, { type: 'envelope', envelope: { kind: 'heartbeat', at: 't2' } })
+  ).toBe(revoked);
+});
+
+it('assembles sequential and out-of-order multi-kind preview streams deterministically', () => {
+  const base = reduce([{ type: 'detailLoaded', detail: detail([]), items: [] }]);
+  const frameBase = {
+    sessionId: 's1',
+    runId: 'r1',
+    itemId: 'm-fast',
+    attemptId: 'a1',
+    streamEpoch: 'e1'
+  };
+  let state = sessionViewReducer(base, {
+    type: 'envelope',
+    envelope: {
+      kind: 'preview',
+      frame: { ...frameBase, chunkIndex: -1, delta: '异常负索引', contentKind: 'text' }
+    }
+  });
+  expect(previewPhase(state, 'm-fast')).toBe('recovering');
+  expect(previewText(state, 'm-fast', 'text')).toBe('');
+
+  state = sessionViewReducer(base, {
+    type: 'envelope',
+    envelope: {
+      kind: 'preview',
+      frame: { ...frameBase, chunkIndex: 2, delta: '思考完毕', contentKind: 'reasoning_summary' }
+    }
+  });
+  expect(previewPhase(state, 'm-fast')).toBe('recovering');
+  expect(previewText(state, 'm-fast', 'reasoning_summary')).toBe('');
+
+  state = sessionViewReducer(state, {
+    type: 'envelope',
+    envelope: {
+      kind: 'preview',
+      frame: { ...frameBase, chunkIndex: 0, delta: '先', contentKind: 'reasoning' }
+    }
+  });
+  expect(previewPhase(state, 'm-fast')).toBe('recovering');
+  expect(previewText(state, 'm-fast', 'reasoning')).toBe('先');
+
+  state = sessionViewReducer(state, {
+    type: 'envelope',
+    envelope: {
+      kind: 'preview',
+      frame: { ...frameBase, chunkIndex: 1, delta: '检查', contentKind: 'reasoning' }
+    }
+  });
+  expect(previewPhase(state, 'm-fast')).toBe('streaming');
+  expect(previewText(state, 'm-fast', 'reasoning')).toBe('先检查');
+  expect(previewText(state, 'm-fast', 'reasoning_summary')).toBe('思考完毕');
+
+  for (let i = 3; i < 60; i++) {
+    state = sessionViewReducer(state, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: { ...frameBase, chunkIndex: i, delta: `[${i}]`, contentKind: 'text' }
+      }
+    });
+  }
+  expect(previewPhase(state, 'm-fast')).toBe('streaming');
+  expect(previewText(state, 'm-fast', 'text')).toBe(
+    Array.from({ length: 57 }, (_, idx) => `[${idx + 3}]`).join('')
+  );
+
+  // Hand-constructed literal state without prior reducer cache still works cleanly.
+  const literal: SessionViewState = {
+    ...base,
+    previews: {
+      manual: {
+        streamEpoch: 'e',
+        attemptId: 'a',
+        chunks: { 0: '你好', 2: '世界' },
+        chunkKinds: { 0: 'text', 2: 'text' }
+      }
+    }
+  };
+  expect(previewText(literal, 'manual')).toBe('你好');
+  expect(previewPhase(literal, 'manual')).toBe('recovering');
 });

@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -217,10 +218,7 @@ export function FrameworkSkills({
   if (components && !components.length) return null;
   if (targets.isError)
     return (
-      <StatusNotice as="p" tone="error" role="alert">
-        {targets.error.message}{' '}
-        <Button onClick={() => void targets.refetch()}>{copy('重试')}</Button>
-      </StatusNotice>
+      <LoadFailure title={targets.error.message} onRetry={targets.refetch} />
     );
   if (!detail && targets.isPending) return <ContentState busy title={copy('正在读取目录')} />;
   if (!detail && !targets.data?.length) return <ContentState title={copy('暂无可用的外部框架')} />;

@@ -2,12 +2,15 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MobileHomeDevices } from './MobileHomeDevices';
+import { LoadFailureScope } from '@keeco/components/basic/LoadFailure';
+import { RemoteSessionNavigation } from '../session/RemoteSessionNavigation';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 const state = vi.hoisted(() => ({
   compact: true,
   enabled: true,
   isLoading: false,
   isError: false,
+  refetchDirectory: vi.fn(),
   refetch: vi.fn(),
   refreshDevice: vi.fn(),
   refreshingDevices: new Set<string>(),
@@ -96,8 +99,28 @@ it('retries a directory failure without disguising it as an empty list', () => {
   show();
   expect(screen.getByRole('alert').querySelector('svg')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  expect(state.refetch).toHaveBeenCalledOnce();
+  expect(state.refetchDirectory).toHaveBeenCalledOnce();
 });
+it('moves a remote directory failure into the open sidebar picker with one retry', async () => {
+  state.compact = false;
+  state.isError = true;
+  render(
+    <MemoryRouter>
+      <LoadFailureScope>
+        <MobileHomeDevices selected="remote" variant="sidebar" />
+        <RemoteSessionNavigation deviceId="remote" refresh={0} showDirectoryError={false} />
+      </LoadFailureScope>
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('alert').textContent).toContain('设备会话读取失败');
+  fireEvent.click(screen.getByRole('button', { name: /所选设备/ }));
+  const picker = within(screen.getByRole('dialog'));
+  expect((await picker.findByRole('alert')).textContent).toContain('设备列表读取失败');
+  expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+  fireEvent.click(picker.getByRole('button', { name: '重试' }));
+  expect(state.refetchDirectory).toHaveBeenCalledOnce();
+});
+
 it('opens the authoritative remote session and keeps the selected device in the return address', () => {
   state.data.groups = [
     {
@@ -110,7 +133,7 @@ it('opens the authoritative remote session and keeps the selected device in the 
   ];
   render(
     <MemoryRouter initialEntries={['/?homeDevice=computer']}>
-      <MobileDeviceSessions deviceId="computer" searchOpen={false} onCloseSearch={vi.fn()} />
+      <MobileDeviceSessions deviceId="computer" />
     </MemoryRouter>
   );
   expect(screen.getByRole('link', { name: /电脑上的会话\s*只读/ }).getAttribute('href')).toBe(
@@ -120,7 +143,7 @@ it('opens the authoritative remote session and keeps the selected device in the 
 it('does not fall back to local conversations when a selected device disappears', () => {
   render(
     <MemoryRouter>
-      <MobileDeviceSessions deviceId="missing" searchOpen={false} onCloseSearch={vi.fn()} />
+      <MobileDeviceSessions deviceId="missing" />
     </MemoryRouter>
   );
   expect(screen.getByRole('alert').textContent).toContain('此设备已不在连接列表中');

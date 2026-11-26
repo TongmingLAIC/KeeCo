@@ -9,7 +9,15 @@ import { newEntityId, isEntityId } from '@keeco/ids';
 import type { SqliteOwnerDatabase, SqliteOwnerStatement } from './account-store-sqlite.js';
 import type { OutboundCredentialSealer } from './device-trust.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
-import { effectiveTrustNow, trustFloorBump } from './trust-clock.js';
+import {
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  hasPendingFloorCheckpoint,
+  observedFloorMs,
+  sampleTrustNowMs,
+  trustFloorBump,
+  type EffectiveTrustTime
+} from './trust-clock.js';
 import {
   PeerTrustError,
   type LocalPeerDevice,
@@ -94,6 +102,20 @@ const pairOf = (r: Row): PeerPair => ({
   networkOffer:
     r.network_offer == null ? null : (JSON.parse(String(r.network_offer)) as PeerNetworkOffer)
 });
+
+const activeLocalSession = `FROM host_access_sessions s
+  JOIN host_owners h ON h.owner_id=s.owner_id
+  JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+  JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+  WHERE s.token_hash=? AND s.revoked_at IS NULL`;
+
+export function isCompareAndSwapFailed(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    ((error as { code?: unknown }).code === 'sqlite_compare_and_swap_failed' ||
+      error.message === 'sqlite_compare_and_swap_failed')
+  );
+}
 
 /** Identity's existing SQLite owner and host-key sealer own all trust facts. */
 export class SqlitePeerTrustStore {
@@ -272,28 +294,62 @@ export class SqlitePeerTrustStore {
     return new SqlitePeerTrustStore(db, sealer, now, crypto);
   }
 
+  wallNowMs(): number {
+    return this.now().getTime();
+  }
+
+  sampleNowMs(): number {
+    return sampleTrustNowMs(this.db, this.wallNowMs());
+  }
+
+  observedFloorMs(): number {
+    return observedFloorMs(this.db);
+  }
+
+  hasPendingFloorCheckpoint(): boolean {
+    return hasPendingFloorCheckpoint(this.db);
+  }
+
+  trustTime(): Promise<EffectiveTrustTime> {
+    return effectiveTrustNow(this.db, this.now);
+  }
+
+  /** Read-only monotonic sample. Only trust writes and expiry checkpoints advance the SQL floor. */
   async time(): Promise<string> {
-    return this.db.coordinate('identity-peer-time', async () => {
-      const { effective } = await effectiveTrustNow(this.db, this.now);
-      await this.db.transaction([trustFloorBump(effective)]);
-      return effective;
-    });
+    return (await this.trustTime()).effective;
+  }
+
+  async checkpointExpiries(
+    deadlines: readonly (string | null | undefined)[],
+    sampled?: EffectiveTrustTime | string
+  ): Promise<number> {
+    if (typeof sampled === 'string') {
+      // A caller using time() already classified its deadlines at this instant.
+      const trustTime = await this.trustTime();
+      return checkpointObservedExpiries(this.db, { ...trustTime, effective: sampled }, deadlines);
+    }
+    return checkpointObservedExpiries(this.db, sampled ?? (await this.trustTime()), deadlines);
   }
 
   /** Rechecked inside every local mutation transaction; UI never supplies ownerId. */
   async session(token: string): Promise<{ ownerId: string; guard: SqliteOwnerStatement }> {
+    const trustTime = await this.trustTime();
+    const tokenHash = localSessionHash(this.crypto, token);
     const guard: SqliteOwnerStatement = {
-      sql: `SELECT h.owner_id AS id FROM host_access_sessions s
-        JOIN host_owners h ON h.owner_id=s.owner_id
-        JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
-        JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
-        WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-      params: [localSessionHash(this.crypto, token), await this.time()],
+      sql: `SELECT h.owner_id AS id ${activeLocalSession} AND s.expires_at>?`,
+      params: [tokenHash, trustTime.effective],
       expectRows: 1
     };
     const rows = (await this.db.query(guard.sql, guard.params)).rows;
-    if (rows.length !== 1) throw new PeerTrustError('peer_local_auth_required', 401);
-    return { ownerId: String(rows[0]!.id), guard };
+    if (rows.length === 1) return { ownerId: String(rows[0]!.id), guard };
+    const expired = (
+      await this.db.query(`SELECT s.expires_at ${activeLocalSession} AND s.expires_at<=?`, [
+        tokenHash,
+        trustTime.effective
+      ])
+    ).rows[0];
+    if (expired) await checkpointObservedExpiries(this.db, trustTime, [String(expired.expires_at)]);
+    throw new PeerTrustError('peer_local_auth_required', 401);
   }
 
   async local(token: string): Promise<LocalPeerDevice | null> {
@@ -317,8 +373,10 @@ export class SqlitePeerTrustStore {
       const proof = await this.session(token);
       if (existing) {
         await this.key(existing.deviceId);
+        const now = await this.time();
         await this.db.transaction([
           proof.guard,
+          trustFloorBump(now),
           {
             sql: 'UPDATE identity_peer_devices SET label=? WHERE id=? AND owner_id=?',
             params: [label.trim(), existing.deviceId, proof.ownerId]
@@ -333,8 +391,10 @@ export class SqlitePeerTrustStore {
       const deviceId = String(owner.device_id);
       const keys = await generate(deviceId);
       const sealed = await this.sealer.seal(keys.privateKey, aad(deviceId));
+      const now = await this.time();
       await this.db.transaction([
         proof.guard,
+        trustFloorBump(now),
         {
           sql: 'INSERT INTO identity_peer_devices(id,owner_id,label,certificate,fingerprint,private_key_sealed,created_at) VALUES(?,?,?,?,?,?,?)',
           params: [
@@ -344,7 +404,7 @@ export class SqlitePeerTrustStore {
             keys.certificate,
             keys.fingerprint,
             sealed,
-            await this.time()
+            now
           ]
         }
       ]);
@@ -391,6 +451,7 @@ export class SqlitePeerTrustStore {
       const now = await this.time();
       await this.db.transaction([
         proof.guard,
+        trustFloorBump(now),
         {
           sql: 'UPDATE identity_peer_devices SET certificate=?,fingerprint=?,private_key_sealed=? WHERE id=? AND owner_id=? AND fingerprint=? RETURNING id',
           params: [
@@ -491,6 +552,7 @@ export class SqlitePeerTrustStore {
         ],
         expectRows: 1
       },
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND consumed_pair_id IS NULL AND revoked_at IS NULL',
         params: [now, local.deviceId]
@@ -525,19 +587,25 @@ export class SqlitePeerTrustStore {
     };
   }
 
-  async remoteWindows(): Promise<PeerRemoteWindow[]> {
-    const now = await this.time();
-    return (
+  async remoteWindows(options?: {
+    collectExpired?: string[];
+    trustTime?: EffectiveTrustTime;
+  }): Promise<PeerRemoteWindow[]> {
+    const trustTime = options?.trustTime ?? (await this.trustTime());
+    const rows = (
       await this.db.query(
         `SELECT i.* FROM identity_peer_invitations i
       JOIN identity_peer_devices d ON d.id=i.device_id
       JOIN host_owners h ON h.owner_id=d.owner_id
       JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
       WHERE i.remote_window IS NOT NULL AND i.revoked_at IS NULL AND i.expires_at>?`,
-        [now]
+        [trustTime.effective]
       )
-    ).rows
-      .map((row) => ({
+    ).rows;
+    const live: PeerRemoteWindow[] = [];
+    const expiredDeadlines: string[] = [];
+    for (const row of rows) {
+      const window: PeerRemoteWindow = {
         ...(JSON.parse(String(row.remote_window)) as Omit<
           PeerRemoteWindow,
           'invitationId' | 'localDeviceId' | 'expiresAt' | 'consumedPairId'
@@ -546,14 +614,43 @@ export class SqlitePeerTrustStore {
         localDeviceId: String(row.device_id),
         expiresAt: String(row.expires_at),
         consumedPairId: row.consumed_pair_id == null ? null : String(row.consumed_pair_id)
-      }))
-      .filter((window) => window.routeExpiresAt > now);
+      };
+      if (Date.parse(window.routeExpiresAt) > Date.parse(trustTime.effective)) live.push(window);
+      else expiredDeadlines.push(window.routeExpiresAt);
+    }
+    const expiredSql = (
+      await this.db.query(
+        `SELECT MAX(MAX(i.expires_at,
+          CASE WHEN json_valid(i.remote_window) THEN
+            CASE WHEN typeof(json_extract(i.remote_window, '$.routeExpiresAt'))='text'
+              AND json_extract(i.remote_window, '$.routeExpiresAt')<=?
+              THEN json_extract(i.remote_window, '$.routeExpiresAt') ELSE '' END
+          ELSE '' END
+        )) AS max_expired
+        FROM identity_peer_invitations i
+        JOIN identity_peer_devices d ON d.id=i.device_id
+        JOIN host_owners h ON h.owner_id=d.owner_id
+        JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
+        WHERE i.remote_window IS NOT NULL AND i.revoked_at IS NULL
+          AND i.expires_at<=?`,
+        [trustTime.effective, trustTime.effective]
+      )
+    ).rows[0];
+    if (expiredSql?.['max_expired'] != null)
+      expiredDeadlines.push(String(expiredSql['max_expired']));
+    if (options?.collectExpired) options.collectExpired.push(...expiredDeadlines);
+    else await checkpointObservedExpiries(this.db, trustTime, expiredDeadlines);
+    return live;
   }
 
   async approveRemoteRoute(token: string, pairingId: string) {
     const pair = await this.owned(token, pairingId);
     if (pair.state !== 'paired' || !pair.remoteRoute) return;
-    if (pair.remoteRoute.expiresAt <= (await this.time())) return;
+    const trustTime = await this.trustTime();
+    if (pair.remoteRoute.expiresAt <= trustTime.effective) {
+      await checkpointObservedExpiries(this.db, trustTime, [pair.remoteRoute.expiresAt]);
+      return;
+    }
     const { baseUrl: _baseUrl, ...route } = pair.remoteRoute;
     const link = (
       await this.db.query(
@@ -580,17 +677,26 @@ export class SqlitePeerTrustStore {
       error: string | null;
     }
   ) {
-    await this.db.query(
-      `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+    const now = await this.time();
+    await this.db.transaction([
+      trustFloorBump(now),
+      {
+        sql: `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
        SELECT 'local-owner',d.owner_id,'peer.connection.observe','peer_pairing',p.id,?,?
        FROM identity_peer_pairings p JOIN identity_peer_devices d ON d.id=p.local_device_id WHERE p.id=?`,
-      [JSON.stringify(observation), await this.time(), pairingId]
-    );
+        params: [JSON.stringify(observation), now, pairingId]
+      }
+    ]);
   }
 
   async networkOfferIsLive(pair: PeerPair): Promise<boolean> {
     const offer = pair.networkOffer;
-    if (!offer || offer.expiresAt <= (await this.time())) return false;
+    if (!offer) return false;
+    const trustTime = await this.trustTime();
+    if (Date.parse(offer.expiresAt) <= Date.parse(trustTime.effective)) {
+      await checkpointObservedExpiries(this.db, trustTime, [offer.expiresAt]);
+      return false;
+    }
     return (
       (
         await this.db.query(
@@ -654,6 +760,7 @@ export class SqlitePeerTrustStore {
             }
           ]
         : []),
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET network_offer=?,relay_routes=?,connection_policy=?,webrtc_expires_at=?,updated_at=? WHERE id=? AND state='paired' RETURNING id",
         params: [
@@ -677,19 +784,23 @@ export class SqlitePeerTrustStore {
   async acceptNetworkOffer(pairingId: string, remote: Omit<PeerNetworkOffer, 'connectionId'>) {
     const pair = await this.pair(pairingId);
     const local = pair.networkOffer;
-    const now = await this.time();
     if (
       pair.state !== 'paired' ||
       !local ||
-      local.expiresAt <= now ||
-      !Number.isFinite(Date.parse(remote.expiresAt)) ||
-      remote.expiresAt <= now ||
       local.instanceId !== remote.instanceId ||
       local.baseUrl !== remote.baseUrl ||
       !isEntityId(remote.deviceId)
     )
       return;
-    const expiresAt = local.expiresAt < remote.expiresAt ? local.expiresAt : remote.expiresAt;
+    const expiresAtMs = Math.min(Date.parse(local.expiresAt), Date.parse(remote.expiresAt));
+    if (!Number.isFinite(expiresAtMs)) return;
+    const trustTime = await this.trustTime();
+    const now = trustTime.effective;
+    if (expiresAtMs <= Date.parse(now)) {
+      await checkpointObservedExpiries(this.db, trustTime, [local.expiresAt, remote.expiresAt]);
+      return;
+    }
+    const expiresAt = new Date(expiresAtMs).toISOString();
     const route: PeerRelayRoute = {
       connectionId: local.connectionId,
       instanceId: local.instanceId,
@@ -708,6 +819,7 @@ export class SqlitePeerTrustStore {
         ],
         expectRows: 1
       },
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET relay_routes=?,updated_at=? WHERE id=? AND state='paired' AND network_offer=? RETURNING id",
         params: [JSON.stringify([route]), now, pair.id, JSON.stringify(local)],
@@ -718,8 +830,10 @@ export class SqlitePeerTrustStore {
 
   async configure(token: string, settings: PeerListenerSettings) {
     const proof = await this.session(token);
+    const now = await this.time();
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_devices SET settings=? WHERE owner_id=? RETURNING id',
         params: [JSON.stringify(settings), proof.ownerId],
@@ -731,11 +845,21 @@ export class SqlitePeerTrustStore {
   /** Trusted host may follow DHCP on the already approved interface; never enables a listener. */
   async refreshInterfaceAddress(deviceId: string, expected: PeerListenerSettings, address: string) {
     if (!expected.enabled || !/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) return false;
-    const result = await this.db.query(
-      'UPDATE identity_peer_devices SET settings=? WHERE id=? AND settings=? RETURNING id',
-      [JSON.stringify({ ...expected, address }), deviceId, JSON.stringify(expected)]
-    );
-    return result.rows.length === 1;
+    const now = await this.time();
+    try {
+      await this.db.transaction([
+        {
+          sql: 'UPDATE identity_peer_devices SET settings=? WHERE id=? AND settings=? RETURNING id',
+          params: [JSON.stringify({ ...expected, address }), deviceId, JSON.stringify(expected)],
+          expectRows: 1
+        },
+        trustFloorBump(now)
+      ]);
+      return true;
+    } catch (error) {
+      if (isCompareAndSwapFailed(error)) return false;
+      throw error;
+    }
   }
 
   async invite(token: string, endpoint: string): Promise<PeerInvitation> {
@@ -750,6 +874,7 @@ export class SqlitePeerTrustStore {
     await this.db.transaction([
       proof.guard,
       // One open window per device; a previously consumed transaction remains recoverable.
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND consumed_pair_id IS NULL AND revoked_at IS NULL',
         params: [now, local.deviceId]
@@ -780,11 +905,12 @@ export class SqlitePeerTrustStore {
     ticket?: string
   ): Promise<PeerAnyInvitation> {
     const { device } = await this.key(deviceId);
-    const now = await this.time();
+    const trustTime = await this.trustTime();
+    const now = trustTime.effective;
     const row = (
       await this.db.query(
-        'SELECT * FROM identity_peer_invitations WHERE device_id=? AND secret_hash=? AND revoked_at IS NULL AND expires_at>?',
-        [deviceId, this.crypto.sha256Hex(secret), now]
+        'SELECT * FROM identity_peer_invitations WHERE device_id=? AND secret_hash=? AND revoked_at IS NULL',
+        [deviceId, this.crypto.sha256Hex(secret)]
       )
     ).rows[0];
     if (!row) throw new PeerTrustError('peer_invitation_unavailable', 410);
@@ -797,6 +923,23 @@ export class SqlitePeerTrustStore {
       )
         throw new PeerTrustError('peer_invitation_unavailable', 410);
     }
+    const window = row.remote_window
+      ? (JSON.parse(String(row.remote_window)) as PeerRemoteWindow)
+      : null;
+    if (window) {
+      if (!ticket || window.ticketHash !== this.crypto.sha256Hex(ticket))
+        throw new PeerTrustError('peer_invitation_unavailable', 410);
+    } else if (!endpoint || ticket) {
+      throw new PeerTrustError('peer_invitation_unavailable', 410);
+    }
+    const expired: string[] = [];
+    if (String(row.expires_at) <= now) expired.push(String(row.expires_at));
+    if (window && Date.parse(window.routeExpiresAt) <= Date.parse(now))
+      expired.push(window.routeExpiresAt);
+    if (expired.length) {
+      await checkpointObservedExpiries(this.db, trustTime, expired);
+      throw new PeerTrustError('peer_invitation_unavailable', 410);
+    }
     const common = {
       invitationId: String(row.id),
       secret,
@@ -805,14 +948,7 @@ export class SqlitePeerTrustStore {
       label: device.label,
       expiresAt: String(row.expires_at)
     };
-    if (row.remote_window) {
-      const window = JSON.parse(String(row.remote_window)) as PeerRemoteWindow;
-      if (
-        !ticket ||
-        window.ticketHash !== this.crypto.sha256Hex(ticket) ||
-        window.routeExpiresAt <= now
-      )
-        throw new PeerTrustError('peer_invitation_unavailable', 410);
+    if (window) {
       return {
         ...common,
         version: 2,
@@ -821,23 +957,24 @@ export class SqlitePeerTrustStore {
           baseUrl: window.baseUrl,
           instanceId: window.instanceId,
           deviceId: window.deviceId,
-          ticket
+          ticket: ticket!
         }
       };
     }
-    if (!endpoint || ticket) throw new PeerTrustError('peer_invitation_unavailable', 410);
-    return { ...common, version: 1, endpoint };
+    return { ...common, version: 1, endpoint: endpoint! };
   }
 
   async cancelInvites(token: string) {
     const proof = await this.session(token);
     const local = await this.local(token);
     if (!local) return;
+    const now = await this.time();
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: 'UPDATE identity_peer_invitations SET revoked_at=? WHERE device_id=? AND consumed_pair_id IS NULL',
-        params: [await this.time(), local.deviceId]
+        params: [now, local.deviceId]
       }
     ]);
   }
@@ -857,6 +994,7 @@ export class SqlitePeerTrustStore {
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET webrtc_expires_at=?,updated_at=? WHERE id=? AND state='paired'",
         params: [expiresAt, now, pair.id],
@@ -895,6 +1033,7 @@ export class SqlitePeerTrustStore {
         params: [route.connectionId, proof.ownerId, route.instanceId],
         expectRows: 1
       })),
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET relay_routes=?,updated_at=? WHERE id=? AND state='paired'",
         params: [JSON.stringify(routes), now, pair.id],
@@ -947,11 +1086,16 @@ export class SqlitePeerTrustStore {
     endpoint: string
   ): Promise<PeerPair> {
     const now = await this.time();
-    const result = await this.db.query(
-      "UPDATE identity_peer_pairings SET endpoint=?,updated_at=? WHERE id=? AND peer_fingerprint=? AND state='paired' RETURNING id",
-      [endpoint, now, id, fingerprint]
-    );
-    if (result.rows.length !== 1) throw new PeerTrustError('peer_not_authorized');
+    // The floor bump leads the transaction so an unauthorized mismatch still
+    // records the sampled time, mirroring the original read-time floor bump.
+    const [, updated] = await this.db.transaction([
+      trustFloorBump(now),
+      {
+        sql: "UPDATE identity_peer_pairings SET endpoint=?,updated_at=? WHERE id=? AND peer_fingerprint=? AND state='paired' RETURNING id",
+        params: [endpoint, now, id, fingerprint]
+      }
+    ]);
+    if (!updated || updated.rows.length !== 1) throw new PeerTrustError('peer_not_authorized');
     return this.pair(id);
   }
 
@@ -1034,8 +1178,19 @@ export class SqlitePeerTrustStore {
           throw new PeerTrustError('peer_pair_conflict', 409);
         return pairOf(prior);
       }
-      const now = await this.time();
-      if (invite.expiresAt <= now) throw new PeerTrustError('peer_invitation_expired', 410);
+      const trustTime = await this.trustTime();
+      const now = trustTime.effective;
+      const inviteExpiry = Date.parse(invite.expiresAt);
+      if (
+        inviteExpiry <= Date.parse(now) ||
+        (remoteRoute && Date.parse(remoteRoute.expiresAt) <= Date.parse(now))
+      ) {
+        await checkpointObservedExpiries(this.db, trustTime, [
+          invite.expiresAt,
+          remoteRoute?.expiresAt
+        ]);
+        throw new PeerTrustError('peer_invitation_expired', 410);
+      }
       const id = newEntityId();
       const request: PeerPairRequest = {
         version: 1,
@@ -1052,6 +1207,7 @@ export class SqlitePeerTrustStore {
       );
       await this.db.transaction([
         proof.guard,
+        trustFloorBump(now),
         {
           sql: `INSERT INTO identity_peer_pairings
         (id,local_device_id,invitation_id,peer_device_id,peer_certificate,peer_fingerprint,label,endpoint,direction,state,expires_at,invitation_sealed,created_at,updated_at)
@@ -1065,7 +1221,7 @@ export class SqlitePeerTrustStore {
             peer.fingerprint,
             invite.label,
             invite.endpoint,
-            invite.expiresAt,
+            new Date(inviteExpiry).toISOString(),
             sealed,
             now,
             now
@@ -1128,18 +1284,29 @@ export class SqlitePeerTrustStore {
           throw new PeerTrustError('peer_pair_conflict', 409);
         return this.receipt(localDeviceId, peer, request.pairingId);
       }
-      const now = await this.time();
+      const trustTime = await this.trustTime();
+      const now = trustTime.effective;
       const invitation = (
         await this.db.query(
           `SELECT * FROM identity_peer_invitations
-        WHERE id=? AND device_id=? AND secret_hash=? AND revoked_at IS NULL AND expires_at>? AND consumed_pair_id IS NULL`,
-          [request.invitationId, localDeviceId, this.crypto.sha256Hex(request.secret), now]
+        WHERE id=? AND device_id=? AND secret_hash=? AND revoked_at IS NULL AND consumed_pair_id IS NULL`,
+          [request.invitationId, localDeviceId, this.crypto.sha256Hex(request.secret)]
         )
       ).rows[0];
-      if (!invitation || Boolean(invitation.remote_window) !== Boolean(remoteRoute))
+      if (!invitation) throw new PeerTrustError('peer_invitation_unavailable');
+      const window = invitation.remote_window
+        ? (JSON.parse(String(invitation.remote_window)) as PeerRemoteWindow)
+        : undefined;
+      if (String(invitation.expires_at) <= now) {
+        await checkpointObservedExpiries(this.db, trustTime, [
+          String(invitation.expires_at),
+          window?.routeExpiresAt
+        ]);
         throw new PeerTrustError('peer_invitation_unavailable');
-      if (remoteRoute) {
-        const window = JSON.parse(String(invitation.remote_window)) as PeerRemoteWindow;
+      }
+      if (Boolean(window) !== Boolean(remoteRoute))
+        throw new PeerTrustError('peer_invitation_unavailable');
+      if (window && remoteRoute) {
         if (
           window.connectionId !== remoteRoute.connectionId ||
           window.instanceId !== remoteRoute.instanceId ||
@@ -1147,8 +1314,13 @@ export class SqlitePeerTrustStore {
           window.routeExpiresAt !== remoteRoute.expiresAt
         )
           throw new PeerTrustError('peer_not_authorized');
+        if (Date.parse(window.routeExpiresAt) <= Date.parse(now)) {
+          await checkpointObservedExpiries(this.db, trustTime, [window.routeExpiresAt]);
+          throw new PeerTrustError('peer_invitation_unavailable');
+        }
       }
       await this.db.transaction([
+        trustFloorBump(now),
         {
           sql: `UPDATE identity_peer_invitations SET consumed_pair_id=? WHERE id=? AND device_id=? AND secret_hash=?
           AND revoked_at IS NULL AND expires_at>? AND consumed_pair_id IS NULL RETURNING id`,
@@ -1198,13 +1370,20 @@ export class SqlitePeerTrustStore {
     id: string
   ): Promise<PeerPairReceipt> {
     const pair = await this.proof(localDeviceId, peer, id, false);
+    let expired = false;
+    if (pair.state === 'pending') {
+      const trustTime = await this.trustTime();
+      if (Date.parse(pair.expiresAt) <= Date.parse(trustTime.effective)) {
+        await checkpointObservedExpiries(this.db, trustTime, [pair.expiresAt]);
+        expired = true;
+      }
+    }
     return {
       version: 1,
       pairingId: pair.id,
       deviceId: localDeviceId,
       peerDeviceId: peer.deviceId,
-      state:
-        pair.state === 'pending' && pair.expiresAt <= (await this.time()) ? 'expired' : pair.state,
+      state: expired ? 'expired' : pair.state,
       acknowledged: pair.acknowledged
     };
   }
@@ -1231,17 +1410,25 @@ export class SqlitePeerTrustStore {
     await this.db.coordinate('identity-peer-pair', async () => {
       const proof = await this.session(token);
       const pair = await this.owned(token, id);
-      const now = await this.time();
+      const trustTime = await this.trustTime();
+      const now = trustTime.effective;
       const state = approve ? 'paired' : 'rejected';
       if (pair.direction !== 'incoming') throw new PeerTrustError('peer_invalid_decision', 400);
       if (pair.state === state) return;
-      if (pair.state !== 'pending' || pair.expiresAt <= now)
+      const expired =
+        !Number.isFinite(Date.parse(pair.expiresAt)) ||
+        Date.parse(pair.expiresAt) <= Date.parse(now);
+      if (pair.state !== 'pending' || expired) {
+        if (pair.state === 'pending' && expired)
+          await checkpointObservedExpiries(this.db, trustTime, [pair.expiresAt]);
         throw new PeerTrustError('peer_pair_not_pending', 409);
+      }
       await this.db.transaction([
         proof.guard,
+        trustFloorBump(now),
         {
-          sql: "UPDATE identity_peer_pairings SET state=?,updated_at=? WHERE id=? AND state='pending' AND expires_at>? RETURNING id",
-          params: [state, now, id, now],
+          sql: "UPDATE identity_peer_pairings SET state=?,updated_at=? WHERE id=? AND state='pending' AND expires_at=? RETURNING id",
+          params: [state, now, id, pair.expiresAt],
           expectRows: 1
         }
       ]);
@@ -1260,12 +1447,14 @@ export class SqlitePeerTrustStore {
       throw new PeerTrustError('peer_receipt_mismatch');
     if (receipt.state !== 'pending' && pair.state !== 'revoked') {
       const state = receipt.state === 'expired' ? 'rejected' : receipt.state;
+      const now = await this.time();
       await this.db.transaction([
         proof.guard,
+        trustFloorBump(now),
         {
           sql: `UPDATE identity_peer_pairings SET state=?,invitation_sealed=NULL,updated_at=?
         WHERE id=? AND state IN ('pending','paired')`,
-          params: [state, await this.time(), id]
+          params: [state, now, id]
         }
       ]);
     }
@@ -1274,18 +1463,24 @@ export class SqlitePeerTrustStore {
 
   async acknowledge(localDeviceId: string, peer: PeerCertificate, id: string) {
     await this.proof(localDeviceId, peer, id);
-    await this.db.query(
-      "UPDATE identity_peer_pairings SET acknowledged=1 WHERE id=? AND state='paired'",
-      [id]
-    );
+    const now = await this.time();
+    await this.db.transaction([
+      trustFloorBump(now),
+      {
+        sql: "UPDATE identity_peer_pairings SET acknowledged=1 WHERE id=? AND state='paired'",
+        params: [id]
+      }
+    ]);
     return this.receipt(localDeviceId, peer, id);
   }
 
   async markAcknowledged(token: string, id: string) {
     const proof = await this.session(token);
     await this.owned(token, id);
+    const now = await this.time();
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET acknowledged=1 WHERE id=? AND state='paired'",
         params: [id]
@@ -1296,29 +1491,37 @@ export class SqlitePeerTrustStore {
   async revoke(token: string, id: string) {
     const proof = await this.session(token);
     await this.owned(token, id);
+    const now = await this.time();
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: `UPDATE identity_peer_pairings SET state='revoked',revocation_pending=1,invitation_sealed=NULL,updated_at=? WHERE id=?`,
-        params: [await this.time(), id]
+        params: [now, id]
       }
     ]);
   }
 
   async receiveRevocation(localDeviceId: string, peer: PeerCertificate, id: string) {
     await this.proof(localDeviceId, peer, id, false);
-    await this.db.query(
-      "UPDATE identity_peer_pairings SET state='revoked',revocation_pending=0,invitation_sealed=NULL,updated_at=? WHERE id=?",
-      [await this.time(), id]
-    );
+    const now = await this.time();
+    await this.db.transaction([
+      trustFloorBump(now),
+      {
+        sql: "UPDATE identity_peer_pairings SET state='revoked',revocation_pending=0,invitation_sealed=NULL,updated_at=? WHERE id=?",
+        params: [now, id]
+      }
+    ]);
     return this.receipt(localDeviceId, peer, id);
   }
 
   async revocationDelivered(token: string, id: string) {
     const proof = await this.session(token);
     await this.owned(token, id);
+    const now = await this.time();
     await this.db.transaction([
       proof.guard,
+      trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET revocation_pending=0 WHERE id=? AND state='revoked'",
         params: [id]

@@ -9,6 +9,53 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+// Grandfathered BCP-47 tags accepted by localeSchema that Intl.getCanonicalLocales rejects.
+const grandfatheredLocales = new Map([
+  ['en-gb-oed', 'en-GB-oed'],
+  ['zh-min', 'zh-min'],
+  ['zh-min-nan', 'zh-min-nan'],
+  ['no-bok', 'no-bok'],
+  ['no-nyn', 'no-nyn'],
+  ['sgn-be-fr', 'sgn-BE-FR'],
+  ['sgn-be-nl', 'sgn-BE-NL'],
+  ['sgn-ch-de', 'sgn-CH-DE']
+]);
+// IANA Language Subtag Registry macrolanguage -> exact 258 registered extlang subtags.
+const extlangsByMacrolanguage: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    zh: 'cdo cjy cmn cnp cpx csp czh czo gan hak hnm hsn luh lzh mnp nan sjc wuu yue',
+    ar: 'aao abh abv acm acq acw acx acy adf aeb aec afb ajp apc apd arb arq ars ary arz auz avl ayh ayl ayn ayp bbz pga shu ssh',
+    ms: 'bjn btj bve bvu coa dup hji jak jax kvb kvr kxd lce lcf liw max meo mfa mfb min mqg msi mui orn ors pel pse tmw urk vkk vkt xmm zlm zmi zsm',
+    sw: 'swc swh',
+    uz: 'uzn uzs',
+    kok: 'gom knn',
+    lv: 'ltg lvs',
+    sgn: 'ads aed aen afg ajs ase asf asp asq asw bfi bfk bog bqn bqy bvl bzs cds csc csd cse csf csg csl csn csq csr csx doq dse dsl dsz dyl ecs ehs esl esn eso eth fcs fse fsl fss gds gse gsg gsm gss gus hab haf hds hks hos hps hsh hsl icl iks ils inl ins ise isg isr jcs jhs jks jls jos jsl jus kgi kvk lbs lgs lls lsb lsc lsg lsl lsn lso lsp lst lsv lsw lsy lws mdl mfs mre msd msr mzc mzg mzy nbs ncs nsi nsl nsp nsr nzs okl pgz pks prl prz psc psd psg psl pso psp psr pys rib rms rnb rsi rsl rsm rsn sdl sfb sfs sgg sgx slf sls sqk sqs sqx ssp ssr svk swl syy szs tse tsm tsq tss tsy tza ugn ugy ukl uks vgt vsi vsl vsv wbs xki xml xms yds ygs yhs ysl ysm zhk zib zsl'
+  }).map(([macrolanguage, extlangs]) => [macrolanguage, new Set(extlangs.split(' '))])
+);
+
+function canonicalizeBcp47(normalized: string): string | undefined {
+  const grandfathered = grandfatheredLocales.get(normalized.toLowerCase());
+  if (grandfathered) return grandfathered;
+  try {
+    return Intl.getCanonicalLocales(normalized)[0];
+  } catch {
+    // BCP-47 extended-language tags (e.g. zh-yue-Hant-HK) canonicalize by dropping the macrolanguage prefix.
+    const parts = normalized.split('-');
+    if (
+      parts.length >= 2 &&
+      extlangsByMacrolanguage.get(parts[0]!.toLowerCase())?.has(parts[1]!.toLowerCase())
+    ) {
+      try {
+        return Intl.getCanonicalLocales(parts.slice(1).join('-'))[0];
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+}
+
 // Canonicalizing a language code is pure and independent of asset/permission state.
 // Bound both key length and count; never cache mutable metadata or translated fields.
 const canonicalLocales = new Map<string, string>();
@@ -17,12 +64,8 @@ export function assetLocale(language: string): string {
   const cacheable = language.length <= 64;
   const cached = cacheable ? canonicalLocales.get(language) : undefined;
   if (cached !== undefined) return cached;
-  let locale = language;
-  try {
-    locale = Intl.getCanonicalLocales(language.replaceAll('_', '-'))[0] ?? language;
-  } catch {
-    // Invalid historical language codes retain their original fallback semantics.
-  }
+  const normalized = language.replaceAll('_', '-');
+  const locale = canonicalizeBcp47(normalized) ?? language;
   if (cacheable) {
     if (canonicalLocales.size >= canonicalLocaleLimit)
       canonicalLocales.delete(canonicalLocales.keys().next().value!);
@@ -35,26 +78,44 @@ const localeSchema = z
   .min(2)
   .max(64)
   .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/);
+const assetI18nMessageKeySchema = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((key) => !['__proto__', 'constructor', 'prototype'].includes(key));
+const assetI18nMessagesSchema = z.record(assetI18nMessageKeySchema, z.string().max(128 * 1024));
 /** Public schemas must also be usable as tool JSON Schema (no transforms). */
 export const assetI18nSchema = z.strictObject({
   defaultLocale: localeSchema,
-  translations: z.record(
-    localeSchema,
-    z.record(
-      z
-        .string()
-        .min(1)
-        .max(500)
-        .refine((key) => !['__proto__', 'constructor', 'prototype'].includes(key)),
-      z.string().max(128 * 1024)
-    )
-  )
+  translations: z.record(localeSchema, assetI18nMessagesSchema)
 });
 export type AssetI18n = z.infer<typeof assetI18nSchema>;
 export function normalizeAssetI18n(value: unknown): AssetI18n {
   const input = record(value);
   const locales = record(input?.translations);
   if (!input || !locales) return assetI18nSchema.parse(value);
+  const translations = new Map<string, Map<string, string>>();
+  for (const [locale, messages] of Object.entries(locales)) {
+    const rawMessages = record(messages);
+    const filteredEntries = rawMessages
+      ? Object.entries(rawMessages).filter(([, text]) => text !== undefined)
+      : undefined;
+    if (filteredEntries) {
+      for (const [field] of filteredEntries) assetI18nMessageKeySchema.parse(field);
+    }
+    const validMessages = assetI18nMessagesSchema.parse(
+      filteredEntries ? Object.fromEntries(filteredEntries) : messages
+    );
+    const canonical = assetLocale(locale);
+    localeSchema.parse(canonical);
+    const next = translations.get(canonical) ?? new Map<string, string>();
+    for (const [field, text] of Object.entries(validMessages)) {
+      const existing = next.get(field);
+      if (existing !== undefined && existing.trim() !== '' && text.trim() === '') continue;
+      next.set(field, text);
+    }
+    translations.set(canonical, next);
+  }
   return assetI18nSchema.parse({
     ...input,
     defaultLocale:
@@ -62,16 +123,7 @@ export function normalizeAssetI18n(value: unknown): AssetI18n {
         ? assetLocale(input.defaultLocale)
         : input.defaultLocale,
     translations: Object.fromEntries(
-      Object.entries(locales).map(([locale, messages]) => [
-        assetLocale(locale),
-        record(messages)
-          ? Object.fromEntries(
-              Object.entries(messages as Record<string, unknown>).filter(
-                ([, text]) => text !== undefined
-              )
-            )
-          : messages
-      ])
+      [...translations.entries()].map(([locale, fields]) => [locale, Object.fromEntries(fields)])
     )
   });
 }
@@ -228,6 +280,92 @@ function mergeI18n(
     translations[locale] = { ...translations[locale], ...messages };
   return { defaultLocale: next.defaultLocale, translations };
 }
+const legacyLocaleTag = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
+
+function parseLegacyLocaleKey(rawKey: string): string | undefined {
+  const normalized = rawKey.replaceAll('_', '-');
+  if (!legacyLocaleTag.test(normalized) || !localeSchema.safeParse(normalized).success)
+    return undefined;
+  const canonical = canonicalizeBcp47(normalized);
+  return canonical && localeSchema.safeParse(canonical).success ? canonical : undefined;
+}
+
+/** Catalog and legacy field maps may carry full locale tags (zh-CN, en-US, en-GB, fr-FR);
+ * canonicalize and preserve every valid locale tag while validating non-object or
+ * unrecognized shapes strictly instead of coercing them to empty strings. */
+function legacyLocalizedText(
+  value: unknown,
+  max: number
+): {
+  exactZh?: string | undefined;
+  exactEn?: string | undefined;
+  zh?: string | undefined;
+  en?: string | undefined;
+  translations: Record<string, string>;
+  fallback: string;
+} {
+  const source = record(value);
+  const proto = source ? Object.getPrototypeOf(source) : undefined;
+  if (!source || (proto !== Object.prototype && proto !== null)) {
+    localizedTextSchema(max).parse(source ? null : value);
+    return { translations: {}, fallback: '' };
+  }
+  const translations: Record<string, string> = {};
+  const textSchema = z.string().max(max);
+  for (const [rawKey, rawText] of Object.entries(source)) {
+    const locale = parseLegacyLocaleKey(rawKey);
+    if (!locale) {
+      localizedTextSchema(max).parse(value);
+      return { translations: {}, fallback: '' };
+    }
+    if (rawText === undefined) continue;
+    const text = textSchema.parse(rawText);
+    const existing = translations[locale];
+    if (
+      existing === undefined ||
+      (text.trim() !== '' && (existing.trim() === '' || rawKey === locale))
+    )
+      translations[locale] = text;
+  }
+  const pickNonBlank = (candidates: readonly string[], prefix?: string) => {
+    for (const key of candidates) {
+      if (Object.hasOwn(translations, key) && translations[key]!.trim()) return translations[key];
+    }
+    if (!prefix) return undefined;
+    const matched = Object.keys(translations)
+      .filter((key) => key.startsWith(prefix) && translations[key]!.trim())
+      .sort()[0];
+    return matched ? translations[matched] : undefined;
+  };
+  const exactZh =
+    pickNonBlank(['zh-CN', 'zh']) ??
+    (Object.hasOwn(translations, 'zh-CN')
+      ? translations['zh-CN']
+      : Object.hasOwn(translations, 'zh')
+        ? translations.zh
+        : undefined);
+  const exactEn = Object.hasOwn(translations, 'en') ? translations.en : undefined;
+  const zh =
+    (exactZh?.trim() ? exactZh : undefined) ?? pickNonBlank(['zh-Hans', 'zh-Hans-CN', 'zh-SG']);
+  const en = (exactEn?.trim() ? exactEn : undefined) ?? pickNonBlank(['en-US', 'en-GB'], 'en-');
+  if (zh !== undefined && !translations['zh-CN']?.trim()) translations['zh-CN'] = zh;
+  if (en !== undefined && !translations.en?.trim()) translations.en = en;
+  const fallback = first(
+    zh,
+    en,
+    ...Object.keys(translations)
+      .sort()
+      .map((key) => translations[key])
+  );
+  return {
+    ...(exactZh !== undefined ? { exactZh } : {}),
+    ...(exactEn !== undefined ? { exactEn } : {}),
+    ...(zh !== undefined ? { zh } : {}),
+    ...(en !== undefined ? { en } : {}),
+    translations,
+    fallback
+  };
+}
 /** Normalize mutable input. Existing scalar source fields are never replaced by translations. */
 export function assetLocalization<T>(
   value: T
@@ -248,31 +386,46 @@ export function assetLocalization(value: unknown): AssetLocalization {
     const raw = input[field] ?? original[field];
     const old =
       raw !== undefined && typeof raw !== 'string'
-        ? localizedTextSchema(128 * 1024).parse(raw)
-        : {};
-    for (const [language, locale] of [
-      ['zh', 'zh-CN'],
-      ['en', 'en']
+        ? legacyLocalizedText(raw, 128 * 1024)
+        : undefined;
+    if (old) {
+      for (const [locale, text] of Object.entries(old.translations)) {
+        (legacy.translations[locale] ??= {})[field] = text;
+      }
+    }
+    const explicitZh = input[field + 'Zh'];
+    const explicitEn = input[field + 'En'];
+    for (const [exactKey, fallbackKey, explicit, locale] of [
+      ['exactZh', 'zh', explicitZh, 'zh-CN'],
+      ['exactEn', 'en', explicitEn, 'en']
     ] as const) {
-      const text = old[language] ?? input[field + (language === 'zh' ? 'Zh' : 'En')];
+      const explicitText = typeof explicit === 'string' && explicit.trim() ? explicit : undefined;
+      const exactText = old?.[exactKey];
+      const text =
+        exactText !== undefined && exactText.trim() !== ''
+          ? exactText
+          : (explicitText ??
+            old?.[fallbackKey] ??
+            exactText ??
+            (typeof explicit === 'string' ? explicit : undefined) ??
+            explicit);
       if (text !== undefined) {
         if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;
       }
     }
-    if (
-      raw !== undefined ||
-      input[field + 'Zh'] !== undefined ||
-      input[field + 'En'] !== undefined
-    ) {
+    if (raw !== undefined || explicitZh !== undefined || explicitEn !== undefined) {
       result[field] =
         typeof raw === 'string'
           ? raw
           : first(
-              old.zh,
-              old.en,
-              legacy.translations['zh-CN']?.[field],
-              legacy.translations.en?.[field]
+              old?.exactZh,
+              typeof explicitZh === 'string' ? explicitZh : undefined,
+              old?.zh,
+              old?.exactEn,
+              typeof explicitEn === 'string' ? explicitEn : undefined,
+              old?.en,
+              old?.fallback
             );
     }
   }
@@ -486,12 +639,12 @@ export function migratePresentation<T extends object>(
   let i18n = raw.i18n === undefined ? undefined : normalizeAssetI18n(raw.i18n);
   for (const key of keys) {
     if (raw[key] === undefined || typeof raw[key] === 'string') continue;
-    const old = localizedTextSchema(128 * 1024).parse(raw[key]);
-    const translations: AssetI18n['translations'] = {};
-    if (old.zh !== undefined) translations['zh-CN'] = { [key]: old.zh };
-    if (old.en !== undefined) translations.en = { [key]: old.en };
+    const old = legacyLocalizedText(raw[key], 128 * 1024);
+    const translations: AssetI18n['translations'] = Object.fromEntries(
+      Object.entries(old.translations).map(([locale, text]) => [locale, { [key]: text }])
+    );
     i18n = mergeI18n({ defaultLocale: 'zh-CN', translations }, i18n);
-    raw[key] = first(old.zh, old.en);
+    raw[key] = old.fallback;
   }
   if (i18n) result.i18n = i18n;
   return result;

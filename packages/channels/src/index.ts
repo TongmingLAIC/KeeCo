@@ -12,3 +12,8 @@ export * from './credential-grant.js';
 export * from './credential-source.js';
 
 export * from './plugin.js';
+
+export * from './application.js';
+
+export * from './authority.js';
+export * from './account-history.js';

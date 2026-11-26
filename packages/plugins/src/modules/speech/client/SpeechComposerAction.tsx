@@ -2,7 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import type { ComposerActionsOwner } from '@keeco/client-ui';
-import { Button, Popover } from '@keeco/components/basic';
+import { Button, Dropdown, IconButton, Popover } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
@@ -12,7 +12,7 @@ import { useMeetingUIBinding } from '../../meeting/client/runtime';
 import { streamingSpeechCaptureUnsupportedMessage } from './streamingSpeechCapture';
 import './SpeechComposerAction.css';
 
-/** Direct plugin actions; default model configuration stays in the plugin. */
+/** One microphone entry; the plugin owns its choices and capture state. */
 export function SpeechComposerAction({
   value,
   onValueChange,
@@ -42,7 +42,10 @@ export function SpeechComposerAction({
     []
   );
   const voiceBaseValueRef = useRef('');
+  const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [voiceHelpOpen, setVoiceHelpOpen] = useState(false);
+  useEffect(() => () => setMenuOpen(false), []);
   const handleVoiceTranscript = useCallback(
     (committed: string, interim: string) => {
       if (!accepting.current || draft.current !== expectedDraft.current) return;
@@ -103,60 +106,84 @@ export function SpeechComposerAction({
   return (
     <>
       <div className="speech-composer-actions" role="group" aria-label={menuLabel}>
-        <Button
-          className="speech-composer-action"
-          htmlType="button"
-          size="small"
-          aria-label={
-            voice.status === 'listening'
-              ? interfaceCopy('停止语音输入')
-              : voice.status === 'transcribing'
-                ? interfaceCopy('正在完成语音转写')
-                : interfaceCopy('语音输入')
-          }
-          danger={voice.status === 'listening'}
-          aria-pressed={voice.status === 'listening'}
-          title={
-            disabledReason ||
-            (voice.status === 'listening'
-              ? interfaceCopy('停止语音输入')
-              : voice.status === 'transcribing'
-                ? interfaceCopy('正在完成语音转写')
-                : interfaceCopy('语音输入，将转写添加到草稿'))
-          }
-          disabled={disabled || Boolean(disabledReason) || voice.status === 'transcribing'}
-          onClick={toggleVoiceInput}
+        <Dropdown
+          trigger={['click']}
+          placement="topRight"
+          classNames={{ root: 'speech-composer-menu' }}
+          autoFocus
+          disabled={disabled || !binding || capturing}
+          open={menuOpen && !disabled && !!binding && !capturing}
+          onOpenChange={setMenuOpen}
+          menu={{
+            'aria-label': menuLabel,
+            onKeyDown: (event) => {
+              if (event.key === 'Escape') {
+                setMenuOpen(false);
+                trigger.current?.focus();
+              }
+            },
+            items: [
+              {
+                key: 'dictation',
+                label: (
+                  <span className="speech-composer-menu-label">
+                    <Mic size={18} aria-hidden />
+                    <span>{interfaceCopy('语音输入')}</span>
+                  </span>
+                ),
+                disabled: Boolean(disabledReason),
+                title: disabledReason,
+                onClick: () => {
+                  setMenuOpen(false);
+                  toggleVoiceInput();
+                }
+              },
+              ...actions.map((action) => ({
+                key: `action:${action.id}`,
+                label: (
+                  <span className="speech-composer-menu-label">
+                    {action.icon ? <action.icon size={18} aria-hidden /> : null}
+                    <span>{action.label}</span>
+                  </span>
+                ),
+                disabled: Boolean(action.disabledReason),
+                title: action.disabledReason,
+                onClick: () => {
+                  setMenuOpen(false);
+                  action.onExecute();
+                }
+              }))
+            ]
+          }}
         >
-          {voice.status === 'listening' ? (
-            <Square size={16} aria-hidden />
-          ) : (
-            <Mic size={18} aria-hidden />
-          )}
-          <span className="speech-composer-action-label">
-            {voice.status === 'listening'
-              ? interfaceCopy('停止')
-              : voice.status === 'transcribing'
-                ? interfaceCopy('转写中…')
-                : interfaceCopy('语音输入')}
-          </span>
-        </Button>
-        {actions.map((action) => (
-          <Button
-            key={action.id}
-            className="speech-composer-action"
+          <IconButton
+            ref={trigger}
+            type="text"
+            active={menuOpen && !capturing}
+            shape="circle"
             htmlType="button"
-            size="small"
-            aria-label={action.label}
-            disabled={!binding || disabled || capturing || Boolean(action.disabledReason)}
-            title={
-              capturing ? interfaceCopy('请先停止语音输入') : action.disabledReason || action.label
+            label={
+              voice.status === 'listening'
+                ? interfaceCopy('停止语音输入')
+                : voice.status === 'transcribing'
+                  ? interfaceCopy('正在完成语音转写')
+                  : menuLabel
             }
-            onClick={action.onExecute}
-          >
-            {action.icon ? <action.icon size={18} aria-hidden /> : null}
-            <span className="speech-composer-action-label">{action.label}</span>
-          </Button>
-        ))}
+            icon={
+              voice.status === 'listening' ? (
+                <Square size={18} aria-hidden />
+              ) : (
+                <Mic size={20} aria-hidden />
+              )
+            }
+            danger={voice.status === 'listening'}
+            loading={voice.status === 'transcribing'}
+            aria-haspopup={capturing ? undefined : 'menu'}
+            aria-expanded={capturing ? undefined : menuOpen}
+            disabled={disabled || !binding || voice.status === 'transcribing'}
+            onClick={voice.status === 'listening' ? voice.stopListening : undefined}
+          />
+        </Dropdown>
       </div>
 
       <Popover

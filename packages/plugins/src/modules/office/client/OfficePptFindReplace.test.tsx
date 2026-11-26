@@ -149,3 +149,33 @@ it('marks a non-editable match unsafe and blocks replacement', async () => {
   ).toBe(true);
   expect(run).not.toHaveBeenCalled();
 });
+
+it('blocks replacement when the match splits a grapheme cluster', async () => {
+  // "café" typed with a combining accent. Searching for a bare 'e' matches a
+  // range the kernel refuses to replace, so replace-all must not be offered.
+  const decomposed: OfficeSlide = {
+    slideId: 'slide-1',
+    elements: [
+      {
+        elementId: 'shape-1',
+        kind: 'shape',
+        name: '标题',
+        capability: 'editableVerified',
+        text: 'cafe\u0301',
+        paragraphs: [{ paragraphId: 'p1', text: 'cafe\u0301' }]
+      }
+    ]
+  };
+  const run = vi.fn(async () => true);
+  render(<OfficePptFindReplace session={sessionWith([decomposed], run)} slide={decomposed} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  const panel = await screen.findByRole('search', { name: '查找替换幻灯片文字' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
+    target: { value: 'e' }
+  });
+  expect(await within(panel).findByText(/不可安全替换/)).toBeTruthy();
+  const replace = within(panel).getByRole('button', { name: /全部替换/ }) as HTMLButtonElement;
+  expect(replace.disabled).toBe(true);
+  fireEvent.click(replace);
+  expect(run).not.toHaveBeenCalled();
+});

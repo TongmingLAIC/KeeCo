@@ -55,7 +55,6 @@ describe('personal-local composition', () => {
       'keeco-host-network',
       'keeco-device-discovery',
       'keeco-enterprise-link',
-      'keeco-connector-http-request',
       'keeco-connector-github',
       'keeco-connector-gitee',
       'personal-local-storage',
@@ -76,11 +75,11 @@ describe('personal-local composition', () => {
       'keeco-connections-auth-secret-input',
       'keeco-connections-auth-mcp',
       'keeco-connections-auth-cli',
-      'keeco-connectors-http-request',
       'keeco-connectors-github',
-      'keeco-lingji-community',
+      'keeco-linkee-community',
       'keeco-connectors-gitee',
       'keeco-knowledge-subscription',
+      'keeco-appweave',
       'keeco-klein',
       'keeco-feishu'
     ]);

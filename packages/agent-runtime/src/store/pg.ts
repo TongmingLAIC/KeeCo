@@ -50,9 +50,14 @@ import {
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
-import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import {
+  allowedToolEffectsForMode,
+  type ExecutionCommand,
+  type ExecutionReceipt
+} from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { discussionReviewGuard } from './discussion-review.js';
+import { dispatchedEarlierSql, releasedRunSql, sentNowInputSql } from './queue-position.js';
 import { revalidateSessionRun, sessionEnterpriseMember } from './session-authorization.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
@@ -97,7 +102,8 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
-  reconcilePendingCallApproval,
+  recheckUnstartedCallApproval,
+  shouldRecheckCallApproval,
   MODE_CHANGE_APPROVER,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
@@ -612,10 +618,29 @@ export class PgRunStore implements RunStore {
         }
         let enterpriseMembership: RunRecord['input']['enterpriseMembership'];
         if (admission) {
+          let held = Boolean(session?.dispatch_paused);
+          if (held) {
+            // A message the user sent now runs while its queue is held. So does a
+            // child Run that continues it; its parent already exists here.
+            held = !(
+              await client.query(
+                `SELECT 1 FROM sessions s WHERE s.id=$1 AND s.tenant_id=$2 AND ${
+                  admission.role === 'child'
+                    ? releasedRunSql('s', '$3')
+                    : sentNowInputSql('s', 'i.id = $3')
+                } LIMIT 1`,
+                [
+                  admission.sessionId,
+                  input.tenantId,
+                  admission.role === 'child' ? admission.parentRunId : admission.inputId
+                ]
+              )
+            ).rowCount;
+          }
           if (
             !session ||
             session.lifecycle !== 'open' ||
-            session.dispatch_paused ||
+            held ||
             Number(session.stop_epoch) !== admission.stopEpoch
           ) {
             throw new SessionRunAdmissionError('session_stopped');
@@ -715,8 +740,14 @@ export class PgRunStore implements RunStore {
             const earlier = await client.query(
               `SELECT 1 FROM session_inputs older JOIN session_inputs current ON current.id=$1
                WHERE older.session_id=$2 AND older.tenant_id=$3
-                 AND older.input_seq < current.input_seq AND older.kind IN ('advance','queue')
-                 AND (older.status IN ('accepted','attached') OR (older.status='queued' AND NOT $4::boolean)) LIMIT 1`,
+                 AND older.kind IN ('advance','queue')
+                 -- Earlier means dispatched first, in the scheduler's order.
+                 AND ${dispatchedEarlierSql('older', 'current')}
+                 AND (older.status IN ('accepted','attached')
+                   OR (older.status='queued' AND NOT $4::boolean
+                     -- A message sent now passes earlier queued sends, but never a delegation answer.
+                     AND NOT (COALESCE(current.queue_position,0) < 0 AND COALESCE(older.queue_position,0) >= 0
+                       AND NOT (older.actor_type='service' AND older.actor_id='delegation')))) LIMIT 1`,
               [admission.inputId, admission.sessionId, input.tenantId, Boolean(answered.rowCount)]
             );
             if (earlier.rowCount) throw new SessionRunAdmissionError('session_busy');
@@ -1804,20 +1835,21 @@ export class PgRunStore implements RunStore {
           input.now
         );
       }
-      // Explicit/plugin asks have no policy revision and cannot be waived here.
+      const allowedEffects = allowedToolEffectsForMode(result.mode);
       await client.query(
         `UPDATE agent_run_tool_approvals SET status='approved', decided_at=$2, decided_by=$3
         WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='pending' AND expires_at > $2
-          AND ($4='full_access' OR ($4='on_demand' AND policy_side_effect='none'))`,
-        [input.runId, input.now, MODE_CHANGE_APPROVER + input.principal.subject.id, result.mode]
+              AND COALESCE(reason,'') NOT IN ('mandatory-confirmation','delegation-required')
+          AND COALESCE(policy_side_effect,'external-unknown') = ANY($4::text[])`,
+        [input.runId, input.now, MODE_CHANGE_APPROVER + input.principal.subject.id, allowedEffects]
       );
       await client.query(
         `UPDATE agent_run_tool_approvals SET status='pending', decided_at=NULL, decided_by=NULL, policy_revision=$2
         WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='approved'
-          AND decided_by LIKE 'policy:mode-change:%' AND expires_at > $3
-          AND ($4='always_ask' OR ($4='on_demand' AND COALESCE(policy_side_effect,'external-unknown') <> 'none'))
+          AND (decided_by LIKE 'policy:mode-change:%' OR decided_by LIKE 'policy:recheck:%' OR decided_by LIKE 'policy:tool-review:%') AND expires_at > $3
+          AND COALESCE(policy_side_effect,'external-unknown') <> ALL($4::text[])
           AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=$1 AND c.call_id='tool:' || agent_run_tool_approvals.call_id)`,
-        [input.runId, result.revision, input.now, result.mode]
+        [input.runId, result.revision, input.now, allowedEffects]
       );
       await this.emit(
         client,
@@ -1949,11 +1981,11 @@ export class PgRunStore implements RunStore {
           num(callRow.generation) !== num(runRow.lease_generation)
         )
           continue;
-        if (callRow.approval?.status === 'pending' && input.recheckApproval) {
+        if (shouldRecheckCallApproval(callRow) && input.recheckApproval) {
           const currentRun = toRun(runRow),
             currentCall = toCall(callRow);
           if (
-            reconcilePendingCallApproval(
+            recheckUnstartedCallApproval(
               currentRun,
               currentCall,
               await input.recheckApproval(currentRun, currentCall),
@@ -1968,7 +2000,9 @@ export class PgRunStore implements RunStore {
             await this.emit(
               client,
               currentRun.id,
-              'call.approval_decided',
+              currentCall.approval?.status === 'pending'
+                ? 'call.approval_requested'
+                : 'call.approval_decided',
               { callId: currentCall.id, ...currentCall.approval },
               input.now
             );

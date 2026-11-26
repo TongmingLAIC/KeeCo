@@ -17,12 +17,15 @@ import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   applyCommands,
+  attr,
   deckFromTheme,
   inspectDocument,
   officeThemePackage,
   openDocument,
+  parseXml,
   parseZip,
-  THEME_LAYOUTS
+  THEME_LAYOUTS,
+  walkElements
 } from '@keeco/office-kernel';
 import {
   MemoryTemplateBlobs,
@@ -33,6 +36,10 @@ import {
 } from '../../packages/plugins/src/modules/office/template-catalog.js';
 import { templatePartFailures } from '../../packages/plugins/src/modules/office/evaluation.js';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
+import {
+  buildRenderTree,
+  type DisplayItem
+} from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -459,13 +466,13 @@ it('names shipped themes in Chinese and saves the current document as a template
       '工作进展情况报告',
       '专项工作进展报告',
       '季度经营复盘',
-      '产品发布评审',
-      '品牌包装提案',
-      '门店月度经营对照表',
+      '周例会汇报',
+      '方案提案',
+      '月度经营对比表',
       '经验分享文章',
       '项目立项书',
-      '试点实施计划',
-      '项目决议与行动清单',
+      '项目实施计划',
+      '项目会议纪要',
       '项目进度周报',
       '项目变更申请单',
       '项目验收交接单'
@@ -475,7 +482,7 @@ it('names shipped themes in Chinese and saves the current document as a template
     content.every((item) => item.description && item.palette && item.manifestStatus === 'confirmed')
   ).toBe(true);
   expect((await catalog.list(person, { tag: '会议纪要' })).map((row) => row.name)).toEqual([
-    '项目决议与行动清单'
+    '项目会议纪要'
   ]);
   const weeklyPages = (
     content.find((item) => item.key === 'builtin.office.template.weekly.pptx')?.manifest as {
@@ -483,12 +490,14 @@ it('names shipped themes in Chinese and saves the current document as a template
     }
   ).pages;
   expect(weeklyPages.map((page) => page.purpose)).toEqual([
-    '发布议题',
-    '问题复现',
-    '回执与规则',
-    '验收对比',
-    '复测分工',
-    '放行条件'
+    '封面',
+    '目录',
+    '本周结论',
+    '已完成事项',
+    '进展对比',
+    '下周分工',
+    '待定事项',
+    '结束'
   ]);
   const weeklyFile = new Uint8Array(
     readFileSync(
@@ -511,12 +520,14 @@ it('names shipped themes in Chinese and saves the current document as a template
       slide.elements.find((element) => element.name === 'Title')?.text.replaceAll('\n', '')
     )
   ).toEqual([
-    '候补席，周四开放吗？',
-    '一张退票，两个人都收到了报名码',
-    '19:45 之后，谁能拿到票？',
-    '20 项验收，通过了 17 项',
-    '周三重跑全部 20 项',
-    '全部通过后，先开一场'
+    '周例会汇报',
+    '目录',
+    '本周结论',
+    '已完成事项',
+    '进展对比',
+    '下周分工',
+    '待定事项',
+    '谢谢'
   ]);
   const beforeStyles = inspectDocument(weeklyDeck).styleParts;
   expect(beforeStyles['ppt/theme/theme1.xml']).toMatch(/^[0-9a-f]{64}$/);
@@ -525,15 +536,16 @@ it('names shipped themes in Chinese and saves the current document as a template
   if (!title) throw new Error('missing weekly title');
   expect(title.fontSizePt).toBeGreaterThanOrEqual(30);
   expect(title.overflow).toBe(false);
-  const testResults = weeklySlides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
-  expect(
-    testResults.series.map(({ values }) => values.reduce((sum, count) => sum + count, 0))
-  ).toEqual([12, 17]);
-  const receipts = weeklySlides[2]!.elements
+  const testResults = weeklySlides[4]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  // The shipped chart holds placeholder figures that every document replaces.
+  expect(testResults.series.map(({ values }) => values)).toEqual([
+    [4, 2, 2, 1],
+    [3, 3, 3, 2]
+  ]);
+  const done = weeklySlides[3]!.elements
     .filter(({ kind, capability }) => kind === 'shape' && capability === 'editableVerified')
     .map(({ text }) => text);
-  expect(receipts.some((text) => text.includes('候补成功'))).toBe(true);
-  expect(receipts.some((text) => text.includes('确认时间已过'))).toBe(true);
+  expect(done.some((text) => text.includes('[完成情况与结果]'))).toBe(true);
   const edited = openDocument(
     applyCommands(
       weeklyDeck,
@@ -1380,9 +1392,9 @@ it('duplicates a weekly template page on the same layout', () => {
     ),
     host
   );
-  const source = opened.model.slides[2];
+  const source = opened.model.slides[3];
   if (!source) throw new Error('missing weekly body page');
-  expect(source.elements[0]?.text).toBe('19:45 之后，谁能拿到票？');
+  expect(source.elements[0]?.text).toBe('已完成事项');
   const layoutOf = (parts: Map<string, Uint8Array>, partName: string) => {
     const rel = parts.get(partName.replace('ppt/slides/', 'ppt/slides/_rels/') + '.rels');
     const xml = rel ? new TextDecoder().decode(rel) : '';
@@ -1405,10 +1417,10 @@ it('duplicates a weekly template page on the same layout', () => {
   const next = openDocument(applied.output, host);
   const copy = next.model.slides.find((slide) => slide.slideId === applied.allocatedIds['extra']);
   if (!copy) throw new Error('missing duplicated slide');
-  expect(copy.elements[0]?.text).toBe('19:45 之后，谁能拿到票？');
+  expect(copy.elements[0]?.text).toBe('已完成事项');
   expect(layoutOf(next.parts, copy.partName)).toBe(sourceLayout);
   expect(layoutOf(next.parts, source.partName)).toBe(sourceLayout);
-  expect(next.model.slides).toHaveLength(7);
+  expect(next.model.slides).toHaveLength(9);
   expect(templatePartFailures(before, inspectDocument(next).styleParts)).toEqual([]);
 });
 
@@ -1439,6 +1451,8 @@ it('records the layout of each weekly template page', () => {
     'bullets',
     'bullets',
     'bullets',
+    'bullets',
+    'bullets',
     'end'
   ]);
   expect(manifest.pages[0]?.placeholders).toContain('title');
@@ -1451,7 +1465,37 @@ it('records the layout of each weekly template page', () => {
   expect(
     bodyPage?.capacity?.find((item) => bodyPage.bodyElementIds?.includes(item.elementId))?.maxLines
   ).toBeGreaterThan(0);
-  expect(manifest.pages[5]?.placeholders).not.toContain('pic');
+  // Every box a document fills reports a capacity, so the overflow guard applies to it.
+  for (const name of ['weekly.pptx', 'pitch.pptx', 'special-report.pptx']) {
+    const pages = (
+      JSON.parse(
+        builtinTemplateManifest(
+          'pptx',
+          readFileSync(
+            new URL(
+              `../../packages/plugins/src/modules/office/kernel/templates/${name}`,
+              import.meta.url
+            )
+          )
+        )
+      ) as {
+        pages: Array<{
+          titleElementId: string | null;
+          bodyElementIds: string[];
+          capacity: Array<{ elementId: string; maxLines: number }>;
+          placeholders: string[];
+        }>;
+      }
+    ).pages;
+    for (const page of pages) {
+      expect(page.placeholders).toContain('title');
+      for (const elementId of [page.titleElementId, ...page.bodyElementIds])
+        expect(
+          page.capacity.find((item) => item.elementId === elementId)?.maxLines
+        ).toBeGreaterThan(0);
+    }
+  }
+  expect(manifest.pages.flatMap((page) => page.placeholders ?? [])).not.toContain('pic');
   expect(manifest.pages.every((page) => page.purpose === null)).toBe(true);
   const pitch = openDocument(
     readFileSync(
@@ -1468,21 +1512,37 @@ it('records the layout of each weekly template page', () => {
       slide.elements.find((element) => element.name === 'Title')?.text.replaceAll('\n', '')
     )
   ).toEqual([
-    '秋日点心礼盒',
-    '柜台上只摆一盒',
-    '两款盒样并排看',
-    '首批 300 套相差 720 元',
-    '拿到实样后一起看这三处',
-    '建议先打秋果插画款'
+    '方案提案',
+    '目录',
+    '背景与需求',
+    '方案对比',
+    '费用估算',
+    '实施计划',
+    '结论与下一步',
+    '谢谢'
   ]);
-  const samples = pitchSlides[2]!.elements.filter((element) => element.kind === 'picture');
-  expect(samples).toHaveLength(2);
-  const costs = pitchSlides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
-  const batchCosts = costs.series.map(
-    ({ values }) => (values.reduce((sum, yuan) => sum + Math.round(yuan * 100), 0) * 300) / 100
-  );
-  expect(batchCosts).toEqual([3240, 3960]);
-  expect(batchCosts[1]! - batchCosts[0]!).toBe(720);
+  // Shipped decks carry no sample photography; every figure is a placeholder to replace.
+  for (const name of ['weekly.pptx', 'pitch.pptx', 'special-report.pptx'])
+    expect(
+      inspectDocument(
+        openDocument(
+          readFileSync(
+            new URL(
+              `../../packages/plugins/src/modules/office/kernel/templates/${name}`,
+              import.meta.url
+            )
+          ),
+          createNodeHost()
+        )
+      )
+        .slides.flatMap((slide) => slide.elements)
+        .filter((element) => element.kind === 'picture')
+    ).toHaveLength(0);
+  const costs = pitchSlides[4]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  expect(costs.series.map(({ values }) => values)).toEqual([
+    [6, 3, 1],
+    [7, 5, 2]
+  ]);
 });
 
 it('refreshes a shipped builtin when its file or manifest is newer and keeps confirmed purposes', async () => {
@@ -1498,7 +1558,8 @@ it('refreshes a shipped builtin when its file or manifest is newer and keeps con
   const fresh = JSON.parse(builtinTemplateManifest('pptx', weekly)) as {
     pages: Array<{ order: number }>;
   };
-  const purposes = ['封面', '目录', '本周', '风险', '下周', '结束'];
+  // One purpose per page: carried over only while the shipped page count stays the same.
+  const purposes = ['封面', '目录', '本周', '风险', '下周', '待定', '协同', '结束'];
   const stale = await catalog.save({
     actor: owner,
     key: 'builtin.office.template.weekly.pptx',
@@ -1850,3 +1911,71 @@ it('ships four numbering levels in the notice template', () => {
   expect(notice).toContain('成文日期');
   expect(notice.match(/w:pStyle w:val="List/g)).toHaveLength(3);
 });
+
+it('ships the direction of every gradient where Office and the renderer read it', () => {
+  const host = createNodeHost();
+  // DrawingML keeps the direction on the `a:lin` child of `a:gradFill`. An
+  // attribute of that name is ignored, which lays every gradient out sideways.
+  const gradientsOf = (xml: string) =>
+    (xml.match(/<a:gradFill\b[^>]*>[\s\S]*?<\/a:gradFill>/gu) ?? []).map((fill) => {
+      expect(fill).not.toMatch(/^<a:gradFill\b[^>]*\slin=/u);
+      const angle = /<a:lin ang="(\d+)"/u.exec(fill);
+      expect(angle, 'gradient without a direction').not.toBeNull();
+      return Number(angle![1]) / 60000;
+    });
+  const anglesOf = (items: DisplayItem[]): number[] =>
+    items.flatMap((item) => (item.fill?.kind === 'gradient' ? [item.fill.angleDeg ?? 0] : []));
+  for (const kind of ['pitch', 'weekly', 'special-report']) {
+    const opened = openDocument(
+      readFileSync(
+        new URL(
+          `../../packages/plugins/src/modules/office/kernel/templates/${kind}.pptx`,
+          import.meta.url
+        )
+      ),
+      host
+    );
+    const written = [...opened.parts]
+      .filter(([name]) => name.endsWith('.xml'))
+      .flatMap(([, bytes]) => gradientsOf(new TextDecoder().decode(bytes)));
+    expect(written.length, kind).toBeGreaterThan(0);
+    // Each page reads back the directions its own shapes were written with.
+    for (const slide of opened.model.slides) {
+      const rendered = anglesOf(buildRenderTree(opened.model, slide.slideId, opened.parts).items);
+      for (const angle of gradientsOf(
+        new TextDecoder().decode(opened.parts.get(slide.partName)!)
+      )) {
+        const at = rendered.indexOf(angle);
+        expect(at, `${kind} ${slide.partName} gradient at ${angle}°`).toBeGreaterThanOrEqual(0);
+        rendered.splice(at, 1);
+      }
+    }
+  }
+});
+
+it.each(['pitch', 'weekly', 'special-report'])(
+  'keeps letter-spaced labels opaque for Impress export in %s',
+  (template) => {
+    const opened = openDocument(
+      readFileSync(
+        new URL(
+          `../../packages/plugins/src/modules/office/kernel/templates/${template}.pptx`,
+          import.meta.url
+        )
+      ),
+      createNodeHost()
+    );
+    let labels = 0;
+    for (const [part, bytes] of opened.parts) {
+      if (!/^ppt\/(?:slides|slideLayouts)\/[^/]+\.xml$/u.test(part)) continue;
+      walkElements(parseXml(bytes), (run) => {
+        if (run.localName !== 'rPr' || !(Number(attr(run, 'spc')) > 0)) return;
+        labels += 1;
+        walkElements(run, (color) => {
+          if (color.localName === 'alpha') expect(Number(attr(color, 'val')), part).toBe(100000);
+        });
+      });
+    }
+    expect(labels).toBeGreaterThan(0);
+  }
+);

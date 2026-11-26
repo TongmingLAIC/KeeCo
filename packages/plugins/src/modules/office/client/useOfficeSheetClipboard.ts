@@ -27,7 +27,7 @@ export function useOfficeSheetClipboard(
     return () => {
       pending.current?.abort();
     };
-  }, [active, document?.documentId, sheetId]);
+  }, [active, document?.documentId, document?.version, document?.digest, sheetId]);
   useEffect(() => {
     if (state.kind !== 'copied') return;
     const timer = setTimeout(() => setState({ kind: 'idle' }), 4000);

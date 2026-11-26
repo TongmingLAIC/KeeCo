@@ -1,3 +1,4 @@
+import { LoadFailureScope } from './LoadFailure';
 import { forwardRef, useMemo } from 'react';
 import {
   App as AntApp,
@@ -156,6 +157,7 @@ function ResponsiveModal({
           {modalRender ? modalRender(node) : node}
         </div>
       )}
+      children={props.children && <LoadFailureScope>{props.children}</LoadFailureScope>}
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}
@@ -468,6 +470,7 @@ export function Drawer({
         if (keyboard !== false) onClose?.(event);
       }}
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
+      children={props.children && <LoadFailureScope>{props.children}</LoadFailureScope>}
       placement={placement}
       size={
         vertical ? (fitContent ? 'auto' : 'min(40rem, 90dvh)') : overlayWidth(overlaySize, 'drawer')

@@ -14,6 +14,7 @@ import {
   OFFICE_THEMES,
   officeThemePackage,
   openDocument,
+  parseXml,
   parseZip,
   readPartBytes,
   OfficeError,
@@ -23,7 +24,8 @@ import {
   renderSvg,
   listThemeLayouts,
   THEME_LAYOUTS,
-  themeVariantColors
+  themeVariantColors,
+  walkElements
 } from '@keeco/office-kernel';
 import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
 import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
@@ -1548,6 +1550,23 @@ describe('office theme packages', () => {
     expect(part('civic', 'pptx', 'ppt/tableStyles.xml')).toContain('<a:lastRow>');
     expect(part('studio', 'pptx', 'ppt/tableStyles.xml')).toContain('<a:noFill/>');
     expect(part('plain', 'pptx', 'ppt/tableStyles.xml')).not.toContain('<a:band1H>');
+    const elementOrder: Record<string, string[]> = {
+      tcBdr: ['left', 'right', 'top', 'bottom', 'insideH', 'insideV'],
+      tblStyle: ['wholeTbl', 'band1H', 'lastRow', 'firstRow']
+    };
+    for (const theme of OFFICE_THEME_IDS) {
+      const xml = part(theme, 'pptx', 'ppt/tableStyles.xml');
+      walkElements(parseXml(new TextEncoder().encode(xml)), (node) => {
+        const order = elementOrder[node.localName];
+        if (!order) return;
+        const names = node.children.flatMap((child) =>
+          child.kind === 'element' && order.includes(child.localName) ? [child.localName] : []
+        );
+        expect(names, `${theme} ${node.localName}`).toEqual(
+          order.filter((name) => names.includes(name))
+        );
+      });
+    }
   });
 
   it('records each presentation table border and chart style in the manifest', () => {

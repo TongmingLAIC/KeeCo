@@ -20,6 +20,8 @@ import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
 
 export interface InstalledCatalogOptions {
+  /** Host-authenticated discovery only; skill use keeps its live installation checks. */
+  metadataOnly?: boolean;
   standard?: StandardPluginService | null;
   workspaceId?: string;
   service: SkillService | null;
@@ -45,12 +47,15 @@ async function standardEntries(
   principalOwner: PluginResourceRequestPrincipal | null
 ) {
   if (!options.standard || !options.service) return [];
+  const service = options.service;
   const principal = {
     tenantId: actor.tenantId,
     subjectId: actor.userId,
     subjectKind: 'user' as const
   };
-  const rows = await options.standard.listInstallations(principal).catch((error: unknown) => {
+  const rows = await options.standard[
+    options.metadataOnly ? 'installationContext' : 'listInstallations'
+  ](principal).catch((error: unknown) => {
     if (error instanceof StandardPluginError && error.code === 'unauthorized') return [];
     throw error;
   });
@@ -59,6 +64,7 @@ async function standardEntries(
       ? await options.skillOrigins?.({ ...actor, ownerId: principalOwner.owner.id })
       : undefined;
   const entries: InstalledSkillEntry[] = [];
+  const pending: Array<() => Promise<void>> = [];
   for (const { installation, control, revision } of rows) {
     if (
       installation.observedState === 'tombstoned' ||
@@ -123,50 +129,75 @@ async function standardEntries(
       };
       entries.push(entry);
       if (!enabled) continue;
-      const binding = control.acquisitions.find(
-        (a) =>
-          a.componentId === member.component?.id &&
-          a.packageId === revision.packageId &&
-          !a.released &&
-          a.resourceId
-      );
-      if (binding?.resourceId) {
-        const version = await options.service.getRevision(actor.tenantId, binding.resourceId);
-        const skill = await options.service.getSkill(actor.tenantId, { id: version.skillId });
-        entry.skillId = skill.id;
-        if (
-          skill.status === 'active' &&
-          version.status === 'ready' &&
-          !version.revoked &&
-          (await options.standardSkillPublication?.(actor.tenantId, binding.key))
-        )
-          entry.versions.push(
-            single(skill.id, version.id, revision.originalVersion ?? String(version.revisionNumber))
-          );
-      } else if ((pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') && !member.component) {
-        // These host-supplied bundles register first-party revisions through the native SkillService.
-        const owner = pkg.hostKey === 'documents' ? 'office' : 'meeting';
-        const skill = await options.service
-          .getSkill(actor.tenantId, { key: member.key })
-          .catch((error: unknown) => {
-            if (error instanceof SkillError && error.code === 'skill_not_found') return null;
-            throw error;
-          });
-        if (
-          skill?.createdBy === 'system:' + owner + '-skills' &&
-          skill.status === 'active' &&
-          skill.latestRevisionId &&
-          skill.latestRevisionStatus === 'ready' &&
-          !skill.latestRevisionRevoked
-        ) {
+      pending.push(async () => {
+        const binding = control.acquisitions.find(
+          (a) =>
+            a.componentId === member.component?.id &&
+            a.packageId === revision.packageId &&
+            !a.released &&
+            a.resourceId
+        );
+        if (binding?.resourceId) {
+          const version = await service.getRevision(actor.tenantId, binding.resourceId);
+          const skill = await service.getSkill(actor.tenantId, { id: version.skillId });
           entry.skillId = skill.id;
-          entry.versions.push(
-            single(skill.id, skill.latestRevisionId, String(skill.latestRevisionNumber))
-          );
+          if (
+            skill.status === 'active' &&
+            version.status === 'ready' &&
+            !version.revoked &&
+            (await options.standardSkillPublication?.(actor.tenantId, binding.key))
+          )
+            entry.versions.push(
+              single(
+                skill.id,
+                version.id,
+                revision.originalVersion ?? String(version.revisionNumber)
+              )
+            );
+        } else if (
+          (pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') &&
+          !member.component
+        ) {
+          // These host-supplied bundles register first-party revisions through the native SkillService.
+          const owner = pkg.hostKey === 'documents' ? 'office' : 'meeting';
+          const skill = await service
+            .getSkill(actor.tenantId, { key: member.key })
+            .catch((error: unknown) => {
+              if (error instanceof SkillError && error.code === 'skill_not_found') return null;
+              throw error;
+            });
+          if (
+            skill?.createdBy === 'system:' + owner + '-skills' &&
+            skill.status === 'active' &&
+            skill.latestRevisionId &&
+            skill.latestRevisionStatus === 'ready' &&
+            !skill.latestRevisionRevoked
+          ) {
+            entry.skillId = skill.id;
+            entry.versions.push(
+              single(skill.id, skill.latestRevisionId, String(skill.latestRevisionNumber))
+            );
+          }
         }
-      }
+      });
     }
   }
+  const concurrency = Math.min(8, pending.length);
+  let next = 0;
+  let failed = false;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (!failed && next < pending.length) {
+        const index = next++;
+        try {
+          await pending[index]!();
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    })
+  );
   return entries;
 }
 

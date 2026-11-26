@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { SpeechComposerAction } from './SpeechComposerAction';
@@ -60,8 +60,10 @@ function Draft() {
     </>
   );
 }
+/** One microphone entry opens a menu; dictation is its first choice. */
 async function start() {
-  fireEvent.click(await screen.findByRole('button', { name: '语音输入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '语音与录制' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '语音输入' }));
   expect(capture.start).toHaveBeenCalledOnce();
 }
 it('does not overwrite typing with delayed transcription', async () => {
@@ -97,7 +99,7 @@ it('does not change transport when settings change during capture', async () => 
   expect(capture.stop).toHaveBeenCalled();
 });
 
-it('exposes direct recording and dictation actions without a mode or settings menu', () => {
+it('keeps recording and dictation behind one entry, without a mode or settings menu', async () => {
   const record = vi.fn();
   const configure = vi.fn();
   const props = {
@@ -109,15 +111,25 @@ it('exposes direct recording and dictation actions without a mode or settings me
     onConfigure: configure
   };
   const view = render(<SpeechComposerAction {...props} />);
-  expect(screen.getByRole('button', { name: '语音输入' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '录音' }));
+  // Nothing starts until a choice is made from the one entry.
+  const entry = screen.getByRole('button', { name: '语音与录制' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  fireEvent.click(entry);
+  expect(entry.getAttribute('aria-expanded')).toBe('true');
+  expect(await screen.findByRole('menuitem', { name: '语音输入' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: '录音' }));
   expect(record).toHaveBeenCalledOnce();
   expect(capture.start).not.toHaveBeenCalled();
-  expect(screen.queryByRole('menu')).toBeNull();
+  // The entry reports the menu closed after the choice. The overlay itself
+  // leaves with a motion that jsdom never finishes.
+  await waitFor(() => expect(entry.getAttribute('aria-expanded')).toBe('false'));
   expect(screen.queryByText('语音与录制设置')).toBeNull();
   expect(configure).not.toHaveBeenCalled();
+  // While dictating, the entry only stops the capture and offers nothing else.
   capture.status = 'listening';
   view.rerender(<SpeechComposerAction {...props} />);
-  expect((screen.getByRole('button', { name: '录音' }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole('button', { name: '停止语音输入' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '语音与录制' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '停止语音输入' }));
+  expect(capture.stop).toHaveBeenCalled();
+  expect(record).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import './OfficeReferenceSettings.css';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -251,22 +252,32 @@ export default function OfficePdfEditor({
 
   useEffect(() => {
     if (!document) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     let destroy: (() => Promise<void>) | undefined;
     setPdf(undefined);
     setError('');
     void (async () => {
-      const rendered = await invokeOffice('render', { documentId: document.documentId });
-      if (rendered.version !== document.version || rendered.digest !== document.digest)
+      const rendered = await invokeOffice(
+        'render',
+        { documentId: document.documentId, targetVersion: document.version },
+        undefined,
+        signal
+      );
+      if (signal.aborted) return;
+      if (
+        rendered.documentId !== document.documentId ||
+        rendered.version !== document.version ||
+        rendered.digest !== document.digest
+      )
         throw new Error('文档已有新版本，请刷新后继续。');
       if (!rendered.result?.pdfBytes && !rendered.result?.pdfBase64)
         throw new Error('服务尚未返回原始 PDF 预览，请更新服务后重试。');
       const bytes =
         rendered.result.pdfBytes ??
         Uint8Array.from(atob(rendered.result.pdfBase64!), (character) => character.charCodeAt(0));
-      if (!active) return;
       const loading = await loadPdf(bytes);
-      if (!active) {
+      if (signal.aborted) {
         await loading.destroy();
         return;
       }
@@ -276,14 +287,14 @@ export default function OfficePdfEditor({
         await loading.destroy();
         throw new Error('PDF 页数与当前文档版本不一致，请刷新后重试。');
       }
-      if (active) setPdf(loaded);
+      if (!signal.aborted) setPdf(loaded);
     })().catch((reason) => {
-      if (active) {
+      if (!signal.aborted) {
         setError(reason instanceof Error ? reason.message : 'PDF 无法载入。');
       }
     });
     return () => {
-      active = false;
+      controller.abort();
       void destroy?.().catch(() => {});
     };
   }, [document?.documentId, document?.version, document?.digest, retry]);
@@ -600,6 +611,7 @@ export default function OfficePdfEditor({
         ) : null}
         {onReferenceSelection && !hasLocalSelection ? (
           <TextButton
+            className="office-reference-page-action"
             autoInsertSpace={false}
             htmlType="button"
             disabled={

@@ -14,7 +14,10 @@ import type {
   AppStorePreparationTarget
 } from '@keeco/contracts';
 import { feishuInstalledDescriptions } from './calendar-releases.js';
-import { ResourcePreparationPoller } from '../../composition/resource-preparation-poller.js';
+import {
+  ResourcePreparationPoller,
+  ResourcePreparationWork
+} from '../../composition/resource-preparation-poller.js';
 
 /** Enable has a new control plan ID, but may retain the exact admitted graph.
  * Never use a failed candidate or another installation to establish retention. */
@@ -67,9 +70,16 @@ const ABI = 'keeco-feishu-application-v1';
 /** Prepares the installed provider and isolated data container. Grants no domain rights. */
 export class FeishuCalendarInstallationHost {
   private closed = false;
-  private flight: Promise<void> | undefined;
+  private readonly preparation = new ResourcePreparationWork(
+    () => this.work(),
+    () => this.closed
+  );
   private readonly releaseIncarnation = newEntityId();
-  private readonly poller = new ResourcePreparationPoller(() => this.tick());
+  private readonly poller = new ResourcePreparationPoller(() => this.preparation.run(false));
+  private readonly verifiedRevisions = new Map<string, string>();
+  private readonly foreignInstallations = new Map<string, string>();
+  private feishuItemIds: Set<string> | undefined;
+  private lastIncarnation: string | undefined;
   constructor(
     private readonly catalog: AppStoreCatalog,
     private readonly installations: AppStoreInstallations,
@@ -88,8 +98,12 @@ export class FeishuCalendarInstallationHost {
       throw new AppStoreError('app_store_host_unavailable');
     return live;
   }
-  private async scope(): Promise<AppStorePreparationScope> {
+  private async discoverScope(): Promise<{
+    scope: AppStorePreparationScope;
+    complete: boolean;
+  }> {
     const supported: AppStorePreparationScope['supported'] = [];
+    let complete = true;
     for (const description of feishuInstalledDescriptions()) {
       const mapped = await this.catalog.findSource(
         this.host.owner,
@@ -97,20 +111,30 @@ export class FeishuCalendarInstallationHost {
         description.sourceKey,
         description.revision
       );
-      if (!mapped?.source) continue;
+      if (!mapped?.source) {
+        complete = false;
+        continue;
+      }
       const { itemId: _item, versionId: _version, ...source } = mapped.source;
       if (JSON.stringify(source) !== JSON.stringify(description))
         throw new AppStoreError('app_store_source_drift');
       supported.push({ itemId: mapped.item.id, versionId: mapped.source.versionId });
     }
-    if (!supported.length) throw new AppStoreError('app_store_host_unavailable');
     return {
-      owner: this.host.owner,
-      target: this.host.target,
-      supported
+      scope: {
+        owner: this.host.owner,
+        target: this.host.target,
+        supported
+      },
+      complete
     };
   }
-  async requireSupported(
+  private async scope(): Promise<AppStorePreparationScope> {
+    const { scope } = await this.discoverScope();
+    if (!scope.supported.length) throw new AppStoreError('app_store_host_unavailable');
+    return scope;
+  }
+  private async verifySupported(
     owner: AppStoreOwner,
     input: Pick<AppStorePlanInput, 'itemId' | 'versionId' | 'host'>,
     target: AppStorePreparationTarget
@@ -135,9 +159,18 @@ export class FeishuCalendarInstallationHost {
       throw new AppStoreError('app_store_admission_denied');
     return this.probe();
   }
+  async requireSupported(
+    owner: AppStoreOwner,
+    input: Pick<AppStorePlanInput, 'itemId' | 'versionId' | 'host'>,
+    target: AppStorePreparationTarget
+  ) {
+    const live = await this.verifySupported(owner, input, target);
+    this.poller.wake();
+    return live;
+  }
   private async prepared(plan: AppStorePlan, validateAdditional = true) {
     if (!plan.target) throw new AppStoreError('app_store_target_required');
-    const live = await this.requireSupported(plan.owner, plan, plan.target);
+    const live = await this.verifySupported(plan.owner, plan, plan.target);
     const value = plan.graph.find((row) => row.itemId === plan.itemId)?.settings.credential;
     if (plan.graph.length !== 1 || !value || typeof value !== 'object' || !('secretRef' in value))
       throw new AppStoreError('app_store_configuration_invalid');
@@ -167,6 +200,7 @@ export class FeishuCalendarInstallationHost {
   }
   async validatePlan(plan: AppStorePlan) {
     await this.prepared(plan);
+    this.poller.wake();
   }
   /** Installation management may inspect a lost/expired authorization in order
    * to recover it. This method never authorizes provider data access. */
@@ -184,7 +218,7 @@ export class FeishuCalendarInstallationHost {
     const plan = await this.installations.getPlan(owner, revision.planId);
     if (!plan) throw new AppStoreError('app_store_not_found');
     if (!plan.target) throw new AppStoreError('app_store_target_required');
-    const live = await this.requireSupported(owner, plan, plan.target);
+    const live = await this.verifySupported(owner, plan, plan.target);
     const effective =
       installation.effectiveRevisionId &&
       (await this.installations.getRevision(owner, installation.effectiveRevisionId));
@@ -214,54 +248,115 @@ export class FeishuCalendarInstallationHost {
   start() {
     if (!this.closed) this.poller.start();
   }
-  async tick() {
-    if (this.closed) return;
-    if (!this.flight)
-      this.flight = this.work().finally(() => {
-        this.flight = undefined;
-      });
-    return this.flight;
+  wake() {
+    this.poller.wake();
   }
-  private async work() {
-    const scope = await this.scope();
-    const live = await this.probe().catch(() => null);
-    if (live)
-      for (const installation of await this.installations.list(scope.owner)) {
-        if (this.closed) return;
-        if (
-          installation.itemId !== scope.supported[0]!.itemId ||
-          installation.desiredState !== 'enabled' ||
-          installation.realizationState !== 'ready' ||
-          !installation.effectiveRevisionId
-        )
-          continue;
-        const revision = await this.installations.getRevision(
-          scope.owner,
-          installation.effectiveRevisionId
+  async tick(): Promise<void> {
+    await this.preparation.run(true);
+  }
+  private async work(): Promise<boolean> {
+    const installations = (await this.installations.list(this.host.owner)).filter(
+      (row) => row.realizationState !== 'uninstalled'
+    );
+    const activeIds = new Set(installations.map((row) => row.id));
+    for (const key of this.verifiedRevisions.keys())
+      if (!activeIds.has(key)) this.verifiedRevisions.delete(key);
+    for (const key of this.foreignInstallations.keys())
+      if (!activeIds.has(key)) this.foreignInstallations.delete(key);
+    const relevant = installations.filter((row) => {
+      const fingerprint = `${row.operationId}:${row.effectiveRevisionId ?? ''}`;
+      if (this.foreignInstallations.get(row.id) === fingerprint) return false;
+      if (row.realizationState === 'pending' || row.realizationState === 'uninstalling') {
+        this.verifiedRevisions.delete(row.id);
+        return true;
+      }
+      if (
+        row.desiredState === 'enabled' &&
+        row.realizationState === 'ready' &&
+        !!row.effectiveRevisionId &&
+        (!this.feishuItemIds || this.feishuItemIds.has(row.itemId))
+      )
+        return true;
+      this.verifiedRevisions.delete(row.id);
+      return false;
+    });
+    if (!relevant.length) return false;
+    let knownItemIds = this.feishuItemIds;
+    let completeDiscovery = !!knownItemIds;
+    if (!knownItemIds || relevant.some((row) => !knownItemIds!.has(row.itemId))) {
+      const { scope: initialScope, complete } = await this.discoverScope();
+      if (this.closed) return false;
+      knownItemIds = new Set(initialScope.supported.map((row) => row.itemId));
+      completeDiscovery = complete;
+      if (complete) this.feishuItemIds = knownItemIds;
+    }
+    const owned = relevant.filter((row) => {
+      if (knownItemIds!.has(row.itemId)) return true;
+      if (completeDiscovery)
+        this.foreignInstallations.set(
+          row.id,
+          `${row.operationId}:${row.effectiveRevisionId ?? ''}`
         );
-        if (
-          !revision ||
-          revision.evidence.preparation?.implementations.some(
-            (row) => row.abi === ABI && row.incarnation === live.incarnation
-          )
-        )
-          continue;
-        try {
-          const plan = await this.installations.getPlan(scope.owner, revision.planId);
-          if (!plan) continue;
-          await this.prepared(plan, false);
-          await this.installations.control(scope.owner, installation.id, {
-            action: 'enable',
-            expectedRevision: installation.controlRevision,
-            idempotencyKey: `feishu-host-recover:${live.incarnation}:${installation.id}:${revision.id}`
-          });
-        } catch (error) {
-          if (!(error instanceof AppStoreError)) throw error;
+      return false;
+    });
+    if (!owned.length) return false;
+    const pending = owned.filter(
+      (row) => row.realizationState === 'pending' || row.realizationState === 'uninstalling'
+    );
+    const ready = owned.filter(
+      (row) =>
+        row.desiredState === 'enabled' &&
+        row.realizationState === 'ready' &&
+        !!row.effectiveRevisionId
+    );
+    let recovered = false;
+    if (ready.length) {
+      // Feishu's incarnation is binding.resourceId, which can change in-process on rebind.
+      const live = await this.probe().catch(() => null);
+      if (live) {
+        if (this.lastIncarnation !== live.incarnation) {
+          this.verifiedRevisions.clear();
+          this.lastIncarnation = live.incarnation;
+        }
+        for (const installation of ready) {
+          if (this.closed) return recovered;
+          const cacheKey = `${installation.effectiveRevisionId}:${live.incarnation}`;
+          if (this.verifiedRevisions.get(installation.id) === cacheKey) continue;
+          const revision = await this.installations.getRevision(
+            this.host.owner,
+            installation.effectiveRevisionId!
+          );
+          if (
+            revision &&
+            revision.evidence.preparation?.implementations.some(
+              (row) => row.abi === ABI && row.incarnation === live.incarnation
+            )
+          ) {
+            this.verifiedRevisions.set(installation.id, cacheKey);
+            continue;
+          }
+          if (!revision) continue;
+          try {
+            const plan = await this.installations.getPlan(this.host.owner, revision.planId);
+            if (!plan) continue;
+            await this.prepared(plan, false);
+            await this.installations.control(this.host.owner, installation.id, {
+              action: 'enable',
+              expectedRevision: installation.controlRevision,
+              idempotencyKey: `feishu-host-recover:${live.incarnation}:${installation.id}:${revision.id}`
+            });
+            recovered = true;
+          } catch (error) {
+            if (!(error instanceof AppStoreError)) throw error;
+          }
         }
       }
-    if (this.closed) return;
+    }
+    if (this.closed || (!pending.length && !recovered)) return recovered;
+    const scope = await this.scope();
+    if (this.closed) return recovered;
     const operation = await this.installations.claimPreparation(10_000, scope);
-    if (!operation) return;
+    if (!operation) return recovered;
     let lease = true,
       renewal: Promise<void> | undefined;
     const timer = setInterval(() => {
@@ -359,10 +454,11 @@ export class FeishuCalendarInstallationHost {
       clearInterval(timer);
       await renewal;
     }
+    return true;
   }
   async dispose() {
     this.closed = true;
     this.poller.dispose();
-    await this.flight;
+    await this.preparation.wait();
   }
 }

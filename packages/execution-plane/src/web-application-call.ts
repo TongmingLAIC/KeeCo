@@ -7,9 +7,9 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import type { NativeToolDispatchReference, NativeToolPreparationReference } from '@keeco/contracts';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from '@keeco/plugins/work-management';
-import { projectFileReadSchema, projectFileWriteSchema } from '@keeco/plugins/project-files';
+import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
 import { sessionAttachmentReadSchema } from '@keeco/plugins/sessions';
 import { readResourceIdentity } from '@keeco/identity';
 import { directorySearchSchema } from '@keeco/plugins/directory/capabilities';
@@ -19,8 +19,10 @@ import { personalTodoToolSchemas } from '@keeco/plugins/todos';
 import { applicationDomain } from './application-permission-port.js';
 
 function webToolSchema(capability: string) {
-  if (capability === 'project.files.write') return projectFileWriteSchema;
-  if (capability === 'project.files.read') return projectFileReadSchema;
+  const file = projectFileDeclaration(capability);
+  // The web mutation adapter currently implements only the fenced single-file write.
+  if (file?.resourcePermission === 'projects.files.read' || capability === 'project.files.write')
+    return file?.schema;
   if (capability === 'session.attachment.read') return sessionAttachmentReadSchema;
   if (Object.hasOwn(personalTodoToolSchemas, capability))
     return personalTodoToolSchemas[capability as keyof typeof personalTodoToolSchemas];

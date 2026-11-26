@@ -8,13 +8,14 @@ import { NativeAgentCatalogLinks } from '../packages/plugins/src/modules/externa
 import { SqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
-import { SqliteSessionStore, SessionItemProjection } from '@keeco/session';
+import { SqliteSessionAdmission, SqliteSessionStore, SessionItemProjection } from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { SqliteAccountIdentityStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
 
 it('Cordis disposal closes protocol clients, drains pending reads and rejects retained ports', async () => {
   const root = new Context();
@@ -125,7 +126,6 @@ it('imports structured history once into shared items and keeps the source fence
         sessions,
         'test',
         {
-          read: () => native.read(),
           history: async (_provider, ref, omitted) =>
             available
               ? native.history(ref, omitted)
@@ -144,11 +144,11 @@ it('imports structured history once into shared items and keeps the source fence
       );
     const links = makeLinks();
     await links.initialize();
-    await links.sync(actor, 'codex');
-    const sessionId = String(
-      (await db.query('SELECT entity_id FROM native_agent_catalog_links WHERE kind=?', ['session']))
-        .rows[0]?.entity_id
-    );
+    const sessionId = await links.linkObservedSession(actor, 'codex', {
+      externalRef: 'native-thread',
+      title: '历史会话',
+      projectPath: null
+    });
     expect(
       await links.linkObservedSession(actor, 'codex', {
         externalRef: 'native-thread',
@@ -287,15 +287,14 @@ it('freezes the native prefix before continuation and keeps it stable after rest
     const projects = await SqliteProjects.open(db);
     const makeLinks = () =>
       new NativeAgentCatalogLinks(db, projects, sessions, 'test', {
-        read: () => native.read(),
         history: () => native.history()
       });
     const links = makeLinks();
     await links.initialize();
-    await links.sync(actor, 'hermes-agent');
-    const sessionId = String(
-      (await db.query('SELECT entity_id FROM native_agent_catalog_links WHERE kind=?', ['session']))
-        .rows[0]?.entity_id
+    const sessionId = await links.linkObservedSession(
+      actor,
+      'hermes-agent',
+      (await native.read()).sessions[0]!
     );
     const initial = await links.history(actor, sessionId);
     expect(initial?.messages).toHaveLength(2);
@@ -310,6 +309,158 @@ it('freezes the native prefix before continuation and keeps it stable after rest
     expect(native.history).toHaveBeenCalledTimes(2);
   } finally {
     await native.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('hides legacy native-only rows before pagination and keeps KeeCo continuations under their original IDs', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-native-listing-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
+  try {
+    const actor = await ensureTestLocalOwner(db);
+    const scope = { tenantId: actor.tenantId, workspaceId: 'test' };
+    const sessions = new SqliteSessionStore(db, {
+      bindSessionRun: async () => ({ outcome: 'run_not_found' })
+    });
+    await sessions.initialize();
+    const projects = await SqliteProjects.open(db);
+    const admission = new SqliteSessionAdmission(
+      db,
+      {
+        ownsExecution: async () => true,
+        liveRootExists: async () => false,
+        targetRun: async () => null,
+        liveRunIds: async () => [],
+        latestMainlineStatus: async () => null,
+        liveRootRun: async () => null,
+        mainlineRun: async () => null,
+        liveRuns: async () => [],
+        inputRun: async () => null,
+        sessionHasLiveRuns: async () => false
+      },
+      projects
+    );
+    const search = new SqliteWorkspaceSearch(db, scope.workspaceId);
+    const links = new NativeAgentCatalogLinks(db, projects, sessions, scope.workspaceId, {
+      history: async () => ({ state: 'ready', messages: [], truncated: false })
+    });
+    const migrate = db.migrate.bind(db);
+    const previousVersion = vi
+      .spyOn(db, 'migrate')
+      .mockImplementation((domain, version, steps) =>
+        domain === 'native_agent_catalog_links' && version === 2
+          ? Promise.resolve()
+          : migrate(domain, version, steps)
+      );
+    try {
+      await links.initialize();
+    } finally {
+      previousVersion.mockRestore();
+    }
+    const newProject = (name: string) =>
+      projects.create(actor, { name, description: '', commandKey: newEntityId() });
+    const create = (title: string, updatedAt: number, projectId?: string) =>
+      sessions.createSession({
+        ...scope,
+        sessionId: newEntityId(),
+        ownerType: 'human',
+        ownerId: actor.userId,
+        title,
+        now: new Date(updatedAt),
+        management: { commandKey: newEntityId(), ...(projectId ? { projectId } : {}) }
+      });
+    const nativeProject = await newProject('Original project');
+    const emptyProject = await newProject('Original project with no KeeCo activity');
+    const keepProject = await newProject('KeeCo project');
+    const now = Date.now();
+    const own = await create('KeeCo delegation', now - 3_000, keepProject.id);
+    const continued = await create('Original continued', now - 2_000, nativeProject.id);
+    const nativeOnly = await create('Original untouched', now - 1_000, nativeProject.id);
+    const addLink = (
+      kind: 'project' | 'session',
+      ref: string,
+      id: string,
+      title: string,
+      path: string
+    ) =>
+      db.query(
+        'INSERT INTO native_agent_catalog_links (tenant_id,owner_user_id,provider,kind,external_ref,entity_id,title,project_path) VALUES(?,?,?,?,?,?,?,?)',
+        [actor.tenantId, actor.userId, 'codex', kind, ref, id, title, path]
+      );
+    await addLink('project', '/native', nativeProject.id, nativeProject.name, '/native');
+    await addLink('project', '/other', emptyProject.id, emptyProject.name, '/other');
+    await addLink('session', 'continued', continued.id, continued.title, '/native');
+    await addLink('session', 'untouched', nativeOnly.id, nativeOnly.title, '/native');
+    async function send(sessionId: string) {
+      const now = new Date();
+      const draft = await admission.createDraft(actor.tenantId, actor.userId, 60_000, now);
+      expect(
+        await admission.accept({
+          ...scope,
+          sessionId,
+          actor: { type: 'human', id: actor.userId },
+          submissionToken: draft.submissionToken,
+          payloadDigest: newEntityId(),
+          kind: 'advance',
+          content: { text: '继续这个任务' },
+          now
+        })
+      ).toMatchObject({ outcome: 'accepted', sessionId });
+    }
+    await send(continued.id);
+    await links.initialize();
+
+    expect(
+      (await projects.list(actor)).projects.map(({ id, sessionCount }) => [id, sessionCount])
+    ).toEqual(
+      expect.arrayContaining([
+        [keepProject.id, 1],
+        [nativeProject.id, 1]
+      ])
+    );
+    expect((await projects.search(actor, 'original', 10)).map(({ id }) => id)).toEqual([
+      nativeProject.id
+    ]);
+    expect((await projects.sessions(actor, nativeProject.id)).map(({ id }) => id)).toEqual([
+      continued.id
+    ]);
+    expect(await projects.sessionPages(actor, [{ projectIds: [nativeProject.id] }])).toMatchObject([
+      { ok: true, sessions: [{ id: continued.id }] }
+    ]);
+    const page = await sessions.listSessions(scope, actor.userId, { limit: 1 });
+    expect(page.sessions.map(({ id }) => id)).toEqual([continued.id]);
+    expect(page.nextCursor).toBeTruthy();
+    expect(
+      (await sessions.listSessions(scope, actor.userId, { cursor: page.nextCursor! })).sessions.map(
+        ({ id }) => id
+      )
+    ).toEqual([own.id]);
+    expect(await search.sessions(actor, 'untouched', 10)).toEqual([]);
+    expect(await sessions.getSession(scope, nativeOnly.id)).toMatchObject({ id: nativeOnly.id });
+    expect(
+      await links.linkObservedSession(actor, 'codex', {
+        externalRef: 'untouched',
+        title: 'Provider changed the title',
+        projectPath: '/native'
+      })
+    ).toBe(nativeOnly.id);
+
+    const observed = await links.linkObservedSession(actor, 'codex', {
+      externalRef: 'observed',
+      title: 'New observation',
+      projectPath: '/new-native-project'
+    });
+    expect(await search.sessions(actor, 'new observation', 10)).toEqual([]);
+    expect((await projects.list(actor)).projects.map(({ id }) => id).sort()).toEqual(
+      [keepProject.id, nativeProject.id].sort()
+    );
+    await send(observed);
+    expect(await search.sessions(actor, 'new observation', 10)).toMatchObject([{ id: observed }]);
+    expect((await sessions.listSessions(scope, actor.userId)).sessions.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([observed, continued.id, own.id])
+    );
+  } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
   }

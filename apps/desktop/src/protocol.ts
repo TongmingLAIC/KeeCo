@@ -1,10 +1,4 @@
-import type {
-  DesktopLocalFiles,
-  DesktopCompanionCommand,
-  DesktopCompanionHitRegions,
-  DesktopCompanionState,
-  DesktopCompanionMenuAction
-} from '@keeco/contracts';
+import type { DesktopLocalFiles } from '@keeco/contracts';
 /**
  * Contracts shared by the Electron main process, the preload bridge and the
  * renderer's typed `window.keecoHost` surface, plus the private host-control
@@ -20,11 +14,6 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 export const HOST_IPC = {
   acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
   releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
-  getCompanion: 'keeco-host:get-companion',
-  controlCompanion: 'keeco-host:control-companion',
-  showCompanionMenu: 'keeco-host:show-companion-menu',
-  setCompanionHitRegions: 'keeco-host:set-companion-hit-regions',
-  companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
@@ -156,16 +145,10 @@ export interface PickFilesOptions {
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
   readonly localFiles?: DesktopLocalFiles;
-  readonly companionWindow?: boolean;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;
-  getCompanion(): Promise<DesktopCompanionState>;
-  controlCompanion(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
-  showCompanionMenu(): Promise<DesktopCompanionMenuAction | null>;
-  setCompanionHitRegions(regions: DesktopCompanionHitRegions): Promise<void>;
-  onCompanion(listener: (state: DesktopCompanionState) => void): () => void;
   getLanguage?(): Promise<'zh-CN' | 'en-US'>;
   setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;
   getUpdate(): Promise<DesktopUpdateSnapshot>;

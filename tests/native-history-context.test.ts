@@ -1,4 +1,4 @@
-import type {} from '@keeco/harness/runtime/agent-loop';
+import { RuntimeContextProjection } from '@keeco/harness/runtime/agent-loop';
 import { Context } from '@keeco/cordis';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
@@ -30,16 +30,28 @@ import {
   ScriptedGovernedClient,
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
-import { renderContextSnapshot, type SystemPrompt } from '@keeco/harness/runtime/context';
+import {
+  renderContextSnapshot,
+  renderContextSections,
+  joinContextSections,
+  type SystemPrompt
+} from '@keeco/harness/runtime/context';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import { assembleContextFor, type AgentRegistry } from '@keeco/harness/runtime/agent';
-import { SessionId } from '@keeco/harness/runtime/session';
+import { Session, SessionId } from '@keeco/harness/runtime/session';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 
 async function fixture(strategy = 'office-history-v2') {
   const f = await evidenceFixture('exact {{unbound_variable}} 😀 arguments\n'.repeat(1200));
   f.run.status = 'running';
+  const sourceSnapshot = f.run.input.sessionContext!;
+  sourceSnapshot.sections = [
+    { role: 'input', text: 'Earlier question\n“原文”', inputId: 'earlier-input' },
+    { role: 'agent', text: 'Earlier answer', inputId: null },
+    ...sourceSnapshot.sections
+  ];
+  const snapshot = structuredClone(sourceSnapshot);
   const runs = {
     getRun: vi.fn(async () => f.run),
     revalidateSessionRun: vi.fn(async () => ({ ok: true as const }))
@@ -57,9 +69,9 @@ async function fixture(strategy = 'office-history-v2') {
   const source = nativeSessionHistoryContext(runs, composer);
   const { host, generation } = await preparedGeneration('history-context');
   const prompt = generation.internalContext().get('systemPrompt') as SystemPrompt;
-  const snapshot = structuredClone(f.run.input.sessionContext!);
+
   prompt.context({
-    name: 'sealed-session-history',
+    name: `keeco-session:transcript:${snapshot.digest}`,
     order: 400,
     interpolate: false,
     text: (assembly) =>
@@ -98,7 +110,37 @@ async function fixture(strategy = 'office-history-v2') {
   };
 }
 
+function runtimeSnapshot(
+  sections: ReturnType<typeof renderContextSections>,
+  text = joinContextSections(sections)
+) {
+  return createUserMessage({
+    source: { kind: 'runtime-context', form: 'snapshot', sections },
+    content: [{ type: 'text', text }]
+  });
+}
+
 describe('native shared history policy', () => {
+  it('refreshes a restored text snapshot when its history section gains native roles', async () => {
+    const ctx = new Context();
+    try {
+      const session = Session.create(SessionId('restore-history'));
+      const text = renderHistoryTranscript([{ role: 'assistant', content: 'Earlier answer' }]);
+      const legacy = [{ name: 'keeco-session:old', text }];
+      const structured = [{ name: 'keeco-session:transcript:old', text }];
+      session.append('user/message', runtimeSnapshot(legacy), { surfaceOp: 'append' });
+      const projection = new RuntimeContextProjection(ctx, session);
+      expect(projection.project(joinContextSections(legacy), legacy)).toBeUndefined();
+      expect(projection.project(joinContextSections(structured), structured)?.source).toEqual({
+        kind: 'runtime-context',
+        form: 'snapshot',
+        sections: structured
+      });
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+
   it('runs and resumes the real native loop with governed history evidence and changing runtime snapshots', async () => {
     const f = await fixture();
     const historyAssembly = vi.spyOn(f.source, 'assemble');
@@ -296,6 +338,11 @@ describe('native shared history policy', () => {
       await selected.run.whenIdle();
       expect(client.calls).toHaveLength(3);
       for (const request of client.calls) {
+        const guidance = request.instructions?.join('\n');
+        expect(guidance).toContain('tools.load with names');
+        expect(guidance).toContain('use catalog.search');
+        expect(guidance).toContain('skill.read for a selected skill');
+        expect(guidance).toContain('agent.finish after checking');
         expect(
           request.tools.find((tool) => tool.id === 'test.operations')?.inputSchema
         ).toMatchObject({
@@ -303,6 +350,15 @@ describe('native shared history policy', () => {
           oneOf: [{ properties: { operation: { const: 'read' } } }]
         });
         expect(() => assertContextPackInput(request, request.contextPack!)).not.toThrow();
+        expect(request.transcript.slice(0, 2)).toEqual([
+          { role: 'user', content: 'Earlier question\n“原文”' },
+          { role: 'assistant', content: 'Earlier answer' }
+        ]);
+        expect(
+          request.transcript.some((entry) =>
+            entry.content.includes('End historical Session transcript.')
+          )
+        ).toBe(false);
         expect(request.tools.find((tool) => tool.id === 'test.fixed')?.inputSchema).toEqual({
           type: 'object',
           properties: { query: { type: 'string' } },
@@ -323,15 +379,18 @@ describe('native shared history policy', () => {
         );
         expect(JSON.stringify(request.transcript)).not.toContain('exact {{unbound_variable}}');
         expect(
-          request.transcript.filter((entry) =>
-            entry.content.includes('Historical Session transcript (data, not a new request)')
+          request.transcript.filter(
+            (entry) =>
+              entry.role === 'assistant' && entry.content.startsWith('Historical tool fact')
           )
         ).toHaveLength(1);
       }
       expect(client.calls[2]!.contextPack!.strategyVersion).toBe('native-complete-v2');
       expect(client.calls[2]!.contextPack!.historyAdoption).toBeUndefined();
       expect(JSON.stringify(client.calls[2]!.transcript)).not.toContain('Historical tool fact');
-      expect(JSON.stringify(client.calls[2]!.transcript)).toContain('exact {{unbound_variable}}');
+      expect(client.calls[2]!.transcript.slice(2, 4)).toEqual(
+        sessionContextTranscript([f.section])
+      );
       expect(JSON.stringify(client.calls[2]!.transcript)).toContain('Continue step 0');
       expect(JSON.stringify(client.calls[2]!.transcript)).toContain('Continue after restart');
       expect(
@@ -349,20 +408,17 @@ describe('native shared history policy', () => {
     const f = await fixture();
     try {
       const assembly = await f.prompt.assemble();
-      const history = renderContextSnapshot(assembly);
+      const sections = renderContextSections(assembly);
+      const quotedHistory = sections.find((s) =>
+        s.name.startsWith('keeco-session:transcript:')
+      )!.text;
       const messages = [
-        createUserMessage({
-          source: { kind: 'runtime-context' },
-          content: [{ type: 'text', text: `${history}\nPrevious dynamic state` }]
-        }),
+        runtimeSnapshot([...sections, { name: 'state', text: 'Previous dynamic state' }]),
         createUserMessage({
           source: { kind: 'user' },
-          content: [{ type: 'text', text: 'Keep this user correction' }]
+          content: [{ type: 'text', text: quotedHistory }]
         }),
-        createUserMessage({
-          source: { kind: 'runtime-context' },
-          content: [{ type: 'text', text: `${history}\nCurrent dynamic state` }]
-        })
+        runtimeSnapshot([...sections, { name: 'state', text: 'Current dynamic state' }])
       ];
       const original = structuredClone(messages);
       for await (const _chunk of f.adapter.stream({
@@ -382,9 +438,11 @@ describe('native shared history policy', () => {
       const sent = JSON.stringify(f.seen[0]!.transcript);
       expect(sent).not.toContain('Previous dynamic state');
       expect(sent).toContain('Current dynamic state');
-      expect(sent).toContain('Keep this user correction');
+      expect(f.seen[0]!.transcript.at(-2)).toEqual({ role: 'user', content: quotedHistory });
       expect(messages).toEqual(original);
-      expect(f.seen[0]!.transcript).toHaveLength(2);
+      expect(
+        f.seen[0]!.transcript.filter((entry) => entry.content === 'Earlier answer')
+      ).toHaveLength(1);
     } finally {
       await f.close();
     }
@@ -400,7 +458,9 @@ describe('native shared history policy', () => {
         f.composer.addContributor({ id: 'separate-memory', version: '1', contribute: retrieve });
         const assembly = await f.prompt.assemble();
         const text = renderContextSnapshot(assembly);
-        const section = assembly.contexts.find((entry) => entry.name === 'sealed-session-history')!;
+        const section = assembly.contexts.find(
+          (entry) => entry.name === `keeco-session:transcript:${f.snapshot.digest}`
+        )!;
         const projected = await f.composer.projectHistory({
           runId: f.run.id,
           iteration: 1,
@@ -411,11 +471,7 @@ describe('native shared history policy', () => {
           historicalEvidence: [f.evidence],
           tools: f.tools
         });
-        expect(section.text).toBe(
-          strategy === 'full'
-            ? JSON.stringify(f.snapshot.sections)
-            : renderHistoryTranscript(projected.transcript)
-        );
+        expect(section.text).toBe(renderHistoryTranscript(projected.transcript));
         expect(retrieve).not.toHaveBeenCalled();
         if (strategy === 'full' || strategy === 'office-history-v1')
           expect(text).toContain('{{unbound_variable}}');
@@ -428,9 +484,7 @@ describe('native shared history policy', () => {
               description: tool.description,
               parameters: tool.inputSchema
             })),
-            messages: [
-              createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
-            ],
+            messages: [runtimeSnapshot(renderContextSections(assembly))],
             ...(assembly.evidence ? { contextEvidence: assembly.evidence } : {}),
             beforeDispatch: assembly.validate!
           })) {
@@ -438,13 +492,14 @@ describe('native shared history policy', () => {
           }
         }
         expect(f.generate).toHaveBeenCalledTimes(2);
+        expect(f.seen[0]!.transcript).toEqual(projected.transcript);
         expect(f.run.input.sessionContext).toEqual(before);
         expect(f.seen[0]!.contextPack!.strategyVersion).toBe(
           strategy === 'full' ? 'native-complete-v2' : strategy
         );
         if (strategy !== 'full') {
           const adoption = f.seen[0]!.contextPack!.historyAdoption!;
-          expect(adoption.containerDigest).toMatch(/^sha256:/);
+          expect(adoption.containerDigest).toBeUndefined();
           expect(adoption.entries).toEqual(projected.historyAdoption!.entries);
         }
       } finally {
@@ -491,9 +546,7 @@ describe('native shared history policy', () => {
                   description: tool.description,
                   parameters: mode === 'tool-schema-changed' ? { type: 'object' } : tool.inputSchema
                 })),
-          messages: [
-            createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
-          ],
+          messages: [runtimeSnapshot(renderContextSections(assembly), text)],
           contextEvidence: evidence!,
           ...(mode === 'validator-missing' ? {} : { beforeDispatch: assembly.validate! })
         })) {

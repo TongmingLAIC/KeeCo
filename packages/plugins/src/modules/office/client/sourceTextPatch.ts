@@ -61,7 +61,17 @@ export function sourceWindowPatch(
   if (start === undefined || end === undefined) throw new Error('源文本位置无法映射');
   const expectedText = raw.slice(start, end).join('');
   const lineEnding =
-    expectedText.match(/\r\n|\r|\n/)?.[0] ?? before.match(/\r\n|\r|\n/)?.[0] ?? '\n';
+    expectedText.match(/\r\n|\r|\n/)?.[0] ??
+    raw
+      .slice(0, start)
+      .join('')
+      .match(/\r\n|\r|\n/g)
+      ?.at(-1) ??
+    raw
+      .slice(end)
+      .join('')
+      .match(/\r\n|\r|\n/)?.[0] ??
+    '\n';
   return {
     type: 'patchSourceRange',
     startCharacter: sourceOffset + start,

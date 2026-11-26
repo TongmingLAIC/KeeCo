@@ -1,0 +1,11 @@
+{
+  "connector-tencent-meeting": {
+    "name": "腾讯会议",
+    "summary": "读取已授权的会议日程，支持网页授权或日历同步账号。",
+    "tags": ["会议", "日历"],
+    "english": [
+      "Tencent Meeting",
+      "Read authorized meetings using browser authorization or a calendar sync account."
+    ]
+  }
+}

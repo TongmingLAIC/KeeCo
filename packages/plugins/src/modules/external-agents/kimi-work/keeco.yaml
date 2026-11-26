@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: kimi-work
+  version: 0.1.0
+  title: Kimi Work
+  description: 查看本机 Kimi Work 项目与会话
+  icon: icon.svg
+  source: https://www.kimi.com/products/kimi-work
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: kimiwork kimi-work kimi办公
+    keeco.dev/catalog-order: '10'
+  i18n:
+    en:
+      title: Kimi Work
+      description: View local Kimi Work projects and session history.
+spec:
+  patches:
+    insert:
+      - id: keeco-kimi-work-library
+        name: '@keeco/plugins/kimi-work'
+  platforms: [macos]
+  operations:
+    external.kimi-work.read:
+      kind: service
+      entry: keeco-kimi-work-library
+      version: 1.0.0
+      title: 查看项目与会话
+      description: 列出本机 Kimi Work 项目与会话。
+      effect: none
+      service: kimiWorkLibrary
+      operation: read
+      permissions: {}
+    external.kimi-work.history:
+      kind: service
+      entry: keeco-kimi-work-library
+      version: 1.0.0
+      title: 读取会话历史
+      description: 读取所选 Kimi Work 会话的历史记录。
+      effect: none
+      service: kimiWorkLibrary
+      operation: history
+      permissions: {}

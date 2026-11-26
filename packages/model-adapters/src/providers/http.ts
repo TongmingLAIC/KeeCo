@@ -92,21 +92,25 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw new ProviderHttpError(
-        'provider_response_too_large',
-        response.status,
-        'model provider response exceeded size limit'
-      );
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ProviderHttpError(
+          'provider_response_too_large',
+          response.status,
+          'model provider response exceeded size limit'
+        );
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+    return concatBytes(chunks);
+  } finally {
+    reader.releaseLock();
   }
-  return concatBytes(chunks);
 }
 
 export function classifyHttpStatus(status: number): ProviderHttpError {
@@ -248,6 +252,7 @@ export interface ProviderStreamResult {
   kind: 'stream';
   liveToolDeclarations: boolean;
   response: Response;
+  signal: AbortSignal;
   /** Call only after the protocol parser emits valid content. */
   touch: () => void;
   /** Call once the body is consumed or abandoned. */
@@ -353,6 +358,7 @@ async function send(
     return {
       kind: 'stream',
       response,
+      signal,
       liveToolDeclarations,
       touch: deadline.touch,
       done: deadline.clear

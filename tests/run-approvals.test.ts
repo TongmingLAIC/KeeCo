@@ -8,6 +8,7 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import type { SideEffect, ToolApprovalMode } from '@keeco/contracts';
+import { toolReviewApprovalPrefix } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { MonitorService } from '@keeco/monitor';
@@ -235,6 +236,24 @@ for (const backend of ['memory', 'pg'] as const) {
       });
     });
 
+    it('releases a pending policy prompt for a read when switching to on_risk', async () => {
+      const { runId, call } = await waiting('always_ask', 'none');
+      const change = { runId, mode: 'on_risk' as const, principal, now: currentTime };
+      expect(await store.changeApprovalMode!({ ...change, expectedRevision: 0 })).toMatchObject({
+        outcome: 'changed',
+        revision: 1
+      });
+      expect(
+        (await store.listCalls(runId)).find((row) => row.id === call.id)?.approval
+      ).toMatchObject({
+        status: 'approved',
+        mode: 'on_risk',
+        decidedBy: 'policy:mode-change:owner'
+      });
+      await service('none').drain();
+      expect(effects).toBe(1);
+    });
+
     if (backend === 'pg')
       it('releases native policy waiters and closes check-to-record races without waiving explicit asks', async () => {
         const { runId } = await waiting('on_demand');
@@ -266,7 +285,7 @@ for (const backend of ['memory', 'pg'] as const) {
           principal,
           now: currentTime
         });
-        expect(await approvalWaiter).toBe('approved');
+        expect(await approvalWaiter).toBe('approved-by-policy');
         expect(
           (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
         ).toBe('pending');
@@ -307,6 +326,111 @@ for (const backend of ['memory', 'pg'] as const) {
         expect(
           (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
         ).toBe('pending');
+      });
+
+    if (backend === 'pg')
+      it('preserves reviews for writes and releases ordinary reads on switching to on_risk', async () => {
+        const { runId } = await waiting('on_demand');
+        const port = new PgRunToolApprovalPort(pool!);
+        const base = {
+          runId,
+          runtimeSessionId: 'risk-session',
+          toolName: 'write',
+          argumentsDigest: 'c'.repeat(64),
+          argumentsJson: '{}',
+          reason: 'operation-confirmation',
+          writerFence: 'fence',
+          expiresAt: new Date(Date.now() + 60_000),
+          policyRevision: 0,
+          policySideEffect: 'idempotent' as const
+        };
+        const { policyRevision: _revision, ...explicit } = base;
+        await port.recordPendingApproval({ ...base, callId: 'policy' });
+        await port.recordPendingApproval({
+          ...explicit,
+          callId: 'explicit',
+          reason: 'mandatory-confirmation'
+        });
+        const row = async (callId: string) =>
+          (await port.listApprovals(runId)).find((record) => record.callId === callId)!;
+        await port.recordPendingApproval({
+          ...base,
+          toolName: 'read',
+          callId: 'read',
+          policySideEffect: 'none'
+        });
+        const change = { runId, principal, now: currentTime };
+        await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 0 });
+        expect((await row('read')).status).toBe('approved');
+        expect((await row('policy')).status).toBe('pending');
+        expect((await row('policy')).decidedBy).toBeNull();
+        expect((await row('explicit')).status).toBe('pending');
+        // The review asks, or is unavailable: the earlier ask stands.
+        expect(
+          await port.recordPendingApproval({ ...base, callId: 'policy', policyRevision: 1 })
+        ).toMatchObject({ outcome: 'resumed', record: { status: 'pending' } });
+        // A review from the previous revision cannot release either an existing ask or a new call.
+        for (const callId of ['policy', 'late-review']) {
+          expect(
+            await port.recordPendingApproval({
+              ...base,
+              callId,
+              policyRevision: 0,
+              reviewedDecision: { id: 'old', authorityDigest: 'c'.repeat(64) }
+            })
+          ).toMatchObject({ record: { status: 'pending', decidedBy: null } });
+        }
+        for (const reason of ['mandatory-confirmation', 'delegation-required']) {
+          const input = {
+            ...base,
+            callId: reason,
+            reason,
+            policyRevision: 1,
+            reviewedDecision: { id: 'current', authorityDigest: 'c'.repeat(64) }
+          };
+          expect(await port.recordPendingApproval(input)).toMatchObject({
+            record: { status: 'pending' }
+          });
+        }
+        // A review allowing this exact call under the new revision releases it.
+        const authorityDigest = 'd'.repeat(64),
+          decisionId = randomBytes(8).toString('hex');
+        const reviewed = {
+          id: decisionId,
+          authorityDigest
+        };
+        expect(
+          await port.recordPendingApproval({
+            ...base,
+            callId: 'policy',
+            policyRevision: 1,
+            reviewedDecision: reviewed
+          })
+        ).toMatchObject({
+          outcome: 'replay',
+          record: {
+            status: 'approved',
+            decidedBy: toolReviewApprovalPrefix(1, authorityDigest) + decisionId
+          }
+        });
+        // No review answers an explicit ask.
+        expect(
+          await port.recordPendingApproval({
+            ...explicit,
+            callId: 'explicit',
+            reviewedDecision: reviewed
+          })
+        ).toMatchObject({ outcome: 'resumed', record: { status: 'pending' } });
+        // A write still needs its risk review or a human decision.
+        await port.recordPendingApproval({ ...base, callId: 'later', policyRevision: 1 });
+        expect((await row('later')).status).toBe('pending');
+        await store.changeApprovalMode!({ ...change, mode: 'full_access', expectedRevision: 1 });
+        expect((await row('later')).decidedBy).toBe('policy:mode-change:owner');
+        await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 2 });
+        // An unstarted call needs a review for the new revision or a human decision.
+        expect((await row('later')).status).toBe('pending');
+        expect((await row('policy')).status).toBe('pending');
+        expect((await row('explicit')).status).toBe('pending');
       });
 
     it('compares cancellation versions under the same lock as the state mutation', async () => {
@@ -398,6 +522,36 @@ for (const backend of ['memory', 'pg'] as const) {
       });
       expect((await store.getRun(runId))?.output).toContain('tool_approval_rejected');
     });
+
+    it.each(['authorization-required', 'confirmation-required'] as const)(
+      'reopens an automatic approval when current authority reports %s',
+      async (waiver) => {
+        const { call, runId } = await waiting();
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'full_access',
+          expectedRevision: 0,
+          principal,
+          now: currentTime
+        });
+        const executor = service('idempotent', undefined, { waiver: async () => waiver });
+        await executor.drain();
+        const pending = (await store.listCalls(runId)).find((row) => row.id === call.id)!;
+        expect(pending).toMatchObject({
+          status: 'intended',
+          attemptCount: 0,
+          approval: {
+            status: 'pending',
+            requiresAuthorization: true,
+            decidedBy: null
+          }
+        });
+        expect(effects).toBe(0);
+        await store.decideApproval(decision(pending));
+        await executor.drain();
+        expect(effects).toBe(1);
+      }
+    );
 
     it('does not let approval override revoked execution authority', async () => {
       const { call, runId } = await waiting();
@@ -562,7 +716,7 @@ for (const backend of ['memory', 'pg'] as const) {
           capabilityId: 'approval.write',
           arguments: { text: 'write exact value' }
         });
-        expect(seen).toEqual([expected, expected]); // admission and dispatch
+        expect(seen).toEqual([expected, expected, expected]); // intent, queue claim and dispatch
         expect(call.approval).toMatchObject({
           status: 'approved',
           decidedBy: 'policy:session-owned',
@@ -578,7 +732,7 @@ for (const backend of ['memory', 'pg'] as const) {
         });
       });
 
-      it('still asks when the policy declines or fails', async () => {
+      it('asks on a declined waiver and refuses execution when the authority is unavailable', async () => {
         const declined = await runWith({ waiver: async () => null });
         expect(declined.call.approval?.status).toBe('pending');
         const failed = await runWith({
@@ -586,7 +740,10 @@ for (const backend of ['memory', 'pg'] as const) {
             throw new Error('lookup unavailable');
           }
         });
-        expect(failed.call.approval?.status).toBe('pending');
+        expect(failed.call.approval).toMatchObject({
+          status: 'rejected',
+          decidedBy: 'policy:authorization-denied'
+        });
         expect(effects).toBe(0);
       });
 
@@ -630,7 +787,7 @@ for (const backend of ['memory', 'pg'] as const) {
           },
           'full_access'
         );
-        expect(consulted).toBe(2); // full access still checks admission and dispatch
+        expect(consulted).toBe(3); // full access still checks intent, queue claim and dispatch
         expect(call.approval).toBeNull();
         expect(effects).toBe(1);
       });

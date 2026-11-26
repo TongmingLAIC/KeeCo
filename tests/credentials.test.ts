@@ -131,7 +131,13 @@ describe('ctx.credentials records', () => {
 
   it('opens a historical channel row through the same service a plugin injects', async () => {
     const sealed = new InMemoryCredentialStore();
-    const source = new ChannelCredentialSource(sealed, legacy('old-app'));
+    const source = new ChannelCredentialSource(sealed, legacy('old-app'), [
+      'feishu',
+      'wecom',
+      'wechat',
+      'dingtalk',
+      'telegram'
+    ]);
     expect((await source.readSole(credentialKey('telegram', 'default')))?.tenantId).toBe('legacy');
     await writeChannelGrant(sealed, 'tenant-a', 'telegram', grant('bot'));
     expect(await source.readSole(credentialKey('telegram', 'default'))).toMatchObject({

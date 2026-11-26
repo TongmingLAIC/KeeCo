@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: codex
+  version: 0.1.0
+  title: Codex
+  references:
+    - label: Codex · GitHub
+      url: https://github.com/openai/codex
+  description: 编写代码、修复问题与运行测试
+  icon: icon.svg
+  source: https://developers.openai.com/codex/cli/
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: codex
+    keeco.dev/catalog-order: '1'
+    keeco.dev/connection-protocol: Codex App Server
+  i18n:
+    en:
+      title: Codex
+      description: Write code, fix issues and run tests.
+spec:
+  patches:
+    insert:
+      - id: keeco-codex-connection
+        name: '@keeco/plugins/codex'
+  platforms: [macos, linux]
+  operations:
+    external.codex.run:
+      kind: session
+      entry: keeco-codex-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 Codex 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.codex
+          action: external.codex.run
+    external.codex.status:
+      kind: session
+      entry: keeco-codex-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 Codex 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.codex
+          action: external.codex.status
+    external.codex.reconcile:
+      kind: session
+      entry: keeco-codex-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 Codex 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.codex
+          action: external.codex.reconcile

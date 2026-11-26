@@ -45,6 +45,8 @@ interface DrawingStyle {
   opacity?: number;
   stroke?: string;
   strokeWidth?: number;
+  headEnd?: 'triangle';
+  tailEnd?: 'triangle';
   path?: string;
   text?: string;
   color?: string;
@@ -75,6 +77,8 @@ const propertyNames = new Set([
   'opacity',
   'stroke',
   'strokeWidth',
+  'headEnd',
+  'tailEnd',
   'path',
   'text',
   'color',
@@ -167,6 +171,12 @@ export function validateDrawing(value: unknown): asserts value is DrawingLayer[]
       (layer.strokeWidth !== undefined && !layer.stroke)
     )
       invalid('请检查透明度、线宽和渐变的起止颜色。');
+    if (
+      (layer.headEnd !== undefined && layer.headEnd !== 'triangle') ||
+      (layer.tailEnd !== undefined && layer.tailEnd !== 'triangle')
+    )
+      invalid('箭头端点仅支持 triangle。');
+    if ((layer.headEnd || layer.tailEnd) && !layer.stroke) invalid('箭头端点需要描边。');
     if (layer.kind === 'path') {
       if (typeof layer.path !== 'string') invalid('自定义路径缺少 path。');
       customPath(layer.path);
@@ -208,7 +218,7 @@ export function drawingXml(
           ? `<a:solidFill>${colorXml(layer.fill, layer.opacity)}</a:solidFill>`
           : '<a:noFill/>';
       const line = layer.stroke
-        ? `<a:ln w="${Math.round((layer.strokeWidth ?? 1.5) * 12700)}" cap="rnd"><a:solidFill>${colorXml(layer.stroke, layer.opacity)}</a:solidFill><a:round/></a:ln>`
+        ? `<a:ln w="${Math.round((layer.strokeWidth ?? 1.5) * 12700)}" cap="rnd"><a:solidFill>${colorXml(layer.stroke, layer.opacity)}</a:solidFill><a:round/>${layer.headEnd ? '<a:headEnd type="triangle" w="med" len="med"/>' : ''}${layer.tailEnd ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ''}</a:ln>`
         : '<a:ln><a:noFill/></a:ln>';
       let body = '';
       if (layer.text) {

@@ -46,6 +46,7 @@ export const bundledContentDisplay = new Map(
       key,
       {
         name: source.name,
+        ...(display.references ? { references: display.references } : {}),
         ...(icon ? { icon } : {}),
         summary: source.description,
         tags: localizedAssetTags(display, 'zh-CN').map((tag) => tag.label),

@@ -5,6 +5,20 @@ import type { ExplorerEntry } from './FileNavigator';
 
 afterEach(cleanup);
 
+it('appends another page in the directory list', async () => {
+  const first = { key: 'first.txt', name: 'first.txt', folder: false };
+  const second = { key: 'second.txt', name: 'second.txt', folder: false };
+  const load = vi.fn(
+    async (_parent: ExplorerEntry | null, _signal: AbortSignal, cursor?: string) =>
+      cursor ? { entries: [second] } : { entries: [first], nextCursor: first.key }
+  );
+  render(<FileDirectoryNavigator label="项目文件" load={load} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: '加载更多文件' }));
+  await screen.findByRole('button', { name: 'second.txt' });
+  expect(screen.getByRole('button', { name: 'first.txt' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '加载更多文件' })).toBeNull();
+});
+
 it('keeps owner mutations and clipboard shortcuts while navigating directories', async () => {
   const folder = { key: 'notes', name: 'Notes', folder: true };
   const file = { key: 'notes/readme.md', name: 'readme.md', folder: false };

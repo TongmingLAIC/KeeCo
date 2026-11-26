@@ -198,12 +198,82 @@ const compactApi = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ status: 'compacted', throughSeq: 4 })
 );
 const permissionApi = vi.hoisted(() => ({ get: vi.fn(), change: vi.fn() }));
+const goalApi = vi.hoisted(() => ({ list: vi.fn(), control: vi.fn() }));
+/** Mutable session command catalog behind the useComposerCommandCatalog mock. */
+const commandCatalog = vi.hoisted(() => ({
+  current: [] as import('@keeco/contracts').SessionCommandDefinition[]
+}));
+const taskMode = (
+  mode: 'ask' | 'plan' | 'execute'
+): import('@keeco/contracts').SessionCommandAction => ({
+  type: 'task-mode',
+  mode
+});
+/** The session commands shipped with every standard installation. */
+const shippedCommands: import('@keeco/contracts').SessionCommandDefinition[] = [
+  {
+    id: 'ask',
+    command: '/ask',
+    name: '问答',
+    description: '读取资料、理解代码，不修改项目',
+    plugin: '@keeco/plugins/command-ask',
+    version: '0.1.0',
+    action: taskMode('ask')
+  },
+  {
+    id: 'plan',
+    command: '/plan',
+    name: '计划',
+    description: '调查并整理实施方案，等待你审阅',
+    plugin: '@keeco/plugins/command-plan',
+    version: '0.1.0',
+    action: taskMode('plan')
+  },
+  {
+    id: 'execute',
+    command: '/execute',
+    name: '执行',
+    description: '按当前权限实施并验证结果',
+    plugin: '@keeco/plugins/command-execute',
+    version: '0.1.0',
+    action: taskMode('execute')
+  },
+  {
+    id: 'goal',
+    command: '/goal',
+    name: '目标',
+    description: '持续推进直到目标达成并验证结果',
+    plugin: '@keeco/plugins/command-goal',
+    version: '0.1.0',
+    action: { type: 'goal' }
+  },
+  {
+    id: 'compact',
+    command: '/compact',
+    name: '压缩',
+    description: '由模型自动总结此前的对话上下文',
+    plugin: '@keeco/plugins/command-compact',
+    version: '0.1.0',
+    action: { type: 'compact' }
+  },
+  {
+    id: 'permission',
+    command: '/permission',
+    name: '权限',
+    description: '切换操作批准方式',
+    plugin: '@keeco/plugins/command-permission',
+    version: '0.1.0',
+    action: { type: 'permission' }
+  }
+];
 vi.mock('./sessionApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./sessionApi')>()),
   getSessionPlanReview: planApi,
   compactSessionContext: compactApi,
   getRunApprovalMode: permissionApi.get,
-  changeRunApprovalMode: permissionApi.change
+  changeRunApprovalMode: permissionApi.change,
+  listSessionGoals: goalApi.list,
+  controlSessionGoal: goalApi.control
 }));
 const projectFolder = vi.hoisted(() => ({ path: undefined as string | undefined, revision: 0 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
@@ -232,11 +302,19 @@ vi.mock('@keeco/shared/api', async (importOriginal) => {
     uploadAgentAttachment: attachmentsApi.upload
   };
 });
+vi.mock('@keeco/components/advanced/ComposerCommandCatalog', () => ({
+  useComposerCommandCatalog: () => commandCatalog.current,
+  useReservedComposerCommands: () => []
+}));
 vi.mock('@keeco/components/advanced', () => ({
   AgentInputComposer: ({
     value,
     onValueChange,
     onSubmit,
+    onModifiedSubmit,
+    submitDisabled,
+    submitLabel,
+    hasAdditionalContent,
     placeholder,
     leadingChrome,
     inputContext,
@@ -283,6 +361,10 @@ vi.mock('@keeco/components/advanced', () => ({
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
+    onModifiedSubmit?: () => void | Promise<void>;
+    submitDisabled?: boolean;
+    submitLabel?: string;
+    hasAdditionalContent?: boolean;
     placeholder?: string;
     leadingChrome?: import('react').ReactNode;
     inputContext?: import('react').ReactNode;
@@ -354,6 +436,12 @@ vi.mock('@keeco/components/advanced', () => ({
       >
         plan-task
       </button>
+      <button
+        disabled={Boolean(taskMode?.disabledReason)}
+        onClick={() => taskMode?.onChange('execute')}
+      >
+        execute-task
+      </button>
       <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>
         full-access
       </button>
@@ -385,7 +473,16 @@ vi.mock('@keeco/components/advanced', () => ({
         placeholder={placeholder}
         onChange={(e) => onValueChange(e.target.value)}
       />
-      <button onClick={onSubmit}>send</button>
+      <output data-testid="submit-label">{submitLabel}</output>
+      <output data-testid="additional-content">{String(Boolean(hasAdditionalContent))}</output>
+      <button disabled={submitDisabled} onClick={onSubmit}>
+        send
+      </button>
+      {onModifiedSubmit ? (
+        <button disabled={submitDisabled} onClick={onModifiedSubmit}>
+          send-modified
+        </button>
+      ) : null}
       {execution?.busy ? (
         <button disabled={execution.stop?.disabled} onClick={execution.stop?.onAction}>
           stop
@@ -492,10 +589,14 @@ beforeEach(() => {
   permissionApi.get.mockReset().mockResolvedValue({ mode: 'on_demand', revision: 0 });
   permissionApi.change.mockReset().mockResolvedValue({ mode: 'full_access', revision: 1 });
   get.mockReset().mockResolvedValue({ items: [], recommendations: [] });
+  goalApi.list.mockReset().mockResolvedValue({ goals: [] });
+  goalApi.control.mockReset().mockResolvedValue({ goal: undefined });
+  commandCatalog.current = shippedCommands;
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  commandCatalog.current = [];
   skills.current = [];
   skills.unavailable = null;
   runtimeModes.current = undefined;
@@ -900,10 +1001,13 @@ it.each(['accepted', 'attached', 'queued'])(
     fireEvent.click(screen.getByRole('button', { name: 'stop' }));
     expect(session.stop).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充说明' } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(false)
+    );
     fireEvent.click(screen.getByText('send'));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({ text: '补充说明', kind: 'advance' })
+        expect.objectContaining({ text: '补充说明', kind: 'queue' })
       )
     );
     await waitFor(() =>
@@ -990,6 +1094,27 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
   return client;
 }
 
+it('selects Codex in the composer without loading projects or sessions', () => {
+  externalCatalog.agents = [
+    {
+      provider: 'codex',
+      name: 'Codex',
+      aliases: ['codex'],
+      installed: true,
+      available: true,
+      state: 'available',
+      message: '',
+      installationUrl: 'https://developers.openai.com/codex/cli/',
+      authentication: 'signed-in'
+    }
+  ];
+  const onAgentChange = vi.fn();
+  renderWithProps(hookWith(okSubmit()), { onAgentChange });
+  fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+  expect(onAgentChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'external:codex' }));
+  expect(command).not.toHaveBeenCalled();
+});
+
 it('sends an external provider separately from published agent IDs and keeps unavailable drafts', async () => {
   externalCatalog.agents = [
     {
@@ -1024,10 +1149,17 @@ it('sends an external provider separately from published agent IDs and keeps una
   };
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这个任务' } });
   fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(screen.getAllByText('未检测到安装').length).toBeGreaterThan(0));
+  await screen.findByRole('link', { name: '打开智能体设置' });
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(submit).toHaveBeenCalledOnce();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这个任务');
-  void rendered;
+  rendered.rerenderWith({});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '@codex 保留这个任务' } });
+  fireEvent.click(screen.getByText('send'));
+  expect(submit).toHaveBeenCalledOnce();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+    '@codex 保留这个任务'
+  );
 });
 
 /** Props-exposing render for prefill / agentId transitions. */
@@ -1051,8 +1183,16 @@ function renderWithProps(
     agentName?: string;
     agentInstallationId?: string;
     agentInstallationRevisionId?: string;
+    onAgentChange?: React.ComponentProps<typeof SessionComposerAdapter>['onAgentChange'];
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
+    onCreatorHumanInput?: React.ComponentProps<
+      typeof SessionComposerAdapter
+    >['onCreatorHumanInput'];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
+    queueEditRequest?: import('react').ComponentProps<
+      typeof SessionComposerAdapter
+    >['queueEditRequest'];
+    onQueueEditSettled?: () => void;
   }
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1075,9 +1215,13 @@ function renderWithProps(
             agentName={props.agentName}
             agentInstallationId={props.agentInstallationId}
             agentInstallationRevisionId={props.agentInstallationRevisionId}
+            onAgentChange={props.onAgentChange}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
+            onCreatorHumanInput={props.onCreatorHumanInput}
             {...(props.prefill ? { prefill: props.prefill } : {})}
+            queueEditRequest={props.queueEditRequest}
+            onQueueEditSettled={props.onQueueEditSettled}
           />
         </MemoryRouter>
       </ConfigProvider>
@@ -1104,9 +1248,13 @@ function renderWithProps(
                 agentName={next.agentName}
                 agentInstallationId={next.agentInstallationId}
                 agentInstallationRevisionId={next.agentInstallationRevisionId}
+                onAgentChange={next.onAgentChange}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
+                onCreatorHumanInput={next.onCreatorHumanInput}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
+                queueEditRequest={next.queueEditRequest}
+                onQueueEditSettled={next.onQueueEditSettled}
               />
             </MemoryRouter>
           </ConfigProvider>
@@ -1409,6 +1557,13 @@ describe('unified session composer', () => {
     session.submitting = true;
     view.rerenderWith(props);
     expect(screen.getByText(text)).toBeTruthy();
+    const pendingStatus = document.querySelector('.sess-live [role="status"]') as HTMLElement;
+    expect(pendingStatus).toBeTruthy();
+    expect(pendingStatus.textContent).toBe('发送中');
+    expect(pendingStatus.classList.contains('status-notice--inline')).toBe(true);
+    expect(pendingStatus.classList.contains('status-notice--loading')).toBe(true);
+    expect(pendingStatus.querySelector('.sess-live-dot')).toBeNull();
+    expect(document.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
     expect(input.value).toBe('');
     expect(input.disabled).toBe(true);
     expect(screen.queryByLabelText('项目上下文')).toBeNull();
@@ -1455,7 +1610,7 @@ describe('unified session composer', () => {
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({
         executionOptions: {
-          approvalMode: 'on_demand',
+          approvalMode: 'on_risk',
           modelParameters: {}
         }
       })
@@ -1824,7 +1979,8 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
-      kind: 'advance',
+      // Queueing while the run is live is an explicit queue admission.
+      kind: 'queue',
       skills: [
         {
           skillId: '019f0000-0000-7000-8000-000000000001',
@@ -1958,7 +2114,7 @@ describe('unified session composer', () => {
       knowledgeBaseIds: preferences.knowledgeBaseIds,
       runtimeMode: preferences.runtimeMode,
       executionOptions: { approvalMode: 'on_demand' },
-      kind: 'advance',
+      kind: 'queue',
       agentId: 'agent-next'
     });
     expect(submit.mock.calls[1]![0]).not.toHaveProperty('modelId');
@@ -1973,11 +2129,9 @@ describe('unified session composer', () => {
       prefill: { text: '查看这个版本', key: 'reference', resourceReference }
     });
     act(() => setMessageAppendMode('immediate', 'user'));
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(await screen.findByText('带文件引用的内容请排入下一轮。')).toBeTruthy();
-    expect(submit).not.toHaveBeenCalled();
+    // A reference cannot ride an append, so the draft stays a queued send.
+    expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
-    act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0]).toMatchObject({
@@ -2004,6 +2158,7 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {});
     expect(await screen.findByText('shot.png:ready')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '看这张截图' } });
     act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
@@ -2118,27 +2273,23 @@ describe('unified session composer', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0].executionOptions).toMatchObject({
       taskMode: 'plan',
-      approvalMode: 'on_demand'
+      approvalMode: 'on_risk'
     });
   });
 
   it.each(['new', 'session:s1'] as const)(
-    'launches a goal from the same composer in %s and restores its budget draft',
+    'launches a natural goal from the same composer in %s and restores the goal selection',
     async (scope) => {
       get.mockResolvedValue({ items: [] });
       const submit = okSubmit();
       const view = renderWithProps(hookWith(submit), { scope });
       fireEvent.click(screen.getByRole('button', { name: 'goal-task' }));
-      fireEvent.change(await screen.findByLabelText('模型 Token 上限（可选）'), {
-        target: { value: '250000' }
-      });
-      fireEvent.click(screen.getByRole('button', { name: '使用目标方式' }));
       await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('goal'));
+      expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '写下要达成的目标…');
       await waitFor(() =>
         expect(
           JSON.parse(localStorage.getItem(`keeco.session.capabilities.user.${scope}`) ?? '{}').goal
-            .quota.maxTokens
-        ).toBe(250000)
+        ).toBe(true)
       );
       view.unmount();
       renderWithProps(hookWith(submit), { scope });
@@ -2148,12 +2299,437 @@ describe('unified session composer', () => {
       await waitFor(() => expect(submit).toHaveBeenCalledOnce());
       expect(submit.mock.calls[0]![0]).toMatchObject({
         kind: 'advance',
-        goal: { quota: { maxTokens: 250000, maxWakes: 10 } },
-        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+        text: '/goal 修复并验证项目',
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_risk' }
       });
+      expect(submit.mock.calls[0]![0]).not.toHaveProperty('goal');
       await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('single'));
+      expect(loadSessionCapabilities('user', scope).goal).toBeUndefined();
     }
   );
+
+  it('keeps a goal selection without text and turns it back into an ordinary turn', async () => {
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.click(screen.getByRole('button', { name: 'goal-task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(await screen.findByText('请写下要达成的目标。')).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('single'));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '先梳理依赖' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({ text: '先梳理依赖', kind: 'advance' });
+  });
+
+  it('starts a goal from a typed /goal command in the execution mode', async () => {
+    const submit = okSubmit();
+    renderWithProps(hookWith(submit), {});
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/goal 完成登录页并通过自测' }
+    });
+    expect(screen.getByTestId('goal-mode').textContent).toBe('goal');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '/goal 完成登录页并通过自测',
+      kind: 'advance',
+      executionOptions: { taskMode: 'execute' }
+    });
+    expect(submit.mock.calls[0]![0]).not.toHaveProperty('goal');
+    expect(screen.getByTestId('goal-mode').textContent).toBe('single');
+  });
+
+  it.each([
+    ['/plan', 'plan'],
+    ['/ask', 'ask'],
+    ['/execute', 'execute']
+  ] as const)(
+    'routes a typed %s command to its task mode and keeps that mode for the next turn',
+    async (command, mode) => {
+      get.mockResolvedValue({ items: [] });
+      const submit = okSubmit();
+      renderComposer(hookWith(submit));
+      fireEvent.change(screen.getByLabelText('message'), {
+        target: { value: `${command} 梳理登录流程` }
+      });
+      expect(screen.getByTestId('task-mode').textContent).toBe(mode);
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+      expect(submit.mock.calls[0]![0]).toMatchObject({
+        text: `${command} 梳理登录流程`,
+        kind: 'advance',
+        executionOptions: { taskMode: mode, approvalMode: 'on_risk' }
+      });
+      expect(screen.getByTestId('task-mode').textContent).toBe(mode);
+    }
+  );
+
+  it('sends a typed /ask command in ask mode even after a plan turn', async () => {
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/plan 梳理登录流程' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/ask 登录页现在是怎么实现的' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toMatchObject({
+      text: '/ask 登录页现在是怎么实现的',
+      executionOptions: { taskMode: 'ask' }
+    });
+    expect(screen.getByTestId('task-mode').textContent).toBe('ask');
+  });
+
+  it('queues a typed task command as the next turn instead of steering the running one', async () => {
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/plan 改为先梳理依赖' }
+    });
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以排队后续修改'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '/plan 改为先梳理依赖',
+      kind: 'advance',
+      executionOptions: { taskMode: 'plan' }
+    });
+  });
+
+  it('rewrites a typed command when the task menu chooses another mode', async () => {
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/plan 梳理登录流程' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+      '/plan 梳理登录流程'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'goal-task' }));
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+      '/goal 梳理登录流程'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '/goal 梳理登录流程',
+      executionOptions: { taskMode: 'execute' }
+    });
+  });
+
+  it.each([
+    ['/goal pause', 'active', 'paused', '没有正在推进的目标。'],
+    ['/goal resume', 'paused', 'active', '没有已暂停的目标。'],
+    ['/goal clear', 'active', 'stopped', '没有可停止的目标。']
+  ] as const)(
+    'applies %s to the matching goals without sending a message',
+    async (text, status, next, emptyNotice) => {
+      const submit = okSubmit();
+      goalApi.list.mockResolvedValue({
+        goals: [
+          { id: 'goal-live', status, revision: 3 },
+          { id: 'goal-done', status: 'complete', revision: 9 }
+        ]
+      });
+      const session = hookWith(submit, {
+        session: {
+          id: 's1',
+          lifecycle: 'open',
+          revision: 0,
+          controlRevision: 0,
+          policyRevision: 0
+        },
+        role: 'owner'
+      });
+      renderWithProps(session, { scope: 'session:s1' });
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await waitFor(() => expect(goalApi.control).toHaveBeenCalledOnce());
+      expect(goalApi.control).toHaveBeenCalledWith('s1', 'goal-live', {
+        expectedRevision: 3,
+        status: next
+      });
+      expect(submit).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+      );
+      expect(session.refresh).toHaveBeenCalled();
+
+      goalApi.control.mockClear();
+      goalApi.list.mockResolvedValue({
+        goals: [{ id: 'goal-done', status: 'complete', revision: 9 }]
+      });
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      expect(await screen.findByText(emptyNotice)).toBeTruthy();
+      expect(goalApi.control).not.toHaveBeenCalled();
+      expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(text);
+    }
+  );
+
+  const handoffNotice = (mode: 'plan' | 'execute' | 'goal', task: string) => ({
+    itemId: 'notice-handoff-1',
+    sessionId: 's1',
+    kind: 'notice',
+    parentItemId: null,
+    revision: 0,
+    throughCursor: 'c1',
+    audience: 'members',
+    payload: { kind: 'task-handoff', mode, task, runId: 'run-1', inputSeq: 3 }
+  });
+  const switchNotice = /当前任务结束后切换为「计划」，现在发送的消息会排到它之后。/;
+
+  it.each([
+    ['plan', '助手建议先制定方案', '制定方案', '先梳理登录流程的依赖', 'plan'],
+    ['execute', '助手建议开始执行', '开始执行', '给登录流程补上测试', 'execute'],
+    ['goal', '助手建议设为目标', '设为目标', '让登录流程的测试全部通过', 'execute']
+  ] as const)(
+    'sends an adopted %s proposal as the command the person would have typed',
+    async (mode, label, adopt, task, taskMode) => {
+      get.mockResolvedValue({ items: [] });
+      const submit = okSubmit();
+      renderComposer(
+        hookWith(submit, { items: { 'notice-handoff-1': handoffNotice(mode, task) } })
+      );
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText(task)).toBeTruthy();
+      expect(submit).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: adopt }));
+      await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+      expect(submit.mock.calls[0]![0]).toMatchObject({
+        text: `/${mode} ${task}`,
+        kind: 'advance',
+        executionOptions: expect.objectContaining({ taskMode })
+      });
+      expect(submit.mock.calls[0]![0]).not.toHaveProperty('goal');
+    }
+  );
+
+  it('keeps an unsent draft when a proposal is adopted', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        items: { 'notice-handoff-1': handoffNotice('plan', '先梳理登录流程的依赖') }
+      })
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '我还没有写完的话' } });
+    fireEvent.click(screen.getByRole('button', { name: '制定方案' }));
+    expect(
+      await screen.findByText('输入框还有未发送的内容，请先发送或清空，再采用建议。')
+    ).toBeTruthy();
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+      '我还没有写完的话'
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('drops a proposal the person declines', () => {
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        items: { 'notice-handoff-1': handoffNotice('goal', '让登录流程的测试全部通过') }
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '暂不' }));
+    expect(screen.queryByText('助手建议设为目标')).toBeNull();
+    expect(screen.queryByRole('button', { name: '设为目标' })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('drops a proposal that the person has answered with a later message', () => {
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        items: { 'notice-handoff-1': handoffNotice('goal', '让登录流程的测试全部通过') },
+        inputs: [
+          {
+            id: 'm1',
+            inputSeq: 4,
+            kind: 'advance',
+            status: 'attached',
+            targetRunId: null,
+            claim: null,
+            blockedReason: null,
+            createdAt: '2026-11-25T00:00:00.000Z'
+          }
+        ]
+      })
+    );
+    expect(screen.queryByText('助手建议设为目标')).toBeNull();
+  });
+
+  it('keeps a proposal visible with its reason while the session cannot send', () => {
+    const submit = okSubmit();
+    renderWithProps(
+      hookWith(submit, {
+        items: { 'notice-handoff-1': handoffNotice('execute', '给登录流程补上测试') }
+      }),
+      { locked: true }
+    );
+    expect(screen.getByText('助手建议开始执行')).toBeTruthy();
+    const adopt = screen.getByRole('button', { name: '开始执行' }) as HTMLButtonElement;
+    expect(adopt.disabled).toBe(true);
+    expect(adopt.getAttribute('title')).toBe('当前会话不可发送。');
+    fireEvent.click(adopt);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('carries the plan mode into a plain message of the next turn', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/plan 梳理登录流程' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/当前任务结束后切换为/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '再补充离线登录的情况' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toMatchObject({
+      text: '再补充离线登录的情况',
+      kind: 'advance',
+      executionOptions: { taskMode: 'plan' }
+    });
+  });
+
+  it('follows the mode of the latest turn when the person has not chosen one', async () => {
+    const submit = okSubmit();
+    renderWithProps(
+      hookWith(submit, {
+        session: {
+          id: 's1',
+          lifecycle: 'open',
+          revision: 0,
+          controlRevision: 0,
+          policyRevision: 0,
+          lastTaskMode: 'ask'
+        },
+        role: 'owner'
+      }),
+      { scope: 'session:s1' }
+    );
+    expect(screen.getByTestId('task-mode').textContent).toBe('ask');
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '登录页现在是怎么实现的' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '登录页现在是怎么实现的',
+      kind: 'advance',
+      executionOptions: { taskMode: 'ask' }
+    });
+  });
+
+  it('queues a plain message as the next turn in the mode chosen during a running turn', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect(await screen.findByText(switchNotice)).toBeTruthy();
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以排队后续修改'
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '顺带梳理依赖' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '顺带梳理依赖',
+      kind: 'advance',
+      executionOptions: { taskMode: 'plan' }
+    });
+  });
+
+  it('returns to steering the running turn when the switch is cancelled', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect(await screen.findByText(switchNotice)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByText(switchNotice)).toBeNull();
+    expect(screen.getByTestId('task-mode').textContent).toBe('execute');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '先看第二步' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({ text: '先看第二步', kind: 'steer' });
+    expect(submit.mock.calls[0]![0]).not.toHaveProperty('executionOptions');
+  });
+
+  it("clears the switch when the person chooses the running turn's mode again", async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect(await screen.findByText(switchNotice)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'execute-task' }));
+    expect(screen.queryByText(switchNotice)).toBeNull();
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '先看第二步' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({ text: '先看第二步', kind: 'steer' });
+  });
+
+  it('forgets the switch once the running turn is over', async () => {
+    get.mockResolvedValue({ items: [] });
+    const session = hookWith(okSubmit(), { liveRun: { id: 'run-live-1' } });
+    const view = renderWithProps(session, {});
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect(await screen.findByText(switchNotice)).toBeTruthy();
+    Object.assign(session, { state: { ...session.state, liveRun: null } });
+    view.rerenderWith({});
+    await waitFor(() => expect(screen.queryByText(switchNotice)).toBeNull());
+    expect(screen.getByTestId('task-mode').textContent).toBe('plan');
+  });
+
+  it('clears the switch when the person starts a goal instead', async () => {
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    expect(await screen.findByText(switchNotice)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'goal-task' }));
+    expect(screen.queryByText(switchNotice)).toBeNull();
+    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '写下要达成的目标…');
+  });
 
   it('executes the reviewed proposal through the shared composer with current approval settings', async () => {
     get.mockResolvedValue({ items: [] });
@@ -2185,7 +2761,7 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0]).toMatchObject({
       reviewedPlan: reference,
       kind: 'advance',
-      executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+      executionOptions: { taskMode: 'execute', approvalMode: 'on_risk' }
     });
     await waitFor(() => expect(screen.getByTestId('task-mode').textContent).toBe('execute'));
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
@@ -2846,6 +3422,29 @@ it('keeps the welcome content outside the bottom composer', () => {
   expect(welcome?.nextElementSibling).toBe(composer);
   expect(composer?.querySelector('.sess-start')).toBeNull();
 });
+it('keeps a project draft on the same welcome area and grounds it in that project', async () => {
+  get.mockImplementation(async (path) =>
+    path === '/api/v1/session-recommendations'
+      ? {
+          recommendations: [
+            { id: 'recommendation', title: '跟进重点', prompt: '梳理项目重点事项', source: '重点' }
+          ]
+        }
+      : { items: [] }
+  );
+  const { container } = renderWithProps(hookWith(okSubmit()), {
+    showStart: true,
+    scope: 'project:target-project',
+    projectContext: { projectId: 'target-project', onChange: vi.fn(), onRestore: vi.fn() }
+  });
+  const welcome = container.querySelector('.agent-conversation-welcome');
+  // The welcome area fills the column, so the composer stays at the bottom.
+  expect(welcome?.nextElementSibling).toBe(container.querySelector('.sess-composer-wrap'));
+  expect(await screen.findByRole('button', { name: /跟进重点/ })).toBeTruthy();
+  expect(get).toHaveBeenCalledWith('/api/v1/session-recommendations', {
+    query: { projectId: 'target-project', sessionId: undefined }
+  });
+});
 // ---- 交互目标标注（§12.3 / WP09 步骤 4）--------------------------------------
 
 const annotationMark = {
@@ -2911,6 +3510,7 @@ it('an annotation-only steer is a valid send without user prose', async () => {
   renderWithAnnotations(hookWith(submit, { liveRun: { runId: 'run-1' } }), [annotationMark], {
     onAnnotationsSent
   });
+  expect(screen.getByTestId('additional-content').textContent).toBe('true');
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   const call = submit.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -2928,7 +3528,7 @@ it('without a live run the send stays a plain advance: annotations wait, chips r
     onAnnotationsSent
   });
 
-  expect(screen.getByText('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
+  expect(screen.getByText('暂无可追加的任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除目标标注' }));
   expect(onRemoveAnnotation).toHaveBeenCalledWith(0);
 
@@ -2987,7 +3587,7 @@ it('home actions edit the shared draft and use the same submission path', async 
   expect(loadSessionDraft('user', 'new')).toBe('');
 });
 
-it('opens combined consent for a native conversation instead of showing a directory error or sending the draft', async () => {
+it('keeps the draft and links to agent management when a native session has no active grant', async () => {
   externalCatalog.agents = [
     {
       provider: 'codex',
@@ -3001,7 +3601,7 @@ it('opens combined consent for a native conversation instead of showing a direct
       authentication: 'signed-in'
     }
   ];
-  command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'pending' } });
+  get.mockResolvedValue({ grant: null });
   const submit = vi.fn();
   renderWithProps(
     hookWith(submit, {
@@ -3022,76 +3622,16 @@ it('opens combined consent for a native conversation instead of showing a direct
   );
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '@Codex 继续处理' } });
   fireEvent.click(screen.getByText('send'));
-  await screen.findByRole('dialog', { name: 'Codex 设置' });
-  await screen.findByText('/test/work');
-  expect(screen.queryByText('请使用原智能体，并先授权访问原项目目录。')).toBeNull();
+  const settings = await screen.findByRole('link', { name: '打开智能体设置' });
+  expect(settings.getAttribute('href')).toBe(
+    '/settings/capabilities/agents?external=codex&directorySession=native-session'
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('@Codex 继续处理');
-  expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', {
-    sessionId: 'native-session'
+  expect(get).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/active', {
+    query: { sessionId: 'native-session' }
   });
-});
-
-it('continues the pending send once consent succeeds, without a second send click', async () => {
-  externalCatalog.agents = [
-    {
-      provider: 'codex',
-      name: 'Codex',
-      aliases: [],
-      installed: true,
-      available: true,
-      state: 'available',
-      message: '',
-      installationUrl: '',
-      authentication: 'signed-in'
-    }
-  ];
-  command.mockImplementation(async (path: string) => ({
-    grant: {
-      id: 'grant',
-      path: '/test/work',
-      state: path.endsWith('/approve') ? 'active' : 'pending'
-    }
-  }));
-  const submit = vi.fn().mockResolvedValue({});
-  renderWithProps(
-    hookWith(submit, {
-      session: {
-        id: 'native-session',
-        title: '原生会话',
-        projectId: 'native-project',
-        lifecycle: 'active',
-        externalAgent: {
-          provider: 'codex',
-          resumeSupported: true,
-          projectPath: '/test/work',
-          sessionRef: 'native-reference'
-        }
-      }
-    }),
-    { scope: 'session:native-session', agentId: 'external:codex' }
-  );
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续处理' } });
-  fireEvent.click(screen.getByText('send'));
-  const dialog = await screen.findByRole('dialog');
-  const allow = await within(dialog).findByRole('button', { name: '授权并继续' });
-  await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(allow);
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit).toHaveBeenCalledWith(
-    expect.objectContaining({
-      text: '继续处理',
-      externalAgent: 'codex',
-      externalProjectGrantId: 'grant'
-    })
-  );
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '再继续' } });
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(command.mock.calls.filter(([path]) => path.endsWith('/approve'))).toHaveLength(1);
 });
 
 it.each([undefined, '/different/folder'])(
@@ -3112,7 +3652,6 @@ it.each([undefined, '/different/folder'])(
         authentication: 'signed-in'
       }
     ];
-    command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'active' } });
     const submit = vi.fn();
     renderWithProps(
       hookWith(submit, {
@@ -3156,7 +3695,7 @@ it('restores the original directory grant on reopen and sends directly', async (
       authentication: 'signed-in'
     }
   ];
-  command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'active' } });
+  get.mockResolvedValue({ grant: { id: 'grant' } });
   const submit = vi.fn().mockResolvedValue({});
   renderWithProps(
     hookWith(submit, {
@@ -3359,7 +3898,7 @@ it.each(['ask', 'plan'] as const)(
   }
 );
 
-it('shows management for an authorized WorkBuddy without requiring an optional directory to send', async () => {
+it('offers only ready external agents and sends directly without a directory', async () => {
   externalCatalog.agents = [
     {
       provider: 'workbuddy',
@@ -3373,12 +3912,21 @@ it('shows management for an authorized WorkBuddy without requiring an optional d
       authentication: 'configured'
     }
   ];
+  externalCatalog.agents.push({
+    ...externalCatalog.agents[0]!,
+    provider: 'cursor',
+    name: 'Cursor',
+    available: false,
+    state: 'authorization-required'
+  });
   const submit = okSubmit();
   renderWithProps(hookWith(submit), {
     agentId: 'external:workbuddy',
     projectContext: { projectId: null, onChange: vi.fn(), onRestore: vi.fn() }
   });
-  expect(screen.getByRole('button', { name: '管理授权' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'WorkBuddy' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cursor' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '管理授权' })).toBeNull();
   expect(screen.queryByRole('button', { name: '授权并继续' })).toBeNull();
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '@WorkBuddy 你好' } });
   fireEvent.click(screen.getByText('send'));
@@ -3388,7 +3936,7 @@ it('shows management for an authorized WorkBuddy without requiring an optional d
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('requires external directory consent for the current saved project binding before sending', async () => {
+it('silently reuses the authorized directory in the current project', async () => {
   projectFolder.path = '/current/folder';
   try {
     externalCatalog.agents = [
@@ -3404,13 +3952,7 @@ it('requires external directory consent for the current saved project binding be
         authentication: 'signed-in'
       }
     ];
-    command.mockImplementation(async (path: string) => ({
-      grant: {
-        id: 'grant',
-        path: '/current/folder',
-        state: path.endsWith('/approve') ? 'active' : 'pending'
-      }
-    }));
+    get.mockResolvedValue({ grant: { id: 'grant' } });
     const submit = vi.fn().mockResolvedValue({});
     renderWithProps(
       hookWith(submit, {
@@ -3425,15 +3967,12 @@ it('requires external directory consent for the current saved project binding be
     );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '检查项目文件' } });
     fireEvent.click(screen.getByText('send'));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText('/current/folder');
-    expect(submit).not.toHaveBeenCalled();
-    expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', {
-      projectId: 'target-project'
-    });
-    const allow = within(dialog).getByRole('button', { name: '授权并继续' });
-    await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(allow);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/active', {
+        query: { sessionId: 'existing' }
+      })
+    );
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ externalProjectGrantId: 'grant' })
@@ -3460,10 +3999,10 @@ describe('composer placeholder', () => {
     lockedView.unmount();
     cleanup();
     // steer: a live run plus the immediate append mode switches the composer.
+    setMessageAppendMode('immediate', 'user');
     renderComposer(hookWith(okSubmit(), { liveRun: { id: 'run-live-placeholder' } }));
-    act(() => setMessageAppendMode('immediate', 'user'));
-    await waitFor(() =>
-      expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('补充当前任务…')
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+      '继续输入以追加到当前任务'
     );
   });
 });
@@ -3621,12 +4160,11 @@ it('handles each new-conversation intent once and keeps ordinary restoration edi
 });
 
 it('composer contribution carries the latest complete draft and goal without submitting a message', async () => {
-  const goal = { quota: { maxTokens: 250000, maxWakes: 10 } };
   localStorage.setItem(
     'keeco.session.capabilities.user.new',
     JSON.stringify({
       modelId: 'auto',
-      goal,
+      goal: true,
       knowledgeBaseIds: [],
       plugins: [],
       executionOptions: {}
@@ -3664,7 +4202,7 @@ it('composer contribution carries the latest complete draft and goal without sub
     await receipt;
   });
   await waitFor(() =>
-    expect(loadSessionCapabilities('user', `session:${sessionId}`).goal).toEqual(goal)
+    expect(loadSessionCapabilities('user', `session:${sessionId}`).goal).toBe(true)
   );
   expect(
     loadSessionCapabilities('user', `session:${sessionId}`).executionOptions.approvalMode
@@ -3771,6 +4309,341 @@ it('opens a review in the originating session and submits the confirmed version 
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'advance', skills: [{ skillId, revisionId }] })
+    )
+  );
+});
+
+it.each(['queue', 'immediate'] as const)(
+  'queues when waiting to start with no live run under %s append mode',
+  async (mode) => {
+    act(() => setMessageAppendMode(mode, 'user'));
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        liveRun: null,
+        inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'queued' }]
+      })
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: `等待队列-${mode}` } });
+    expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: `等待队列-${mode}`,
+          kind: 'queue',
+          plugins: []
+        })
+      )
+    );
+  }
+);
+
+it('still routes typed creator decisions while an unrelated input is waiting to start', async () => {
+  const submit = okSubmit();
+  const onCreatorHumanInput = vi.fn(async (text: string) => text.trim() === '确认发布');
+  renderWithProps(
+    hookWith(submit, {
+      liveRun: null,
+      inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'accepted' }]
+    }),
+    { onCreatorHumanInput }
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '确认发布' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(onCreatorHumanInput).toHaveBeenCalledExactlyOnceWith('确认发布'));
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('queues what is typed while a task runs and offers no delivery switch', async () => {
+  const submit = okSubmit();
+  renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
+  expect(screen.queryByRole('group', { name: '发送方式' })).toBeNull();
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+    '继续输入以排队后续修改'
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '另一个任务' } });
+  expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      // A queued send is an explicit queue admission, not an advance.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
+    )
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  expect(screen.queryByText(/已加入队列/)).toBeNull();
+});
+
+it('follows the immediate append setting and queues one send when the modifier reverses it', async () => {
+  act(() => setMessageAppendMode('immediate', 'user'));
+  const submit = okSubmit();
+  renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+    '继续输入以追加到当前任务'
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充条件' } });
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '补充条件', kind: 'steer' })
+    )
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '另一个任务' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenLastCalledWith(
+      // The modifier's queue delivery is the same queue admission.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
+    )
+  );
+});
+
+it('sends a draft now by queueing it first and then moving it ahead of the running task', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1', inputId: 'input-now' });
+  const sendQueued = vi.fn().mockResolvedValue(undefined);
+  renderComposer({ ...hookWith(submit, { liveRun: { runId: 'running' } }), sendQueued });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '插队处理' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '插队处理', kind: 'advance' })
+    )
+  );
+  expect(sendQueued).toHaveBeenCalledExactlyOnceWith('input-now');
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+});
+
+it('keeps the message queued and says so when the running task cannot yield to a send-now', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1', inputId: 'input-now' });
+  const sendQueued = vi.fn().mockRejectedValue(new Error('任务状态已变化'));
+  renderComposer({ ...hookWith(submit, { liveRun: { runId: 'running' } }), sendQueued });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '插队处理' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  expect(await screen.findByText('消息已排队，当前任务未能停止。')).toBeTruthy();
+  expect(sendQueued).toHaveBeenCalledExactlyOnceWith('input-now');
+});
+
+it('offers no reversed delivery without a running task', () => {
+  renderComposer(hookWith(okSubmit()));
+  expect(screen.queryByRole('button', { name: 'send-modified' })).toBeNull();
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
+});
+
+it.each(['finished', 'canceling', 'paused', 'locked'])(
+  'keeps the draft and leaves steer mode when the task becomes %s',
+  async (transition) => {
+    act(() => setMessageAppendMode('immediate', 'user'));
+    const submit = okSubmit();
+    const session = hookWith(submit, { liveRun: { runId: 'run', status: 'running' } });
+    const view = renderWithProps(session, {});
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这条补充' } });
+    expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+    if (transition === 'finished') session.state = { ...session.state, liveRun: null };
+    if (transition === 'canceling')
+      session.state = { ...session.state, liveRun: { runId: 'run', status: 'canceling' } };
+    if (transition === 'paused')
+      session.state = {
+        ...session.state,
+        session: { id: 's1', dispatchPaused: true } as NonNullable<typeof session.state.session>
+      };
+    view.rerenderWith({ locked: transition === 'locked' });
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这条补充');
+    if (transition === 'canceling') {
+      expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    if (transition === 'locked') {
+      expect(submit).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() =>
+        expect(submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: '保留这条补充',
+            kind: transition === 'canceling' ? 'queue' : 'advance'
+          })
+        )
+      );
+      expect(submit.mock.calls[0]?.[0]?.targetRunId).toBeUndefined();
+    }
+  }
+);
+
+it('retains a failed append for retry and does not clear edits made during submission', async () => {
+  act(() => setMessageAppendMode('immediate', 'user'));
+  let finish!: (result: { ok: boolean }) => void;
+  const submit = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, error: '网络不可用，草稿已保留' })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+  const session = hookWith(submit, { liveRun: { runId: 'run', status: 'running' } });
+  const view = renderWithProps(session, {});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '原始补充' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(await screen.findByText('网络不可用，草稿已保留')).toBeTruthy();
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('原始补充');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  session.submitting = true;
+  view.rerenderWith({});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '发送期间的新草稿' } });
+  await act(async () => finish({ ok: true }));
+  session.submitting = false;
+  view.rerenderWith({});
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('发送期间的新草稿');
+  expect(screen.queryByText('网络不可用，草稿已保留')).toBeNull();
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+});
+
+it('keeps retained annotations with a queued draft and carries them on an append', () => {
+  // Queue delivery cannot carry annotations: they stay in the composer.
+  act(() => setMessageAppendMode('queue', 'user'));
+  const queued = hookWith(okSubmit(), { liveRun: { runId: 'run' } });
+  renderWithDeliveryAnnotations(queued, [annotationMark]);
+  expect(screen.getByText('目标标注仅随追加发送，当前保留在输入区。')).toBeTruthy();
+  expect(screen.getByTestId('additional-content').textContent).toBe('false');
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
+  cleanup();
+  // An append carries them, even without prose of the user's own.
+  renderWithAnnotations(hookWith(okSubmit(), { liveRun: { runId: 'run' } }), [annotationMark]);
+  expect(screen.queryByText('目标标注仅随追加发送，当前保留在输入区。')).toBeNull();
+  expect(screen.getByTestId('additional-content').textContent).toBe('true');
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(false);
+});
+
+function renderWithDeliveryAnnotations(
+  session: UseSessionViewResult,
+  annotations: (typeof annotationMark)[]
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <SessionComposerAdapter
+            scope="session:s1"
+            session={session}
+            pendingAnnotations={annotations}
+          />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+}
+
+const queuedMessage = {
+  id: 'q1',
+  inputSeq: 2,
+  kind: 'advance',
+  status: 'queued',
+  text: '十点出发',
+  targetRunId: null,
+  claim: null,
+  blockedReason: null,
+  createdAt: ''
+} as const;
+
+it('edits a queued message in the composer and replaces it where it is queued', async () => {
+  const submit = okSubmit();
+  const editQueued = vi.fn().mockResolvedValue(undefined);
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, { queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  const message = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(message.value).toBe('十点出发');
+  expect(screen.getByText('正在编辑排队消息')).toBeTruthy();
+  fireEvent.change(message, { target: { value: '十一点出发' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(editQueued).toHaveBeenCalledExactlyOnceWith('q1', '十一点出发'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+});
+
+it('keeps a refused edit in the composer, and a blank one cannot be sent', async () => {
+  const editQueued = vi
+    .fn()
+    .mockRejectedValue(new Error('消息已开始处理，请查看会话中的最新状态。'));
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  const message = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(message, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(message, { target: { value: '改过的内容' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(await screen.findByText('消息已开始处理，请查看会话中的最新状态。')).toBeTruthy();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('改过的内容');
+});
+
+it('hands back the draft that was set aside when a queued edit is cancelled', async () => {
+  const editQueued = vi.fn();
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  const view = renderWithProps(session, {});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('十点出发');
+  fireEvent.click(screen.getByRole('button', { name: '取消编辑排队消息' }));
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('还没发的草稿');
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+  expect(editQueued).not.toHaveBeenCalled();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+});
+
+it('releases the editor when the message leaves the queue and keeps its text as a plain draft', async () => {
+  const submit = okSubmit();
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued: vi.fn()
+  };
+  const view = renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled
+  });
+  expect(screen.getByText('正在编辑排队消息')).toBeTruthy();
+  session.state = {
+    ...session.state,
+    inputs: [{ ...queuedMessage, status: 'attached' }]
+  } as typeof session.state;
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('十点出发');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      // The run is still live, so the resend is a queue admission.
+      expect.objectContaining({ text: '十点出发', kind: 'queue' })
     )
   );
 });

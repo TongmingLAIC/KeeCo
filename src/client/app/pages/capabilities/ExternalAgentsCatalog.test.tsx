@@ -4,6 +4,10 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
+vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
+  listProjects: async () => ({ projects: [], available: true })
+}));
 import {
   ExternalAgentsCatalog,
   matchesExternalAgent,
@@ -24,7 +28,7 @@ const mocks = vi.hoisted(() => ({
     error: undefined as string | undefined
   },
   refresh: vi.fn(),
-  catalog: vi.fn(),
+  library: vi.fn(),
   readSwitch: vi.fn(),
   setSwitch: vi.fn()
 }));
@@ -39,9 +43,9 @@ vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => (
   })
 }));
 vi.mock('@keeco/shared/hooks', () => ({ useSelfModels: () => ({ data: [] }) }));
-vi.mock('../../permissions/nativeAgentCatalog', () => ({ loadNativeAgentCatalog: mocks.catalog }));
 vi.mock('@keeco/shared/api/client', () => ({
-  apiGet: mocks.readSwitch,
+  apiGet: (path: string, options?: unknown) =>
+    (path.endsWith('/library') ? mocks.library : mocks.readSwitch)(path, options),
   apiCommand: mocks.setSwitch
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -128,6 +132,17 @@ beforeEach(() => {
   };
   mocks.execution.error = undefined;
   mocks.refresh.mockResolvedValue(undefined);
+  mocks.readSwitch.mockResolvedValue({ enabled: true, revision: 1 });
+  mocks.library.mockResolvedValue({
+    state: 'ready',
+    projects: [{ path: '/native', name: 'Native project' }],
+    sessions: [
+      { externalRef: 'first', title: 'Original session', projectPath: '/native' },
+      { externalRef: 'second', title: 'Other session', projectPath: null }
+    ],
+    resumeSupported: false,
+    truncated: false
+  });
 });
 afterEach(() => {
   cleanup();
@@ -147,7 +162,8 @@ it('browses without management controls, opens a detail, and uses the shared ses
   await waitFor(() =>
     expect(screen.getByLabelText('navigation').textContent).toContain('external:codex')
   );
-  expect(mocks.catalog).not.toHaveBeenCalled();
+  expect(mocks.library).not.toHaveBeenCalled();
+  expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
 it('links to specific agent settings and preserves the detail return path', () => {
   mount({ path: '/market/agents?section=installed&search=Codex&external=codex' });
@@ -159,31 +175,80 @@ it('links to specific agent settings and preserves the detail return path', () =
   expect(new URLSearchParams(location.search).get('returnTo')).toContain('search=Codex');
   expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
-it('keeps history-only agents non-executable and uses server-issued project references on explicit history access', async () => {
-  const project = '019ad914-217a-7000-8000-000000000012';
-  mocks.catalog.mockResolvedValue({ projectIds: [project], truncated: false });
+it('keeps native-only history on the selected agent page and loads it without writing', async () => {
   mount();
   const actions = await menu('Kimi Work');
   expect(
     within(actions).getByRole('menuitem', { name: '开始会话' }).getAttribute('aria-disabled')
   ).toBe('true');
   fireEvent.click(within(actions).getByRole('menuitem', { name: '查看项目与会话' }));
-  await waitFor(() => expect(mocks.catalog).toHaveBeenCalledExactlyOnceWith('kimi-work'));
-  await waitFor(() =>
-    expect(JSON.parse(screen.getByLabelText('navigation').textContent ?? '{}')).toMatchObject({
-      pathname: '/session',
-      search: `?project=${project}`
-    })
+  expect(await screen.findByRole('heading', { name: 'Kimi Work 的项目与会话' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Kimi Work' })).toBeNull();
+  const project = await screen.findByRole('button', { name: 'Native project，1 个会话' });
+  expect(project.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Original session')).toBeNull();
+  fireEvent.click(project);
+  expect(await screen.findByText('Original session')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '未归入项目，1 个会话' }));
+  expect(project.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Original session')).toBeNull();
+  expect(screen.getByText('Other session')).toBeTruthy();
+  expect(screen.getByLabelText('navigation').textContent).toContain(
+    'external=kimi-work&tab=history'
   );
+  expect(mocks.library).toHaveBeenCalledExactlyOnceWith(
+    '/api/v1/external-agents/kimi-work/library',
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
+  expect(mocks.setSwitch).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /在 KeeCo 中继续/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(await screen.findByRole('link', { name: /Kimi Work/ })).toBeTruthy();
+  expect(screen.getByLabelText('navigation').textContent).not.toContain('tab=history');
 });
-it('keeps a failed history load actionable without leaving the list', async () => {
-  mocks.catalog.mockRejectedValue(new Error('offline'));
+it('keeps a failed history load actionable on the agent page', async () => {
+  mocks.library.mockRejectedValue(new Error('offline'));
   mount();
   fireEvent.click(within(await menu()).getByRole('menuitem', { name: '查看项目与会话' }));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.getByLabelText('navigation').textContent).toContain('/market/agents');
-  fireEvent.click(within(await menu()).getByRole('menuitem', { name: '查看项目与会话' }));
-  await waitFor(() => expect(mocks.catalog).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(mocks.library).toHaveBeenCalledTimes(2));
+});
+it('opens only the selected native session using the KeeCo ID returned by the host', async () => {
+  const sessionId = '019ad914-217a-7000-8000-000000000012';
+  mocks.library.mockResolvedValue({
+    state: 'ready',
+    projects: [{ path: '/native', name: 'Native project' }],
+    sessions: [
+      { externalRef: 'first', title: 'Original session', projectPath: '/native' },
+      { externalRef: 'second', title: 'Other session', projectPath: '/native' }
+    ],
+    resumeSupported: true,
+    truncated: false
+  });
+  mocks.setSwitch.mockResolvedValue({ sessionId });
+  mount({ path: '/market/agents?external=codex' });
+  fireEvent.click(screen.getByRole('button', { name: '查看项目与会话' }));
+  expect(await screen.findByRole('heading', { name: 'Codex 的项目与会话' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Native project，2 个会话' }));
+  const action = await screen.findByRole('button', { name: '在 KeeCo 中继续 Other session' });
+  expect(mocks.setSwitch).not.toHaveBeenCalled();
+  fireEvent.click(action);
+  await waitFor(() =>
+    expect(screen.getByLabelText('navigation').textContent).toContain(`/session/${sessionId}`)
+  );
+  expect(mocks.setSwitch).toHaveBeenCalledExactlyOnceWith(
+    '/api/v1/external-agents/codex/library/continue',
+    { nativeRef: 'second' }
+  );
+});
+it('returns from a directly opened library page to the agent detail', async () => {
+  mount({ path: '/market/agents?search=Codex&external=codex&tab=history' });
+  expect(await screen.findByRole('heading', { name: 'Codex 的项目与会话' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(await screen.findByRole('heading', { name: 'Codex' })).toBeTruthy();
+  expect(screen.getByLabelText('navigation').textContent).toContain('search=Codex&external=codex');
 });
 it('filters the real inventory and does not infer a protocol for a history-only provider', () => {
   mount({ search: 'kimi', installedOnly: true });
@@ -210,5 +275,6 @@ it('switches the selected agent as a whole', async () => {
       revision: 2
     })
   );
+  expect(mocks.library).not.toHaveBeenCalled();
   expect(screen.queryByRole('region', { name: '访问权限' })).toBeNull();
 });

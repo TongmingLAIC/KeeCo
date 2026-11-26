@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button as TextButton, Dropdown } from '@keeco/components/basic';
@@ -6,6 +7,7 @@ import {
   ArrowUpAZ,
   Sigma,
   TableCellsMerge,
+  Table2,
   UnfoldHorizontal,
   Menu,
   ChevronDown,
@@ -22,12 +24,17 @@ import {
   Printer
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
-import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
+  sheetAutoColumnWidths,
+  sheetAutoRowHeights,
   sheetColumnName,
+  sheetDelimiters,
   sheetRange,
   sheetReferenceRange,
-  sheetSortValues
+  sheetSortValues,
+  sheetSplitValues,
+  type SheetDelimiter
 } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -43,7 +50,11 @@ import {
   officeSheetFreezeItems,
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
+  officeSheetRangeHidden,
+  officeSheetRowsHidden,
+  SHEET_TABLE_STYLES,
   sheetResizeDisabled,
+  type SheetChartType,
   type SheetResizeKind
 } from './officeSheetMenus';
 import { OfficeSheetSizeDialog } from './OfficeSheetSizeDialog';
@@ -55,6 +66,9 @@ export function OfficeSheetTools({
   activeCell,
   range,
   onFormula,
+  format,
+  onFormat,
+  structureLocked,
   formatActions,
   clearFormatAction,
   alignmentAction,
@@ -63,9 +77,18 @@ export function OfficeSheetTools({
   numberFormatAction,
   percentAction,
   thousandsAction,
+  textRotationAction,
   zoom,
-  onZoom
+  onZoom,
+  gridlines,
+  onToggleGridlines,
+  cellStyleAction,
+  formatPainterAction,
+  findAction
 }: {
+  format?: XlsxCellFormat;
+  onFormat?: (patch: Partial<XlsxCellFormat>) => void;
+  structureLocked?: boolean;
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
@@ -74,8 +97,14 @@ export function OfficeSheetTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  textRotationAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  gridlines?: boolean;
+  onToggleGridlines?: () => void;
+  cellStyleAction?: ReactNode;
+  formatPainterAction?: ReactNode;
+  findAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -85,7 +114,9 @@ export function OfficeSheetTools({
 }) {
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [resize, setResize] = useState<SheetResizeKind>();
+  const [resize, setResize] = useState<'row' | 'column'>();
+  const [splitError, setSplitError] = useState('');
+  const [sortHasHeader, setSortHasHeader] = useState(true);
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -103,6 +134,32 @@ export function OfficeSheetTools({
   const showExtended = toolbarWidth >= 1180;
   const selected = sheetRange(range);
   const cells = new Map((sheet.cells ?? []).map((cell) => [cell.cell, cell]));
+  const draftPrefix = `cell:${sheet.sheetId}:`;
+  for (const [key, draftValue] of Object.entries(session.values ?? {})) {
+    if (!key.startsWith(draftPrefix)) continue;
+    const address = key.slice(draftPrefix.length);
+    if (!address) continue;
+    const existing = cells.get(address);
+    const formula = draftValue.startsWith('=') ? draftValue.slice(1) : undefined;
+    cells.set(address, {
+      cell: address,
+      value: draftValue,
+      ...(formula === undefined ? { rawValue: draftValue } : { formula }),
+      ...(existing?.format ? { format: existing.format } : {}),
+      truncated: false
+    });
+  }
+  // The inspect payload loads one window at a time. Sorting and Text to Columns
+  // must tell a blank cell from a cell that was never loaded, so both read the
+  // same description of the loaded area: the sheet window when present, the
+  // complete first page for a full inspect, and nothing when a partial inspect
+  // has no window to trust.
+  const loadedWindow = sheet.window;
+  const loadedRange = loadedWindow
+    ? `${sheetColumnName(loadedWindow.columnStart)}${loadedWindow.rowStart}:${sheetColumnName(loadedWindow.columnStart + loadedWindow.columnCount - 1)}${loadedWindow.rowStart + loadedWindow.rowCount - 1}`
+    : session.document?.result?.inspect?.partial
+      ? undefined
+      : 'A1:AN500';
   const commands =
     session.capabilities?.formatCapabilities?.find((item) => item.format === 'xlsx')?.commands ??
     [];
@@ -165,8 +222,17 @@ export function OfficeSheetTools({
     });
   };
   const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const window = sheet.window;
+  const selectionLoaded =
+    !window ||
+    (selected &&
+      selected.top >= window.rowStart &&
+      selected.bottom < window.rowStart + window.rowCount &&
+      selected.left >= window.columnStart &&
+      selected.right < window.columnStart + window.columnCount);
   const resizeDisabled = (kind: SheetResizeKind) =>
-    sheetResizeDisabled(kind, Boolean(selected), locked, commands);
+    sheetResizeDisabled(kind, Boolean(selected), locked, commands) ||
+    ((kind === 'autoHeight' || kind === 'autoBoth') && !selectionLoaded);
   const setSelectedRowHeight = (height: number) => {
     if (!selected || rowHeightDisabled) return;
     void session.run('transact', {
@@ -183,6 +249,38 @@ export function OfficeSheetTools({
     if (freezeDisabled) return;
     void session.run('transact', {
       commands: [{ type: 'freezePanes', sheetId: sheet.sheetId, frozenRows, frozenColumns }]
+    });
+  };
+  const hiddenColumns = sheet.hiddenColumns ?? [];
+  const hideColumnsDisabled = locked || !selected || !commands.includes('setColumnHidden');
+  const hideColumns = () => {
+    if (!selected || hideColumnsDisabled) return;
+    const hide = !officeSheetRangeHidden(selected.address, hiddenColumns);
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setColumnHidden',
+          sheetId: sheet.sheetId,
+          column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+          hidden: hide
+        }
+      ]
+    });
+  };
+  const hiddenRows = sheet.hiddenRows ?? [];
+  const hideRowsDisabled = locked || !selected || !commands.includes('setRowHidden');
+  const hideRows = () => {
+    if (!selected || hideRowsDisabled) return;
+    const hide = !officeSheetRowsHidden(selected.address, hiddenRows);
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setRowHidden',
+          sheetId: sheet.sheetId,
+          row: `${selected.top}:${selected.bottom}`,
+          hidden: hide
+        }
+      ]
     });
   };
   // Turning a filter on writes an autoFilter over the selection; turning it off
@@ -202,11 +300,219 @@ export function OfficeSheetTools({
       ]
     });
   };
-  const sort = (descending: boolean) => {
-    if (!selected || locked || !multiple || !commands.includes('setRangeValues')) return;
-    const sorted = sheetSortValues(cells, sheet.sheetId, selected.address, descending, true);
+  const runResize = (kind: SheetResizeKind) => {
+    if (!selected || resizeDisabled(kind)) return;
+    if (kind === 'row' || kind === 'column') {
+      setResize(kind);
+      return;
+    }
+    if (kind === 'defaultWidth') {
+      void session.run('transact', {
+        commands: Array.from({ length: selected.right - selected.left + 1 }, (_, index) => ({
+          type: 'setColumnWidth' as const,
+          sheetId: sheet.sheetId,
+          column: sheetColumnName(selected.left + index),
+          width: 8.43
+        }))
+      });
+      return;
+    }
+    // Automatic sizing must measure the formatting currently visible in the editor,
+    // including wrap/font changes that have not yet been saved.
+    const measuredCells = new Map(
+      [...cells].map(([address, cell]) => [
+        address,
+        {
+          ...cell,
+          format: { ...cell.format }
+        }
+      ])
+    );
+    for (const command of Object.values(session.staged ?? {}).flat()) {
+      if (command.sheetId !== sheet.sheetId) continue;
+      if (command.type === 'setCellStyle') {
+        const cell = measuredCells.get(String(command.cell));
+        if (cell) Object.assign(cell.format, command);
+      } else if (command.type === 'setRangeStyle') {
+        const area = sheetRange(String(command.range));
+        if (!area) continue;
+        for (let row = area.top; row <= area.bottom; row++)
+          for (let column = area.left; column <= area.right; column++) {
+            const cell = measuredCells.get(`${sheetColumnName(column)}${row}`);
+            if (cell) Object.assign(cell.format, command.style);
+          }
+      }
+    }
+    const batch: OfficeCommand[] = [];
+    const wantsWidth = kind !== 'autoHeight' && commands.includes('setColumnWidth');
+    const wantsHeight = kind !== 'autoWidth' && commands.includes('setRowHeight');
+    const editor = toolbarRef.current?.closest('.office-grid-editor');
+    const measureWidth = (text: string, address: string): number | undefined => {
+      const input = editor?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-cell="${address}"]`
+      );
+      if (!input) return;
+      const css = getComputedStyle(input);
+      const probe = document.createElement('span');
+      Object.assign(probe.style, {
+        position: 'fixed',
+        visibility: 'hidden',
+        whiteSpace: 'pre',
+        font: css.font,
+        fontFamily: css.fontFamily,
+        fontSize: css.fontSize,
+        fontWeight: css.fontWeight,
+        fontStyle: css.fontStyle,
+        letterSpacing: css.letterSpacing
+      });
+      probe.textContent = text;
+      document.body.append(probe);
+      const pixels = probe.getBoundingClientRect().width;
+      probe.remove();
+      // Column widths use seven pixels per unit. The sizing helper adds two
+      // units of padding for the input inset, borders and rounding.
+      return pixels > 0 ? pixels / 7 : undefined;
+    };
+    const widths = wantsWidth ? sheetAutoColumnWidths(measuredCells, selected, measureWidth) : [];
+    for (const { column, width } of widths)
+      batch.push({ type: 'setColumnWidth', sheetId: sheet.sheetId, column, width });
+    // 自动调整先算列宽，行高再按算好的宽度折行，避免用旧宽度量出多余行数。
+    const measured = { ...(sheet.columnWidths ?? {}) };
+    for (const { column, width } of widths) measured[column] = width;
+    if (wantsHeight) {
+      for (const { row, height } of sheetAutoRowHeights(
+        measuredCells,
+        selected,
+        measured,
+        sheet.defaultRowHeight
+      )) {
+        if (sheet.rowHeights?.[row] !== height)
+          batch.push({ type: 'setRowHeight', sheetId: sheet.sheetId, row, height });
+      }
+    }
+    if (!batch.length) return;
+    void session.run('transact', { commands: batch });
+  };
+  // Sorting rewrites every selected cell, so it stays unavailable whenever part
+  // of the selection falls outside the loaded area; the reorder would otherwise
+  // store the unloaded cells back as blanks.
+  const loadedArea = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const sortUnloaded = Boolean(
+    selected &&
+    (!loadedArea ||
+      selected.top < loadedArea.top ||
+      selected.left < loadedArea.left ||
+      selected.bottom > loadedArea.bottom ||
+      selected.right > loadedArea.right)
+  );
+  const sortOptionDisabled =
+    locked ||
+    !selected ||
+    sortUnloaded ||
+    selected.top === selected.bottom ||
+    !commands.includes('setRangeValues');
+  const sortDisabled =
+    sortOptionDisabled || Boolean(sortHasHeader && selected && selected.bottom - selected.top < 2);
+  const sort = (descending: boolean, sortColumn = 0) => {
+    if (!selected || sortDisabled) return;
+    const sorted = sheetSortValues(
+      cells,
+      sheet.sheetId,
+      selected.address,
+      descending,
+      sortHasHeader,
+      sortColumn,
+      loadedRange
+    );
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
+  };
+  // A chart needs at least a 2×2 block: a category column plus one value column.
+  const chartDisabled = Boolean(
+    locked ||
+    !selected ||
+    !commands.includes('insertChart') ||
+    selected.top === selected.bottom ||
+    selected.left === selected.right
+  );
+  const insertChart = (chartType: SheetChartType) => {
+    if (chartDisabled || !selected || (chartType === 'pie' && selected.right - selected.left !== 1))
+      return;
+    void session.run('transact', {
+      commands: [
+        { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }
+      ]
+    });
+  };
+  const selectedTables = (sheet.tables ?? []).filter((table) => {
+    const area = sheetReferenceRange(table.ref);
+    return (
+      area &&
+      selected &&
+      area.left <= selected.right &&
+      area.right >= selected.left &&
+      area.top <= selected.bottom &&
+      area.bottom >= selected.top
+    );
+  });
+  const selectedTable = selectedTables.length === 1 ? selectedTables[0] : undefined;
+  const tableDisabled = Boolean(
+    locked ||
+    !selected ||
+    !commands.includes('setTable') ||
+    selected.bottom === selected.top ||
+    selectedTables.length > 0
+  );
+  // A custom sort names the header cell of each column so the reader can pick
+  // the key without counting offsets; the index is relative to the selection.
+  // The entries stay flat because a third menu level is hard to reach with a
+  // keyboard and does not open reliably inside the toolbar popover.
+  const sortColumnItems = selected
+    ? Array.from({ length: selected.right - selected.left + 1 }, (_, index) => {
+        const column = selected.left + index;
+        const header = cells.get(`${sheetColumnName(column)}${selected.top}`)?.value;
+        const text = sortHasHeader ? (header?.trim() ?? '') : '';
+        const name = text
+          ? interfaceCopy('{{v0}}（{{v1}}）', {
+              v0: sheetColumnName(column),
+              v1: [...text].slice(0, 24).join('')
+            })
+          : sheetColumnName(column);
+        return [
+          {
+            key: `column:${index}:asc`,
+            label: interfaceCopy('{{v0}} 升序', { v0: name }),
+            onClick: () => sort(false, index)
+          },
+          {
+            key: `column:${index}:desc`,
+            label: interfaceCopy('{{v0}} 降序', { v0: name }),
+            onClick: () => sort(true, index)
+          }
+        ];
+      }).flat()
+    : [];
+  const customSortDisabled = sortDisabled || !sortColumnItems.length;
+  const sortHeaderItem = {
+    key: 'sort-header',
+    label: interfaceCopy(sortHasHeader ? '取消保留表头' : '保留首行为表头'),
+    disabled: sortOptionDisabled,
+    onClick: () => setSortHasHeader((current) => !current)
+  };
+  // Text to Columns reads the selection's leftmost column and writes the parts
+  // to its right, so the split needs loaded cells and the range writer only.
+  const splitDisabled = locked || !selected || !commands.includes('setRangeValues');
+  const splitColumn = (delimiter: SheetDelimiter) => {
+    if (splitDisabled || !selected) return;
+    const split = sheetSplitValues(cells, sheet.sheetId, selected.address, delimiter, loadedRange);
+    if (!split) {
+      setSplitError(
+        interfaceCopy('无法分列：请选择完整加载且不含公式的文字列，并确保右侧目标区域为空。')
+      );
+      return;
+    }
+    setSplitError('');
+    void session.run('transact', { commands: [split.command] });
   };
   const actions = [
     {
@@ -281,14 +587,77 @@ export function OfficeSheetTools({
       <Icon size={14} />
     </TextButton>
   );
+  const tableStyleDisabled =
+    locked ||
+    (selectedTable
+      ? !commands.includes('setTableStyle')
+      : tableDisabled || selectedTables.length > 0);
+  const tableStyleAction = (
+    <OfficeSheetMenuButton
+      label={interfaceCopy('表格样式')}
+      icon={Table2}
+      items={[
+        ...SHEET_TABLE_STYLES.map((style) => ({
+          key: `table-style:${selectedTable?.name ?? 'selection'}:${style}`,
+          label: selectedTable
+            ? `${selectedTable.name} · ${style}${style === selectedTable.style ? ' ✓' : ''}`
+            : style,
+          disabled: tableStyleDisabled,
+          onClick: () => {
+            if (tableStyleDisabled || !selected) return;
+            void session.run('transact', {
+              commands: [
+                selectedTable
+                  ? {
+                      type: 'setTableStyle',
+                      sheetId: sheet.sheetId,
+                      tableName: selectedTable.name,
+                      styleName: style
+                    }
+                  : {
+                      type: 'setTable',
+                      sheetId: sheet.sheetId,
+                      range: selected.address,
+                      styleName: style
+                    }
+              ]
+            });
+          }
+        })),
+        ...(selectedTable
+          ? [
+              {
+                key: 'table-style:remove',
+                label: interfaceCopy('取消表格样式并转换为普通区域'),
+                disabled: locked || !commands.includes('removeTable'),
+                onClick: () => {
+                  if (locked || !commands.includes('removeTable')) return;
+                  void session.run('transact', {
+                    commands: [
+                      { type: 'removeTable', sheetId: sheet.sheetId, tableName: selectedTable.name }
+                    ]
+                  });
+                }
+              }
+            ]
+          : [])
+      ]}
+    />
+  );
   const extended = (
     <OfficeSheetExtendedTools
+      format={format}
+      onFormat={onFormat}
+      structureLocked={structureLocked}
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}
+      tableStyleAction={tableStyleAction}
       numberFormatAction={numberFormatAction}
+      textRotationAction={textRotationAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
+      cellStyleAction={cellStyleAction}
       mergeAction={
         <OfficeSheetMenuButton
           label={interfaceCopy('合并单元格')}
@@ -357,7 +726,11 @@ export function OfficeSheetTools({
               {
                 key: 'insert',
                 label: interfaceCopy('插入'),
-                children: officeSheetInsertItems(range)
+                children: officeSheetInsertItems(
+                  range,
+                  false,
+                  chartDisabled ? undefined : insertChart
+                )
               },
               {
                 key: 'data',
@@ -373,16 +746,40 @@ export function OfficeSheetTools({
                   {
                     key: 'sort',
                     label: interfaceCopy('排序'),
-                    children: sortActions.map((action) => ({
-                      key: action.label,
-                      label: action.label,
-                      disabled: locked || !multiple || !commands.includes(action.command),
-                      onClick: action.run
+                    children: [
+                      sortHeaderItem,
+                      ...sortActions.map((action) => ({
+                        key: action.label,
+                        label: action.label,
+                        disabled: sortDisabled,
+                        onClick: action.run
+                      })),
+                      customSortDisabled
+                        ? {
+                            key: 'custom-sort',
+                            label: interfaceCopy('自定义排序'),
+                            disabled: true
+                          }
+                        : {
+                            key: 'custom-sort',
+                            label: interfaceCopy('自定义排序'),
+                            children: sortColumnItems
+                          }
+                    ]
+                  },
+                  {
+                    key: 'split',
+                    label: interfaceCopy('分列'),
+                    disabled: splitDisabled,
+                    children: sheetDelimiters.map(([kind, label]) => ({
+                      key: `split:${kind}`,
+                      label: interfaceCopy('按{{v0}}分列', { v0: interfaceCopy(label) }),
+                      disabled: splitDisabled,
+                      onClick: () => splitColumn(kind)
                     }))
                   },
                   ...[
                     interfaceCopy('条件格式'),
-                    interfaceCopy('分列'),
                     interfaceCopy('分组'),
                     interfaceCopy('数据验证'),
                     interfaceCopy('下拉选项')
@@ -407,9 +804,50 @@ export function OfficeSheetTools({
                   freezeDisabled,
                   setSelectedRowHeight,
                   rowHeightDisabled,
-                  selected ? (kind) => setResize(kind) : undefined,
+                  selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
-                  { current: zoom, onZoom }
+                  { current: zoom, onZoom },
+                  { gridlines, onToggleGridlines },
+                  selected
+                    ? {
+                        hidden: officeSheetRangeHidden(selected.address, hiddenColumns),
+                        onShowAll:
+                          !locked && commands.includes('setColumnHidden') && hiddenColumns.length
+                            ? () => {
+                                void session.run('transact', {
+                                  commands: hiddenColumns.map((column) => ({
+                                    type: 'setColumnHidden',
+                                    sheetId: sheet.sheetId,
+                                    column,
+                                    hidden: false
+                                  }))
+                                });
+                              }
+                            : undefined,
+                        onToggle: hideColumns,
+                        disabled: hideColumnsDisabled
+                      }
+                    : undefined,
+                  selected
+                    ? {
+                        hidden: officeSheetRowsHidden(selected.address, hiddenRows),
+                        onShowAll:
+                          !locked && commands.includes('setRowHidden') && hiddenRows.length
+                            ? () => {
+                                void session.run('transact', {
+                                  commands: hiddenRows.map((row) => ({
+                                    type: 'setRowHidden',
+                                    sheetId: sheet.sheetId,
+                                    row: String(row),
+                                    hidden: false
+                                  }))
+                                });
+                              }
+                            : undefined,
+                        onToggle: hideRows,
+                        disabled: hideRowsDisabled
+                      }
+                    : undefined
                 )
               }
             ]
@@ -439,11 +877,16 @@ export function OfficeSheetTools({
           onZoom={onZoom ?? (() => {})}
           zoomable={Boolean(onZoom)}
         />
-        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        {formatPainterAction ?? (
+          <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        )}
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}
-        <OfficeSheetInsertMenu range={range} />
+        <OfficeSheetInsertMenu
+          range={range}
+          insertChart={chartDisabled ? undefined : insertChart}
+        />
         {formatActions}
         {showExtended ? extended : null}
       </div>
@@ -496,19 +939,27 @@ export function OfficeSheetTools({
                   label={interfaceCopy('排序')}
                   icon={ArrowDownAZ}
                   items={[
+                    sortHeaderItem,
                     ...sortActions.map((action, index) => ({
                       key: action.label,
                       label: index === 0 ? interfaceCopy('升序') : interfaceCopy('降序'),
-                      title: interfaceCopy('{{v0}}，以首行为表头', { v0: action.label }),
-                      disabled: locked || !multiple || !commands.includes(action.command),
+                      title: sortHasHeader
+                        ? interfaceCopy('{{v0}}，以首行为表头', { v0: action.label })
+                        : action.label,
+                      disabled: sortDisabled,
                       onClick: action.run
                     })),
-                    {
-                      key: 'custom-sort',
-                      label: interfaceCopy('自定义排序'),
-                      disabled: true,
-                      title: interfaceCopy('自定义排序 · 此功能暂未接入')
-                    }
+                    customSortDisabled
+                      ? {
+                          key: 'custom-sort',
+                          label: interfaceCopy('自定义排序'),
+                          disabled: true
+                        }
+                      : {
+                          key: 'custom-sort',
+                          label: interfaceCopy('自定义排序'),
+                          children: sortColumnItems
+                        }
                   ]}
                 />
                 <span className="office-sheet-split-command">
@@ -521,14 +972,19 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('数据')}
                   icon={ListFilter}
-                  items={officeSheetQuickDataItems(range)}
+                  items={officeSheetQuickDataItems(range, {
+                    run: splitColumn,
+                    disabled: splitDisabled
+                  })}
                 />
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
               </div>
             </div>
           </OfficeToolbarPopover>
         </div>
-        <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+        {findAction ?? (
+          <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+        )}
         <TextButton
           type="text"
           size="small"
@@ -542,6 +998,11 @@ export function OfficeSheetTools({
           <ChevronDown size={14} />
         </TextButton>
       </div>
+      {splitError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {splitError}
+        </StatusNotice>
+      ) : null}
       {resize && selected ? (
         <OfficeSheetSizeDialog
           kind={resize}
@@ -556,7 +1017,13 @@ export function OfficeSheetTools({
   );
 }
 
-function OfficeSheetInsertMenu({ range }: { range: string }) {
+function OfficeSheetInsertMenu({
+  range,
+  insertChart
+}: {
+  range: string;
+  insertChart?: (chartType: SheetChartType) => void;
+}) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
@@ -567,7 +1034,7 @@ function OfficeSheetInsertMenu({ range }: { range: string }) {
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true),
+        items: officeSheetInsertItems(range, true, insertChart),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

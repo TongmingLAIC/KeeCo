@@ -285,7 +285,12 @@ describe('native gateway composition without shared database writes', () => {
       expect(result.json().output).toBe('preserved');
       expect(f.captured[0]?.body).toEqual({
         ...payload,
-        model: protocol === 'gemini.generate_content' ? 'model' : 'upstream'
+        model: protocol === 'gemini.generate_content' ? 'model' : 'upstream',
+        ...(protocol === 'gemini.generate_content'
+          ? { generationConfig: { maxOutputTokens: 25_600 } }
+          : protocol === 'openai.responses'
+            ? { max_output_tokens: 25_600 }
+            : { max_tokens: 25_600 })
       });
       expect(f.receipts).toHaveLength(1);
     }
@@ -336,7 +341,7 @@ describe('native gateway composition without shared database writes', () => {
   });
 
   it.each([undefined, 128000])(
-    'preserves the caller output limit (%s) without a gateway default',
+    'uses the caller output limit (%s) or the shared gateway default',
     async (limit) => {
       const f = await fixture('openai.responses', () => ({ output: [] }));
       const payload = {
@@ -351,7 +356,11 @@ describe('native gateway composition without shared database writes', () => {
         payload
       });
       expect(result.statusCode).toBe(200);
-      expect(f.captured[0]?.body).toEqual({ ...payload, model: 'upstream' });
+      expect(f.captured[0]?.body).toEqual({
+        ...payload,
+        model: 'upstream',
+        max_output_tokens: limit ?? 25_600
+      });
     }
   );
 

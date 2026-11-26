@@ -1,6 +1,7 @@
 import { projectSessionFixture } from '../../shared/test/session-process';
 import { projectSessionProcess } from '@keeco/session/process-projection';
 import { externalAgentNames } from '@keeco/contracts';
+import type { ConnectionInteractionView } from '@keeco/contracts';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
@@ -64,6 +65,45 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   if (turn?.kind !== 'turn') throw new Error('Missing turn');
   return turn;
 };
+
+it('waits only for a live unresolved connection belonging to the current run', () => {
+  const value = state([call('current')]);
+  value.liveRun = { id: 'r1' };
+  const request: ConnectionInteractionView = {
+    id: 'request',
+    runId: 'r1',
+    callId: 'current',
+    revision: 1,
+    requestDigest: 'sha256:' + 'a'.repeat(64),
+    status: 'pending',
+    selection: null,
+    ready: false,
+    expiresAt: '2099-01-01T00:00:00Z',
+    requirement: {
+      providerId: 'http-request',
+      providerTitle: 'HTTP 服务',
+      connectorId: 'http-request',
+      operationId: 'get',
+      operationTitle: '读取服务数据',
+      operationVersion: '2.0.0',
+      requestedScopes: ['http.request'],
+      reason: 'none',
+      candidates: []
+    }
+  };
+  const live = (changes: Partial<ConnectionInteractionView> = {}) =>
+    onlyTurn(presentationEntries(value, undefined, undefined, [{ ...request, ...changes }])).live;
+  expect(live()?.kind).toBe('connection');
+  expect(live({ status: 'selected' })?.kind).toBe('connection');
+  expect(live({ status: 'selected', ready: true })?.kind).toBe('thinking');
+  expect(live({ runId: 'another-run' })?.kind).toBe('thinking');
+  expect(live({ status: 'dismissed' })?.kind).toBe('thinking');
+  expect(live({ expiresAt: '2000-01-01T00:00:00Z' })?.kind).toBe('thinking');
+  const ended = state([call('current'), end()]);
+  expect(
+    onlyTurn(presentationEntries(ended, undefined, undefined, [request])).live
+  ).toBeUndefined();
+});
 
 it.each(['application.delivery', 'plugin.delivery'])(
   'keeps a %s document visible beside the model summary',

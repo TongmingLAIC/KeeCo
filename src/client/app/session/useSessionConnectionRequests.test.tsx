@@ -66,7 +66,7 @@ async function fixture() {
 }
 it('reads all Session requests, retains them on transient failure and answers the original child', async () => {
   const f = await fixture();
-  const { result } = renderHook(
+  const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
         sessionId: 'session',
@@ -77,6 +77,9 @@ it('reads all Session requests, retains them on transient failure and answers th
     { wrapper: f.wrapper }
   );
   await waitFor(() => expect(result.current.requests).toHaveLength(1));
+  const populatedRef = result.current.requests;
+  rerender();
+  expect(result.current.requests).toBe(populatedRef);
   expect(f.get).toHaveBeenCalledWith(
     '/api/v1/sessions/session/connection-requests',
     expect.objectContaining({ signal: expect.any(AbortSignal) })
@@ -152,7 +155,7 @@ it('clears inaccessible requests and does not display late reads after switching
 it('does not read or answer when the host connection UI owner is absent', async () => {
   const f = await fixture();
   await f.runtime.reconcile({ bindings: [] });
-  const { result } = renderHook(
+  const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
         sessionId: 'session',
@@ -163,6 +166,9 @@ it('does not read or answer when the host connection UI owner is absent', async 
     { wrapper: f.wrapper }
   );
   expect(result.current.requests).toEqual([]);
+  const emptyRef = result.current.requests;
+  rerender();
+  expect(result.current.requests).toBe(emptyRef);
   await expect(result.current.respond(request, { kind: 'dismissed' })).rejects.toThrow();
   expect(f.get).not.toHaveBeenCalled();
   expect(f.command).not.toHaveBeenCalled();

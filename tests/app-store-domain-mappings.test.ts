@@ -1,3 +1,4 @@
+import { projectFileNativeTools } from '@keeco/plugins/project-files/tools';
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 import { expect, it } from 'vitest';
 import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/modules/data/application.js';
@@ -54,6 +55,7 @@ it('maps only the established project tool operations to their application permi
     'files.read': [
       'files.list',
       'files.read',
+      'files.glob',
       'files.search',
       'files.observe',
       'process.review',
@@ -91,4 +93,12 @@ it('maps only the established project tool operations to their application permi
   expect(applicationDomain('project.files.unknown')).toBeUndefined();
   expect(applicationDomain('project.git.cancel')).toBeUndefined();
   expect(applicationPolicyCapability('session.project.assign')).toBe('sessions.manage');
+});
+
+it('uses the resource declaration of every registered project file operation', () => {
+  for (const tool of projectFileNativeTools(() => null)) {
+    expect(applicationPolicyCapability(tool.id)).toBe(
+      tool.sideEffect === 'none' ? 'projects.files.read' : 'projects.files.write'
+    );
+  }
 });

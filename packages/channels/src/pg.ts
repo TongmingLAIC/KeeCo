@@ -25,6 +25,7 @@ interface OutboundRow extends QueryResultRow {
   run_id: string;
   provider: ChannelProvider;
   account_id: string;
+  authorization_key: string;
   provider_conversation: string;
   kind: OutboundKind;
   payload_ciphertext: string;
@@ -41,7 +42,7 @@ interface OutboundRow extends QueryResultRow {
   provider_message_ids: string[];
 }
 
-const OUTBOUND_COLUMNS = `id, tenant_id, collaboration_id, run_id, provider, account_id,
+const OUTBOUND_COLUMNS = `id, tenant_id, collaboration_id, run_id, provider, account_id, authorization_key,
   provider_conversation, kind, payload_ciphertext, payload_digest, delivery_key, state,
   attempt_count, max_attempts, next_attempt_at, last_failure_code, created_at, updated_at, sent_at, provider_message_ids`;
 
@@ -52,6 +53,7 @@ const toOutbound = (row: OutboundRow): OutboundMessage => ({
   runId: row.run_id,
   provider: row.provider,
   accountId: row.account_id,
+  ...(row.authorization_key ? { authorizationKey: row.authorization_key } : {}),
   providerConversation: row.provider_conversation,
   kind: row.kind,
   payloadCiphertext: row.payload_ciphertext,
@@ -75,10 +77,10 @@ export class PgOutboundStore implements OutboundStore {
   async enqueue(message: OutboundMessage): Promise<boolean> {
     const result = await this.pool.query<{ id: string }>(
       `INSERT INTO channel_outbound_messages(
-         id, tenant_id, collaboration_id, run_id, provider, account_id, provider_conversation, kind,
+         id, tenant_id, collaboration_id, run_id, provider, account_id, provider_conversation, kind, authorization_key,
          payload_ciphertext, payload_digest, delivery_key, state, attempt_count, max_attempts,
          next_attempt_at, last_failure_code, created_at, updated_at
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$13,$14,'',$15,$15)
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$16,$9,$10,$11,$12,0,$13,$14,'',$15,$15)
        ON CONFLICT(delivery_key) DO NOTHING RETURNING id`,
       [
         message.id,
@@ -95,7 +97,8 @@ export class PgOutboundStore implements OutboundStore {
         message.state,
         message.maxAttempts,
         message.nextAttemptAt,
-        message.createdAt
+        message.createdAt,
+        message.authorizationKey ?? ''
       ]
     );
     return result.rows.length === 1;
@@ -174,6 +177,7 @@ interface RouteRow extends QueryResultRow {
   collaboration_id: string;
   provider: ChannelProvider;
   account_id: string;
+  authorization_key: string;
   provider_conversation: string;
   state: RunCompletionRouteState;
   next_check_at: Date;
@@ -183,7 +187,7 @@ interface RouteRow extends QueryResultRow {
   completed_at: Date | null;
 }
 
-const ROUTE_COLUMNS = `run_id, tenant_id, user_id, collaboration_id, provider, account_id,
+const ROUTE_COLUMNS = `run_id, tenant_id, user_id, collaboration_id, provider, account_id, authorization_key,
   provider_conversation, state, next_check_at, fence_token, created_at, updated_at, completed_at`;
 
 const toRoute = (row: RouteRow): RunCompletionRoute => ({
@@ -193,6 +197,7 @@ const toRoute = (row: RouteRow): RunCompletionRoute => ({
   collaborationId: row.collaboration_id,
   provider: row.provider,
   accountId: row.account_id,
+  ...(row.authorization_key ? { authorizationKey: row.authorization_key } : {}),
   providerConversation: row.provider_conversation,
   state: row.state,
   nextCheckAt: row.next_check_at,
@@ -213,9 +218,9 @@ export class PgRunCompletionRouteStore implements RunCompletionRouteStore {
   async register(route: RunCompletionRoute): Promise<void> {
     const result = await this.pool.query<{ run_id: string }>(
       `INSERT INTO channel_run_completion_routes(
-         run_id, tenant_id, user_id, collaboration_id, provider, account_id, provider_conversation,
+         run_id, tenant_id, user_id, collaboration_id, provider, account_id, provider_conversation, authorization_key,
          state, next_check_at, fence_token, created_at, updated_at
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$10)
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$11,$8,$9,0,$10,$10)
        ON CONFLICT(run_id) DO UPDATE SET
          next_check_at=LEAST(channel_run_completion_routes.next_check_at, EXCLUDED.next_check_at)
        WHERE channel_run_completion_routes.tenant_id=EXCLUDED.tenant_id
@@ -223,6 +228,7 @@ export class PgRunCompletionRouteStore implements RunCompletionRouteStore {
          AND channel_run_completion_routes.collaboration_id=EXCLUDED.collaboration_id
          AND channel_run_completion_routes.provider=EXCLUDED.provider
          AND channel_run_completion_routes.account_id=EXCLUDED.account_id
+         AND channel_run_completion_routes.authorization_key=EXCLUDED.authorization_key
          AND channel_run_completion_routes.provider_conversation=EXCLUDED.provider_conversation
        RETURNING run_id`,
       [
@@ -235,7 +241,8 @@ export class PgRunCompletionRouteStore implements RunCompletionRouteStore {
         route.providerConversation,
         route.state,
         route.nextCheckAt,
-        route.createdAt
+        route.createdAt,
+        route.authorizationKey ?? ''
       ]
     );
     if (result.rows.length === 0)

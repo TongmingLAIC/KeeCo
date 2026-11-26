@@ -21,6 +21,7 @@ interface ClaimsWire {
   provider: ChannelProvider;
   accountId: string;
   tenantId?: string;
+  authorizationKey?: string;
 }
 
 interface PayloadWire {
@@ -41,6 +42,7 @@ function encodePayload(claims: ChannelHostClaims, issuedAt: number, expiresAt: n
       installationId: claims.installationId,
       provider: claims.provider,
       accountId: claims.accountId,
+      ...(claims.authorizationKey ? { authorizationKey: claims.authorizationKey } : {}),
       ...(claims.tenantId === '' ? {} : { tenantId: claims.tenantId })
     },
     iat: issuedAt,
@@ -66,7 +68,7 @@ function decodePayload(encoded: string): PayloadWire | null {
   const claimsRecord = claims as Record<string, unknown>;
   if (
     !Object.keys(claimsRecord).every((key) =>
-      ['installationId', 'provider', 'accountId', 'tenantId'].includes(key)
+      ['installationId', 'provider', 'accountId', 'tenantId', 'authorizationKey'].includes(key)
     )
   )
     return null;
@@ -74,6 +76,8 @@ function decodePayload(encoded: string): PayloadWire | null {
     typeof claimsRecord.installationId !== 'string' ||
     typeof claimsRecord.provider !== 'string' ||
     typeof claimsRecord.accountId !== 'string' ||
+    (claimsRecord.authorizationKey !== undefined &&
+      typeof claimsRecord.authorizationKey !== 'string') ||
     (claimsRecord.tenantId !== undefined && typeof claimsRecord.tenantId !== 'string') ||
     typeof body.iat !== 'number' ||
     typeof body.exp !== 'number' ||
@@ -135,6 +139,9 @@ export class ChannelHostTokenSigner {
       installationId: payload.claims.installationId,
       provider: payload.claims.provider,
       accountId: payload.claims.accountId,
+      ...(payload.claims.authorizationKey
+        ? { authorizationKey: payload.claims.authorizationKey }
+        : {}),
       tenantId: payload.claims.tenantId ?? ''
     };
     if (!validChannelHostClaims(claims)) throw invalid();

@@ -5,11 +5,6 @@
   container: mcp-registry / inline-size;
   color: var(--keeco-color-text-body);
 }
-.catalog-view-links .mcp-nav-count {
-  flex: none;
-  margin-inline-start: var(--keeco-space-1);
-  transform: translateY(-0.35em);
-}
 .mcp-group-heading {
   margin-bottom: var(--keeco-space-2);
 }

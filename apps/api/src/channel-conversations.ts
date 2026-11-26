@@ -132,8 +132,9 @@ export class SessionChannelConversationStarter implements ConversationStarter {
     // names the channel conversation (honest provenance in the event log).
     // Execution runs as the channel-bound HUMAN with 'channel' provenance
     // (binding.ts: a messaging-channel wake is a user channel, not a machine
-    // one) — the lane carries no plugins, preflight admits it without plugin
-    // authority.
+    // one). The lane expresses no plugin selection at all — `plugins` stays
+    // omitted, not an explicit empty list — so the ordinary host defaults and
+    // connection tools still apply to `/run` and `/queue` alike.
     const channelActor = {
       type: 'service' as const,
       id: `channel:${channelSessionId}`,

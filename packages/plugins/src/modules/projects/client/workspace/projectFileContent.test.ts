@@ -94,5 +94,136 @@ it('distinguishes staged and working changes and decodes Git paths safely', () =
     staged: true
   });
   expect(parseGitEntry(' M "\\344\\270\\255.md"')).toMatchObject({ path: '中.md' });
+  expect(parseGitEntry(String.raw` M "😀\"draft.txt"`)).toMatchObject({ path: '😀"draft.txt' });
   expect(parseGitEntry(' M ../outside')).toBeNull();
+});
+
+it('rejects text pages with a different digest even when their version matches', async () => {
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 6
+    })
+    .mockResolvedValueOnce({
+      file: { ...file, digest: 'different' },
+      formatClass: 'text',
+      text: 'def',
+      offset: 3,
+      nextOffset: null,
+      totalCharacters: 6
+    });
+  await expect(readProjectFileContent('project', file.path)).rejects.toThrow('发生变化');
+});
+
+it('rejects a page gap even when the concatenated text has the expected length', async () => {
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 4,
+      totalCharacters: 6
+    })
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'def',
+      offset: 4,
+      nextOffset: null,
+      totalCharacters: 6
+    });
+  await expect(readProjectFileContent('project', file.path)).rejects.toThrow('分页无效');
+  expect(readProjectFile).toHaveBeenCalledTimes(1);
+});
+
+it('rejects a page-1 continuation starting at or past totalCharacters', async () => {
+  vi.mocked(readProjectFile).mockResolvedValueOnce({
+    file,
+    formatClass: 'text',
+    text: 'abc',
+    offset: 0,
+    nextOffset: 3,
+    totalCharacters: 3
+  });
+  await expect(readProjectFileContent('project', file.path)).rejects.toThrow('分页无效');
+  expect(readProjectFile).toHaveBeenCalledTimes(1);
+});
+
+it('rejects text pages whose totalCharacters disagrees with page 1', async () => {
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 6
+    })
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'def',
+      offset: 3,
+      nextOffset: null,
+      totalCharacters: 7
+    });
+  await expect(readProjectFileContent('project', file.path)).rejects.toThrow('发生变化');
+});
+
+it('assembles three contiguous pages and rejects a discontinuity on a later page', async () => {
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 9
+    })
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'def',
+      offset: 3,
+      nextOffset: 6,
+      totalCharacters: 9
+    })
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'ghi',
+      offset: 6,
+      nextOffset: null,
+      totalCharacters: 9
+    });
+  expect(await readProjectFileContent('project', file.path)).toMatchObject({
+    text: 'abcdefghi',
+    nextOffset: null
+  });
+  expect(readProjectFile).toHaveBeenCalledTimes(3);
+
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 9
+    })
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'de',
+      offset: 3,
+      nextOffset: 6,
+      totalCharacters: 9
+    });
+  await expect(readProjectFileContent('project', file.path)).rejects.toThrow('分页无效');
+  expect(readProjectFile).toHaveBeenCalledTimes(5);
 });

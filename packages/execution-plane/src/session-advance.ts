@@ -10,6 +10,7 @@ import {
 } from '@keeco/plugins/sessions';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
 import { hasEnteredMemory } from './session-memory-event.js';
+import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
   isOnDemandSessionTool,
   type BoundSessionPlugin,
@@ -44,6 +45,8 @@ export interface RunFacts {
   readonly output: string | null;
   readonly sourceInputSeq?: number;
   readonly answeringInputSeq?: number;
+  /** Task mode the run was sealed with; an answer continues the turn that asked. */
+  readonly taskMode?: import('@keeco/contracts').SessionTaskMode;
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
@@ -579,6 +582,7 @@ export class SessionAdvance {
   private readonly titles: SessionAdvanceOptions['titles'];
   private readonly artifacts: SessionAdvanceOptions['artifacts'];
   private readonly projection: SessionRunProjection;
+  private readonly handoff: SessionTaskHandoff;
   private readonly requeueGraceMs: number;
   private readonly interruptedBefore: number;
   private readonly now: () => Date;
@@ -603,6 +607,11 @@ export class SessionAdvance {
     this.projection = new SessionRunProjection({
       store: options.store,
       admission: options.admission
+    });
+    this.handoff = new SessionTaskHandoff({
+      store: options.store,
+      admission: options.admission,
+      service: options.service
     });
     this.requeueGraceMs = options.requeueGraceMs ?? 30_000;
     this.interruptedBefore = options.interruptedBefore?.getTime() ?? -Infinity;
@@ -636,6 +645,7 @@ export class SessionAdvance {
     }
     if (session.dispatchPaused) await this.service.reconcileStopped(scope, sessionId);
     let projected = false;
+    let settledMainline: RunFacts | null = null;
     // 1. Terminal projection for the recorded mainline (idempotent by event id).
     if (session.mainRunId) {
       const run = await this.runs.getRun(scope.tenantId, session.mainRunId);
@@ -687,6 +697,7 @@ export class SessionAdvance {
         );
         projected = result.projected;
         if (projected && run.runRole !== 'child') this.titles?.afterTurn(scope, sessionId, run);
+        settledMainline = run;
       }
     }
     // 1.5 Open-evidence runs that are no longer the mainline: under burst
@@ -798,11 +809,22 @@ export class SessionAdvance {
     //     with no run claim goes back to the queue (R03/R05) — same-token
     //     idempotency makes a late duplicate delivery harmless anyway.
     await this.requeueAbandonedScheduled(scope, sessionId);
+    // 2.6 The mode change the settled turn proposed for the person's own task.
+    //     After steer delivery, so a late steer counts; before the queue claim,
+    //     so a plan turn admitted here starts in this same pass.
+    if (settledMainline) {
+      try {
+        await this.handoff.reconcile(scope, sessionId, settledMainline, this.now());
+      } catch {
+        // The next pass retries from durable facts.
+      }
+    }
     // 3. Queue claim: only when no live mainline holds the slot (F03). The
     //    service's claim+deliver re-checks atomically, so a raced run binding
-    //    re-queues rather than forcing a second mainline.
+    //    re-queues rather than forcing a second mainline. A held queue releases
+    //    only a message the user sent now; the service checks that itself.
     let resumed = false;
-    if (!session.dispatchPaused && !(await this.admission.liveRootRun(scope, sessionId))) {
+    if (!(await this.admission.liveRootRun(scope, sessionId))) {
       resumed = await this.service.resumeSession(scope, sessionId);
     }
     return { projected, steersDelivered, resumed };
@@ -821,7 +843,11 @@ export class SessionAdvance {
     const runIds = new Set<string>();
     let afterSeq = 0;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: false
+      });
       for (const input of page) {
         // An adoption may have committed before its Session ACK. Include its
         // target even after the mainline moved on, so terminal receipts recover.
@@ -876,18 +902,20 @@ export class SessionAdvance {
   }
 
   private async reconcileGoal(scope: { tenantId: string }, sessionId: string, run: RunFacts) {
-    if (this.goals)
-      await reconcileSessionGoalCompletion({
-        store: this.store,
-        goals: this.goals,
-        ...(this.currentCodingSource ? { currentCodingSource: this.currentCodingSource } : {}),
-        admission: this.admission,
-        ...(this.delegations ? { delegations: this.delegations } : {}),
-        scope,
-        sessionId,
-        run,
-        now: this.now()
-      });
+    if (!this.goals) return;
+    const settled = await reconcileSessionGoalCompletion({
+      store: this.store,
+      goals: this.goals,
+      ...(this.currentCodingSource ? { currentCodingSource: this.currentCodingSource } : {}),
+      admission: this.admission,
+      ...(this.delegations ? { delegations: this.delegations } : {}),
+      scope,
+      sessionId,
+      run,
+      now: this.now()
+    });
+    // A round that waits for its user or is due again right away should not sit until the host tick.
+    if (settled.rearmed) this.service.nudge();
   }
 
   /** The execution producer identifies the delivered result; clients never
@@ -1153,7 +1181,11 @@ export class SessionAdvance {
     )) {
       // Bridge settlement records execution bookkeeping, not another model
       // request. Projecting it after the answer makes the UI bury that answer.
-      if (call.providerOrTool === 'bridge-settlement') continue;
+      if (
+        call.providerOrTool === 'bridge-settlement' ||
+        (call.kind === 'model' && call.modelInput?.request.purpose === 'tool-review')
+      )
+        continue;
       const approval = run.nativeApprovals?.find(
         (candidate) =>
           `tool:${candidate.callId}` === call.callId || candidate.callId === call.callId
@@ -1365,7 +1397,11 @@ export class SessionAdvance {
     const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq,
+        limit: 1000,
+        withAuthorityCeiling: false
+      });
       inputs.push(...page);
       if (page.length < 1000) return inputs;
       afterSeq = page[page.length - 1]!.inputSeq;

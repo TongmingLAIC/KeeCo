@@ -81,6 +81,8 @@ it('shows recent conversations with project context and opens the keyboard selec
   });
   expect(results().getAllByText('产品发布')).toHaveLength(2);
   fireEvent.keyDown(input(), { key: 'ArrowDown' });
+  fireEvent.keyDown(input(), { key: 'ArrowDown' });
+  fireEvent.keyDown(input(), { key: 'ArrowDown' });
   expect(
     results()
       .getByRole('option', { name: /发布复盘/ })
@@ -91,9 +93,10 @@ it('shows recent conversations with project context and opens the keyboard selec
   expect(close).toHaveBeenCalledOnce();
 });
 it('ignores Enter during Chinese composition and supports direct result shortcuts', async () => {
-  const { close } = show({ initialCategory: 'sessions' });
+  const { close } = show();
+  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
   await results().findByRole('option', { name: /发布计划/ });
-  expect(screen.queryByRole('tablist', { name: '搜索范围' })).toBeNull();
+  expect(screen.getByRole('tablist', { name: '搜索范围' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '搜索文件' })).toBeNull();
   fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
   expect(close).not.toHaveBeenCalled();
@@ -113,7 +116,8 @@ it('uses the backend for the selected scope, appends pages and rejects stale res
           hasMore: !body.offset
         })
   );
-  show({ initialCategory: 'sessions' });
+  show();
+  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
   await results().findByRole('option', { name: /发布计划/ });
   fireEvent.click(screen.getByRole('button', { name: '加载更多结果' }));
   await results().findByRole('option', { name: /发布复盘/ });
@@ -153,21 +157,60 @@ it('switches search scope through category tabs and respects the search length l
   await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('knowledge'));
   expect(document.activeElement).toBe(input());
 });
-it('searches inline while keeping the empty home navigation and respecting the guard', async () => {
-  const guard = vi.fn(() => false);
-  show({
-    inline: true,
-    initialCategory: 'sessions',
-    emptyContent: <p>首页项目</p>,
-    beforeNavigate: guard
+it('uses one global panel for quick actions and backend-supported categories', async () => {
+  api.query.mockResolvedValue({
+    items: [first],
+    unavailable: [],
+    hasMore: false,
+    categories: ['sessions', 'files', 'projects']
   });
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByText('首页项目')).toBeTruthy();
-  expect(api.query).not.toHaveBeenCalled();
-  fireEvent.change(input(), { target: { value: '发布' } });
-  fireEvent.click(await screen.findByRole('option', { name: /发布计划/ }));
-  expect(guard).toHaveBeenCalledOnce();
-  expect(screen.getByLabelText('当前路径').textContent).toBe('/');
-  fireEvent.change(input(), { target: { value: '' } });
-  expect(screen.getByText('首页项目')).toBeTruthy();
+  show();
+  await results().findByRole('option', { name: /发布计划/ });
+  expect(screen.queryByRole('tab', { name: '知识库' })).toBeNull();
+  expect(screen.getByRole('tab', { name: '项目' })).toBeTruthy();
+  const calls = api.query.mock.calls.length;
+  fireEvent.click(screen.getByRole('tab', { name: '操作' }));
+  expect(results().queryByRole('option', { name: /发布计划/ })).toBeNull();
+  fireEvent.keyDown(input(), { key: 'ArrowDown' });
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  expect(screen.getByLabelText('当前路径').textContent).toBe('/projects');
+  expect(api.query).toHaveBeenCalledTimes(calls);
+});
+
+it('keeps category navigation after the input and results and closes with Escape', async () => {
+  const { close } = show();
+  await results().findByRole('option', { name: /发布计划/ });
+  const tabs = screen.getByRole('tablist', { name: '搜索范围' });
+  expect(input().compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    screen.getByRole('listbox').compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  fireEvent.keyDown(input(), { key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('preserves supported scopes while appending another page of results', async () => {
+  api.query.mockImplementation(async (_url, body) => ({
+    items: body.offset ? [second] : [first],
+    unavailable: [],
+    hasMore: !body.offset,
+    categories: ['sessions']
+  }));
+  show();
+  await results().findByRole('option', { name: /发布计划/ });
+  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: '加载更多结果' }));
+  await results().findByRole('option', { name: /发布复盘/ });
+  expect(results().getByRole('option', { name: /发布计划/ })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: '知识库' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '加载更多结果' })).toBeNull();
+});
+
+it('keeps local quick actions usable after remote search fails', async () => {
+  api.query.mockRejectedValue(new Error('offline'));
+  show();
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('tab', { name: '操作' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(results().getByRole('option', { name: '新会话' })).toBeTruthy();
 });

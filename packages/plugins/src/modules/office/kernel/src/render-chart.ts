@@ -2,17 +2,69 @@ import { attr, directChildren, elementsByNs, NS, type XmlElement } from './xml.j
 
 export type ChartKind = 'bar' | 'column' | 'line' | 'pie' | 'area' | 'doughnut';
 
+export interface ChartTextStyle {
+  fontSizePt?: number | undefined;
+  color?: string | undefined;
+  bold?: boolean | undefined;
+  italic?: boolean | undefined;
+  fontFamily?: string | undefined;
+  eaFontFamily?: string | undefined;
+}
+
+export interface ChartPointLabel {
+  showValues?: boolean | undefined;
+  showPercent?: boolean | undefined;
+  showCategoryName?: boolean | undefined;
+  showSeriesName?: boolean | undefined;
+  style?: ChartTextStyle | undefined;
+}
+
 export interface DisplayChart {
   kind: ChartKind;
   title?: string | undefined;
+  titleStyle?: ChartTextStyle | undefined;
   highlightCategory?: string | undefined;
   showValues?: boolean | undefined;
+  showPercent?: boolean | undefined;
+  showCategoryName?: boolean | undefined;
+  showSeriesName?: boolean | undefined;
+  showMarkers?: boolean | undefined;
   background?: string | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
   showLegend?: boolean;
+  legendStyle?: ChartTextStyle | undefined;
+  axisLabelStyle?: ChartTextStyle | undefined;
+  categoryLabelStyle?: ChartTextStyle | undefined;
+  dataLabelStyle?: ChartTextStyle | undefined;
+  pointLabels?: Record<number, ChartPointLabel> | undefined;
+  axisLineColor?: string | undefined;
+  axisLineWidth?: number | undefined;
+  gridlineColor?: string | undefined;
+  gridlineWidth?: number | undefined;
+  categoryAxisLineColor?: string | undefined;
+  categoryAxisLineWidth?: number | undefined;
+  roundedCorners?: boolean | undefined;
+  gapWidth?: number | undefined;
+  overlap?: number | undefined;
+  borderColor?: string | undefined;
+  borderWidth?: number | undefined;
+  valueAxis?:
+    | {
+        min?: number | undefined;
+        max?: number | undefined;
+        majorUnit?: number | undefined;
+        visible: boolean;
+        showGridlines: boolean;
+      }
+    | undefined;
   categories: string[];
-  series: Array<{ name: string; values: number[]; color: string }>;
+  series: Array<{
+    name: string;
+    values: number[];
+    color: string;
+    width?: number | undefined;
+  }>;
 }
 
 export interface DisplaySmartArt {
@@ -38,7 +90,140 @@ function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
   );
 }
 
+function numberValue(node: XmlElement | undefined): number | undefined {
+  const raw = node && attr(node, 'val');
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
+
+function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): string | undefined {
+  if (!node) return undefined;
+  const raw =
+    resolveColor?.(node) ?? attr(elementsByNs(node, NS.drawing, 'srgbClr')[0] ?? node, 'val');
+  if (!raw) return undefined;
+  return /^[0-9A-Fa-f]{6}$/.test(raw) ? `#${raw}` : raw;
+}
+
+function textStyle(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): ChartTextStyle | undefined {
+  if (!node) return undefined;
+  const def =
+    elementsByNs(node, NS.drawing, 'defRPr')[0] ?? elementsByNs(node, NS.drawing, 'rPr')[0];
+  if (!def) return undefined;
+  const style: ChartTextStyle = {};
+  const size = attr(def, 'sz');
+  if (size) style.fontSizePt = Number(size) / 100;
+  const color = colorValue(elementsByNs(def, NS.drawing, 'solidFill')[0], resolveColor);
+  if (color) style.color = color;
+  const bold = attr(def, 'b');
+  if (bold !== undefined) style.bold = ['1', 'true'].includes(bold);
+  const italic = attr(def, 'i');
+  if (italic !== undefined) style.italic = ['1', 'true'].includes(italic);
+  const latin = directChildren(def, NS.drawing, 'latin')[0];
+  const family = latin && attr(latin, 'typeface');
+  if (family) style.fontFamily = family;
+  const ea = directChildren(def, NS.drawing, 'ea')[0];
+  const eaFamily = ea && attr(ea, 'typeface');
+  if (eaFamily) style.eaFontFamily = eaFamily;
+  return Object.keys(style).length ? style : undefined;
+}
+
+function lineStyle(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { color?: string | undefined; width?: number | undefined } {
+  const line = node && directChildren(node, NS.drawing, 'ln')[0];
+  if (!line) return {};
+  const color = colorValue(directChildren(line, NS.drawing, 'solidFill')[0], resolveColor);
+  const width = attr(line, 'w');
+  return {
+    ...(color ? { color } : {}),
+    ...(width ? { width: Number(width) / 12700 } : {})
+  };
+}
+
+function hasLabelFlag(node: XmlElement | undefined, name: string): boolean {
+  return !!node && directChildren(node, NS.chart, name).length > 0;
+}
+
+function labelFlag(node: XmlElement | undefined, name: string): boolean {
+  const child = node && directChildren(node, NS.chart, name)[0];
+  return !!child && ['1', 'true'].includes(attr(child, 'val') ?? '1');
+}
+
+function parseDataLabels(
+  host: XmlElement,
+  firstSeries: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): {
+  showValues: boolean;
+  showPercent: boolean;
+  showCategoryName: boolean;
+  showSeriesName: boolean;
+  style: ChartTextStyle | undefined;
+  points: Record<number, ChartPointLabel>;
+} {
+  const blocks = [
+    ...directChildren(host, NS.chart, 'dLbls'),
+    ...(firstSeries ? directChildren(firstSeries, NS.chart, 'dLbls') : [])
+  ];
+  const global = {
+    showValues: false,
+    showPercent: false,
+    showCategoryName: false,
+    showSeriesName: false
+  };
+  let style: ChartTextStyle | undefined;
+  const points: Record<number, ChartPointLabel> = {};
+  for (const block of blocks) {
+    const defaults = {
+      showValues: labelFlag(block, 'showVal'),
+      showPercent: labelFlag(block, 'showPercent'),
+      showCategoryName: labelFlag(block, 'showCatName'),
+      showSeriesName: labelFlag(block, 'showSerName')
+    };
+    const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
+    const entries = directChildren(block, NS.chart, 'dLbl');
+    if (!entries.length) {
+      global.showValues ||= defaults.showValues;
+      global.showPercent ||= defaults.showPercent;
+      global.showCategoryName ||= defaults.showCategoryName;
+      global.showSeriesName ||= defaults.showSeriesName;
+      style = blockStyle;
+    }
+    for (const entry of entries) {
+      const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
+      if (!Number.isInteger(index) || index < 0) continue;
+      points[index] = {
+        showValues: hasLabelFlag(entry, 'showVal')
+          ? labelFlag(entry, 'showVal')
+          : defaults.showValues,
+        showPercent: hasLabelFlag(entry, 'showPercent')
+          ? labelFlag(entry, 'showPercent')
+          : defaults.showPercent,
+        showCategoryName: hasLabelFlag(entry, 'showCatName')
+          ? labelFlag(entry, 'showCatName')
+          : defaults.showCategoryName,
+        showSeriesName: hasLabelFlag(entry, 'showSerName')
+          ? labelFlag(entry, 'showSerName')
+          : defaults.showSeriesName,
+        style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
+      };
+    }
+  }
+  for (const point of Object.values(points)) {
+    global.showValues ||= point.showValues === true;
+    global.showPercent ||= point.showPercent === true;
+    global.showCategoryName ||= point.showCategoryName === true;
+    global.showSeriesName ||= point.showSeriesName === true;
+  }
+  return { ...global, style, points };
+}
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
@@ -57,13 +242,24 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         .map((item) => (Number.isFinite(item) ? item : 0));
       const properties = directChildren(series, NS.chart, 'spPr')[0];
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
-      const color = fill && attr(elementsByNs(fill, NS.drawing, 'srgbClr')[0] ?? fill, 'val');
+      const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
+      const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
+      const marker = directChildren(series, NS.chart, 'marker')[0];
+      const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
+      const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
+      const colorNode = fill ?? lineFill ?? markerFill;
+      const color =
+        colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
+      const width = line && attr(line, 'w');
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
         color:
-          resolveColor?.(fill) ??
-          (color && /^[0-9A-Fa-f]{6}$/.test(color) ? `#${color}` : PALETTE[index % PALETTE.length]!)
+          colorValue(colorNode, resolveColor) ??
+          (color && /^[0-9A-Fa-f]{6}$/.test(color)
+            ? `#${color}`
+            : PALETTE[index % PALETTE.length]!),
+        ...(width ? { width: Number(width) / 12700 } : {})
       };
     })
     .filter((series) => series.values.length);
@@ -116,9 +312,18 @@ export function parseChart(
     'v'
   );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
-  const title = xmlText(elementsByNs(chartRoot, NS.chart, 'title')[0]).trim() || undefined;
-  const labels = directChildren(host, NS.chart, 'dLbls')[0];
-  const valueFlag = labels && directChildren(labels, NS.chart, 'showVal')[0];
+  const titleNode = elementsByNs(chartRoot, NS.chart, 'title')[0];
+  const title = xmlText(titleNode).trim() || undefined;
+  const titleStyle = textStyle(titleNode, resolveColor);
+  const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
+  const hasLabels =
+    directChildren(host, NS.chart, 'dLbls').length > 0 ||
+    !!(firstSeries && directChildren(firstSeries, NS.chart, 'dLbls').length > 0);
+  // PowerPoint writes a dLbls block with every flag disabled when the author
+  // explicitly turned data labels off. Only default to percentages when the
+  // chart does not declare labels at all.
+  const showPercent =
+    dataLabels.showPercent || (!hasLabels && (kind === 'pie' || kind === 'doughnut'));
   const seriesPaint = firstSeries && directChildren(firstSeries, NS.chart, 'spPr')[0];
   const scheme = (node: XmlElement | undefined) =>
     node && attr(elementsByNs(node, NS.drawing, 'schemeClr')[0] ?? node, 'val');
@@ -138,15 +343,91 @@ export function parseChart(
   }
   const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
   const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
+  const chartTextStyle = textStyle(textProps, resolveColor);
+  const legendNode = elementsByNs(chartRoot, NS.chart, 'legend')[0];
+  const legendStyle = textStyle(
+    legendNode && directChildren(legendNode, NS.chart, 'txPr')[0],
+    resolveColor
+  );
+  const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
+  const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
+  const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
+  const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
+  const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
+  const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
+  const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
+  const majorGridlines =
+    valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
+  const marker =
+    directChildren(host, NS.chart, 'marker')[0] ??
+    (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
+  const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
+  const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
+  const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  const valueAxisLine = lineStyle(
+    valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const categoryAxisLine = lineStyle(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const gridline = lineStyle(
+    majorGridlines && directChildren(majorGridlines, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const axisLabelStyle = textStyle(
+    valueAxisNode && directChildren(valueAxisNode, NS.chart, 'txPr')[0],
+    resolveColor
+  );
+  const categoryLabelStyle = textStyle(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'txPr')[0],
+    resolveColor
+  );
+  const roundedNode = directChildren(chartRoot, NS.chart, 'roundedCorners')[0];
+  const roundedCorners = roundedNode
+    ? ['1', 'true'].includes(attr(roundedNode, 'val') ?? '1')
+    : false;
+  const border = lineStyle(seriesPaint, resolveColor);
   return {
     kind,
     title,
+    titleStyle,
     pointColors,
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
-    ink: textProps && resolveColor?.(elementsByNs(textProps, NS.drawing, 'solidFill')[0]),
-    showValues: !!valueFlag && ['1', 'true'].includes(attr(valueFlag, 'val') ?? '1'),
+    ink: chartTextStyle?.color,
+    legendStyle,
+    axisLabelStyle,
+    categoryLabelStyle,
+    dataLabelStyle: dataLabels.style,
+    pointLabels: Object.keys(dataLabels.points).length ? dataLabels.points : undefined,
+    axisLineColor: valueAxisLine.color,
+    axisLineWidth: valueAxisLine.width,
+    gridlineColor: gridline.color,
+    gridlineWidth: gridline.width,
+    categoryAxisLineColor: categoryAxisLine.color,
+    categoryAxisLineWidth: categoryAxisLine.width,
+    roundedCorners,
+    gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
+    overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
+    borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
+    borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
+    showValues: dataLabels.showValues,
+    showPercent,
+    showCategoryName: dataLabels.showCategoryName,
+    showSeriesName: dataLabels.showSeriesName,
+    showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
+    valueAxis: valueAxisNode
+      ? {
+          min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
+          max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
+          majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
+          visible: !axisDeleted && tickLabelsVisible,
+          showGridlines: !!majorGridlines
+        }
+      : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
     series: series.map((item) => ({
       ...item,

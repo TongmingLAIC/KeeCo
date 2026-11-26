@@ -10,7 +10,13 @@ import { parseAgentSpec, parseWorkflowSpec } from '@keeco/contracts/graph-defini
 import { applyEntryPatches, type PatchOptions } from '@keeco/cordis-plugin-include/portable';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader/config-data';
 import { parseBundlePatch } from '@keeco/harness/bundle-patch';
-import { parseManifest, type ManifestResource, type ResourceGroup } from '@keeco/imports/manifest';
+import {
+  parseManifest,
+  manifestMemberKey,
+  type ManifestResource,
+  type ManifestDependency,
+  type ResourceGroup
+} from '@keeco/imports/manifest';
 import {
   manifestContract,
   manifestPatchRows,
@@ -23,20 +29,16 @@ import { contentDigest } from './formats/bytes.js';
 export type ManifestFile = { path: string; content: Uint8Array };
 export { manifestResourceDisplay } from './manifest-contracts.js';
 export const generatedManifestPatch = 'keeco.v1alpha1.generated.patch.json';
-const kinds = {
-  plugins: 'Plugin',
-  agents: 'Agent',
-  workflows: 'Workflow',
-  skills: 'Skill',
-  mcps: 'Mcp'
-} as const;
 
 /** The caller supplies installations already visible in the current authority scope. */
 export interface ManifestProvider {
   installationId: string;
   packageKey: string;
-  version: string;
+  version: string | null;
   revisionDigest: string;
+  manifest?: string;
+  /** Namespace of the release root, used by unqualified external references. */
+  namespace?: string;
   members: readonly string[];
 }
 
@@ -83,16 +85,26 @@ function inventory(files: readonly ManifestFile[], directories: readonly string[
 function membersOf(resource: ManifestResource) {
   return Object.entries(resource.spec.contains ?? {})
     .flatMap(([group, members]) =>
-      Object.keys(members).map((name) => kinds[group as ResourceGroup] + '/' + name)
+      Object.entries(members).map(([alias, ref]) =>
+        manifestMemberKey(group as ResourceGroup, alias, ref, resource.metadata.namespace)
+      )
     )
     .sort();
 }
 
-function usesOf(resource: ManifestResource) {
+export function manifestUses(
+  resource: Pick<ManifestResource, 'spec' | 'metadata'>,
+  dependencyNamespace?: (alias: string) => string | undefined
+) {
   return Object.entries(resource.spec.uses ?? {}).flatMap(([group, refs]) =>
     Object.entries(refs).map(([alias, ref]) => ({
       alias: group + '/' + alias,
-      target: kinds[group as ResourceGroup] + '/' + (ref.name ?? alias),
+      target: manifestMemberKey(
+        group as ResourceGroup,
+        alias,
+        ref,
+        ref.dependency ? dependencyNamespace?.(ref.dependency) : resource.metadata.namespace
+      ),
       dependency: ref.dependency ?? null
     }))
   );
@@ -105,6 +117,7 @@ function resourceAsset(resource: ManifestResource, pkg: ReturnType<typeof invent
     case 'Plugin':
       return { kind: 'Plugin' as const, contract: manifestContract(resource, pkg.json) };
     case 'Agent':
+      if (!path) return { kind: 'Agent' as const, contract: manifestContract(resource, pkg.json) };
       return { kind: 'Agent' as const, path, definition: parseAgentSpec(pkg.json(path)) };
     case 'Workflow':
       return { kind: 'Workflow' as const, path, definition: parseWorkflowSpec(pkg.json(path)) };
@@ -128,6 +141,8 @@ export function assembleManifestPackage(
   options: {
     baseEntries?: readonly EntryOptions[];
     directories?: readonly string[];
+    /** A source build can declare its generated patch before the file exists. */
+    generateBundlePatch?: boolean;
   } = {}
 ) {
   const pkg = inventory(files, options.directories ?? []);
@@ -145,7 +160,7 @@ export function assembleManifestPackage(
       resource: ManifestResource;
       display: ReturnType<typeof manifestResourceDisplay>;
       owner: string | null;
-      uses: ReturnType<typeof usesOf>;
+      uses: ReturnType<typeof manifestUses>;
       asset: ReturnType<typeof resourceAsset>;
     }
   >();
@@ -178,9 +193,13 @@ export function assembleManifestPackage(
   const compiledInline = inline && external.length === 1 && external[0] === generatedManifestPatch;
   if (inline && external.length && !compiledInline)
     throw Error('Choose one Cordis patch source: keeco.yaml or package.json');
+  const patchPaths =
+    options.generateBundlePatch && compiledInline && !pkg.assets.has(generatedManifestPatch)
+      ? []
+      : external;
   let externalDeclaration: ReturnType<typeof parseBundlePatch>['declaration'];
   let compiledRows: PatchOptions[] | undefined;
-  for (const path of external) {
+  for (const path of patchPaths) {
     const { patches: rows, declaration } = parseBundlePatch(pkg.text(path), path, false);
     if (declaration && externalDeclaration) throw Error('Duplicate external Bundle declaration');
     externalDeclaration ??= declaration;
@@ -201,9 +220,9 @@ export function assembleManifestPackage(
         display: manifestResourceDisplay(resource.metadata),
         asset,
         owner: manifest.owners.get(key) ?? null,
-        uses: usesOf(resource)
+        uses: manifestUses(resource)
       });
-      if (resource.kind === 'Plugin') {
+      if ('contract' in asset && asset.contract) {
         const rows = manifestPatchRows(resource);
         if (rows.length) append(key, parseBundlePatch(JSON.stringify(rows), key, false).patches);
       }
@@ -231,8 +250,14 @@ export function assembleManifestPackage(
     }
   };
   index(entries);
-  for (const [key, { asset }] of parts)
-    if (asset.kind === 'Plugin')
+  for (const [key, { asset, resource, owner }] of parts) {
+    const hostEntry = resource.spec.hostEntry;
+    if (
+      hostEntry &&
+      (!owner || !effective.has(hostEntry) || !entriesByOwner.get(owner)?.has(hostEntry))
+    )
+      throw Error(key + '.spec.hostEntry: unknown owned Cordis entry ' + hostEntry);
+    if ('contract' in asset && asset.contract)
       for (const cap of asset.contract.capabilities) {
         if (
           typeof cap.entry !== 'string' ||
@@ -241,6 +266,7 @@ export function assembleManifestPackage(
         )
           throw Error(key + '.operations.' + cap.id + ': unknown owned Cordis entry ' + cap.entry);
       }
+  }
   return {
     root: manifest.root,
     resource: root,
@@ -253,7 +279,44 @@ export function assembleManifestPackage(
 }
 export type ManifestAssembly = ReturnType<typeof assembleManifestPackage>;
 
-export type ManifestBinding = { target: string } & Partial<Omit<ManifestProvider, 'members'>>;
+export type ManifestBinding = { target: string } & Partial<
+  Omit<ManifestProvider, 'members' | 'namespace'>
+>;
+
+/** Match the immutable release and every typed member selected by this dependency alias. */
+export function matchManifestDependency(
+  manifest: ReturnType<typeof parseManifest>,
+  alias: string,
+  provider: Omit<ManifestProvider, 'installationId'>
+) {
+  const required = manifest.resources.get(manifest.root)!.spec.dependencies?.[alias];
+  if (!required || !matchesManifestRelease(required, provider))
+    throw Error(manifest.root + '.spec.dependencies.' + alias + ': no matching release');
+  const targets = new Set<string>();
+  for (const [key, resource] of manifest.resources) {
+    for (const use of manifestUses(resource, () => provider.namespace)) {
+      if (use.dependency !== alias) continue;
+      if (!provider.members.includes(use.target))
+        throw Error(key + '.spec.uses.' + use.alias + ': missing ' + use.target);
+      targets.add(use.target);
+    }
+  }
+  return [...targets].sort();
+}
+
+export function matchesManifestRelease(
+  required: ManifestDependency,
+  release: { manifest?: string; packageKey: string; version: string | null; revisionDigest: string }
+) {
+  return (
+    (required.package === undefined || release.packageKey === required.package) &&
+    (required.version === undefined ||
+      (!!release.version && semver.satisfies(release.version, required.version))) &&
+    (required.manifest === undefined || release.manifest === required.manifest) &&
+    (required.digest === undefined || release.revisionDigest === required.digest) &&
+    /^sha256:[a-f0-9]{64}$/.test(release.revisionDigest)
+  );
+}
 
 export function bindManifestDependencies(
   assembly: ManifestAssembly,
@@ -264,26 +327,24 @@ export function bindManifestDependencies(
     const provider = providers.get(alias);
     if (
       !provider ||
-      provider.packageKey !== required.package ||
-      !semver.satisfies(provider.version, required.version) ||
-      !entityIdSchema.safeParse(provider.installationId).success ||
-      !/^sha256:[a-f0-9]{64}$/.test(provider.revisionDigest)
+      !matchesManifestRelease(required, provider) ||
+      !entityIdSchema.safeParse(provider.installationId).success
     )
       throw Error(
         assembly.root +
           '.spec.dependencies.' +
           alias +
           ': unresolved ' +
-          required.package +
+          (required.manifest ?? required.package) +
           ' ' +
-          required.version
+          (required.version ?? '')
       );
     selected.set(alias, provider);
   }
   const bindings = new Map<string, Map<string, ManifestBinding>>();
   for (const [key, part] of assembly.parts) {
     const uses = new Map<string, ManifestBinding>();
-    for (const use of part.uses) {
+    for (const use of manifestUses(part.resource, (alias) => selected.get(alias)?.namespace)) {
       if (!use.dependency) {
         uses.set(use.alias, { target: use.target });
         continue;
@@ -302,6 +363,7 @@ export function bindManifestDependencies(
       const { packageKey, installationId, revisionDigest, version } = provider;
       uses.set(use.alias, {
         target: use.target,
+        ...(provider.manifest ? { manifest: provider.manifest } : {}),
         packageKey,
         installationId,
         revisionDigest,

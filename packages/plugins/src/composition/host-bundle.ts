@@ -1,12 +1,15 @@
 import {
   parseResourceIcon,
+  releasePluginReferences,
   releaseIconReferences,
-  releasePluginDeclaration
+  releasePluginDeclaration,
+  type PluginReference
 } from '@keeco/contracts';
 import { decodeBase64Text } from '@keeco/contracts/base64';
 import type { EntryOptions } from '@keeco/harness';
 import type { StandardPackageSupply } from '@keeco/plugin-platform';
 import { hostBundles } from './host-bundles.generated.js';
+import { platformProfile } from './profiles/index.js';
 
 export interface HostBundle {
   readonly supply: StandardPackageSupply;
@@ -14,17 +17,24 @@ export interface HostBundle {
   readonly platforms: readonly string[];
 }
 
+/** The runtime family a host platform selects. Desktop operating systems share one entry,
+ * mobile systems another; any other identity names its family directly. */
+export function runtimeHostFamily(platform: string): string {
+  const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+  return ['ios', 'android', 'mobile'].includes(target)
+    ? 'mobile'
+    : ['windows', 'macos', 'linux'].includes(target)
+      ? 'desktop'
+      : target;
+}
+
 /** Runtime families select an entry; the manifest separately admits each OS.
  * Older mobile hosts without an OS identity may use only declarations shared by both OSes. */
 export function supportsHostPlatform(bundle: HostBundle, platform: string): boolean {
   const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
   const mobile = ['ios', 'android', 'mobile'].includes(target);
-  const family = mobile
-    ? 'mobile'
-    : ['windows', 'macos', 'linux'].includes(target)
-      ? 'desktop'
-      : target;
-  if (bundle.platforms.length && !bundle.platforms.includes(family)) return false;
+  if (bundle.platforms.length && !bundle.platforms.includes(runtimeHostFamily(platform)))
+    return false;
   const declaration = releasePluginDeclaration(bundle.supply);
   const platforms = declaration?.specVersion === '1.1' ? declaration.platforms : undefined;
   if (target === 'mobile')
@@ -47,7 +57,11 @@ export type SerializedHostBundle = Omit<HostBundle, 'supply'> & {
  * Native mobile and Node consume the same bytes and Profile output. */
 export async function readHostBundle(name: keyof typeof hostBundles): Promise<HostBundle> {
   if (!Object.hasOwn(hostBundles, name)) throw new Error('Unknown host Bundle');
-  const record = structuredClone(hostBundles[name]);
+  return decodeBundle(hostBundles[name]);
+}
+
+function decodeBundle(bundle: SerializedHostBundle): HostBundle {
+  const record = structuredClone(bundle);
   return {
     ...record,
     supply: {
@@ -63,9 +77,23 @@ export async function readHostBundle(name: keyof typeof hostBundles): Promise<Ho
   };
 }
 
+/** These shipped products are mounted by the process. Account installations never own their lifecycle. */
+export const platformCatalogBundles = Object.values(hostBundles)
+  .filter(
+    ({ entries }) =>
+      entries.length > 0 &&
+      entries.every((entry) =>
+        platformProfile.some((root) => root.id === entry.id && root.name === entry.name)
+      )
+  )
+  .map(decodeBundle);
+
 /** Project the root image from the sealed bundle without decoding its executable files. */
 const moduleIcons = new Map<string, string>();
+const moduleReferences = new Map<string, PluginReference[]>();
 for (const { supply } of Object.values(hostBundles)) {
+  const references = releasePluginReferences(supply).root;
+  if (references) moduleReferences.set(supply.packageKey, references);
   const icon = parseResourceIcon(releaseIconReferences(supply).root);
   if (!icon) continue;
   if ('src' in icon) moduleIcons.set(supply.packageKey, icon.src);
@@ -78,6 +106,10 @@ for (const { supply } of Object.values(hostBundles)) {
 
 export function shippedBundleIcon(moduleName: string) {
   return moduleIcons.get(moduleName);
+}
+
+export function shippedBundleReferences(moduleName: string) {
+  return moduleReferences.get(moduleName);
 }
 
 export function shippedDeclaration(name: keyof typeof hostBundles) {

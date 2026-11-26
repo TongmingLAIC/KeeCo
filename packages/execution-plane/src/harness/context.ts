@@ -1,4 +1,3 @@
-import { sessionContextDisplaySections } from '@keeco/agent-runtime';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 /**
  * Prompt/context/Skills contributions through the native SystemPrompt
@@ -133,7 +132,10 @@ export async function nativeReferenceRevisionSource(
   return null;
 }
 
+export const SESSION_TRANSCRIPT_SECTION_PREFIX = 'keeco-session:transcript:';
+
 export interface NativeSessionHistoryContext {
+  readonly format?: 'transcript';
   compact?: import('./run-compaction.js').NativeRunCompaction;
   assemble(input: {
     runId: string;
@@ -183,6 +185,7 @@ export function nativeSessionHistoryContext(
     }
   }
   return {
+    format: 'transcript',
     ...(compact ? { compact } : {}),
     assemble: async (input) => {
       const assembly = await bounded(input.signal, async (signal) => {
@@ -249,9 +252,7 @@ export function nativeSessionHistoryContext(
         });
         if (projected.compactedEntryCount && !projected.historyAdoption)
           throw new Error('native_history_adoption_unavailable');
-        const text = projected.historyAdoption
-          ? renderHistoryTranscript(projected.transcript)
-          : JSON.stringify(sessionContextDisplaySections(snapshot.sections));
+        const text = renderHistoryTranscript(projected.transcript);
         const adoption = projected.historyAdoption
           ? { ...projected.historyAdoption, containerDigest: historyContentDigest(text) }
           : undefined;
@@ -421,12 +422,15 @@ export function registerReferenceContributor(
             const request = await options.requestFor(assembly, signal);
             signal.throwIfAborted();
             if (!request) return { text: '' };
-            const text = await contributor.contribute({ ...request, signal });
+            const activeRequest = { ...request, signal };
+            const text = await contributor.contribute(activeRequest);
             signal.throwIfAborted();
             const content = text ?? '';
             return {
               text: content,
-              ...(options.evidenceFor ? { evidence: options.evidenceFor(request, content) } : {}),
+              ...(options.evidenceFor
+                ? { evidence: options.evidenceFor(activeRequest, content) }
+                : {}),
               validate: async (dispatchSignal?: AbortSignal) => {
                 lifetime.signal.throwIfAborted();
                 const active = AbortSignal.any([
@@ -484,6 +488,8 @@ export function registerReferenceComposer(
   composer: AgentReferenceComposer,
   options: ContributorOptions = {}
 ): () => void {
+  // Each assembly has its own signal. Keep diagnostics on its evidence, outside model text.
+  const skipped = new WeakMap<AbortSignal, NonNullable<AgentReferenceAssembly['exclusions']>>();
   return registerReferenceContributor(
     ctx,
     {
@@ -496,6 +502,8 @@ export function registerReferenceComposer(
           ...referenceRequestFacts(facts),
           ...(request.signal ? { signal: request.signal } : {})
         });
+        if (request.signal && assembled.exclusions?.length)
+          skipped.set(request.signal, assembled.exclusions);
         return projectReferenceAssembly(facts, assembled)
           .transcript.map((entry) => entry.content)
           .join('\n\n');
@@ -511,7 +519,9 @@ export function registerReferenceComposer(
     {
       ...options,
       evidenceFor: (request, content) => {
-        const value = readReferenceProjection(request, content);
+        const projected = readReferenceProjection(request, content);
+        const exclusions = request.signal && skipped.get(request.signal);
+        const value = exclusions ? { ...projected, exclusions } : projected;
         previousReferenceValidators.set(value, async (previous, signal) => {
           const active = AbortSignal.any([
             AbortSignal.timeout(options.timeoutMs ?? 10_000),

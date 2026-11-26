@@ -22,6 +22,7 @@ export default function SessionComposerInput(
   const selected = props.remote ? undefined : splitCommand(props.value, props.commands);
   const remoteProps: Partial<AgentInputComposerProps> = props.remote
     ? {
+        permissionStatus: 'remote',
         commands: [],
         capabilities: [],
         extensionActions: props.remoteAttachments ? props.extensionActions : [],
@@ -79,7 +80,7 @@ export default function SessionComposerInput(
               files: Boolean(props.remoteAttachments),
               agents: false,
               quickCommands: false,
-              permission: false,
+              permission: true,
               model: false,
               pluginActions: false,
               submit: true

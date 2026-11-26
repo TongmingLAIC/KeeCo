@@ -18,7 +18,18 @@
   padding: var(--keeco-space-5) var(--catalog-gutter, var(--keeco-page-padding));
 }
 .catalog-page-header h1 {
+  flex: none;
   font-weight: var(--keeco-weight-strong);
+}
+.catalog-page-header .keeco-page-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+.catalog-page-header .application-search {
+  width: min(100%, calc(var(--keeco-space-12) * 6));
+  min-width: 10rem;
+  max-width: calc(var(--keeco-space-12) * 6);
+  flex: 1 1 12rem;
 }
 .catalog-page-header .keeco-page-actions:has(.resources-heading-tools:not(:empty)) {
   flex: 0 1 var(--keeco-width-side);

@@ -5,10 +5,10 @@ import {
   capabilitySubmission,
   CommunityError,
   directoryQuery,
-  type LingjiCommunity
-} from '@keeco/plugins/lingji-community';
+  type LinkeeCommunity
+} from '@keeco/plugins/linkee-community';
 
-export type CommunityAccess = { actor: StandardActor; service: LingjiCommunity };
+export type CommunityAccess = { actor: StandardActor; service: LinkeeCommunity };
 export type ResolveCommunity = (request: FastifyRequest) => Promise<CommunityAccess | null>;
 
 export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: ResolveCommunity) {
@@ -35,10 +35,6 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
     routes.addHook('onSend', async (_, reply) => {
       reply.header('cache-control', 'no-store');
     });
-    routes.get('/api/v1/lingji-community', async (request) => {
-      const access = await resolve(request);
-      return access ? access.service.status(access.actor) : { enabled: false };
-    });
     routes.get('/api/v1/plugins/markets/community', async (request) => {
       const { actor, service } = await requireAccess(request);
       return {
@@ -46,20 +42,24 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
         plugins: await service.search(actor, directoryQuery.parse(request.query))
       };
     });
-    routes.post('/api/v1/lingji-community/authorize', async (request) => {
+    routes.get('/api/v1/linkee-community', async (request) => {
+      const access = await resolve(request);
+      return access ? access.service.status(access.actor) : { enabled: false };
+    });
+    routes.post('/api/v1/linkee-community/authorize', async (request) => {
       const { actor, service } = await requireAccess(request);
       z.strictObject({}).parse(request.body ?? {});
       return service.beginAuthorization(actor);
     });
-    routes.post('/api/v1/lingji-community/rotate', async (request) => {
+    routes.post('/api/v1/linkee-community/rotate', async (request) => {
       const { actor, service } = await requireAccess(request);
       return service.rotate(actor);
     });
-    routes.post('/api/v1/lingji-community/disconnect', async (request) => {
+    routes.post('/api/v1/linkee-community/disconnect', async (request) => {
       const { actor, service } = await requireAccess(request);
       return service.disconnect(actor);
     });
-    routes.post('/api/v1/lingji-community/contributions', async (request, reply) => {
+    routes.post('/api/v1/linkee-community/contributions', async (request, reply) => {
       const { actor, service } = await requireAccess(request);
       const input = capabilitySubmission.parse(request.body);
       return reply.code(201).send(await service.submitCapability(actor, input));

@@ -1,9 +1,62 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetExtendedTools } from './OfficeSheetExtendedTools';
 import type { OfficeSession } from './useOfficeSession';
 
 afterEach(cleanup);
+
+it('keeps the supplied cell-style control usable alongside table styles', () => {
+  const onClick = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      tableStyleAction={<button type="button">表格样式</button>}
+      cellStyleAction={<button onClick={onClick}>单元格样式</button>}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '单元格样式' }));
+  expect(onClick).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: '表格样式' })).toBeTruthy();
+});
+
+it('applies vertical alignment and text rotation from the compact fallbacks', async () => {
+  const onFormat = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      format={{ vertical: 'center', textRotation: 45 }}
+      onFormat={onFormat}
+    />
+  );
+  const vertical = screen.getByRole('button', { name: '垂直对齐' });
+  expect(vertical.closest('.office-pending-command')).toBeNull();
+  fireEvent.click(vertical);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '顶端对齐' }));
+  expect(onFormat).toHaveBeenCalledWith({ vertical: 'top' });
+
+  const rotation = screen.getByRole('button', { name: '文字方向' });
+  fireEvent.click(rotation);
+  // 135° down is stored as textRotation 135 (Excel encodes down as 90 + angle).
+  fireEvent.click(await screen.findByRole('menuitem', { name: '向下旋转 45°' }));
+  expect(onFormat).toHaveBeenLastCalledWith({ textRotation: 135 });
+});
+
+it('disables the fallback format menus while the sheet is locked', () => {
+  render(
+    <OfficeSheetExtendedTools mergeAction={null} format={{}} onFormat={vi.fn()} structureLocked />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '垂直对齐' }));
+  const item = screen.getByRole('menuitem', { name: '顶端对齐' });
+  expect((item as HTMLElement).getAttribute('aria-disabled')).toBe('true');
+});
+
+it('shows the disabled cell-style placeholder when no control is supplied', () => {
+  render(<OfficeSheetExtendedTools mergeAction={null} />);
+  expect((screen.getByRole('button', { name: '单元格样式' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
 
 function renderTools(clearFormatAction?: React.ReactNode) {
   return render(
@@ -159,7 +212,8 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   );
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '排序' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '升序' }));
+  const ascending = await screen.findAllByRole('menuitem', { name: '升序' });
+  fireEvent.click(ascending[ascending.length - 1]!);
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [
       expect.objectContaining({
@@ -172,6 +226,92 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   });
   vi.unstubAllGlobals();
 });
+
+it.each([
+  {
+    keepHeader: true,
+    label: 'B（数量） 升序',
+    range: 'A2:B3',
+    values: [
+      ['香蕉', 1],
+      ['苹果', 3]
+    ]
+  },
+  {
+    keepHeader: false,
+    label: 'B 降序',
+    range: 'A1:B3',
+    values: [
+      ['苹果', 3],
+      ['香蕉', 1],
+      ['名称', 0]
+    ]
+  }
+])(
+  'sorts by a chosen column with keepHeader=$keepHeader',
+  async ({ keepHeader, label, range, values }) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      }
+    );
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{
+          sheetId: 's1',
+          name: '数据',
+          rowCount: 4,
+          cells: [
+            { cell: 'A1', value: '名称' },
+            { cell: 'B1', value: keepHeader ? '数量' : '0' },
+            { cell: 'A2', value: '苹果' },
+            { cell: 'B2', value: '3' },
+            { cell: 'A3', value: '香蕉' },
+            { cell: 'B3', value: '1' }
+          ]
+        }}
+        activeCell="A1"
+        range="A1:B3"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+    fireEvent.click(await screen.findByRole('button', { name: '排序' }));
+    if (!keepHeader) {
+      fireEvent.click(await screen.findByRole('menuitem', { name: '取消保留表头' }));
+      fireEvent.click(await screen.findByRole('button', { name: '排序' }));
+    }
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^自定义排序/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+    expect(run).toHaveBeenCalledWith('transact', {
+      commands: [
+        expect.objectContaining({
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range,
+          values
+        })
+      ]
+    });
+    vi.unstubAllGlobals();
+  }
+);
 
 it.each([
   ['A1:A3', 'A4', '=AVERAGE(A1:A3)'],
@@ -249,6 +389,135 @@ it('reports the chosen zoom from the view menu', async () => {
   expect(onZoom).toHaveBeenCalledWith(200);
   vi.unstubAllGlobals();
 });
+
+it('toggles gridlines from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const onToggleGridlines = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={{ capabilities: {} } as unknown as OfficeSession}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      gridlines
+      onToggleGridlines={onToggleGridlines}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏网格线' }));
+  expect(onToggleGridlines).toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it('inserts a chart over the selection from the insert menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '图表' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'insertChart', sheetId: 's1', range: 'A1:B3', chartType: 'column' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it.each(['A1:A3', 'A1:C3'])(
+  'prevents chart commands for an incompatible selection %s',
+  async (range) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      }
+    );
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A1"
+        range={range}
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+    const chart = await screen.findByRole('menuitem', { name: '图表' });
+    if (range === 'A1:A3') {
+      expect(chart.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(chart);
+    } else {
+      fireEvent.click(chart);
+      const pie = await screen.findByRole('menuitem', { name: '饼图' });
+      expect(pie.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(pie);
+      expect(run).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
+      expect(run).toHaveBeenCalledWith('transact', {
+        commands: [{ type: 'insertChart', sheetId: 's1', range, chartType: 'column' }]
+      });
+    }
+    if (range === 'A1:A3') expect(run).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  }
+);
 
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
@@ -331,6 +600,90 @@ it('renders a supplied vertical-alignment control instead of the pending placeho
   const vertical = screen.getByRole('button', { name: '单元格垂直对齐' });
   expect(vertical.closest('.office-pending-command')).toBeNull();
   expect(screen.queryByRole('button', { name: '垂直对齐' })).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+it('hides the selected column range from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: {
+            formatCapabilities: [{ format: 'xlsx', commands: ['setColumnHidden'] }]
+          },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="B1:C3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏列' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setColumnHidden', sheetId: 's1', column: 'B:C', hidden: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('hides the selected row range from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: {
+            formatCapabilities: [{ format: 'xlsx', commands: ['setRowHidden'] }]
+          },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A2"
+      range="A2:C3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏行' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setRowHidden', sheetId: 's1', row: '2:3', hidden: true }]
+  });
   vi.unstubAllGlobals();
 });
 
@@ -444,6 +797,537 @@ it('unmerges every merged block a selection spans', async () => {
     commands: [
       { type: 'unmergeCells', sheetId: 's1', range: 'A1:B1' },
       { type: 'unmergeCells', sheetId: 's1', range: 'C1:D1' }
+    ]
+  });
+});
+
+it('omits the table command from the nested insert menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTable'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+  expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  ['自动设置列宽', { type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 6 }],
+  ['自动设置行高', { type: 'setRowHeight', sheetId: 's1', row: 1, height: 16.8 }]
+])('runs %s for the current range', async (label, command) => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth', 'setRowHeight'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        defaultRowHeight: 16.8,
+        rowHeights: { 1: 60, 2: 16.8 },
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '苹果' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+  expect(run).toHaveBeenCalledWith('transact', { commands: [command] });
+  vi.unstubAllGlobals();
+});
+
+it('restores every selected column immediately without opening a dialog', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '苹果' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:B2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '恢复默认列宽' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      { type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 8.43 },
+      { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 8.43 }
+    ]
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+it('splits the selected column on the chosen delimiter from the data menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 2,
+        cells: [
+          { cell: 'A1', value: '张,三' },
+          { cell: 'A2', value: '李,四' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^分列/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '按逗号分列' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['张', '三'],
+          ['李', '四']
+        ]
+      }
+    ]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('restyles an existing table from the table-style menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [],
+        tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+      }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '汇总表 · TableStyleLight1' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setTableStyle',
+        sheetId: 's1',
+        tableName: '汇总表',
+        styleName: 'TableStyleLight1'
+      }
+    ]
+  });
+  vi.unstubAllGlobals();
+});
+it('marks the selected table style and disables creation without the setTable capability', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 3,
+    cells: [],
+    tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+  };
+  const view = render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={sheet}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  // The style in use is marked so the reader can see the current one.
+  expect(
+    await screen.findByRole('menuitem', { name: '汇总表 · TableStyleMedium2 ✓' })
+  ).toBeTruthy();
+  view.unmount();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 3, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  const empty = await screen.findByRole('menuitem', { name: 'TableStyleMedium2' });
+  expect(empty.getAttribute('aria-disabled')).toBe('true');
+  vi.unstubAllGlobals();
+});
+
+it('creates a styled table directly from a plain selection and converts a selected table back to cells', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: {
+        formatCapabilities: [
+          { format: 'xlsx', commands: ['setTable', 'setTableStyle', 'removeTable'] }
+        ]
+      },
+      run
+    } as unknown as OfficeSession;
+    const props = {
+      session,
+      activeCell: 'A1',
+      range: 'A1:B3',
+      onRange: vi.fn(),
+      onFormula: vi.fn()
+    };
+    const plain = { sheetId: 's1', name: '数据', rowCount: 3, cells: [] };
+    const view = render(<OfficeSheetTools {...props} sheet={plain} />);
+    fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'TableStyleMedium4' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3', styleName: 'TableStyleMedium4' }
+      ]
+    });
+    view.rerender(
+      <OfficeSheetTools
+        {...props}
+        sheet={{ ...plain, tables: [{ name: 'Sales', ref: 'A1:B3', style: 'TableStyleMedium4' }] }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '取消表格样式并转换为普通区域' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'removeTable', sheetId: 's1', tableName: 'Sales' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('uses unsaved cell drafts when sorting and labeling custom sort columns', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          values: {
+            'cell:s1:A1': '新标题',
+            'cell:s1:A2': '已修改A',
+            'cell:s1:B2': '5'
+          },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [
+          { cell: 'A1', value: '旧标题' },
+          { cell: 'B1', value: '金额' },
+          { cell: 'A2', value: '项目A' },
+          { cell: 'B2', value: '30' },
+          { cell: 'A3', value: '项目B' },
+          { cell: 'B3', value: '10' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排序' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^自定义排序/ }));
+  expect(await screen.findByRole('menuitem', { name: 'A（新标题） 升序' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'B（金额） 升序' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:B3',
+        values: [
+          ['已修改A', 5],
+          ['项目B', 10]
+        ],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+
+it('protects unsaved destination drafts and splits unsaved source drafts in text-to-columns', async () => {
+  const run = vi.fn();
+  const props = {
+    activeCell: 'A1',
+    range: 'A1:A1',
+    onRange: vi.fn(),
+    onFormula: vi.fn()
+  };
+  const view = render(
+    <OfficeSheetTools
+      {...props}
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          values: { 'cell:s1:B1': '未保存备注' },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 2,
+        cells: [{ cell: 'A1', value: '原甲,原乙' }]
+      }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^分列/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '按逗号分列' }));
+  expect(run).not.toHaveBeenCalled();
+
+  view.unmount();
+  render(
+    <OfficeSheetTools
+      {...props}
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          values: { 'cell:s1:A1': '新甲,新乙' },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 2, cells: [] }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^分列/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '按逗号分列' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B1',
+        values: [['新甲', '新乙']]
+      }
+    ]
+  });
+});
+
+it('measures unsaved cell draft text when auto-fitting column width', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }] },
+          values: { 'cell:s1:A1': '这是一段尚未保存的超长单元格内容' },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 1,
+        cells: [{ cell: 'A1', value: '短' }]
+      }}
+      activeCell="A1"
+      range="A1:A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '自动设置列宽' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setColumnWidth',
+        sheetId: 's1',
+        column: 'A',
+        width: 34
+      }
     ]
   });
 });

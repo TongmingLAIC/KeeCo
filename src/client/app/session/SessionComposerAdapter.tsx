@@ -1,5 +1,10 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { externalAgentSelectionSchema, isRegisteredAgent } from '@keeco/contracts';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import {
+  externalAgentDirectoryProviderSchema,
+  externalAgentSelectionSchema,
+  parseLeadingSessionCommand
+} from '@keeco/contracts';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -12,18 +17,19 @@ import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { assetSearchText, appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
-import { apiCommand } from '../../shared/api/client';
+import { apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
-import { SessionGoalSettings } from './SessionGoalSettings';
-import type { SessionPlanReference } from '@keeco/contracts';
+import { SessionTaskHandoff } from './SessionTaskHandoff';
+import { pendingTaskHandoff, type TaskHandoffView } from './taskHandoff';
+import { useComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
+import { composerAgentToken, composerTokenIndex } from '@keeco/components/advanced/composerTags';
+import type { SessionPlanReference, SessionTaskMode } from '@keeco/contracts';
 import {
-  ExternalProjectAccess,
-  type ExternalProjectGrant
-} from '../permissions/ExternalProjectAccess';
-import { externalAgentOptions } from '../permissions/externalAgentPresentation';
-import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDialog';
-import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
+  externalAgentDisplay,
+  externalAgentOptions
+} from '../permissions/externalAgentPresentation';
+import { capabilitySettingsHref } from '../pages/capabilities/capabilityNavigation';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
@@ -80,7 +86,7 @@ import {
   type SessionExecutionOptions,
   type SessionPresetId
 } from '@keeco/contracts';
-import { Crosshair, FolderOpen, SlidersHorizontal, X } from 'lucide-react';
+import { Crosshair, FolderOpen, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import {
@@ -88,7 +94,7 @@ import {
   type SkillInstallStart
 } from '@keeco/plugins/skills/client/SessionSkillInstall';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '@keeco/plugins/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -135,12 +141,51 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
 } from '@keeco/components/advanced';
-import type { SessionPluginSelection, SessionTargetAnnotationMark } from './types';
+import type { SessionGoalView, SessionPluginSelection, SessionTargetAnnotationMark } from './types';
+import type { SessionGoalControl } from '@keeco/contracts';
 import { PendingFirstMessage } from './SessionUserBubble';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
-import { hasPendingSessionInput } from './sessionReducer';
+import { taskModeName } from '../../components/advanced/TaskModeControl';
+import { canAppendToSession, hasPendingSessionInput } from './sessionReducer';
+
+/** How one send leaves the composer while a task is already running. */
+type QueueDelivery = 'now' | 'queue';
+
+/** ⌘/Ctrl held: the send key offers the opposite delivery for one message. */
+function usePrimaryModifierPressed(): boolean {
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    const sync = (event: KeyboardEvent) => setPressed(event.metaKey || event.ctrlKey);
+    const clear = () => setPressed(false);
+    window.addEventListener('keydown', sync);
+    window.addEventListener('keyup', sync);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', sync);
+      window.removeEventListener('keyup', sync);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
+  return pressed;
+}
+
+const GOAL_CONTROL_STATUS = {
+  pause: { from: ['active'], to: 'paused' },
+  resume: { from: ['paused'], to: 'active' },
+  clear: { from: ['active', 'paused'], to: 'stopped' }
+} as const;
+
+function goalControlTargets(
+  goals: readonly SessionGoalView[],
+  control: SessionGoalControl
+): { goal: SessionGoalView; status: 'active' | 'paused' | 'stopped' }[] {
+  const { from, to } = GOAL_CONTROL_STATUS[control];
+  return goals
+    .filter((goal) => from.some((status) => status === goal.status))
+    .map((goal) => ({ goal, status: to }));
+}
 
 export interface SessionComposerSurface {
   composer: JSX.Element;
@@ -213,6 +258,10 @@ interface SessionComposerAdapterProps {
   onRemoveAnnotation?: (index: number) => void;
   /** 本次补充已携带标注发送成功：宿主清空待发列表。 */
   onAnnotationsSent?: () => void;
+  /** A queued message to edit here; sending replaces it where it is queued. */
+  queueEditRequest?: { inputId: string; key: number };
+  /** The edit saved, was cancelled, or its message left the queue. */
+  onQueueEditSettled?: () => void;
 }
 
 export default function SessionComposerAdapter({
@@ -238,6 +287,8 @@ export default function SessionComposerAdapter({
   pendingAnnotations,
   onRemoveAnnotation,
   onAnnotationsSent,
+  queueEditRequest,
+  onQueueEditSettled,
   projectContext,
   onNavigationGuard,
   commands,
@@ -268,7 +319,13 @@ export default function SessionComposerAdapter({
   const remoteAttachmentsAllowed = Boolean(
     remoteSession && session.state.session?.remoteAccess?.actions.includes('attachment.submit')
   );
-  const { getRunApprovalMode, changeRunApprovalMode, createEmptySession } = useSessionApi();
+  const {
+    getRunApprovalMode,
+    changeRunApprovalMode,
+    createEmptySession,
+    listSessionGoals,
+    controlSessionGoal
+  } = useSessionApi();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
@@ -310,8 +367,7 @@ export default function SessionComposerAdapter({
       : {})
   }));
   const [capabilitiesScope, setCapabilitiesScope] = useState(operationScope);
-  const [goalOptions, setGoalOptions] = useState(initialCapabilities.goal);
-  const [goalSettingsOpen, setGoalSettingsOpen] = useState(false);
+  const [goalMode, setGoalMode] = useState(initialCapabilities.goal === true);
   // T8 统一附件组件: the shared upload/restore machine (also the agent debug
   // conversation's). Refs restore asynchronously (server views re-fetched in
   // the hook); until that restore settles for THIS scope the in-memory list
@@ -469,12 +525,37 @@ export default function SessionComposerAdapter({
     SessionSkillSelection & { scope: string }
   >();
   const [appendMode] = useMessageAppendMode(userId);
+  const [stopPending, setStopPending] = useState(false);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
-  const isSessionCommand = commands?.some((command) => command.id === leadingCommand) ?? false;
-  const sendMode =
-    !goalOptions &&
+  const commandCatalog = useComposerCommandCatalog();
+  // A typed leading command is the next turn's task mode, never a steer of the running one.
+  const leading = parseLeadingSessionCommand(value.trim(), commandCatalog);
+  const isCreatorCommand = commands?.some((command) => command.id === leadingCommand) ?? false;
+  const isSessionCommand = isCreatorCommand || leading !== null;
+  // External executors take plain text; only the explicit execute form routes for them.
+  const externalBlockedCommand =
+    isSessionCommand && !(leading?.type === 'task-mode' && leading.mode === 'execute');
+  // A chip change during a running turn is queued for the next turn; sealed
+  // authority is never rewritten mid-run.
+  const [modeSwitch, setModeSwitch] = useState<{
+    runId: string;
+    mode: SessionTaskMode;
+    previous: SessionTaskMode;
+    override: SessionTaskMode | undefined;
+  }>();
+  const busy = session.state.liveRun != null;
+  const waitingToStart =
+    !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
+  const canAppendOrQueue =
+    !stopPending &&
+    !agentId?.startsWith('external:') &&
+    !session.state.session?.externalAgent &&
+    !resourceReferences.length &&
+    !documentReferences.length &&
+    !goalMode &&
     !isSessionCommand &&
+    !modeSwitch &&
     !(
       installedForNextTurn?.scope === operationScope &&
       selectedSkills.some(
@@ -482,12 +563,28 @@ export default function SessionComposerAdapter({
           pin.skillId === installedForNextTurn.skillId &&
           pin.revisionId === installedForNextTurn.revisionId
       )
-    ) &&
-    session.state.liveRun &&
-    !session.state.session?.dispatchPaused &&
-    appendMode === 'immediate'
+    );
+  const canAppend = canAppendOrQueue && canAppendToSession(session.state);
+  const sendMode = canAppend && appendMode === 'immediate' ? 'steer' : 'advance';
+  // Queueing while a run is live (including while canceling) or while an
+  // earlier turn is waiting to start — whenever dispatch is unpaused and the
+  // button reads "加入队列" — is an explicit queue admission, not a fresh
+  // advance: an empty plugin selection then stays empty instead of acquiring
+  // host defaults and inherited plugin tools (Issue #154). "Send now",
+  // paused-dispatch sends and reviewed-plan executions still ride advance inputs.
+  const sendKind: 'advance' | 'steer' | 'queue' =
+    sendMode === 'steer'
       ? 'steer'
-      : 'advance';
+      : canAppendOrQueue && !session.state.session?.dispatchPaused && (busy || waitingToStart)
+        ? 'queue'
+        : 'advance';
+  // The modifier reverses the configured delivery for one send.
+  const reverseDelivery = canAppendToSession(session.state)
+    ? appendMode === 'immediate'
+      ? 'queue'
+      : 'now'
+    : undefined;
+  const modifierPressed = usePrimaryModifierPressed();
   const [taskDefaults] = useUserTaskDefaults();
   // Persist only explicit composer overrides. Unselected controls continue to
   // inherit settings, including while the home composer stays mounted.
@@ -504,11 +601,25 @@ export default function SessionComposerAdapter({
     }),
     [taskDefaults.permission, taskDefaults.thinking, taskDefaults.speed, executionOverrides]
   );
+  // The chip and typed commands are the person's standing choice for plain messages.
+  // Without either, the latest turn's mode carries over, such as a plan the assistant queued.
+  const standingTaskMode: SessionTaskMode =
+    executionOptions.taskMode ?? session.state.session?.lastTaskMode ?? 'execute';
+  const taskHandoff = useMemo(() => pendingTaskHandoff(session.state), [session.state]);
+  const [dismissedHandoff, setDismissedHandoff] = useState<string>();
+  const [adoption, setAdoption] = useState<{
+    mode: TaskHandoffView['mode'];
+    text: string;
+  }>();
+  const liveRun = session.state.liveRun as { runId?: string; id?: string } | null;
+  const liveRunId = liveRun?.runId ?? liveRun?.id;
+  useEffect(() => {
+    if (modeSwitch && liveRunId !== modeSwitch.runId) setModeSwitch(undefined);
+  }, [liveRunId, modeSwitch]);
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<ReactNode>();
   const [submitFailure, setSubmitFailure] = useState<string>();
-  const [stopPending, setStopPending] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
   const contributionCreation = useRef<
@@ -653,79 +764,24 @@ export default function SessionComposerAdapter({
   const installedAgents = useInstalledSessionAgents(
     signedIn && !remoteSession && !hasMobileNativeCarrier()
   );
+  const { error: agentCatalogError, refetch: refetchAgents } = agents;
+  const { error: installedAgentCatalogError, refetch: refetchInstalledAgents } = installedAgents;
+  const retryAgentCatalog = useCallback(
+    () =>
+      Promise.all([
+        agentCatalogError && refetchAgents(),
+        installedAgentCatalogError && refetchInstalledAgents()
+      ]),
+    [agentCatalogError, installedAgentCatalogError, refetchAgents, refetchInstalledAgents]
+  );
   const registered = useProtocolAgents(signedIn);
   const externalAgents = useExternalAgents(signedIn);
-  const [agentAccessProvider, setAgentAccessProvider] =
-    useState<import('@keeco/contracts').ExternalAgentProvider>();
-  const [directoryAccessRequested, setDirectoryAccessRequested] = useState(false);
-  const [externalProject, setExternalProject] = useState<{
-    provider: string;
-    grant: ExternalProjectGrant;
-  }>();
-  useEffect(() => {
-    const changed = (event: Event) => {
-      if (
-        (event as CustomEvent<string>).detail !==
-        (session.state.session?.projectId ?? projectContext?.projectId)
-      )
-        return;
-      setExternalProject(undefined);
-      setDirectoryAccessRequested(false);
-    };
-    window.addEventListener('keeco-project-folder-changed', changed);
-    return () => window.removeEventListener('keeco-project-folder-changed', changed);
-  }, [projectContext?.projectId, session.state.session?.projectId]);
-  const grantScope = useRef(scope);
-  useEffect(() => {
-    const initialSession =
-      !grantScope.current.startsWith('session:') && scope.startsWith('session:');
-    if (grantScope.current !== scope && !initialSession) setExternalProject(undefined);
-    grantScope.current = scope;
-  }, [scope]);
-  useEffect(() => {
-    setExternalProject(undefined);
-  }, [authSubjectId(user)]);
   const externalProvider = agentId?.startsWith('external:')
     ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
   const fixedModelExpired =
     !remoteSession && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
-  const pendingAuthorizedSend = useRef<
-    { scope: string; value: string; provider: string } | undefined
-  >(undefined);
-  const [authorizedSend, setAuthorizedSend] = useState<{
-    scope: string;
-    value: string;
-    provider: string;
-  }>();
-  useEffect(() => {
-    pendingAuthorizedSend.current = undefined;
-    setAuthorizedSend(undefined);
-  }, [authSubjectId(user), scope, externalProvider]);
-  const nativeSessionId = session.state.session?.id;
-  useEffect(() => {
-    if (remoteSession || !signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
-    let active = true;
-    const provider = nativeHistory.provider;
-    void apiCommand<{ grant: ExternalProjectGrant | null }>(
-      `/api/v1/external-agents/${provider}/projects/choose`,
-      { sessionId: nativeSessionId }
-    )
-      .then(({ grant }) => {
-        if (active && grant?.state === 'active') setExternalProject({ provider, grant });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [
-    signedIn,
-    authSubjectId(user),
-    nativeSessionId,
-    nativeHistory?.provider,
-    nativeHistory?.resumeSupported
-  ]);
 
   const selectableAgents: AgentInputComposerAgent[] = [
     ...(agents.data ?? []),
@@ -735,10 +791,7 @@ export default function SessionComposerAdapter({
       name: agent.name,
       badge: agent.protocol
     })),
-    ...externalAgentOptions(externalAgents.data?.agents ?? [], (agent) => {
-      setDirectoryAccessRequested(false);
-      setAgentAccessProvider(agent.provider);
-    })
+    ...externalAgentOptions(externalAgents.data?.agents ?? [])
   ];
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
@@ -756,8 +809,7 @@ export default function SessionComposerAdapter({
     setPreviewAttachment(undefined);
     setMaterialDraft(loadMaterialDraft(userId, scope));
     const restored = loadSessionCapabilities(userId, scope);
-    setGoalOptions(restored.goal);
-    setGoalSettingsOpen(false);
+    setGoalMode(restored.goal === true);
     if (recoveryApplied)
       restored.runtimeMode = session.state.session?.recovery?.draft.runtimeMode ?? null;
     setCapabilitiesScope(operationScope);
@@ -916,6 +968,47 @@ export default function SessionComposerAdapter({
     scope,
     skillLaunchAttempt
   ]);
+
+  // Editing a queued message loads it here in place of the draft; sending
+  // replaces the queued text without changing its position or attachments.
+  const [queueEdit, setQueueEdit] = useState<{
+    inputId: string;
+    key: number;
+    stash: string;
+  }>();
+  const lastQueueEditKey = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!queueEditRequest || queueEditRequest.key === lastQueueEditKey.current) return;
+    lastQueueEditKey.current = queueEditRequest.key;
+    const queued = session.state.inputs.find((input) => input.id === queueEditRequest.inputId);
+    if (!queued || queued.status !== 'queued' || queued.text === undefined) {
+      onQueueEditSettled?.();
+      return;
+    }
+    setQueueEdit({ inputId: queued.id, key: queueEditRequest.key, stash: valueRef.current });
+    valueRef.current = queued.text;
+    setValue(queued.text);
+    persist(queued.text);
+    composerInput.current?.focus();
+  }, [queueEditRequest]);
+  // A message that left the queue releases the editor; its text stays as a plain draft.
+  const editingQueued =
+    queueEdit &&
+    session.state.inputs.some(
+      (input) => input.id === queueEdit.inputId && input.status === 'queued'
+    )
+      ? queueEdit
+      : undefined;
+  useEffect(() => {
+    if (queueEdit && !editingQueued) {
+      setQueueEdit(undefined);
+      onQueueEditSettled?.();
+    }
+  }, [queueEdit, editingQueued]);
+  const settleQueueEdit = () => {
+    setQueueEdit(undefined);
+    onQueueEditSettled?.();
+  };
 
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
   const skillSourceUnavailable = (selection: SessionSkillSelection) => {
@@ -1079,7 +1172,7 @@ export default function SessionComposerAdapter({
   const canSelectPreset =
     !agentId &&
     !draftAdvice &&
-    !isSessionCommand &&
+    !isCreatorCommand &&
     !documentReferences.length &&
     sendMode === 'advance';
   const presetNames: Record<Exclude<SessionPresetId, 'standard'>, string> = {
@@ -1144,6 +1237,7 @@ export default function SessionComposerAdapter({
           name: skill.name,
           enterpriseProvided: skill.enterpriseProvided,
           icon: skill.icon,
+          userInvocable: skill.userInvocable,
           description:
             selection &&
             !skill.availableRevisionIds &&
@@ -1200,6 +1294,7 @@ export default function SessionComposerAdapter({
             ).find((skill) => skill.skillId === selection.skillId)?.name ??
             interfaceCopy('已选择技能'),
           selected: true,
+          userInvocable: false,
           warning: skillSourceUnavailable(selection)
             ? interfaceCopy('技能目录读取失败')
             : skillsCatalog.data
@@ -1228,7 +1323,7 @@ export default function SessionComposerAdapter({
     if (capabilitiesScope !== operationScope) return;
     saveSessionCapabilities(userIdRef.current, scope, {
       modelId,
-      ...(goalOptions ? { goal: goalOptions } : {}),
+      ...(goalMode ? { goal: true as const } : {}),
       knowledgeBaseIds,
       plugins: selectedPlugins,
       executionOptions: executionOverrides,
@@ -1242,7 +1337,7 @@ export default function SessionComposerAdapter({
     knowledgeBaseIds,
     selectedPlugins,
     executionOverrides,
-    goalOptions,
+    goalMode,
     runtimeModeSelection
   ]);
   // Uploaded attachment drafts: the server holds the bytes; a reload re-fetches
@@ -1302,7 +1397,7 @@ export default function SessionComposerAdapter({
       attachments: uploadedRefs,
       capabilities: {
         modelId,
-        ...(goalOptions ? { goal: goalOptions } : {}),
+        ...(goalMode ? { goal: true as const } : {}),
         knowledgeBaseIds,
         plugins: selectedPlugins,
         executionOptions: executionOverrides,
@@ -1421,26 +1516,6 @@ export default function SessionComposerAdapter({
           disabled={projectAssignmentBlocked}
           onSelect={(project) => void selectProject(project)}
         />
-        {(externalProvider === 'codex' ||
-          externalProvider === 'zcode' ||
-          externalProvider === 'workbuddy' ||
-          externalProvider === 'deepseek-harness' ||
-          externalProvider === 'hermes-agent' ||
-          externalProvider === 'cursor' ||
-          externalProvider === 'openclaw') && (
-          <ExternalProjectAccess
-            key={`${authSubjectId(user)}:${externalProvider}:${scope}`}
-            authorized={
-              !!externalAgents.data?.agents.find((entry) => entry.provider === externalProvider)
-                ?.available
-            }
-            onOpen={() => {
-              setNotice(undefined);
-              setDirectoryAccessRequested(true);
-              setAgentAccessProvider(externalProvider);
-            }}
-          />
-        )}
         {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
             htmlType="button"
@@ -1527,10 +1602,100 @@ export default function SessionComposerAdapter({
       Boolean(externalProvider)
   });
 
+  const applyGoalControl = useCallback(
+    async (control: SessionGoalControl) => {
+      const sessionId = session.state.session?.id;
+      if (!sessionId) {
+        setNotice(interfaceCopy('开始会话后才能管理目标。'));
+        return;
+      }
+      try {
+        const { goals } = await listSessionGoals(sessionId);
+        const targets = goalControlTargets(goals, control);
+        if (!targets.length) {
+          setNotice(
+            interfaceCopy(
+              control === 'pause'
+                ? '没有正在推进的目标。'
+                : control === 'resume'
+                  ? '没有已暂停的目标。'
+                  : '没有可停止的目标。'
+            )
+          );
+          return;
+        }
+        const results = await Promise.allSettled(
+          targets.map(({ goal, status }) =>
+            controlSessionGoal(sessionId, goal.id, { expectedRevision: goal.revision, status })
+          )
+        );
+        const failed = results.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected'
+        );
+        if (failed) {
+          setNotice(projectMessage(failed.reason));
+          return;
+        }
+      } catch (error) {
+        setNotice(projectMessage(error));
+        return;
+      }
+      setNotice(undefined);
+      if (activeScope.current === operationScope && valueRef.current === value) {
+        valueRef.current = '';
+        setValue('');
+        persist('');
+      }
+      onSubmitted?.();
+      void session.refresh();
+    },
+    [listSessionGoals, controlSessionGoal, operationScope, onSubmitted, session, value]
+  );
+
   const handleSubmit = useCallback(
-    async (reviewedPlan?: SessionPlanReference) => {
+    async (reviewedPlan?: SessionPlanReference, delivery?: QueueDelivery) => {
+      // Sent now and reviewed-plan execution are still advance inputs; only an
+      // explicit queue delivery (or matching composer queue state) uses queue.
+      const mode =
+        reviewedPlan || delivery === 'now'
+          ? ('advance' as const)
+          : delivery === 'queue'
+            ? ('queue' as const)
+            : sendKind;
+      if (locked || stopPending) return;
+      if (editingQueued) {
+        const text = value.trim();
+        if (!text || session.submitting) return;
+        setSubmitFailure(undefined);
+        try {
+          await session.editQueued(editingQueued.inputId, text);
+        } catch (error) {
+          setSubmitFailure(
+            error instanceof Error && error.message
+              ? error.message
+              : interfaceCopy('发送失败，草稿已保留')
+          );
+          return;
+        }
+        if (activeScope.current !== operationScope) return;
+        if (valueRef.current === value) {
+          valueRef.current = '';
+          setValue('');
+          persist('');
+        }
+        settleQueueEdit();
+        return;
+      }
       if (pickingFolder) return false;
+      if (leading?.type === 'goal' && leading.control && !reviewedPlan) {
+        await applyGoalControl(leading.control);
+        return false;
+      }
       if (preparingFresh || draftModelUnavailable || draftPreparation.current) return;
+      if (goalMode && !leading && !valueRef.current.trim()) {
+        setNotice(interfaceCopy('请写下要达成的目标。'));
+        return;
+      }
       if (
         materialDraft &&
         (reviewedPlan ||
@@ -1541,9 +1706,9 @@ export default function SessionComposerAdapter({
           nativeHistory ||
           currentPlugins.length ||
           documentReferences.length ||
-          goalOptions ||
+          goalMode ||
           isSessionCommand ||
-          sendMode !== 'advance' ||
+          mode === 'steer' ||
           executionOptions.taskMode === 'plan')
       ) {
         setNotice(interfaceCopy('请使用默认助手的执行模式起草，移除其他插件或编辑选区后发送。'));
@@ -1562,20 +1727,30 @@ export default function SessionComposerAdapter({
           );
           return;
         }
-        const text = valueRef.current;
+        const draft = valueRef.current;
+        const text = goalMode && !leading ? '/goal ' + draft.trim() : draft;
         const sentAttachments = attachments.map((item) => item.localId);
         setSubmitFailure(undefined);
-        const result = await session.submit({ text, attachments: submitRefs, kind: sendMode });
+        const result = await session.submit({
+          text,
+          attachments: submitRefs,
+          kind: mode,
+          ...(mode !== 'steer' && standingTaskMode !== 'execute'
+            ? { executionOptions: { taskMode: standingTaskMode } }
+            : {})
+        });
+        if (activeScope.current !== operationScope) return;
         if (!result.ok) {
           setSubmitFailure(result.error ?? interfaceCopy('发送失败，草稿已保留'));
           return;
         }
-        if (activeScope.current === operationScope && valueRef.current === text) {
+        if (goalMode) setGoalMode(false);
+        if (valueRef.current === draft) {
           valueRef.current = '';
           setValue('');
           persist('');
-          removeMany(sentAttachments);
         }
+        removeMany(sentAttachments);
         onSubmitted?.();
         return;
       }
@@ -1584,32 +1759,42 @@ export default function SessionComposerAdapter({
         requestLogin('manual');
         return;
       }
-      if (reviewedPlan && (sendMode !== 'advance' || externalProvider || agentId)) {
+      if (reviewedPlan && (mode !== 'advance' || externalProvider || agentId)) {
         setNotice(interfaceCopy('请使用默认助手，在当前任务结束后执行已审阅方案。'));
         return;
       }
-      if (
-        !reviewedPlan &&
-        goalOptions &&
-        (externalProvider || nativeHistory || documentReferences.length)
-      ) {
+      const goalLaunch = !reviewedPlan && (leading?.type === 'goal' || (goalMode && !leading));
+      if (goalLaunch && (externalProvider || nativeHistory || documentReferences.length)) {
         setNotice(
           interfaceCopy(
-            '此选择暂不支持持续目标，请切换到 KeeCo 助手或智能体。文档选区需单独发送，当前草稿已保留。'
+            '目标请使用原生助手或智能体；文档修改选区和外部智能体请先单独发送。当前草稿已保留。'
           )
         );
         return;
       }
+      if (
+        !reviewedPlan &&
+        leading?.type === 'task-mode' &&
+        leading.mode !== 'execute' &&
+        externalProvider
+      ) {
+        setNotice(interfaceCopy('所选本地智能体暂不支持问答或计划模式，请移除命令后重试。'));
+        return;
+      }
       const text =
-        (reviewedPlan ? '按已审阅的方案实施，并验证结果。' : value.trim()) ||
+        (reviewedPlan
+          ? '按已审阅的方案实施，并验证结果。'
+          : goalMode && !leading
+            ? '/goal ' + value.trim()
+            : value.trim()) ||
         // Skills ride advance inputs only; a steer always needs the user's own
         // words (an attachment alone is not a mid-run instruction). Marked
         // targets are the exception: an annotation-only steer is a real input.
-        (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
+        (mode !== 'steer' && selectedSkills.length && submitRefs.length
           ? '请根据所选技能处理这些材料。'
           : '') ||
-        (sendMode === 'advance' ? sessionPlugins.control.selectionPrompt : '');
-      const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
+        (mode !== 'steer' ? sessionPlugins.control.selectionPrompt : '');
+      const annotationsAttached = mode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
       if (
         (!text && !annotationsAttached) ||
         session.submitting ||
@@ -1629,82 +1814,44 @@ export default function SessionComposerAdapter({
         setNotice(interfaceCopy('继续这段会话需要选择原智能体；使用其他智能体请新建会话。'));
         return;
       }
-      let requiresProjectGrant = !!nativeHistory;
-      let projectGrantChanged = false;
-      if (externalProvider && !isRegisteredAgent(externalProvider) && currentProjectId) {
-        try {
-          const { project } = await getProject(currentProjectId);
-          requiresProjectGrant ||= !!project.localFolder;
-          // Imported sessions retain their host-owned cwd without a separate
-          // project folder binding. An explicitly unlinked binding still blocks.
-          const expectedPath =
-            project.localFolder?.path ??
-            (project.folderRevision ? undefined : nativeHistory?.projectPath);
-          if (nativeHistory && expectedPath !== nativeHistory.projectPath) {
-            setExternalProject(undefined);
-            setNotice(
-              interfaceCopy(
-                '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
-              )
-            );
-            return;
-          }
-          if (externalProject && externalProject.grant.path !== expectedPath) {
-            setExternalProject(undefined);
-            projectGrantChanged = true;
-            requiresProjectGrant = true;
-          }
-        } catch (cause) {
-          setNotice(projectMessage(cause));
-          return;
-        }
-      }
-      if (
-        requiresProjectGrant &&
-        externalProvider &&
-        !isRegisteredAgent(externalProvider) &&
-        (projectGrantChanged ||
-          externalProject?.provider !== externalProvider ||
-          externalProject.grant.state !== 'active')
-      ) {
-        setNotice(undefined);
-        pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
-        setDirectoryAccessRequested(true);
-        setAgentAccessProvider(externalProvider);
-        return;
-      }
       if (attachments.some((item) => item.state !== 'ready')) {
         setNotice(interfaceCopy('请先处理未就绪的附件。'));
         return;
       }
-      if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
+      if (mode === 'steer' && (resourceReferences.length || documentReferences.length)) {
         setNotice(interfaceCopy('带文件引用的内容请排入下一轮。'));
         return;
       }
-      const submittedAgentId = isSessionCommand || externalProvider ? undefined : agentId;
-      if (externalProvider) {
-        const selected = externalAgents.data?.agents.find(
-          (entry) => entry.provider === externalProvider
+      // An explicit mention from an older draft must not fall through to the default model.
+      const mention = (leading?.argument ?? value).trimStart().toLocaleLowerCase();
+      const unavailableAgent = externalAgents.data?.agents.find(
+        (agent) =>
+          !agent.available &&
+          (agent.provider === externalProvider ||
+            (!agentId &&
+              !reviewedPlan &&
+              mention.startsWith('@') &&
+              [externalAgentDisplay(agent).name, ...agent.aliases].some(
+                (name) =>
+                  composerTokenIndex(mention, composerAgentToken(name).toLocaleLowerCase()) === 0
+              )))
+      );
+      if (unavailableAgent) {
+        setNotice(
+          <>
+            {interfaceCopy('所选智能体当前不可用。任务内容已保留。')}{' '}
+            <Link to={capabilitySettingsHref('agents', { external: unavailableAgent.provider })}>
+              {interfaceCopy('打开智能体设置')}
+            </Link>
+          </>
         );
+        return;
+      }
+      const submittedAgentId = isCreatorCommand || externalProvider ? undefined : agentId;
+      if (externalProvider) {
         if (
-          isRegisteredAgent(externalProvider) &&
-          !registered.query.data?.some((agent) => 'registered:' + agent.id === externalProvider)
-        ) {
-          setNotice(interfaceCopy('无法找到已接入的智能体，请在智能体目录中检查连接。'));
-          return;
-        }
-        if (
-          !isRegisteredAgent(externalProvider) &&
-          (!selected?.available || externalAgents.loading || externalAgents.error)
-        ) {
-          pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
-          setDirectoryAccessRequested(false);
-          setAgentAccessProvider(externalProvider);
-          return;
-        }
-        if (
-          sendMode === 'steer' ||
-          isSessionCommand ||
+          mode === 'steer' ||
+          externalBlockedCommand ||
           attachments.length ||
           selectedSkills.length ||
           currentPlugins.length ||
@@ -1719,6 +1866,65 @@ export default function SessionComposerAdapter({
           return;
         }
       }
+      let externalProjectGrantId: string | undefined;
+      const directoryProvider =
+        externalAgentDirectoryProviderSchema.safeParse(externalProvider).data;
+      if (directoryProvider && (currentProjectId || nativeHistory)) {
+        const directorySession = nativeHistory ? session.state.session?.id : undefined;
+        const directoryProject = !directorySession ? (currentProjectId ?? undefined) : undefined;
+        try {
+          const project = currentProjectId
+            ? (await getProject(currentProjectId)).project
+            : undefined;
+          if (activeScope.current !== operationScope) return;
+          if (
+            nativeHistory &&
+            project &&
+            (project.localFolder?.path ??
+              (project.folderRevision ? undefined : nativeHistory.projectPath)) !==
+              nativeHistory.projectPath
+          ) {
+            setNotice(
+              interfaceCopy(
+                '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
+              )
+            );
+            return;
+          }
+          if (nativeHistory || project?.localFolder || project?.externalAgent?.projectPath) {
+            const { grant } = await apiGet<{ grant: { id: string } | null }>(
+              `/api/v1/external-agents/${directoryProvider}/projects/active`,
+              {
+                query: session.state.session?.id
+                  ? { sessionId: session.state.session.id }
+                  : { projectId: directoryProject }
+              }
+            );
+            if (activeScope.current !== operationScope) return;
+            if (!grant) {
+              setNotice(
+                <>
+                  {interfaceCopy('请在智能体管理中授权访问此目录。任务内容已保留。')}{' '}
+                  <Link
+                    to={capabilitySettingsHref('agents', {
+                      external: directoryProvider,
+                      directoryProject,
+                      directorySession
+                    })}
+                  >
+                    {interfaceCopy('打开智能体设置')}
+                  </Link>
+                </>
+              );
+              return;
+            }
+            externalProjectGrantId = grant.id;
+          }
+        } catch (cause) {
+          if (activeScope.current === operationScope) setNotice(projectMessage(cause));
+          return;
+        }
+      }
       if (!reviewedPlan && documentReferences.length && (!documentSync.ready || submittedAgentId)) {
         setNotice(
           submittedAgentId
@@ -1729,7 +1935,7 @@ export default function SessionComposerAdapter({
       }
       let submittedPlugins = currentPlugins;
       const websiteResourceIds: string[] = [];
-      if (sendMode === 'advance' && currentPlugins.length) {
+      if (mode !== 'steer' && currentPlugins.length) {
         try {
           submittedPlugins = await sessionPlugins.validate((id) => websiteResourceIds.push(id));
         } catch (error) {
@@ -1737,21 +1943,21 @@ export default function SessionComposerAdapter({
           return;
         }
       }
-      if (sendMode === 'advance' && skillCompositionChanged) return;
-      if (sendMode === 'advance' && selectedSkillSourceUnavailable) {
+      if (mode !== 'steer' && skillCompositionChanged) return;
+      if (mode !== 'steer' && selectedSkillSourceUnavailable) {
         setNotice(interfaceCopy('部分技能加载失败'));
         return;
       }
-      if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
+      if (mode !== 'steer' && submittedAgentId && selectedSkills.length) {
         setNotice(interfaceCopy('智能体发布自带技能，不能追加技能选择。'));
         return;
       }
-      if (sendMode === 'advance' && pendingSkillSelections.current.size) {
+      if (mode !== 'steer' && pendingSkillSelections.current.size) {
         setNotice(interfaceCopy('正在读取技能安装，请稍后发送。'));
         return;
       }
       if (
-        sendMode === 'advance' &&
+        mode !== 'steer' &&
         selectedSkills.some((skill) =>
           skill.storeInstallationId
             ? !appStoreSessionSelectionSchema.safeParse({ skills: [skill] }).success
@@ -1771,11 +1977,13 @@ export default function SessionComposerAdapter({
       if (
         !reviewedPlan &&
         onCreatorHumanInput &&
+        !isSessionCommand &&
         !materialDraft &&
         !attachments.length &&
         !resourceReferences.length &&
         !documentReferences.length &&
-        sendMode === 'advance'
+        mode !== 'steer' &&
+        delivery !== 'queue'
       ) {
         setCreatorDeciding(true);
         try {
@@ -1814,14 +2022,16 @@ export default function SessionComposerAdapter({
       // restoring a draft or switching away from another provider.
       const submittedExecutionOptions: SessionExecutionOptions = {
         ...(canSelectPreset &&
-        (executionOptions.preset || (goalOptions && selectedPreset !== 'standard'))
+        (executionOptions.preset || (goalMode && selectedPreset !== 'standard'))
           ? { preset: selectedPreset }
           : {}),
-        ...(reviewedPlan
+        ...(reviewedPlan || goalLaunch
           ? { taskMode: 'execute' as const }
-          : executionOptions.taskMode
-            ? { taskMode: executionOptions.taskMode }
-            : {}),
+          : leading?.type === 'task-mode'
+            ? { taskMode: leading.mode }
+            : standingTaskMode === 'execute'
+              ? {}
+              : { taskMode: standingTaskMode }),
         approvalMode: executionOptions.approvalMode,
         ...(supportsOption(
           'reasoning.effort',
@@ -1884,7 +2094,6 @@ export default function SessionComposerAdapter({
       const result = await session.submit({
         text,
         ...(websiteResourceIds.length ? { websiteResourceIds } : {}),
-        ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
         ...(reviewedPlan ? { reviewedPlan } : {}),
         attachments: reviewedPlan
           ? []
@@ -1893,9 +2102,9 @@ export default function SessionComposerAdapter({
                 [...submitRefs, ...(prepared?.attachments ?? [])].map((file) => [file.fileId, file])
               ).values()
             ],
-        kind: sendMode,
+        kind: mode,
         ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
-        ...(sendMode === 'advance'
+        ...(mode !== 'steer'
           ? {
               plugins: submittedPlugins,
               executionOptions:
@@ -1907,52 +2116,61 @@ export default function SessionComposerAdapter({
                       // keep its approval policy without carrying a stale native mode.
                       ...(externalProvider
                         ? { taskMode: 'execute' as const }
-                        : executionOptions.taskMode
-                          ? { taskMode: executionOptions.taskMode }
-                          : {})
+                        : standingTaskMode === 'execute'
+                          ? {}
+                          : { taskMode: standingTaskMode })
                     }
                   : submittedExecutionOptions
             }
           : {}),
-        ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
+        ...(mode !== 'steer' && selectedSkills.length ? { skills: selectedSkills } : {}),
         ...(externalProvider ? { externalAgent: externalProvider } : {}),
-        ...(externalProvider &&
-        externalProject?.provider === externalProvider &&
-        externalProject.grant.state === 'active'
-          ? { externalProjectGrantId: externalProject.grant.id }
-          : {}),
-        ...(sendMode === 'advance' && submittedAgentId
+        ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
+        ...(mode !== 'steer' && submittedAgentId
           ? {
               agentId: submittedAgentId,
               ...(agentInstallationId ? { agentInstallationId } : {}),
               ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})
             }
           : {}),
-        ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
+        ...(mode !== 'steer' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
         ...(prepared ? { documentReferences: prepared.references } : {}),
-        ...(!reviewedPlan && sendMode === 'advance' && documentReferences.length
+        ...(!reviewedPlan && mode !== 'steer' && documentReferences.length
           ? { documentReferences }
           : {}),
-        ...(!reviewedPlan && sendMode === 'advance' && resourceReferences.length
+        ...(!reviewedPlan && mode !== 'steer' && resourceReferences.length
           ? { resourceReferences }
           : {}),
-        ...(sendMode === 'advance' && !externalProvider && !submittedAgentId && modelId !== 'auto'
+        ...(mode !== 'steer' && !externalProvider && !submittedAgentId && modelId !== 'auto'
           ? { modelId }
           : {}),
-        ...(sendMode === 'advance' && runtimeModeSelection
-          ? { runtimeMode: runtimeModeSelection }
-          : {})
+        ...(mode !== 'steer' && runtimeModeSelection ? { runtimeMode: runtimeModeSelection } : {})
       });
-      if (result.ok && sendMode === 'advance' && activeScope.current === operationScope)
+      if (result.ok && mode !== 'steer' && activeScope.current === operationScope)
         setInstalledForNextTurn(undefined);
+      let yieldFailed = false;
+      if (
+        delivery === 'now' &&
+        result.ok &&
+        result.inputId !== undefined &&
+        activeScope.current === operationScope
+      ) {
+        // The draft is durably queued already; it only waits for the task to yield.
+        yieldFailed = await session.sendQueued(result.inputId).then(
+          () => false,
+          () => true
+        );
+      }
       if (materialDraft && result.ok && loadMaterialDraft(userId, scope)?.key === materialDraft.key)
         saveMaterialDraft(userId, scope);
       if (activeScope.current !== operationScope) return;
       if (result.ok) {
         if (materialDraft) setMaterialDraft(undefined);
-        if (goalOptions) setGoalOptions(undefined);
+        if (goalMode) setGoalMode(false);
+        if (!reviewedPlan && leading?.type === 'task-mode')
+          setExecutionOptions((current) => ({ ...current, taskMode: leading.mode }));
         if (reviewedPlan) setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
-        if (isSessionCommand && agentId) onAgentChange?.(undefined);
+        if (isCreatorCommand && agentId) onAgentChange?.(undefined);
         if (annotationsAttached) onAnnotationsSent?.();
         onSubmitted?.();
         if (reviewedPlan) return true;
@@ -1981,6 +2199,8 @@ export default function SessionComposerAdapter({
         );
         saveSessionDocumentReferences(userId, scope, []);
         setSubmitFailure(undefined);
+        // Nothing is left to retry: the message waits in the queue.
+        if (yieldFailed) setNotice(interfaceCopy('消息已排队，当前任务未能停止。'));
         return true;
       }
       if (!reviewedPlan && !result.recoverySessionId && documentReferences.length) {
@@ -1999,6 +2219,9 @@ export default function SessionComposerAdapter({
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
+      locked,
+      stopPending,
+      editingQueued,
       pickingFolder,
       preparingFresh,
       draftModelUnavailable,
@@ -2006,6 +2229,10 @@ export default function SessionComposerAdapter({
       canSelectPreset,
       selectedPreset,
       isSessionCommand,
+      isCreatorCommand,
+      externalBlockedCommand,
+      leading,
+      applyGoalControl,
       creatorDeciding,
       contributions,
       onCreatorHumanInput,
@@ -2031,19 +2258,15 @@ export default function SessionComposerAdapter({
       attachments,
       remoteAttachmentsAllowed,
       executionOptions,
-      goalOptions,
+      goalMode,
       operationScope,
       agentId,
       agentInstallationId,
       agentInstallationRevisionId,
       externalProvider,
+      externalAgents.data,
       currentProjectId,
       nativeHistory,
-      externalProject,
-      registered.query.data,
-      externalAgents.data,
-      externalAgents.loading,
-      externalAgents.error,
       knowledgeBaseIds,
       resourceReferences,
       officePreviewOpen,
@@ -2057,47 +2280,26 @@ export default function SessionComposerAdapter({
       scope,
       runtimeModeSelection,
       sendMode,
+      sendKind,
       pendingAnnotations,
-      onAnnotationsSent
+      onAnnotationsSent,
+      standingTaskMode
     ]
   );
 
+  // Adopting writes the command the person would have typed, then sends it once it is parsed.
   useEffect(() => {
-    if (!authorizedSend) return;
-    if (
-      authorizedSend.scope !== scope ||
-      authorizedSend.value !== value ||
-      authorizedSend.provider !== externalProvider
-    ) {
-      setAuthorizedSend(undefined);
-      return;
-    }
-    if (
-      externalAgents.loading ||
-      !externalAgents.data?.agents.find((agent) => agent.provider === externalProvider)?.available
-    )
-      return;
-    if (
-      nativeHistory &&
-      (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
-    )
-      return;
-    setAuthorizedSend(undefined);
-    void handleSubmit();
-  }, [
-    authorizedSend,
-    scope,
-    value,
-    externalProvider,
-    externalAgents.loading,
-    externalAgents.data,
-    nativeHistory,
-    externalProject,
-    handleSubmit
-  ]);
+    if (!adoption || value !== adoption.text) return;
+    setAdoption(undefined);
+    const ready =
+      leading?.type === 'task-mode'
+        ? leading.mode === adoption.mode
+        : leading?.type === 'goal' && adoption.mode === 'goal' && !leading.control;
+    // A refusal keeps the typed command in the box for the person to send by hand.
+    if (ready) void handleSubmit();
+  }, [adoption, value, leading, handleSubmit]);
 
-  const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
-  const permissionRunId = livePermissionRun?.runId ?? livePermissionRun?.id;
+  const permissionRunId = liveRunId;
   const permissionRunRef = useRef(permissionRunId);
   permissionRunRef.current = permissionRunId;
   const permissionLock = useRef(false);
@@ -2171,8 +2373,8 @@ export default function SessionComposerAdapter({
     if (projectSwitchBlocked) return false;
     setModelId('auto');
     setExecutionOptions({});
-    setGoalOptions(undefined);
-    setGoalSettingsOpen(false);
+    setGoalMode(false);
+    setModeSwitch(undefined);
     setModelSetupOpen(false);
     setKnowledgeOpen(false);
     valueRef.current = '';
@@ -2201,9 +2403,69 @@ export default function SessionComposerAdapter({
     if (freshPreparation && preparedFreshKey === freshPreparation) composerInput.current?.focus();
   }, [freshPreparation, preparedFreshKey]);
 
-  const busy = session.state.liveRun != null;
-  const waitingToStart =
-    !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
+  const hasSendableContent = Boolean(
+    goalMode ||
+    value.trim() ||
+    (sendMode === 'steer'
+      ? pendingAnnotations?.length
+      : (selectedSkills.length && submitRefs.length) || sessionPlugins.control.selectionPrompt)
+  );
+
+  // The typed leading command is what gets sent, so a menu choice rewrites it instead of racing it.
+  const retypeLeadingCommand = (command: 'ask' | 'plan' | 'execute' | 'goal') => {
+    // A bare command is consumed by the composer itself, which clears the draft first.
+    if (!leading?.argument) return;
+    if (!(leading.type === 'task-mode' || (leading.type === 'goal' && !leading.control))) return;
+    const next = '/' + command + (leading.argument ? ' ' + leading.argument : '');
+    valueRef.current = next;
+    setValue(next);
+    persist(next);
+  };
+
+  const adoptHandoff = (handoff: TaskHandoffView) => {
+    if (valueRef.current.trim()) {
+      setNotice(interfaceCopy('输入框还有未发送的内容，请先发送或清空，再采用建议。'));
+      composerInput.current?.focus();
+      return;
+    }
+    const text = '/' + handoff.mode + ' ' + handoff.task.trim();
+    // An unloaded catalog would send the command as plain text.
+    if (!parseLeadingSessionCommand(text, commandCatalog)) {
+      setNotice(interfaceCopy('暂时无法使用该命令，请稍后重试，或直接说明你的要求。'));
+      return;
+    }
+    if (handoff.mode !== 'goal') setGoalMode(false);
+    valueRef.current = text;
+    setValue(text);
+    persist(text);
+    setNotice(undefined);
+    setAdoption({ mode: handoff.mode, text });
+  };
+
+  const switchTaskMode = (mode: SessionTaskMode) => {
+    const runId = liveRunId;
+    const previous = modeSwitch?.previous ?? standingTaskMode;
+    if (runId === undefined || mode === previous) {
+      setModeSwitch(undefined);
+      return;
+    }
+    setModeSwitch({
+      runId,
+      mode,
+      previous,
+      override: modeSwitch?.override ?? executionOverrides.taskMode
+    });
+  };
+  const cancelModeSwitch = () => {
+    const override = modeSwitch?.override;
+    setModeSwitch(undefined);
+    setExecutionOptions((current) => {
+      const next = { ...current };
+      if (override === undefined) delete next.taskMode;
+      else next.taskMode = override;
+      return next;
+    });
+  };
 
   const composer = (
     <>
@@ -2245,19 +2507,6 @@ export default function SessionComposerAdapter({
             }}
           />
         )}
-      {goalSettingsOpen && !preparingFresh ? (
-        <SessionGoalSettings
-          key={operationScope}
-          value={goalOptions}
-          onClose={() => setGoalSettingsOpen(false)}
-          onSelect={(goal) => {
-            setGoalOptions(goal);
-            setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
-            setGoalSettingsOpen(false);
-            composerInput.current?.focus();
-          }}
-        />
-      ) : null}
       {showStart && session.pendingFirstMessage ? (
         <PendingFirstMessage text={session.pendingFirstMessage} />
       ) : showStart && !externalProvider ? (
@@ -2304,6 +2553,19 @@ export default function SessionComposerAdapter({
               ) : null}
             </StatusNotice>
           ) : null}
+          {signedIn && taskHandoff && taskHandoff.itemId !== dismissedHandoff && (
+            <SessionTaskHandoff
+              key={taskHandoff.itemId}
+              handoff={taskHandoff}
+              disabledReason={
+                locked || session.state.connection === 'revoked'
+                  ? interfaceCopy('当前会话不可发送。')
+                  : undefined
+              }
+              onAdopt={adoptHandoff}
+              onDismiss={setDismissedHandoff}
+            />
+          )}
           {signedIn &&
             session.state.session?.id &&
             (session.state.session.lastTaskMode === 'plan' ||
@@ -2335,7 +2597,8 @@ export default function SessionComposerAdapter({
             submissionKey={signedIn && userId ? operationScope : null}
             busy={session.submitting}
             onConfirmed={() => setSubmitFailure(undefined)}
-            onAccepted={(_sessionId, originalText) => {
+            onAccepted={(_sessionId, originalText, goalLaunch) => {
+              if (goalLaunch) setGoalMode(false);
               if (valueRef.current.trim() === originalText.trim()) {
                 setValue('');
                 persist('');
@@ -2464,7 +2727,9 @@ export default function SessionComposerAdapter({
               ))}
               {sendMode !== 'steer' ? (
                 <StatusNotice as="p" tone="neutral" className="sess-notice" data-tone="info">
-                  {interfaceCopy('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')}
+                  {canAppendToSession(session.state)
+                    ? interfaceCopy('目标标注仅随追加发送，当前保留在输入区。')
+                    : interfaceCopy('暂无可追加的任务；目标标注保存在这里，随下一次补充发送。')}
                 </StatusNotice>
               ) : null}
             </div>
@@ -2483,14 +2748,19 @@ export default function SessionComposerAdapter({
               </ControlButton>
             </StatusNotice>
           ) : null}
+          {!questionPanel && (agentCatalogError || installedAgentCatalogError) && (
+            <LoadFailure
+              title={interfaceCopy('智能体目录加载失败。')}
+              onRetry={retryAgentCatalog}
+              isFetching={agents.isFetching || installedAgents.isFetching}
+            />
+          )}
           {notice ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
           (skillDrift && selectedSkills.length) ||
           skillVersionUpdated ||
-          runtimeModeDrift ||
-          agents.error ||
-          installedAgents.error ? (
+          runtimeModeDrift ? (
             <div className="sess-composer-notices">
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
@@ -2568,21 +2838,6 @@ export default function SessionComposerAdapter({
                   {interfaceCopy('所选执行机制已变更，请重新选择')}
                 </StatusNotice>
               ) : null}
-              {agents.error || installedAgents.error ? (
-                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
-                  {interfaceCopy('智能体目录加载失败。')}
-                  <ControlButton
-                    htmlType="button"
-                    className="sess-text-button"
-                    onClick={() => {
-                      void agents.refetch();
-                      void installedAgents.refetch();
-                    }}
-                  >
-                    {interfaceCopy('重试')}
-                  </ControlButton>
-                </StatusNotice>
-              ) : null}
             </div>
           ) : null}
           <Modal
@@ -2622,54 +2877,18 @@ export default function SessionComposerAdapter({
               )}
             </p>
           </Modal>
-          {agentAccessProvider && (
-            <ExternalAgentAccessDialog
-              key={`${authSubjectId(user)}:${scope}:${agentAccessProvider}`}
-              provider={agentAccessProvider}
-              agent={externalAgents.data?.agents.find(
-                (entry) => entry.provider === agentAccessProvider
-              )}
-              loading={externalAgents.loading}
-              error={externalAgents.error}
-              project={
-                directoryAccessRequested ||
-                (nativeHistory?.resumeSupported && nativeHistory.provider === agentAccessProvider)
-                  ? {
-                      projectId: currentProjectId ?? undefined,
-                      sessionId:
-                        nativeHistory?.resumeSupported &&
-                        nativeHistory.provider === agentAccessProvider
-                          ? session.state.session?.id
-                          : undefined,
-                      originalPath:
-                        nativeHistory?.provider === agentAccessProvider
-                          ? nativeHistory.projectPath
-                          : undefined,
-                      grant:
-                        externalProject?.provider === agentAccessProvider
-                          ? externalProject.grant
-                          : undefined,
-                      onChange: (grant) =>
-                        setExternalProject(
-                          grant ? { provider: agentAccessProvider, grant } : undefined
-                        )
-                    }
-                  : undefined
-              }
-              onAuthorized={() => {
-                setAuthorizedSend(pendingAuthorizedSend.current);
-                pendingAuthorizedSend.current = undefined;
-              }}
-              models={models.data ?? []}
-              onRefresh={externalAgents.refresh}
-              onClose={() => {
-                pendingAuthorizedSend.current = undefined;
-                setAgentAccessProvider(undefined);
-                setDirectoryAccessRequested(false);
-              }}
-            />
-          )}
+          {modeSwitch ? (
+            <StatusNotice as="p" tone="info" className="sess-notice" role="status">
+              {interfaceCopy('当前任务结束后切换为「{{v0}}」，现在发送的消息会排到它之后。', {
+                v0: taskModeName(modeSwitch.mode)
+              })}
+              <ControlButton htmlType="button" onClick={cancelModeSwitch}>
+                {interfaceCopy('取消')}
+              </ControlButton>
+            </StatusNotice>
+          ) : null}
           <SessionComposerInput
+            hasAdditionalContent={sendMode === 'steer' && Boolean(pendingAnnotations?.length)}
             remote={Boolean(remoteSession)}
             remoteAttachments={remoteAttachmentsAllowed}
             features={{
@@ -2769,21 +2988,33 @@ export default function SessionComposerAdapter({
               )
                 return;
               onAgentChange?.(agent);
-              const selected = externalAgents.data?.agents.find(
-                (entry) => `external:${entry.provider}` === agent?.id
-              );
-              if (selected)
-                void loadNativeAgentCatalog(selected.provider)
-                  .then((result) => {
-                    if (result.truncated)
-                      setNotice(interfaceCopy('已加载部分本机项目和会话，数量超过本次读取上限。'));
-                  })
-                  .catch(() => {
-                    setNotice(interfaceCopy('本机项目和会话暂未加载，可在智能体列表中重试。'));
-                  });
             }}
             inputContext={
               <>
+                {editingQueued ? (
+                  <div className="sess-queue-edit-bar" role="status">
+                    <Pencil size={14} aria-hidden />
+                    <span className="sess-queue-edit-label">
+                      {interfaceCopy('正在编辑排队消息')}
+                    </span>
+                    <ControlButton
+                      htmlType="button"
+                      size="small"
+                      aria-label={interfaceCopy('取消编辑排队消息')}
+                      disabled={session.submitting}
+                      onClick={() => {
+                        // Cancelling hands back the draft that was set aside.
+                        valueRef.current = editingQueued.stash;
+                        setValue(editingQueued.stash);
+                        persist(editingQueued.stash);
+                        settleQueueEdit();
+                        composerInput.current?.focus();
+                      }}
+                    >
+                      {interfaceCopy('取消')}
+                    </ControlButton>
+                  </div>
+                ) : null}
                 <SessionDocumentReferences
                   references={documentReferences}
                   disabled={session.submitting}
@@ -2913,16 +3144,31 @@ export default function SessionComposerAdapter({
                           ? '此会话为只读'
                           : '当前会话不可发送'
                       )
-                    : sendMode === 'steer'
-                      ? interfaceCopy('补充当前任务…')
-                      : interfaceCopy('输入消息或任务…')
+                    : goalMode
+                      ? interfaceCopy('写下要达成的目标…')
+                      : sendMode === 'steer'
+                        ? interfaceCopy('继续输入以追加到当前任务')
+                        : busy || waitingToStart
+                          ? interfaceCopy('继续输入以排队后续修改')
+                          : interfaceCopy('输入消息或任务…')
             }
             submitLabel={
-              busy || waitingToStart
-                ? sendMode === 'steer'
-                  ? interfaceCopy('立即执行')
-                  : interfaceCopy('排队')
-                : interfaceCopy('发送')
+              reverseDelivery && modifierPressed
+                ? reverseDelivery === 'now'
+                  ? interfaceCopy('立即发送')
+                  : interfaceCopy('加入队列')
+                : busy || waitingToStart
+                  ? sendMode === 'steer'
+                    ? interfaceCopy('追加到当前任务')
+                    : interfaceCopy('加入队列')
+                  : interfaceCopy('发送')
+            }
+            onModifiedSubmit={
+              reverseDelivery
+                ? () => {
+                    void handleSubmit(undefined, reverseDelivery);
+                  }
+                : undefined
             }
             commands={
               draftAdvice
@@ -2961,15 +3207,17 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || draftPreparing || creatorDeciding}
             submitDisabled={
-              pickingFolder ||
-              draftModelUnavailable ||
-              (sendMode === 'advance' && fixedModelExpired) ||
-              skillLaunchBlocked ||
-              (sendMode === 'advance' && skillCompositionChanged) ||
-              compaction.pending ||
-              Boolean(locked) ||
-              (externalProject?.provider === externalProvider &&
-                externalProject?.grant.state === 'pending')
+              editingQueued
+                ? !value.trim() || session.submitting || Boolean(locked)
+                : !hasSendableContent ||
+                  stopPending ||
+                  pickingFolder ||
+                  draftModelUnavailable ||
+                  (sendMode === 'advance' && fixedModelExpired) ||
+                  skillLaunchBlocked ||
+                  (sendMode === 'advance' && skillCompositionChanged) ||
+                  compaction.pending ||
+                  Boolean(locked)
             }
             models={models.data ?? []}
             modelsLoading={models.isFetching}
@@ -2992,16 +3240,26 @@ export default function SessionComposerAdapter({
               externalProvider ? interfaceCopy('沿用智能体模型') : defaultModel.label
             }
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+            defaultModelPending={defaultModel.isLoading}
             defaultModelOrigin={defaultModel.data?.modelOrigin}
             modelId={modelId}
             onModelChange={setModelId}
+            permissionSessionId={session.state.session?.id}
+            permissionRunId={permissionRunId}
+            permissionStatus={
+              permissionRunId && runPermission?.runId !== permissionRunId
+                ? 'unconfirmed'
+                : undefined
+            }
             permission={executionOptions.approvalMode}
             taskMode={{
               value: session.state.session?.agentDraftTarget
                 ? 'ask'
                 : externalProvider
                   ? 'execute'
-                  : (executionOptions.taskMode ?? 'execute'),
+                  : leading?.type === 'task-mode'
+                    ? leading.mode
+                    : standingTaskMode,
               unavailableModes: externalProvider
                 ? {
                     ask: interfaceCopy('所选本地智能体暂不支持问答模式'),
@@ -3012,24 +3270,30 @@ export default function SessionComposerAdapter({
                 ? interfaceCopy('草稿建议使用问答模式')
                 : session.submitting
                   ? interfaceCopy('正在提交，请稍候')
-                  : sendMode === 'steer'
-                    ? interfaceCopy('当前追加内容沿用运行中的任务方式')
-                    : undefined,
+                  : undefined,
               onChange: (taskMode) => {
                 if (externalProvider) return;
-                setGoalOptions(undefined);
+                setGoalMode(false);
+                retypeLeadingCommand(taskMode);
+                switchTaskMode(taskMode);
                 setExecutionOptions((current) => ({ ...current, taskMode }));
                 setNotice(undefined);
               },
               goal: {
-                active: Boolean(goalOptions),
+                active: goalMode || (leading?.type === 'goal' && !leading.control),
                 disabledReason:
                   externalProvider || nativeHistory
-                    ? interfaceCopy('外部智能体的持续目标尚未接通')
+                    ? interfaceCopy('外部智能体会话暂不支持目标')
                     : documentReferences.length
                       ? interfaceCopy('文档修改选区请先单独发送')
                       : undefined,
-                onSelect: () => setGoalSettingsOpen(true)
+                onSelect: () => {
+                  setGoalMode(true);
+                  setModeSwitch(undefined);
+                  retypeLeadingCommand('goal');
+                  setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
+                  composerInput.current?.focus();
+                }
               }
             }}
             permissionPending={preparingFresh || permissionPending}

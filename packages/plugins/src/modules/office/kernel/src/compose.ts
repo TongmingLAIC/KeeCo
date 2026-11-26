@@ -50,6 +50,8 @@ export interface SlideSpec {
   bodyElementId?: string;
   /** Explicit text mapping for all body frames on an in-place template page. */
   textBodies?: { elementId: string; paragraphs: string[] }[];
+  /** Named slots from the inspected template page. Resolved by the generation host. */
+  slots?: Record<string, unknown>;
   /** Fills the layout picture placeholder. The asset is already authorized. Omit geometry. */
   image?: SlidePicture;
   images?: (SlidePicture & { frame: CanvasFrame })[];
@@ -83,7 +85,8 @@ export function composeDeck(
   plan: DeckPlan,
   afterSlideId?: string,
   existingSlideIds: string[] = [],
-  page = { pageWidthEmu: 9144000, pageHeightEmu: 5143500 }
+  page = { pageWidthEmu: 9144000, pageHeightEmu: 5143500 },
+  fillTemplateSlots?: (slideId: string, spec: SlideSpec) => DocumentCommand[]
 ): DocumentCommand[] {
   if (
     !plan ||
@@ -164,6 +167,7 @@ export function composeDeck(
             'titleElementId',
             'bodyElementId',
             'textBodies',
+            'slots',
             'chart',
             'table',
             'images',
@@ -178,6 +182,20 @@ export function composeDeck(
     ) {
       throw new OfficeError('operationInvalid', 'Invalid slide plan fields.');
     }
+    if (
+      spec.slots !== undefined &&
+      (!fillTemplateSlots ||
+        !plan.reuseTemplateSlides ||
+        plan.designMode !== 'preserveTemplate' ||
+        plan.slides.length !== 1 ||
+        Object.keys(spec).some(
+          (key) => !['slots', 'clientRef', 'title', 'templateSlideId', 'notes'].includes(key)
+        ))
+    )
+      throw new OfficeError(
+        'operationInvalid',
+        'slots requires one preserved outline page without element-level content.'
+      );
     if (
       spec.bullets !== undefined &&
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
@@ -327,6 +345,12 @@ export function composeDeck(
           'operationInvalid',
           'Template composition requires a valid inspected templateSlideId for every slide.'
         );
+      if (spec.slots !== undefined && fillTemplateSlots) {
+        commands.push(...fillTemplateSlots(sourceSlideId, spec));
+        if (spec.notes !== undefined)
+          commands.push({ type: 'setNotes', slideId: sourceSlideId, text: spec.notes });
+        continue;
+      }
       if (plan.reuseTemplateSlides) {
         if (!spec.titleElementId || (spec.bullets !== undefined && !spec.bodyElementId))
           throw new OfficeError(

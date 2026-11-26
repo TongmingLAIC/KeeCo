@@ -9,8 +9,11 @@ export interface ProducerTool extends Pick<
   resources: 'browser' | 'host';
   readOnlyBrowser(args: Record<string, unknown>): boolean;
   capabilities: string[];
+  allowSameOriginPopups?: boolean;
   useUniqueBrowser?: boolean;
   networkHosts?: string[];
+  /** Host-owned execution budget of one call; the runtime accepts at most one hour. */
+  executionTimeoutMs?: number;
   prepare?(
     args: Record<string, unknown>,
     run: Parameters<BuiltinToolContribution['run']>[1],

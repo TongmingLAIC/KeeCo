@@ -1,3 +1,8 @@
+import {
+  bridgedApprovalPolicy,
+  reconcileBridgedApproval,
+  type LiveApprovalPolicy
+} from './run-tool-approval-policy.js';
 /**
  * Durable bridged tool approvals on the personal-local SQLite owner (T09;
  * SQLite twin of `run-tool-approvals.ts`, same semantics statement for
@@ -5,7 +10,9 @@
  *
  * - record is idempotent per (run_id, call_id): same digest resumes, a
  *   decided row replays (the crash-window human decision applies to the
- *   next holder's re-execution), a different digest refuses;
+ *   next holder's re-execution), a different digest refuses. A contextual
+ *   review that allows the exact call under the live policy also releases
+ *   a pending ask that only a former policy raised;
  * - the decision entry verifies the digest and the pending status under the
  *   claim coordinate (never last-write-wins over a changed ask);
  * - expiry is evaluated against ONE clock — SQLite has no server clock, and
@@ -107,6 +114,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
@@ -121,25 +129,24 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
       const policy = (
         await this.database.query(
           `SELECT COALESCE(json_extract(approval_policy, '$.mode'), json_extract(input, '$.approvalMode'), 'on_demand') AS mode,
+            COALESCE(json_extract(approval_policy, '$.revision'), 0) AS revision, json_extract(barrier, '$.active') AS stopped,
             json_extract(approval_policy, '$.updatedBy') AS actor, status FROM agent_runs WHERE id = ?`,
           [input.runId]
         )
-      ).rows[0] as unknown as { mode: string; actor: string | null; status: string };
-      const automatic =
-        !input.oncePerRun &&
-        input.policyRevision !== undefined &&
-        policy?.status === 'running' &&
-        (policy.mode === 'full_access' ||
-          (policy.mode === 'on_demand' && input.policySideEffect === 'none'));
+      ).rows[0] as unknown as LiveApprovalPolicy | undefined;
+      const decision = bridgedApprovalPolicy(input, policy);
       // Lazy expiry first: a row whose deadline passed while nobody looked
       // is cancelled before any verdict is derived from it.
       await this.expireRow(input.runId, input.callId, now);
-      const existing = (
-        await this.database.query(
-          `SELECT ${APPROVAL_COLUMNS} FROM agent_run_tool_approvals WHERE run_id = ? AND call_id = ?`,
-          [input.runId, input.callId]
-        )
-      ).rows[0] as unknown as ApprovalRow | undefined;
+      const read = async () =>
+        (
+          await this.database.query(
+            `SELECT ${APPROVAL_COLUMNS}, policy_revision FROM agent_run_tool_approvals WHERE run_id = ? AND call_id = ?`,
+            [input.runId, input.callId]
+          )
+        ).rows[0] as unknown as
+          (ApprovalRow & { readonly policy_revision: number | null }) | undefined;
+      const existing = await read();
       if (existing) {
         if (
           existing.arguments_digest !== input.argumentsDigest ||
@@ -147,11 +154,29 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
           existing.runtime_session_id !== input.runtimeSessionId
         )
           return { outcome: 'refused', reason: 'digest-mismatch' };
-        if (existing.status === 'pending')
-          return { outcome: 'resumed', record: toRecord(existing) };
+        const change = reconcileBridgedApproval(existing, decision, input, policy);
+        if (change) {
+          await this.database.query(
+            `UPDATE agent_run_tool_approvals SET status=?, decided_at=?, decided_by=?, policy_revision=?, reason=?
+             WHERE run_id=? AND call_id=? AND status=? AND decided_by IS ?`,
+            [
+              change.status,
+              change.approver ? now : null,
+              change.approver,
+              change.revision,
+              change.reason,
+              input.runId,
+              input.callId,
+              existing.status,
+              existing.decided_by
+            ]
+          );
+        }
+        const current = change ? (await read())! : existing;
+        if (current.status === 'pending') return { outcome: 'resumed', record: toRecord(current) };
         // decided (or cancelled by terminal-run convergence): replay the
         // verdict — the re-execution consumes it instead of re-asking.
-        return { outcome: 'replay', record: toRecord(existing) };
+        return { outcome: 'replay', record: toRecord(current) };
       }
       if (input.oncePerRun && !policy) throw new Error('selected_approval_run_unavailable');
       if (
@@ -165,7 +190,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
       ) {
         return { outcome: 'refused', reason: 'selection-already-used' };
       }
-      const status = automatic ? 'approved' : 'pending';
+      const status = decision.approver ? 'approved' : 'pending';
       await this.database.query(
         `INSERT INTO agent_run_tool_approvals
            (run_id, runtime_session_id, call_id, tool_name, arguments_digest,
@@ -184,9 +209,9 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
           input.writerFence,
           now,
           input.expiresAt.toISOString(),
-          input.policyRevision ?? null,
-          automatic ? now : null,
-          automatic ? `policy:mode-change:${policy.actor ?? policy.mode}` : null,
+          decision.revision,
+          decision.approver ? now : null,
+          decision.approver,
           input.policySideEffect ?? null
         ]
       );
@@ -204,12 +229,13 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
     runId: string,
     callId: string,
     signal: AbortSignal
-  ): Promise<'approved' | 'rejected' | 'cancelled' | 'expired'> {
+  ): ReturnType<RunToolApprovalPort['awaitApproval']> {
     for (;;) {
       if (signal.aborted) return 'cancelled';
       const row = await this.readOne(runId, callId);
       if (!row) return 'cancelled';
-      if (row.status === 'approved') return 'approved';
+      if (row.status === 'approved')
+        return row.decidedBy?.startsWith('policy:') ? 'approved-by-policy' : 'approved';
       if (row.status === 'rejected') return 'rejected';
       if (row.status === 'cancelled') return row.decidedBy === 'expired' ? 'expired' : 'cancelled';
       // pending: the durable upper bound decides expiry, not the waiter.
@@ -260,7 +286,11 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
          SET status = ?, decided_at = ?, decided_by = ?
          WHERE run_id = ? AND call_id = ? AND status = 'pending'
            AND arguments_digest = ? AND expires_at > ?
-           AND EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=run_id AND r.status='running' AND json_extract(r.barrier,'$.active')=0)`,
+           AND EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=run_id AND r.status='running' AND json_extract(r.barrier,'$.active')=0
+             AND (? <> 'approved' OR ? NOT LIKE 'policy:%' OR (
+               ? = 'policy:recheck:' || COALESCE(json_extract(r.approval_policy,'$.revision'),0)
+               AND (reason='delegation-required' OR (policy_revision IS NOT NULL AND COALESCE(reason,'') <> 'mandatory-confirmation'))
+             )))`,
             params: [
               input.decision,
               now,
@@ -268,7 +298,10 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
               input.runId,
               input.callId,
               input.requestDigest,
-              now
+              now,
+              input.decision,
+              input.decidedBy,
+              input.decidedBy
             ]
           }
         ])

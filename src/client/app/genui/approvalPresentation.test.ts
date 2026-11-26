@@ -475,7 +475,7 @@ describe('describeApproval', () => {
     const request = describeApproval(fetch, [fetch]);
     expect(request?.action).toBe('阅读网页');
     expect(request?.changes).toEqual(['网址：https://example.com/guide']);
-    expect(request?.reason).toBe('你选择了「请求批准」，此类操作会先征得你的同意。');
+    expect(request?.reason).toBe('你选择了「始终询问」，此类操作会先征得你的同意。');
   });
 
   it('does not restate a command that the title already shows', () => {

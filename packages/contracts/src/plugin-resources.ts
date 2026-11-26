@@ -729,7 +729,10 @@ export const appStoreCredentialIssueSchema = z.strictObject({
 });
 export const appStoreCredentialReferenceSchema = z.strictObject({ secretRef: entityId });
 export const appStoreCredentialOptionsSchema = z.strictObject({
-  authorizationProvider: z.literal('feishu').optional(),
+  authorizationProvider: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/)
+    .optional(),
   authorizationMethod: z.enum(['oauth-pkce', 'client-credentials']).optional(),
   configurationKey: z.string().min(1).max(128),
   options: z.array(

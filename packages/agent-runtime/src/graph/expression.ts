@@ -2,8 +2,10 @@ import type { Expression, ScalarValue } from '@keeco/contracts/graph-definition'
 import {
   GraphEvaluationBudget,
   GraphEvaluationError,
+  chargeGraphContainer,
   chargeGraphValue,
   compareGraphNumbers,
+  graphDataProperty,
   graphNull,
   graphNumber,
   graphObject,
@@ -46,6 +48,7 @@ export function graphScalar(value: ScalarValue): GraphValue {
   }
 }
 
+/** Each step reads own data properties only, so a path never runs a getter. */
 function select(
   source: GraphValue,
   path: readonly string[],
@@ -54,30 +57,39 @@ function select(
   let value = source;
   for (const part of path) {
     budget.visit(0);
-    if (value.kind !== 'object') return unresolved();
-    value = Object.hasOwn(value.fields, part) ? value.fields[part]! : graphNull();
+    if (graphDataProperty(value, 'kind') !== 'object') return unresolved();
+    const fields = graphDataProperty(value, 'fields') as Readonly<Record<string, GraphValue>>;
+    value = Object.hasOwn(fields, part)
+      ? (graphDataProperty(fields, part) as GraphValue)
+      : graphNull();
   }
   return value;
 }
 
+/** Charges only what the reference selects, once; sibling ports and the path cost nothing. */
 function reference(
   text: string,
   scope: GraphExpressionScope,
-  budget: GraphEvaluationBudget
+  budget: GraphEvaluationBudget,
+  depth: number
 ): GraphValue {
   const [root, ...path] = text.trim().split('.');
   if (!root || path.some((part) => !part)) return invalid();
-  if (scope.locals?.has(root)) {
-    const local = scope.locals.get(root)!;
-    chargeGraphValue(local, budget);
-    return select(local, path, budget);
+  let source = scope.locals?.get(root);
+  let rest = path;
+  if (!source) {
+    const [port, ...properties] = path;
+    if (!port) return invalid();
+    const node = scope.outputs.get(root);
+    if (!node || graphDataProperty(node, 'kind') !== 'object') return unresolved();
+    const fields = graphDataProperty(node, 'fields') as Readonly<Record<string, GraphValue>>;
+    if (!Object.hasOwn(fields, port)) return unresolved();
+    source = graphDataProperty(fields, port) as GraphValue;
+    rest = properties;
   }
-  const [port, ...properties] = path;
-  if (!port) return invalid();
-  const node = scope.outputs.get(root);
-  if (node) chargeGraphValue(node, budget);
-  if (!node || node.kind !== 'object' || !Object.hasOwn(node.fields, port)) return unresolved();
-  return select(node.fields[port]!, properties, budget);
+  const value = select(source, rest, budget);
+  chargeGraphValue(value, budget, depth);
+  return value;
 }
 
 function boolean(value: GraphValue): boolean {
@@ -122,26 +134,35 @@ export function evaluateGraphExpression(
   budget.visit(depth);
   const evaluate = (child: Expression, childScope = scope) =>
     evaluateGraphExpression(child, childScope, budget, depth + 1);
-  const emit = (value: GraphValue) => {
+  // A value is charged once where it enters the evaluation: a reference or scalar in full,
+  // a container evaluation built for its own keys and brackets. A repeated reference is a new occurrence.
+  const scalar = (value: GraphValue) => {
     chargeGraphValue(value, budget, depth);
+    return value;
+  };
+  const container = (value: GraphValue) => {
+    chargeGraphContainer(value, budget, depth);
     return value;
   };
   switch (expression.kind) {
     case 'literal':
-      return emit(graphScalar(expression.literal.value));
+      return scalar(graphScalar(expression.literal.value));
     case 'ref':
-      return emit(reference(expression.ref.reference, scope, budget));
+      return reference(expression.ref.reference, scope, budget, depth);
     case 'object':
-      return emit(
+      return container(
         graphObject(
           expression.object.fields.map(({ name, value }) => [name, evaluate(value)] as const)
         )
       );
     case 'array':
-      return emit({ kind: 'array', items: expression.array.items.map((item) => evaluate(item)) });
+      return container({
+        kind: 'array',
+        items: expression.array.items.map((item) => evaluate(item))
+      });
     case 'select': {
       if (expression.select.path.length === 0) return invalid();
-      return emit(select(evaluate(expression.select.source), expression.select.path, budget));
+      return select(evaluate(expression.select.source), expression.select.path, budget);
     }
     case 'coalesce': {
       if (expression.coalesce.values.length < 2) return invalid();
@@ -149,7 +170,7 @@ export function evaluateGraphExpression(
         const value = evaluate(candidate);
         if (value.kind !== 'null') return value;
       }
-      return graphNull();
+      return scalar(graphNull());
     }
     case 'compare': {
       const { operator } = expression.compare;
@@ -157,18 +178,18 @@ export function evaluateGraphExpression(
         right = evaluate(expression.compare.right);
       if (operator === 'eq' || operator === 'ne') {
         const equal = graphValuesEqual(left, right, budget, depth + 1);
-        return emit({ kind: 'boolean', value: operator === 'eq' ? equal : !equal });
+        return scalar({ kind: 'boolean', value: operator === 'eq' ? equal : !equal });
       }
       const order = ordered(left, right);
       switch (operator) {
         case 'lt':
-          return emit({ kind: 'boolean', value: order < 0 });
+          return scalar({ kind: 'boolean', value: order < 0 });
         case 'lte':
-          return emit({ kind: 'boolean', value: order <= 0 });
+          return scalar({ kind: 'boolean', value: order <= 0 });
         case 'gt':
-          return emit({ kind: 'boolean', value: order > 0 });
+          return scalar({ kind: 'boolean', value: order > 0 });
         case 'gte':
-          return emit({ kind: 'boolean', value: order >= 0 });
+          return scalar({ kind: 'boolean', value: order >= 0 });
         default:
           return invalid();
       }
@@ -177,15 +198,15 @@ export function evaluateGraphExpression(
       const { operator, operands } = expression.boolean;
       if (operator === 'not') {
         if (operands.length !== 1) return invalid();
-        return emit({ kind: 'boolean', value: !boolean(evaluate(operands[0]!)) });
+        return scalar({ kind: 'boolean', value: !boolean(evaluate(operands[0]!)) });
       }
       if (operands.length < 2 || (operator !== 'and' && operator !== 'or')) return invalid();
       for (const operand of operands) {
         const value = boolean(evaluate(operand));
         if ((operator === 'and' && !value) || (operator === 'or' && value))
-          return emit({ kind: 'boolean', value });
+          return scalar({ kind: 'boolean', value });
       }
-      return emit({ kind: 'boolean', value: operator === 'and' });
+      return scalar({ kind: 'boolean', value: operator === 'and' });
     }
     case 'map': {
       const { itemName, value } = expression.map;
@@ -198,7 +219,7 @@ export function evaluateGraphExpression(
         locals.set('index', graphNumber(String(index)));
         return evaluate(value, { ...scope, locals });
       });
-      return emit({ kind: 'array', items });
+      return container({ kind: 'array', items });
     }
     default:
       return invalid();

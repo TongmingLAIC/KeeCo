@@ -6,19 +6,20 @@
 
 每份 YAML 文档都有版本、类型和名称。`spec` 描述它交付的内容，Plugin 没有配置时可以省略。多份资源平级书写，用 `---` 分隔。解析器会先收齐资源，允许引用写在文件后面的定义。
 
-| 字段         | 支持的定义                                                                         |
-| ------------ | ---------------------------------------------------------------------------------- |
-| `apiVersion` | 固定为 `keeco.dev/v1alpha1`。插件自身的发行版本来自包元数据。                      |
-| `kind`       | `Plugin`、`Agent`、`Skill`、`Mcp`、`Workflow`，大小写固定。                        |
-| `metadata`   | 至少有 `name`。在一个包内，类型和名称共同标识一份资源，例如 `Skill/agenda-brief`。 |
-| `spec`       | 本资源的定义。Plugin 的配置按需填写，其他四类至少要写 `path`。                     |
+| 字段         | 支持的定义                                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion` | 固定为 `keeco.dev/v1alpha1`。根资源可用 `metadata.version` 指定统一的整包发行版本。                                   |
+| `kind`       | `Plugin`、`Agent`、`Skill`、`Mcp`、`Workflow`，大小写固定。                                                           |
+| `metadata`   | 至少有 `name`。包内按类型、`namespace` 和名称标识资源，例如 `Skill/editorial/agenda-brief`。                          |
+| `spec`       | 本资源的定义。无配置的 Plugin 可省略 `spec`。Agent 可声明图、原生操作或成员组合。Skill、Mcp 和 Workflow 必填 `path`。 |
 
 ```yaml
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
-  displayName: 飞书日历
+  version: 1.0.0
+  title: 飞书日历
 spec:
   dependencies:
     linkeemem:
@@ -30,33 +31,40 @@ spec:
 
 ## 每个资源的 metadata
 
-| 字段          | 要求                             | 含义                                                                                                                 |
-| ------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `name`        | 必填，字符串                     | 可用小写英文字母、数字、短横线和点。每个点分段以字母或数字开头和结尾，最多 63 字符，总长最多 253 字符。              |
-| `displayName` | 可选，非空字符串，最多 256 字符  | 默认展示名称，例如“飞书”。省略时用 `name`。                                                                          |
-| `summary`     | 可选，非空字符串，最多 4096 字符 | 用一句话描述本资源。                                                                                                 |
-| `developer`   | 可选，非空字符串，最多 256 字符  | 开发者。插件和技能都可以填写。省略时目录用发行包的发布者。                                                           |
-| `source`      | 可选，非空字符串，最多 256 字符  | 来源，例如内置、灵玑社区或外部发行渠道。                                                                             |
-| `icon`        | 可选，字符串                     | 资源图标，可填包内图片路径、HTTP(S) 图片地址、内联 SVG 或 Base64 图片数据 URL。                                      |
-| `purpose`     | 可选，枚举                       | 资源用途，支持 `integrations`、`content`、`tasks`、`agents`、`platform`、`other`。生成 Bundle 1.1 时缺省为 `other`。 |
-| `section`     | 可选，枚举                       | 目录分区，支持 `lingji`、`builtin`、`apps`、`other`。需要指定目录位置时填写。                                        |
-| `i18n`        | 可选，语言 → 文案映射            | 用 `displayName`、`summary`、`developer`、`source` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。              |
-| `tags`        | 可选，语言 → 字符串列表          | 列出本资源在各语言下的标签，按书写顺序展示。每种语言可独立填写数量和内容。                                           |
+| 字段          | 要求                             | 含义                                                                                                                                                       |
+| ------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | 必填，字符串                     | 可用小写英文字母、数字、短横线和点。每个点分段以字母或数字开头和结尾，最多 63 字符，总长最多 253 字符。                                                    |
+| `version`     | 仅根资源可选，SemVer 字符串      | 同一份清单内所有成员共享的发行版本。新发行包在此声明，旧包可沿用已有的发行元数据。                                                                         |
+| `namespace`   | 可选，默认 `default`             | 一个长度为 1–63 的 DNS 标签，只含小写英文字母、数字和短横线，首尾为字母或数字。例如十个内置智能体使用 `keeco`。                                            |
+| `title`       | 可选，非空字符串，最多 256 字符  | 默认展示名称，例如“飞书”。省略时用 `name`。                                                                                                                |
+| `description` | 可选，非空字符串，最多 4096 字符 | 用一句话描述本资源。                                                                                                                                       |
+| `developer`   | 可选，非空字符串，最多 256 字符  | 开发者。插件和技能都可以填写。省略时目录用发行包的发布者。                                                                                                 |
+| `source`      | 可选，非空字符串，最多 256 字符  | 来源，例如内置、灵玑社区或外部发行渠道。                                                                                                                   |
+| `references`  | 可选，最多 64 个链接             | 在「关于」中按顺序列出源码仓库、上游项目或参考文档。每项可直接填 HTTP(S) 网址，或填写 `url` 和显示名 `label`。省略显示名时展示网址。                       |
+| `icon`        | 可选，字符串                     | 资源图标，可填包内图片路径、HTTP(S) 图片地址、内联 SVG 或 Base64 图片数据 URL。                                                                            |
+| `purpose`     | 可选，枚举                       | 资源用途，支持 `integrations`、`content`、`tasks`、`agents`、`platform`、`other`。生成 Bundle 1.1 时，原生 Agent 缺省为 `agents`，其他类型缺省为 `other`。 |
+| `section`     | 可选，枚举                       | 目录分区，支持 `linkee`、`builtin`、`apps`、`other`。需要指定目录位置时填写。                                                                              |
+| `i18n`        | 可选，语言 → 文案映射            | 用 `title`、`description`、`developer`、`source` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。                                                      |
+| `tags`        | 可选，语言 → 字符串列表          | 列出本资源在各语言下的标签，按书写顺序展示。每种语言可独立填写数量和内容。                                                                                 |
 
 ```yaml
 metadata:
   name: feishu
-  displayName: 飞书
-  summary: 查看和整理日程。
+  title: 飞书
+  description: 查看和整理日程。
   developer: KeeCo
   source: 官方应用
+  references:
+    - label: KeeCo 源码
+      url: https://github.com/TongmingLAIC/KeeCo
+    - https://open.feishu.cn/document/
   icon: icon.svg
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Feishu
-      summary: View and organize calendar events.
+      title: Feishu
+      description: View and organize calendar events.
   tags:
     en:
       - Calendar
@@ -72,7 +80,7 @@ metadata:
 
 五类资源各自声明元数据。标签只属于当前资源。例如飞书插件标记“日历”和“日程管理”，会前简报 Skill 标记“会前准备”。有一种语言就写一种，没有标签就省略整个 `tags`。目录按用户语言选用整份列表。旧清单按标签 ID 和 `order` 填写的映射仍可读取。Bundle 1.1 的原生声明可以承载成对的中英文标签，KeeCo 目录保留各语言的完整列表。公开操作和操作组也有自己的 `metadata`，这两处仅支持 `i18n`。
 
-装配以 `Kind/name` 标识实体。每个 `parts` 条目分别保留自己的 `display`、`owner` 和 `uses`。默认名称和简介取自本实体的 `displayName`、`summary`，名称缺省时使用 `name`。界面切换语言时逐字段选取精确语言、基础语言和默认文案，例如 `en-US` 可以使用 `en` 的名称并保留默认简介。标签按语言选择整份列表，显式空列表表示该语言下不展示标签。选定目录后的语言切换直接重绘已经装配的实体。
+装配以 `Kind/namespace/name` 标识包内实体。默认命名空间沿用 `Kind/name`。每个 `parts` 条目分别保留自己的 `display`、`owner` 和 `uses`。默认名称和简介取自本实体的 `title`、`description`，名称缺省时使用 `name`。界面切换语言时逐字段选取精确语言、基础语言和默认文案，例如 `en-US` 可以使用 `en` 的名称并保留默认简介。标签按语言选择整份列表，显式空列表表示该语言下不展示标签。选定目录后的语言切换直接重绘已经装配的实体。
 
 例如，界面读取“会前简报”时，先按稳定键取出资源，再选取用户语言。切换语言后可以继续使用同一个装配结果。
 
@@ -86,7 +94,7 @@ if (brief) {
 }
 ```
 
-已有清单仍可使用 `annotations` 中的 `keeco.dev/display-name`、`keeco.dev/summary` 和 `labels` 中的 `keeco.dev/purpose`、`keeco.dev/section`。同一字段两种写法并存时，直接写在 `metadata` 下的值优先。其他自定义键保留在原映射中。
+已有清单仍可在 `labels` 中使用 `keeco.dev/purpose` 和 `keeco.dev/section`。直接写在 `metadata` 下的值优先。自定义键保留在原映射中。
 
 ## 五类资源
 
@@ -107,7 +115,7 @@ spec:
 
 ### Agent · 定义一个智能体
 
-`spec.path` 必填，指向本包的 Agent 图定义 JSON，其 `apiVersion` 为 `agent.tlaic.io/v1alpha1`。`uses` 可选，列出智能体要使用的资源。独立发布为根资源时，还可以声明 `dependencies`。
+图形智能体用 `spec.path` 指向本包的 Agent 图定义 JSON，其 `apiVersion` 为 `agent.tlaic.io/v1alpha1`。原生 Agent 默认归入智能体分类。宿主原生智能体直接在 `spec.operations` 声明操作，使用与 Plugin 相同的 Cordis 装配和权限字段。组合智能体可省略图路径，用 `contains` 或 `uses` 描述它的组成。`uses` 可选，列出智能体要使用的资源。独立发布为根资源时，还可以声明 `dependencies`。
 
 ```yaml
 apiVersion: keeco.dev/v1alpha1
@@ -127,6 +135,54 @@ spec:
 
 这份清单声明助手需要哪些技能与服务。指令写在图文件的 `instructions`，输入输出接口写在 `interface`，执行节点与连线写在 `graph`。示例图接收会议标题、开始时间和准备事项，返回 `meeting`、`when`、`prepare` 三个字段。[完整 Agent 定义](../../../integration/examples/feishu/agents/calendar-assistant.json)
 
+### 通过清单地址组合能力
+
+一份 `keeco.yaml` 可以声明整个能力的归属和使用关系。下面的周报助手在 `editorial` 中包含编辑智能体和资料插件。资料插件拥有 `shared` 中的写作技能。编辑智能体使用写作技能，并从内置插件引用 Codex。包内的实现文件仍按各自的类型随包交付。
+
+```yaml
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: weekly-report }
+spec:
+  contains: { agents: [editor], plugins: [materials] }
+  uses: { agents: [editor], plugins: [materials] }
+  dependencies:
+    codex: keeco://plugins/codex/keeco.yaml
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: editor }
+spec:
+  uses:
+    agents: [codex]
+    skills: { writing: { namespace: shared } }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata: { namespace: editorial, name: materials }
+spec:
+  contains: { skills: { writing: { namespace: shared } } }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: shared, name: writing }
+spec: { path: skills/writing/SKILL.md }
+```
+
+包内短引用从声明引用的资源所在命名空间查找。上例中的 `editor` 与 `materials` 可直接写名称，跨命名空间的 `writing` 显式指定 `shared`。外部短引用从依赖包根资源的命名空间查找，因此 `agents: [codex]` 匹配 `Agent/keeco/codex`。多个同名目标可以用不同的映射键作别名，并分别填写 `name` 与 `namespace`。
+
+`keeco://plugins/<发行入口>/keeco.yaml` 从当前宿主的内置发行物读取。HTTPS 地址指向发布目录中的 `keeco.yaml`。已安装的个人修订同时匹配声明中的发行摘要与远程 YAML 字节时，仅需读取这一个远程文件。首次远程安装读取同源的 `package.json`，其 `files` 逐项列出完整发行文件，包括清单与实现文件。可以在映射中填写版本约束及整个发行物的 `digest`（`sha256:` 加 64 位小写十六进制）。例如：
+
+```yaml
+dependencies:
+  writing-tools:
+    manifest: https://plugins.example.org/writing/keeco.yaml
+    package: writing-tools
+    version: ^1.2.0
+```
+
+导入预览显示依赖的来源。选择“安装依赖”时，宿主核对该来源、包名、版本范围、可选摘要和每个被引用成员的类型、命名空间和名称，再按当前账号安装或复用同一修订。API 为 `POST /api/v1/standard-plugins/manifest-dependencies/installations`，请求包含 `parentManifest`、`alias`、`source` 和 `idempotencyKey`。响应返回安装 ID、发行摘要和匹配的成员。父清单可静态装配任意层级的包内成员。具有跨安装绑定或子插件归属的父清单目前支持预览；图的执行、模块激活与操作授权由对应宿主负责。
+
 ### Skill · 定义一个技能
 
 `spec.path` 必填，指向 UTF-8 的 `SKILL.md`。可选 `uses`，独立发布时可选 `dependencies`。`spec.graph` 是为技能图预留的名字，在 v1alpha1 中须省略，填写会触发校验错误。
@@ -136,7 +192,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: agenda-brief
-  displayName: 会前简报
+  title: 会前简报
 spec:
   path: skills/agenda-brief/SKILL.md
 ```
@@ -151,6 +207,8 @@ description: 根据已授权的会议资料准备会前简报。
 
 列出会议时间、标题和要讨论的决定。责任人或截止时间未知时，写“待确认”。
 ```
+
+宿主已通过 Cordis 发布的技能仍列入父资源的 `contains.skills`。这类 Skill 可在 `spec.hostEntry` 填写父资源拥有的 Cordis 条目 ID。安装器校验入口并索引该技能，由此入口管理技能的发布与停用，保留已有技能 ID 和修订。普通随包技能仅需 `spec.path`，安装器为其建立独立的技能组件。仅供会话读取的指南可随包放在 `guides/`。
 
 ### Mcp · 定义一个 MCP 服务
 
@@ -190,7 +248,7 @@ spec:
 
 在插件的 `spec.contains.skills` 和 `spec.contains.mcps` 中分别列出成员，连同 `keeco.yaml`、技能目录和 MCP 配置一起导入。安装器将技能正文和随附文件整理到 `skills/<name>/`，将服务配置写入 `mcp.json`。插件、技能和服务的图标随发行包交付，展示时优先使用成员自己的图标，其次使用所属插件的图标。图片缺失或加载失败时，界面使用默认图标。
 
-安装并启用后，会话可以选择具体技能修订。批准 MCP 连接及所需工具后，可将该安装中的操作与技能一起选入会话。会话读取所选修订的指令，并按安装和批准范围调用工具。停用插件会阻止新调用。[LinkeeMem 同包示例](../../../../packages/plugins/src/modules/memory/agent-plugin/keeco.yaml)
+安装并启用后，会话可以选择具体技能修订。批准 MCP 连接及所需工具后，可将该安装中的操作与技能一起选入会话。会话读取所选修订的指令，并按安装和批准范围调用工具。停用插件会阻止新调用。[LinkeeMem 同包示例](../../../../packages/plugins/src/modules/memory/keeco.yaml)
 
 ### Workflow · 定义一个工作流
 
@@ -214,7 +272,7 @@ spec:
 
 ### spec.contains · 谁随这个插件发布
 
-仅 Plugin 可写。支持 `plugins`、`agents`、`skills`、`mcps`、`workflows` 五个可选分组。每个分组列出本包同类型成员的名称。整包有且只有一个根，每个其他成员恰好有一个直接所有者。例中根插件拥有 `meeting-notes`，由它拥有的 `extract-action-items` 只写在子插件的 `contains` 下。
+Plugin 和 Agent 均可写。支持 `plugins`、`agents`、`skills`、`mcps`、`workflows` 五个可选分组。名称列表引用与所有者同一命名空间中的成员。跨命名空间时改用映射，例如 `skills: {brief: {namespace: shared}}`。整包有且只有一个根，每个其他成员恰好有一个直接所有者。例中根插件拥有 `meeting-notes`，由它拥有的 `extract-action-items` 只写在子插件的 `contains` 下。
 
 ```yaml
 contains:
@@ -232,7 +290,7 @@ contains:
 
 ### spec.dependencies · 外部成员由哪个包提供
 
-只在根资源写一次。每项以包内别名为键，必填提供方的 `package` 和 `version`。版本支持精确 SemVer 或版本范围。此处的 `~0.1.0` 接受 `0.1.x` 系列中满足范围的稳定版。绑定时还会核对宿主选定的安装 ID、精确版本、修订摘要及导出的成员。
+只在根资源写一次。每项以包内别名为键。按包名匹配时填写 `package` 和 `version`。按清单地址匹配时可直接填写地址，或用 `manifest` 指定地址并附上 `package`、`version` 或发行摘要 `digest`。版本支持精确 SemVer 或版本范围。此处的 `~0.1.0` 接受 `0.1.x` 系列中满足范围的稳定版。绑定时还会核对宿主选定的安装 ID、精确版本、修订摘要及导出的成员。
 
 ```yaml
 dependencies:
@@ -243,7 +301,7 @@ dependencies:
 
 ### spec.uses · 一个成员会使用谁
 
-所有资源均可写。分组与 `contains` 一致。最常用的是名称列表，每个名称在同一分组中只能出现一次。包内按类型和名称解析；名称匹配根依赖别名时，表示该依赖导出的同类型、同名资源。两处都匹配则报歧义。
+所有资源均可写。分组与 `contains` 一致。最常用的是名称列表，每个名称在同一分组中只能出现一次。在包内按调用方的命名空间、类型和名称解析。名称匹配根依赖别名时，目标是依赖包根资源所在命名空间内的同类型、同名资源。两处都匹配则报歧义。
 
 ```yaml
 uses:
@@ -255,7 +313,7 @@ uses:
     - linkeemem
 ```
 
-需要改名或指定来源时，同一分组改用映射。键是调用方使用的名字；可选的 `name` 指定目标名，省略则取键名；可选的 `dependency` 指定根依赖别名，省略则在本包查找。以下两项分别绑定 `Skill/agenda-brief` 与外部的 `Skill/linkeemem`：
+需要改名或指定来源时，同一分组改用映射。键是调用方使用的名字。`name` 指定目标名，省略时取键名。`namespace` 可显式指定目标命名空间。`dependency` 指定根依赖别名，省略时在本包查找。以下两项分别绑定 `Skill/agenda-brief` 与外部的 `Skill/linkeemem`：
 
 ```yaml
 uses:
@@ -328,18 +386,20 @@ identities:
 | `connector`、`service`、`operation` | 按实现填写 | 分别定位连接器、服务及其操作或方法。                                                  |
 | `availability`                      | 可选       | 当前支持 `host`，表示该能力依赖宿主环境。                                             |
 
-插件可以在 `spec.permissions` 按 ID 声明宿主权限面板中的条目。每项必须给出 `resourceType`、`title`、`description`、`group`、`effect`。`hosts` 可选，按需填写 `desktop`、`web`、`mobile`，省略表示适用于所有宿主。多项权限各写唯一的整数 `order` 决定展示顺序。权限 ID 可以对应宿主已有的授权项。操作执行所需的资源权限仍在该操作的 `permissions` 中逐项声明，实际授权由宿主核验。[文件插件完整示例](../../../../packages/plugins/src/modules/files/keeco.yaml)
+插件可以在 `spec.permissions` 按 ID 声明宿主权限面板中的条目。每项必须给出 `resourceType`、`title`、`description`、`group`、`effect`。`hosts` 可选，按需填写 `desktop`、`web`、`mobile`，省略表示适用于所有宿主。多项权限各写唯一的整数 `order` 决定展示顺序。权限 ID 可以对应宿主已有的授权项。操作执行所需的资源权限仍在该操作的 `permissions` 中逐项声明，实际授权由宿主核验。[办公插件完整示例](../../../../packages/plugins/src/modules/office/keeco.yaml)
 
 ```yaml
 permissions:
-  files.import:
-    resourceType: files
-    title: 导入会话附件
-    description: 将选择的附件保存到当前本机所有者，供会话引用。
-    group: 文件
-    effect: external-unknown
+  documents.read:
+    order: 1
+    resourceType: documents
+    title: 读取文档
+    description: 读取文档
+    group: 文档
+    effect: none
     hosts:
       - desktop
+      - web
 ```
 
 下面是飞书“查询已连接账号的日历”的连接器操作：
@@ -438,20 +498,20 @@ publicActions:
 
 ### spec.operationGroups · 把公开操作分组
 
-每项必填 `title` 和 `operations`。这里的 `operations` 列出本插件已声明的公开操作 ID。可选 `summary`、`order`、`metadata.i18n`（本地化 `title`、`summary`）。多个组用 `order` 排序。组内操作按名称列表顺序，或在映射中显式填写 `order`。
+每项必填 `title` 和 `operations`。这里的 `operations` 列出本插件已声明的公开操作 ID。可选 `description`、`order`、`metadata.i18n`（本地化 `title`、`description`）。多个组用 `order` 排序。组内操作按名称列表顺序，或在映射中显式填写 `order`。
 
 ```yaml
 operationGroups:
   calendar:
     title: 日历访问权限
-    summary: 管理已连接账号的日历访问。
+    description: 管理已连接账号的日历访问。
     operations:
       - calendar.list-calendars
 ```
 
 ### 已有包 · Agent Plugins 和 DSH 的接法
 
-LinkeeMem 的 `keeco.yaml` 用三份平级文档声明插件、记忆使用指南 Skill 和记忆服务 Mcp。包名和发行版本来自 `plugin.json`，技能正文来自 `skills/linkeemem/SKILL.md`，服务配置来自 `mcp.json`。飞书在根资源声明版本范围，再用 `uses.skills` 和 `uses.mcps` 下的 `- linkeemem` 分别选中两个同名成员。[LinkeeMem 资源清单](../../../../packages/plugins/src/modules/memory/agent-plugin/keeco.yaml) · [Agent Plugins 发行信息](../../../../packages/plugins/src/modules/memory/agent-plugin/plugin.json)
+KeeCo 内置的 LinkeeMem 发行包用三份平级文档声明插件、记忆使用指南 Skill 和记忆服务 Mcp。包名沿用 `plugin.json`，整包发行版本由根资源的 `metadata.version` 指定，技能正文来自 `skills/linkeemem/SKILL.md`，服务配置来自 `mcp.json`。飞书在根资源声明版本范围，再用 `uses.skills` 和 `uses.mcps` 下的 `- linkeemem` 分别选中两个同名成员。[内置 LinkeeMem 资源清单](../../../../packages/plugins/src/modules/memory/keeco.yaml) · [Agent Plugins 发行信息](../../../../packages/plugins/src/modules/memory/plugin.json)
 
 已有 Cordis 装配可以由 `package.json` 指定原生补丁。下面是 DSH 包的字段片段；原生 KeeCo Bundle 对应 `keeco.runtime.bundle.patch`。采用外部补丁的目标发行物应省略清单中的 `spec.patches`。DSH 发行物进入 KeeCo 安装流程还需构建并审阅 KeeCo 宿主目标。
 
@@ -468,14 +528,15 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
-  displayName: 飞书
-  summary: 让智能体用你的飞书账号查看和管理日程。
+  version: 1.0.0
+  title: 飞书
+  description: 让智能体用你的飞书账号查看和管理日程。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Feishu
-      summary: Let an agent view and manage events using your Feishu account.
+      title: Feishu
+      description: Let an agent view and manage events using your Feishu account.
   tags:
     en:
       - Calendar
@@ -565,7 +626,7 @@ spec:
   operationGroups:
     calendar:
       title: 日历访问权限
-      summary: 选择智能体可以访问的日历和允许执行的操作。
+      description: 选择智能体可以访问的日历和允许执行的操作。
       operations:
         - calendar.list-calendars
 ---
@@ -573,12 +634,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Agent
 metadata:
   name: calendar-assistant
-  displayName: 飞书日程助手
-  summary: 回答“我今天有哪些会”，并可按会议准备简报。
+  title: 飞书日程助手
+  description: 将传入的单次会议标题、开始时间和准备事项整理成会前简报。
   i18n:
     en:
-      displayName: Feishu calendar assistant
-      summary: Answer questions about the day’s meetings and help prepare a brief for each one.
+      title: Feishu calendar assistant
+      description: Prepare a brief from the supplied meeting title, start time and preparation notes.
   tags:
     en:
       - Calendar assistance
@@ -598,12 +659,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: agenda-brief
-  displayName: 会前简报
-  summary: 从日程中提取会议时间、参会人和待准备事项。
+  title: 会前简报
+  description: 从日程中提取会议时间、参会人和待准备事项。
   i18n:
     en:
-      displayName: Pre-meeting brief
-      summary: Summarize the meeting time, participants, and preparation items.
+      title: Pre-meeting brief
+      description: Summarize the meeting time, participants, and preparation items.
   tags:
     en:
       - Meeting preparation
@@ -616,12 +677,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Mcp
 metadata:
   name: feishu-calendar
-  displayName: 飞书日历查询
-  summary: 向 MCP 客户端提供已授权日历的只读查询。
+  title: 飞书日历查询
+  description: 向 MCP 客户端提供已授权日历的只读查询。
   i18n:
     en:
-      displayName: Feishu calendar lookup
-      summary: Provide read-only access to authorized calendars for MCP clients.
+      title: Feishu calendar lookup
+      description: Provide read-only access to authorized calendars for MCP clients.
   tags:
     en:
       - Read-only lookup
@@ -634,12 +695,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: meeting-notes
-  displayName: 飞书会议纪要
-  summary: 随飞书交付的子插件，提供整理会后行动项的技能。
+  title: 飞书会议纪要
+  description: 随飞书交付的子插件，提供整理会后行动项的技能。
   i18n:
     en:
-      displayName: Feishu meeting notes
-      summary: Provide a skill for organizing action items after a meeting.
+      title: Feishu meeting notes
+      description: Provide a skill for organizing action items after a meeting.
   tags:
     en:
       - Meeting notes
@@ -654,12 +715,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: extract-action-items
-  displayName: 提取行动项
-  summary: 从会议纪要中提取需要跟进的任务。
+  title: 提取行动项
+  description: 从会议纪要中提取需要跟进的任务。
   i18n:
     en:
-      displayName: Extract action items
-      summary: Identify follow-up tasks in meeting notes.
+      title: Extract action items
+      description: Identify follow-up tasks in meeting notes.
   tags:
     en:
       - Action items
@@ -672,17 +733,17 @@ apiVersion: keeco.dev/v1alpha1
 kind: Workflow
 metadata:
   name: morning-agenda
-  displayName: 生成今日日程简报
-  summary: 读取选定日历，按时间整理当天会议并生成会前简报。
+  title: 提取会议标题
+  description: 从传入的日程中按原顺序提取会议标题。
   i18n:
     en:
-      displayName: Daily agenda brief
-      summary: Read a selected calendar and prepare briefs for today’s meetings in time order.
+      title: List meeting titles
+      description: Extract meeting titles from the supplied events in their original order.
   tags:
     en:
-      - Daily briefing
+      - Meeting titles
     zh-CN:
-      - 每日简报
+      - 会议标题
 spec:
   path: workflows/morning-agenda.json
   uses:
@@ -698,4 +759,4 @@ npx tsc -b packages/imports
 node scripts/protocols/check-keeco-manifest.mjs --assemble docs/integration/examples/feishu
 ```
 
-两个版本均可离线装配与预览。当前安装器能安装符合 Bundle 1.1 或 Agent Plugins 契约的目标；飞书组合使用的原生图、子插件归属、跨包绑定及身份契约仍需相应宿主支持。
+两个版本均可离线装配与预览。先安装满足版本范围的 LinkeeMem，再安装飞书组合。七个成员共享飞书的包修订，两个外部引用绑定到所选 LinkeeMem 的安装及修订。启用和账号授权仍由各自的宿主管理。

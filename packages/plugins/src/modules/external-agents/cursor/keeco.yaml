@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: cursor
+  version: 0.1.0
+  title: Cursor
+  references:
+    - label: Cursor · GitHub
+      url: https://github.com/cursor/cursor
+  description: 理解项目、编写代码与继续已有任务
+  icon: icon.svg
+  source: https://cursor.com/docs/cli/overview
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: cursor cursor-agent
+    keeco.dev/catalog-order: '9'
+    keeco.dev/connection-protocol: ACP
+  i18n:
+    en:
+      title: Cursor
+      description: Explore projects, write code and continue existing tasks.
+spec:
+  patches:
+    insert:
+      - id: keeco-cursor-connection
+        name: '@keeco/plugins/cursor'
+  platforms: [macos]
+  operations:
+    external.cursor.run:
+      kind: session
+      entry: keeco-cursor-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 Cursor 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.cursor
+          action: external.cursor.run
+    external.cursor.status:
+      kind: session
+      entry: keeco-cursor-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 Cursor 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.cursor
+          action: external.cursor.status
+    external.cursor.reconcile:
+      kind: session
+      entry: keeco-cursor-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 Cursor 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.cursor
+          action: external.cursor.reconcile

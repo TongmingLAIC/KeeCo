@@ -18,7 +18,7 @@ export function documentDeclarationScope(
   const input = capability === 'session.office' || 'arguments' in args ? args.arguments : args;
   if (
     typeof operation !== 'string' ||
-    (!generation && !['transact', 'compose', 'undo'].includes(operation)) ||
+    (!generation && !['transact', 'compose', 'undo', 'redo'].includes(operation)) ||
     !input ||
     typeof input !== 'object' ||
     Array.isArray(input) ||

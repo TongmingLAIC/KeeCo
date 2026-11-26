@@ -445,7 +445,7 @@ export class PluginPlatformService {
 
   /** Import metadata. No code runs, no bytes are fetched (P13 owns bytes). */
   async registerPackage(input: RegisterPackageInput): Promise<PluginPackageRecord> {
-    if (input.sourceNamespace === 'agent-plugins')
+    if (['agent-plugins', 'keeco-manifest'].includes(input.sourceNamespace))
       throw new PluginPlatformError('plugin_invalid_state', 'Use the standard package service');
     assertValidDigest(input.digest);
     assertValidVersion(input.version);
@@ -909,7 +909,7 @@ export class PluginPlatformService {
   private async requirePackage(tenantId: string, id: string): Promise<PluginPackageRecord> {
     const pkg = await this.store.findPackage(tenantId, id);
     if (!pkg) throw new PluginPlatformError('plugin_not_found', `package ${id} not found`);
-    if (pkg.sourceNamespace === 'agent-plugins')
+    if (['agent-plugins', 'keeco-manifest'].includes(pkg.sourceNamespace))
       throw new PluginPlatformError('plugin_invalid_state', 'Use the standard package lifecycle');
     return pkg;
   }

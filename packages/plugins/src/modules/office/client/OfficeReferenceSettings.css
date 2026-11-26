@@ -35,11 +35,37 @@
 }
 .office-reference-card .office-reference-list-item {
   display: flex;
+  flex-direction: row;
   width: 100%;
   align-items: flex-start;
   justify-content: flex-start;
   gap: var(--keeco-space-2);
   text-align: start;
+  height: auto;
+  padding: var(--keeco-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-md);
+}
+.office-reference-card .office-reference-list-item:is(:hover, :focus-visible) {
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-bg-container, var(--ant-color-bg-container)) 84%,
+    var(--keeco-color-primary)
+  );
+  color: var(--keeco-color-text-body);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--keeco-color-primary, var(--ant-color-primary)) 65%,
+      var(--keeco-color-split)
+    );
+}
+.office-reference-card .office-reference-list-item:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.office-reference-card .office-reference-list-item:is(:hover, :focus-visible) small {
+  color: inherit;
 }
 .office-reference-card li {
   padding-block: var(--keeco-space-1);
@@ -64,19 +90,9 @@
   color: var(--keeco-color-text-secondary);
   overflow-wrap: anywhere;
 }
-.office-document-operation-settings,
-.office-document-operation-settings > label {
-  display: grid;
-  gap: var(--keeco-space-2);
-  min-width: 0;
-}
+/* The setting is a shared appearance row: its own width decides the label / control layout. */
 .office-reference-card .office-document-operation-settings {
   padding-top: var(--keeco-space-3);
-}
-.office-document-operation-settings p {
-  margin: 0;
-  font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
 }
 .office-document-operation-settings [role='alert'] {
   color: var(--keeco-color-error);
@@ -102,4 +118,24 @@
   .office-reference-pulse {
     animation: none;
   }
+}
+
+/* Explicitly outrank the shared text-button hover appearance. */
+.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn {
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-md);
+}
+.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn:not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: color-mix(in srgb, var(--keeco-color-bg-container) 84%, var(--keeco-color-primary));
+  border-color: color-mix(in srgb, var(--keeco-color-primary) 65%, var(--keeco-color-split));
+  color: var(--keeco-color-text-body);
+}
+.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn:not(
+    :disabled
+  ):focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
 }

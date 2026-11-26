@@ -16,13 +16,13 @@
     },
     "./computer/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "cordis.patch.yml", "dist/plugin.mjs", "dist/mobile.mjs"],
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "dist/mobile.mjs"],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["mobile"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./computer"
       }
     }

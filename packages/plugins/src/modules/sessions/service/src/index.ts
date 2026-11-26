@@ -115,6 +115,7 @@ export { isCompanionGreetingActor } from './companion-greeting.js';
 export { canonicalJson } from './canonical-json.js';
 
 export * from './projects-sqlite.js';
+export { listedSessionSql } from './catalog-listing-sqlite.js';
 
 export * from './project-files-sqlite.js';
 export * from './project-materials-sqlite.js';

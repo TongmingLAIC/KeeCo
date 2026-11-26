@@ -4,7 +4,7 @@ import { ArrowDownToLine, ExternalLink } from 'lucide-react';
 import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
 import { Button, QRCode } from '@keeco/components/basic';
 import { SidebarLink, SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { mobileReleaseUrl } from '../../shared/host/desktopDownloads';
 import { readHostBridge } from '../../shared/host/hostBridge';
@@ -23,7 +23,7 @@ export function WorkspaceApplicationMenu() {
   return (
     <AccountSubmenu
       label={interfaceCopy('应用程序')}
-      icon={<spectrumIcons.application size={24} />}
+      icon={<NavigationIcon name="applications" active={open} />}
       open={open}
       onOpenChange={setOpen}
     >

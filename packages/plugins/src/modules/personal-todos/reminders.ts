@@ -3,13 +3,14 @@ import { todoDueInstant, type PersonalTodo, type PersonalTodoPage } from '@keeco
 export async function deliverTodoReminders(
   port: {
     list(cursor?: string): Promise<PersonalTodoPage>;
+    listPending?: (cursor?: string) => Promise<PersonalTodoPage>;
     deliver(todo: PersonalTodo, sourceKey: string): Promise<void>;
   },
   now = new Date()
 ) {
   let cursor: string | undefined;
   do {
-    const page = await port.list(cursor);
+    const page = await (port.listPending ? port.listPending(cursor) : port.list(cursor));
     for (const todo of page.todos) {
       const d = todo.details;
       if (!d || todo.completed || d.status === 'cancelled') continue;

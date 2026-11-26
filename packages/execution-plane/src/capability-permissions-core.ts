@@ -1,3 +1,5 @@
+import { TaskDelegationManagement } from './task-delegation-management.js';
+import { modeRequiresToolApproval, toolReviewApprovalPrefix } from '@keeco/contracts';
 import {
   applicationPolicyCapability,
   applicationCallDependencies,
@@ -50,7 +52,7 @@ import { z } from 'zod';
 import { parseInvocation } from '@keeco/office/portable';
 import { newEntityId } from '@keeco/ids';
 import type { AccountParticipationService, IdentityAuthentication } from '@keeco/identity';
-import { permissionDigest, permissionSource } from '@keeco/plugins/permissions';
+import { permissionDigest, permissionSource } from '@keeco/plugin-permissions';
 import { directoryCapabilityDefinitions } from '@keeco/plugins/directory/capabilities';
 import { knowledgeCapabilityDefinitions } from '@keeco/plugins/knowledge/capabilities';
 import {
@@ -62,6 +64,7 @@ import {
 } from '@keeco/agent-runtime/portable';
 import type { Pool, PoolClient } from 'pg';
 import { SESSION_INTERNAL_TOOLS, isOfficeMetadataDiscovery } from './session-internal-tools.js';
+import { readSessionTaskLineage } from './session-task-lineage.js';
 
 export const ACCOUNT_CAPABILITY_EXECUTOR = 'account:agents';
 
@@ -425,6 +428,19 @@ export function authorizationCoversDefinition(
 
 export type CapabilitySettingMode = 'unset' | 'allow' | 'deny';
 
+export interface ToolPermissionDecision {
+  id: string;
+  runId: string;
+  sessionId: string | null;
+  callId: string;
+  capability: string;
+  executorKey: string;
+  mode: import('@keeco/contracts').ToolApprovalMode;
+  rule: import('@keeco/plugins/permission-control').PermissionRule;
+  decision: 'allow' | 'ask' | 'deny';
+  createdAt: string;
+}
+
 export interface CapabilityAuthorizationRecord {
   id: string;
   runId: string;
@@ -463,16 +479,28 @@ export interface CapabilityPermissionStorage {
   sessionFolder?:
     ((actor: SessionFolderActor, sessionId: string) => Promise<string | null>) | undefined;
   officeTasks?: OfficeTaskPermissionEvidence;
+  taskDelegations?: TaskDelegationManagement;
+  sessionTaskLineage?(run: RunRecord): Promise<RunRecord[]>;
   reject?(input: CapabilityRejectionInput): Promise<void>;
   automationConsent?(run: RunRecord): Promise<{ input: unknown; prepared: unknown } | null>;
+  recordToolDecision?(
+    owner: string,
+    evidence: string,
+    decision: ToolPermissionDecision
+  ): Promise<void>;
+  toolDecisions?(
+    owner: string,
+    executor: string | null,
+    before?: string,
+    sessionId?: string
+  ): Promise<ToolPermissionDecision[]>;
   recordBasis?(subjectId: string, record: CapabilityAuthorizationRecord): Promise<void>;
   records?(subjectId: string, executorKey: string): Promise<CapabilityAuthorizationRecord[]>;
   refused?(
     runId: string,
     executorKey: string,
     capability: string,
-    settingsRevision: number,
-    policyRevision: number
+    settingsRevision: number
   ): Promise<boolean>;
   refuse?(input: {
     id: string;
@@ -512,7 +540,7 @@ export interface CapabilityPermissionStorage {
     settingsRevision: number;
     policyRevision: number;
   } | null>;
-  taskDecision?(runId: string, callId: string): Promise<boolean>;
+  grantDecision?(runId: string, callId: string): Promise<boolean>;
   approvedCall?(
     runId: string,
     callId: string
@@ -1159,6 +1187,17 @@ export class CapabilityPermissions {
       throw new Error('policy_evidence_changed');
   }
 
+  private taskDelegations() {
+    return this.storage
+      ? this.storage.taskDelegations
+      : new TaskDelegationManagement((sql, params) => this.pool.query(sql, params));
+  }
+  async revokeTaskDelegation(source: IdentityAuthentication, id: string, sourceCallId: string) {
+    const management = this.taskDelegations();
+    if (!management) throw new Error('task_authorization_unavailable');
+    return management.revoke((await this.identity(source)).contexts, id, sourceCallId);
+  }
+
   private officeTasks() {
     return this.storage
       ? this.storage.officeTasks
@@ -1201,7 +1240,7 @@ export class CapabilityPermissions {
     if (
       !operation ||
       operation === 'create' ||
-      effectiveApprovalMode(run) !== 'on_demand' ||
+      !['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') ||
       !evidence
     )
       return false;
@@ -1221,8 +1260,7 @@ export class CapabilityPermissions {
           !scope ||
           scope.revokedAt ||
           Date.parse(scope.expiresAt) <= Date.now() ||
-          !Number.isFinite(Date.parse(scope.expiresAt)) ||
-          grant.policyRevision !== (run.approvalPolicy?.revision ?? 0)
+          !Number.isFinite(Date.parse(scope.expiresAt))
         )
           continue;
         // A bundle never overrides settings, policy, registration or contract changes.
@@ -1370,6 +1408,82 @@ export class CapabilityPermissions {
     );
   }
 
+  async recordToolDecision(
+    run: RunRecord,
+    callId: string,
+    capability: string,
+    rule: ToolPermissionDecision['rule'],
+    decision: ToolPermissionDecision['decision'],
+    authority: string
+  ) {
+    const principal = run.input.principal;
+    if (!principal || principal.subject.kind !== 'user') return;
+    const { subjectId } = await this.identity(permissionSource(principal));
+    const row: ToolPermissionDecision = {
+      id: newEntityId(),
+      runId: run.id,
+      sessionId: run.input.sessionContext?.sessionId ?? null,
+      callId,
+      capability,
+      executorKey: permissionExecutor(run, capability),
+      mode: effectiveApprovalMode(run) ?? 'on_demand',
+      rule,
+      decision,
+      createdAt: new Date().toISOString()
+    };
+    // Dispatch rechecks may observe identical facts several times for one call.
+    const evidence = permissionDigest([
+      run.leaseGeneration,
+      capability,
+      row.mode,
+      rule,
+      decision,
+      authority
+    ]);
+    if (this.storage) return this.storage.recordToolDecision?.(subjectId, evidence, row);
+    await this.pool.query(
+      `INSERT INTO tool_permission_decisions(id,owner_id,run_id,session_id,call_id,capability,executor_key,mode,rule,decision,created_at,evidence)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(run_id,call_id,evidence) DO NOTHING`,
+      [
+        row.id,
+        subjectId,
+        row.runId,
+        row.sessionId,
+        callId,
+        capability,
+        row.executorKey,
+        row.mode,
+        rule,
+        decision,
+        row.createdAt,
+        evidence
+      ]
+    );
+  }
+
+  async decisionHistory(source: IdentityAuthentication, before?: string, sessionId?: string) {
+    const { subjectId } = await this.identity(source);
+    const rows = await this.toolDecisions(subjectId, null, before, sessionId);
+    return { rows, nextCursor: rows.length === 100 ? rows.at(-1)!.id : null };
+  }
+
+  private async toolDecisions(
+    owner: string,
+    executor: string | null,
+    before?: string,
+    sessionId?: string
+  ): Promise<ToolPermissionDecision[]> {
+    if (this.storage)
+      return (await this.storage.toolDecisions?.(owner, executor, before, sessionId)) ?? [];
+    return (
+      await this.pool.query<ToolPermissionDecision>(
+        `SELECT id,run_id AS "runId",session_id AS "sessionId",call_id AS "callId",capability,executor_key AS "executorKey",mode,rule,decision,created_at AS "createdAt"
+       FROM tool_permission_decisions WHERE owner_id=$1 AND ($2::text IS NULL OR executor_key=$2) AND ($3::text IS NULL OR id < $3) AND ($4::text IS NULL OR session_id=$4) ORDER BY id DESC LIMIT 100`,
+        [owner, executor, before ?? null, sessionId ?? null]
+      )
+    ).rows;
+  }
+
   async records(
     source: IdentityAuthentication,
     executorKey = 'builtin:assistant'
@@ -1479,6 +1593,11 @@ export class CapabilityPermissions {
           )) ?? []
         ).map((record) => ({ ...record, basis: 'application-declaration' as const, revision: 0 }))
       ],
+      taskDelegations:
+        (await this.taskDelegations()?.list(
+          identity.contexts,
+          executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey
+        )) ?? [],
       taskConfirmations: await this.officeTaskConfirmations(actor, executorKey),
       grants,
       executorNames: {
@@ -1995,7 +2114,7 @@ export class CapabilityPermissions {
       offer.scope.kind !== 'resources' ||
       principal.delegatedBy ||
       offer.requiresConfirmation ||
-      effectiveApprovalMode(run) !== 'on_demand' ||
+      !['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') ||
       this.trustedReadScope(run, offer.capability) !== 'session-folder'
     )
       return;
@@ -2107,7 +2226,10 @@ export class CapabilityPermissions {
         inputDigest: permissionDigest(args.task),
         expiresAt
       };
-      if (!offer.requiresConfirmation && effectiveApprovalMode(run) === 'on_demand')
+      if (
+        !offer.requiresConfirmation &&
+        ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '')
+      )
         offer.taskScope = { title: '使用所选能力处理这部分任务', expiresAt };
       offer.scopeLabel =
         '将本次调用中的任务内容交给所选' +
@@ -2120,7 +2242,7 @@ export class CapabilityPermissions {
     if (
       offer?.scope.kind === 'resources' &&
       !offer.requiresConfirmation &&
-      effectiveApprovalMode(run) === 'on_demand' &&
+      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') &&
       (capability === 'office.render' || capability === 'session.office') &&
       (capability !== 'session.office' || args.operation === 'render')
     ) {
@@ -2143,7 +2265,7 @@ export class CapabilityPermissions {
     if (
       offer &&
       officeTaskOperation(capability, args) &&
-      effectiveApprovalMode(run) === 'on_demand' &&
+      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') &&
       run.input.sessionContext &&
       !run.input.sessionContext.parentRunId &&
       !run.input.context &&
@@ -2212,13 +2334,12 @@ export class CapabilityPermissions {
   private async refusedFor(run: RunRecord, offer: PermissionOffer, scopedCapability?: string) {
     const capability = scopedCapability ?? offer.capability;
     const revision = refusalSettingsRevision(offer, scopedCapability);
-    const policyRevision = run.approvalPolicy?.revision ?? 0;
     return this.storage
-      ? this.storage.refused?.(run.id, offer.executorKey, capability, revision, policyRevision)
+      ? this.storage.refused?.(run.id, offer.executorKey, capability, revision)
       : (
           await this.pool.query(
-            'SELECT 1 FROM capability_run_refusals WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND settings_revision=$4 AND policy_revision=$5',
-            [run.id, offer.executorKey, capability, revision, policyRevision]
+            'SELECT 1 FROM capability_run_refusals WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND settings_revision=$4',
+            [run.id, offer.executorKey, capability, revision]
           )
         ).rowCount;
   }
@@ -2455,8 +2576,12 @@ export class CapabilityPermissions {
       : authorized.filter((c) => c.tenantId === run.tenantId);
     if (!relevant.length) return null;
     const approvalMode = effectiveApprovalMode(run);
-    const externalProvider = permissionExecutorForAgent(capability);
-    const requiresConfirmation = relevant.some((context) => context.requiresConfirmation);
+    const requiresConfirmation =
+      relevant.some((context) => context.requiresConfirmation) ||
+      (capability === 'project.shell.run' &&
+        Array.isArray(args.httpsHosts) &&
+        args.httpsHosts.length > 0);
+    const sideEffect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
     const sessionId = run.input.sessionContext?.sessionId ?? run.id;
     if (!definition.delegated && !sessionId) return null;
     const scope: PermissionScope = {
@@ -2491,14 +2616,8 @@ export class CapabilityPermissions {
         : {}),
       confirmationRequired:
         requiresConfirmation ||
-        approvalMode === 'always_ask' ||
-        (approvalMode === 'on_demand' &&
-          !!externalProvider &&
-          capability === `external.${externalProvider}.run`) ||
-        (capability === 'project.shell.run' &&
-          (approvalMode !== 'full_access' ||
-            (Array.isArray(args.httpsHosts) && args.httpsHosts.length > 0))) ||
-        (!providerEnabled && 'sideEffect' in definition && definition.sideEffect !== 'none'),
+        (!this.isSessionInternal(definition, args) &&
+          modeRequiresToolApproval(approvalMode, sideEffect)),
       accountAuthorized:
         (enabled &&
           authorizationCoversDefinition(
@@ -2580,7 +2699,7 @@ export class CapabilityPermissions {
       offer.scope.kind === 'resources' &&
       offer.scope.officeThemePreview &&
       !offer.requiresConfirmation &&
-      effectiveApprovalMode(run) === 'on_demand'
+      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '')
         ? ((await this.officeTasks()?.lineage(run)) ?? [run])
         : [run];
     for (const origin of origins) {
@@ -2601,7 +2720,7 @@ export class CapabilityPermissions {
               settingsRevision: number;
               policyRevision: number;
             }>(
-              `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key=''`,
+              `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key='' AND scope->>'revokedAt' IS NULL`,
               [
                 origin.id,
                 taskPermissionKey(
@@ -2623,7 +2742,6 @@ export class CapabilityPermissions {
         ) &&
         ((offer.scope.kind === 'resources' && offer.scope.taskRead) ||
           grant.settingsRevision === offer.settingsRevision) &&
-        grant.policyRevision === (run.approvalPolicy?.revision ?? 0) &&
         scopeCovers(grant.scope, offer.scope)
       )
         return true;
@@ -2709,7 +2827,7 @@ export class CapabilityPermissions {
       mode === 'unset' &&
       run &&
       !offer.requiresConfirmation &&
-      effectiveApprovalMode(run) === 'on_demand' &&
+      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') &&
       this.trustedReadScope(run, offer.capability) === 'pinned-instructions' &&
       (typeof args?.name === 'string'
         ? args.path === undefined &&
@@ -2762,6 +2880,15 @@ export class CapabilityPermissions {
     if (run && (await this.matchesTaskGrant(run, offer))) return true;
     if (!explicitOnly && definition?.registered && this.isSessionInternal(definition, args))
       return !!run && contexts.some((context) => context.tenantId === run.tenantId);
+    if (
+      !explicitOnly &&
+      run &&
+      args &&
+      callId &&
+      effectiveApprovalMode(run) === 'on_risk' &&
+      (await this.hasApprovedCall(run, offer.capability, args, callId))
+    )
+      return true;
     if (!enabled || !authorizationScope || !definition?.registered) return false;
     if (
       !authorizationCoversDefinition(
@@ -2814,6 +2941,7 @@ export class CapabilityPermissions {
         return false;
       if (
         current.input.principal?.source === 'automation' &&
+        !(await this.questionContinuesUserTask(current, offer.capability)) &&
         !(await this.automationDelegates(current, offer.capability))
       )
         return false;
@@ -2833,6 +2961,47 @@ export class CapabilityPermissions {
       if (!(await this.offer(current, offer.capability, {}))) return false;
     }
     return false;
+  }
+
+  private async questionContinuesUserTask(run: RunRecord, capability: string): Promise<boolean> {
+    if (!run.input.sessionContext?.continuationRunId || run.parentRunId) return false;
+    const lineage = this.storage
+      ? await this.storage.sessionTaskLineage?.(run)
+      : await readSessionTaskLineage(run, this.managed!.runs(this.pool), (sql, params) =>
+          this.pool.query(sql, params)
+        );
+    const origin = lineage?.at(-1)?.input.principal;
+    if (
+      !lineage ||
+      lineage.length < 2 ||
+      !origin ||
+      ![
+        'trusted-local',
+        'http-session',
+        'ws-session',
+        'http-device',
+        'peer-device',
+        'channel'
+      ].includes(origin.source)
+    )
+      return false;
+    // Answers execute in the automation lane on behalf of the original user.
+    // Only lane provenance changes. Keep the original credentials and executor.
+    const principalDigest = permissionDigest({ ...origin, source: 'automation' });
+    const executor = permissionExecutor(run, capability);
+    let ownerSelectedMode = false;
+    for (const step of lineage) {
+      if (
+        step.parentRunId ||
+        permissionExecutor(step, capability) !== executor ||
+        permissionDigest({ ...step.input.principal, source: 'automation' }) !== principalDigest ||
+        (!ownerSelectedMode && effectiveApprovalMode(step) !== 'full_access')
+      )
+        return false;
+      // A later owner decision supersedes the mode inherited from earlier turns.
+      if (step.approvalPolicy?.updatedBy === origin.subject.id) ownerSelectedMode = true;
+    }
+    return true;
   }
 
   private async automationDelegates(run: RunRecord, capability: string): Promise<boolean> {
@@ -3234,6 +3403,8 @@ export class CapabilityPermissions {
             if (!authorization) throw new Error('permission_request_stale');
             return;
           }
+          if (call.approval?.reason === 'mandatory-confirmation')
+            throw new Error('persistent_permission_not_allowed');
           const offer = await this.transactionView(client).offer(
             currentRun,
             call.capabilityId,
@@ -3295,6 +3466,8 @@ export class CapabilityPermissions {
         }
         throw new Error('permission_request_stale');
       }
+      if (row.reason === 'mandatory-confirmation')
+        throw new Error('persistent_permission_not_allowed');
       const args =
         typeof row.arguments_json === 'string'
           ? JSON.parse(row.arguments_json)
@@ -3408,9 +3581,8 @@ export class CapabilityPermissions {
     )
       throw new Error('application_call_declaration_required');
     if (
-      offer.providerEnabled &&
-      offer.confirmationRequired &&
-      !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId)))
+      (offer.requiresConfirmation || (offer.providerEnabled && offer.confirmationRequired)) &&
+      !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId, true)))
     )
       throw new Error('capability_permission_denied');
     if (
@@ -3428,22 +3600,14 @@ export class CapabilityPermissions {
             'generatepage',
             'transact',
             'compose',
-            'undo'
+            'undo',
+            'redo'
           ].includes(officeTaskOperation(capability, args) ?? '')
           ? { runId: run.id, callId, capability, result: trustedResult }
           : undefined,
         callId
       )) &&
       (offer.providerEnabled ||
-        (callId &&
-          (this.storage
-            ? await this.storage.taskDecision?.(run.id, callId)
-            : (
-                await this.pool.query(
-                  'SELECT 1 FROM capability_permission_decisions WHERE run_id=$1 AND call_id=$2 AND task_only=true',
-                  [run.id, callId]
-                )
-              ).rowCount)) ||
         !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId))))
     )
       throw new Error('capability_permission_denied');
@@ -3481,6 +3645,7 @@ export class CapabilityPermissions {
                 'transact',
                 'compose',
                 'undo',
+                'redo',
                 'startgeneration',
                 'updateoutline',
                 'generatepage'
@@ -3494,7 +3659,6 @@ export class CapabilityPermissions {
           scope.revokedAt ||
           !Number.isFinite(Date.parse(scope.expiresAt)) ||
           Date.parse(scope.expiresAt) <= Date.now() ||
-          grant.policyRevision !== (run.approvalPolicy?.revision ?? 0) ||
           permissionDigest(scope.actions) !==
             permissionDigest(
               await this.officeTaskActions(run, scope.format ?? 'pptx', scope.version)
@@ -3510,8 +3674,22 @@ export class CapabilityPermissions {
     run: RunRecord,
     capability: string,
     args: Record<string, unknown>,
-    callId: string
+    callId: string,
+    acceptRiskReview = false
   ) {
+    // A receipt from issuing a reusable grant confirms that action, but cannot
+    // independently authorize access after the grant expires or is withdrawn.
+    if (!acceptRiskReview) {
+      const granted = this.storage
+        ? await this.storage.grantDecision?.(run.id, callId)
+        : (
+            await this.pool.query(
+              'SELECT 1 FROM capability_permission_decisions WHERE run_id=$1 AND call_id=$2',
+              [run.id, callId]
+            )
+          ).rowCount;
+      if (granted) return false;
+    }
     const definition = this.definition(capability, run);
     const schema = definition && 'schema' in definition ? definition.schema : undefined;
     const matches = (approved: Record<string, unknown>) =>
@@ -3530,12 +3708,23 @@ export class CapabilityPermissions {
             [run.id, callId]
           )
         ).rows[0];
-    if (row)
+    if (row) {
+      const offer =
+        acceptRiskReview && effectiveApprovalMode(run) === 'on_risk'
+          ? await this.offer(run, capability, args)
+          : null;
+      const reviewed =
+        offer &&
+        !offer.requiresConfirmation &&
+        row.decidedBy?.startsWith(
+          toolReviewApprovalPrefix(run.approvalPolicy?.revision ?? 0, permissionDigest(offer))
+        );
       return (
         row.tool === capability &&
-        row.decidedBy === run.input.principal?.subject.id &&
+        (row.decidedBy === run.input.principal?.subject.id || !!reviewed) &&
         matches(row.args ?? {})
       );
+    }
     if (this.storage) return false;
     const call = (await this.managed!.runs(this.pool).listCalls(run.id)).find(
       (c) => c.id === callId

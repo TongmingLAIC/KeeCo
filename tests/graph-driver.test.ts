@@ -276,6 +276,34 @@ describe('durable graph state transitions', () => {
     }
   );
 
+  it('passes a value near the byte limit through Start, Transform and End', () => {
+    const driver = new GraphDriver(
+      compile(
+        definition(
+          [start(), transform('echo', ref('start.value')), end(ref('echo.value'))],
+          [edge('start', 'echo'), edge('echo', 'end')]
+        )
+      )
+    );
+    const text = JSON.stringify('x'.repeat(1_500_000));
+    const state = advance(driver, begin(driver, text));
+    expect(state.status).toBe('succeeded');
+    expect(encodeGraphValue(state.output!)).toBe(text);
+    expect(() => begin(driver, JSON.stringify('x'.repeat(2 * 1024 * 1024)))).toThrowError(
+      expect.objectContaining({ code: 'graph_evaluation_budget' })
+    );
+  });
+
+  it('iterates a 700 KB collection item by item', () => {
+    const driver = new GraphDriver(compile(looping()));
+    const input = JSON.stringify(
+      Array.from({ length: 70 }, (_, index) => `${index}:`.padEnd(10_000, 'x'))
+    );
+    const state = advance(driver, begin(driver, input));
+    expect(state.status).toBe('succeeded');
+    expect(state.output).toEqual(json(input));
+  });
+
   it('gives repeated items different call identities and preserves lexical item/index after restart', () => {
     const source = looping();
     source.graph.nodes = source.graph.nodes.map((node) =>

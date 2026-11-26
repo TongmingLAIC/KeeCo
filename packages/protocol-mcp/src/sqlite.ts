@@ -114,6 +114,7 @@ export class SqliteMcpIntentStore implements McpIntentStore {
       cancelRequested: false,
       result: null,
       failure: null,
+      failureDetail: null,
       updatedAt: input.createdAt
     };
     const inserted = await this.db.query(
@@ -167,7 +168,9 @@ export class SqliteMcpIntentStore implements McpIntentStore {
   }
   async update(
     id: string,
-    patch: Partial<Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure'>>
+    patch: Partial<
+      Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure' | 'failureDetail'>
+    >
   ) {
     // json_patch removes nulls; use json_set for nullable result/failure instead.
     const fields = Object.entries({ ...patch, updatedAt: new Date().toISOString() });

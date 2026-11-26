@@ -37,7 +37,17 @@ export function SharedGuidance({
               update.isPending || saveRevision !== data.memory.revision || text === data.memory.text
             }
             onClick={() =>
-              update.mutate({ action: 'memory', expectedRevision: saveRevision, text })
+              update.mutate(
+                { action: 'memory', expectedRevision: saveRevision, text },
+                {
+                  // The server stores this text under the next revision, so the
+                  // editor stays current instead of reporting its own save as foreign.
+                  onSuccess: () =>
+                    setSaveRevision((revision) =>
+                      revision === undefined ? revision : revision + 1
+                    )
+                }
+              )
             }
           >
             保存记忆

@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, Circle, FileCheck2, Layers, LoaderCircle } from 'lucide-react';
@@ -19,6 +20,7 @@ export function OfficeGenerationProgress({
   failed = false,
   compact = false,
   onEditOutline,
+  onRestore,
   onOpenPage
 }: {
   generation: OfficeGeneration;
@@ -27,6 +29,7 @@ export function OfficeGenerationProgress({
   failed?: boolean;
   compact?: boolean;
   onEditOutline?: () => void;
+  onRestore?: ((version: number) => Promise<unknown>) | undefined;
   onOpenPage?: (page: OfficeGenerationPage, index: number) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -58,6 +61,20 @@ export function OfficeGenerationProgress({
           >
             {interfaceCopy('编辑大纲')}
           </ControlButton>
+        ) : null}
+        {onRestore && generation.baseVersion && generation.status !== 'completed' ? (
+          <ConfirmActionButton
+            size="small"
+            confirmTitle={interfaceCopy('撤回到生成前？')}
+            confirmContent={interfaceCopy(
+              '整份文档将恢复到第 {{v0}} 版，生成开始后的手动修改也会一并撤回。',
+              { v0: generation.baseVersion }
+            )}
+            confirmLabel={interfaceCopy('撤回')}
+            onConfirm={() => onRestore(generation.baseVersion!)}
+          >
+            {interfaceCopy('撤回到生成前')}
+          </ConfirmActionButton>
         ) : null}
         {compact ? (
           <ControlButton

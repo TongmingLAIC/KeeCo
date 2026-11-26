@@ -6,6 +6,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { ConnectorToolTarget } from '@keeco/execution-plane';
+import { SystemCapabilityCatalog } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -14,6 +15,7 @@ import {
   ConnectionAuthService,
   ConnectionInvocationService,
   ConnectorRegistry,
+  connectorToolCapabilities,
   EgressService,
   SqliteConnectionCoreStore,
   createSecretInputAuthMethod
@@ -23,7 +25,7 @@ import {
   createHttpRequestProviderPlugin,
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
-} from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+} from './helpers/http-request-connector.js';
 
 // Real encrypted storage and auth/invocation services, with a controlled host transport/policy port.
 // No model or third-party request; this proves the connector's authority and dispatch contract.
@@ -235,6 +237,15 @@ it('mounts one HTTP operation authority that the real session target can describ
     }
   });
   await f.context.plugin(createHttpRequestProviderPlugin());
+  const discovered = connectorToolCapabilities(host.registry, f.hostFacts);
+  expect(discovered.find((tool) => tool.id === 'connector.http-request.get')).toMatchObject({
+    title: '读取服务数据',
+    description: expect.stringContaining('访问令牌')
+  });
+  expect(discovered.find((tool) => tool.id === 'connector.http-request.get')?.description).toBe(
+    httpRequestConnectorDefinition().operations.find((operation) => operation.id === 'get')
+      ?.description
+  );
   const target = new ConnectorToolTarget({
     store: new InMemoryRunStore(),
     connections: () => host.service,
@@ -243,8 +254,13 @@ it('mounts one HTTP operation authority that the real session target can describ
   cleanup.push(() => target.close());
   expect(target.describeCapability('connector.http-request.get')).toMatchObject({
     version: '2.0.0',
-    sideEffect: 'none'
+    sideEffect: 'none',
+    description: expect.stringContaining('访问令牌')
   });
+  const catalog = new SystemCapabilityCatalog(undefined, () => discovered);
+  expect(catalog.list('connector.http-request.get')[0]?.description).toBe(
+    target.describeCapability('connector.http-request.get')?.description
+  );
   expect(target.describeCapability('connector.http-request.post')).toMatchObject({
     version: '2.0.0',
     sideEffect: 'external-unknown'

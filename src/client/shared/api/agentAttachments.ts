@@ -23,9 +23,13 @@ export function uploadMeetingAudio(
   });
 }
 
-export function getAgentAttachment(attachmentId: string): Promise<AgentAttachmentView> {
+export function getAgentAttachment(
+  attachmentId: string,
+  signal?: AbortSignal
+): Promise<AgentAttachmentView> {
   return apiQuery<AgentAttachmentView>('/api/self/v1/agent-attachments/detail', {
-    query: { attachmentId }
+    query: { attachmentId },
+    signal
   });
 }
 
@@ -88,14 +92,16 @@ export async function readAgentAttachmentBlob(
 
 // Downloads use the same authenticated, client-scoped transport as metadata.
 // Navigating to the API URL loses those headers and replaces the collaboration.
-export async function downloadAgentAttachment(attachmentId: string, name?: string): Promise<void> {
-  const filename = name ?? (await getAgentAttachment(attachmentId)).name;
-  const response = await apiResponse('/api/self/v1/agent-attachments/download', {
-    method: 'GET',
-    query: { attachmentId }
-  });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const url = URL.createObjectURL(await response.blob());
+export async function downloadAgentAttachment(
+  attachmentId: string,
+  name?: string,
+  signal?: AbortSignal
+): Promise<void> {
+  signal?.throwIfAborted();
+  const filename = name ?? (await getAgentAttachment(attachmentId, signal)).name;
+  const blob = await readAgentAttachmentBlob(attachmentId, signal);
+  signal?.throwIfAborted();
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;

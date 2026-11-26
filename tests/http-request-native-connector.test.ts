@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { AuthorizedFetch, ConnectorExec } from '@keeco/connections';
-import { httpRequestConnectorDefinition } from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+import { httpRequestConnectorDefinition } from './helpers/http-request-connector.js';
 
 function execution(response: Response) {
   const sent: Request[] = [];

@@ -4,6 +4,7 @@ import { compileFunction, createContext } from 'node:vm';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import {
   StandardPluginError,
   type StandardActor,
@@ -75,14 +76,29 @@ export class TrustedServiceOwner implements StandardResourceOwner {
     db: SqliteDatabase,
     options: ConstructorParameters<typeof TrustedServiceOwner>[1]
   ) {
-    await db.migrate('trusted-service', 1, [
-      {
-        sql: 'CREATE TABLE trusted_service_acquisitions(acquisition_key TEXT PRIMARY KEY,id TEXT NOT NULL,context TEXT NOT NULL,released INTEGER NOT NULL)'
-      },
-      {
-        sql: 'CREATE TABLE trusted_service_runs(run_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,subject_id TEXT NOT NULL,pin TEXT NOT NULL,closed INTEGER NOT NULL)'
-      }
-    ]);
+    await db.coordinate('trusted-service:initialize', async () => {
+      await applyDomainMigrations(db, 'trusted-service', [
+        {
+          version: 1,
+          statements: [
+            {
+              sql: 'CREATE TABLE trusted_service_acquisitions(acquisition_key TEXT PRIMARY KEY,id TEXT NOT NULL,context TEXT NOT NULL,released INTEGER NOT NULL)'
+            },
+            {
+              sql: 'CREATE TABLE trusted_service_runs(run_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,subject_id TEXT NOT NULL,pin TEXT NOT NULL,closed INTEGER NOT NULL)'
+            }
+          ]
+        },
+        {
+          version: 2,
+          statements: [
+            {
+              sql: 'CREATE INDEX IF NOT EXISTS trusted_service_runs_open_idx ON trusted_service_runs(run_id) WHERE closed=0'
+            }
+          ]
+        }
+      ]);
+    });
     return new TrustedServiceOwner(db, options);
   }
   private async code(context: StandardResourceContext) {

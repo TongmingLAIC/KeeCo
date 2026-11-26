@@ -6,7 +6,6 @@ import type { CompositionPatch } from '@keeco/plugins/composition';
 export function webCompositionPatches(config: AppConfig): CompositionPatch[] {
   const inactive = [
     // The Web host registers the provider modules for these external applications.
-    'keeco-connector-http-request',
     'keeco-connector-github',
     'keeco-connector-gitee',
     // No Web benchmark runner mounts this suite.

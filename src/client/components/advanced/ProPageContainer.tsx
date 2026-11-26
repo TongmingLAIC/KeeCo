@@ -1,3 +1,4 @@
+import { LoadFailureScope } from '../basic/LoadFailure';
 import { WindowToolbar } from './WindowToolbar';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { PageContainer, type PageContainerProps } from '@ant-design/pro-components';
@@ -72,7 +73,7 @@ export function ProPageContainer({
         breadcrumb={shellOwnsHeader ? undefined : breadcrumb}
         breadcrumbRender={shellOwnsHeader ? false : breadcrumbRender}
       >
-        {children}
+        <LoadFailureScope>{children}</LoadFailureScope>
       </PageContainer>
     </>
   );

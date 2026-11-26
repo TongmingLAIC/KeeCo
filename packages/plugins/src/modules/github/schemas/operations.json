@@ -1,0 +1,644 @@
+{
+  "$defs": {
+    "github.clone-jobs": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "github.clone-status": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Exact durable clone job ID returned by clone, clone-project or clone-jobs."
+        },
+        "waitMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000,
+          "description": "Bounded wait for a terminal state, in milliseconds (0-20000)."
+        }
+      },
+      "required": ["jobId"],
+      "additionalProperties": false
+    },
+    "github.cancel-clone": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Exact durable clone job ID returned by clone, clone-project or clone-jobs."
+        }
+      },
+      "required": ["jobId"],
+      "additionalProperties": false
+    },
+    "github.recover-clone": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Exact durable clone job ID returned by clone, clone-project or clone-jobs."
+        },
+        "expectedRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Revision from review-clone-recovery; a mismatch refuses the call."
+        },
+        "confirm": {
+          "const": true,
+          "description": "Must be exactly true to publish the retained download."
+        }
+      },
+      "required": ["jobId", "expectedRevision", "confirm"],
+      "additionalProperties": false
+    },
+    "github.verify-push": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "commandKey": {
+          "type": "string",
+          "description": "Idempotency key of the original push submission."
+        }
+      },
+      "required": ["owner", "repo", "projectId", "commandKey"],
+      "additionalProperties": false
+    },
+    "github.push-review": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        }
+      },
+      "required": ["owner", "repo", "projectId", "branch"],
+      "additionalProperties": false
+    },
+    "github.push": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRevision": {
+          "type": "string",
+          "description": "Review revision from push-review; a mismatch refuses the call."
+        },
+        "commandKey": {
+          "type": "string",
+          "description": "Idempotency key for this push; reuse it verbatim when a response is lost. Never issue a second key for the same write."
+        }
+      },
+      "required": ["owner", "repo", "projectId", "branch", "expectedRevision", "commandKey"],
+      "additionalProperties": false
+    },
+    "github.push-submissions": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "commandKey": {
+          "type": "string",
+          "description": "Optional: return only the submission with this exact idempotency key."
+        }
+      },
+      "required": ["owner", "repo", "projectId"],
+      "additionalProperties": false
+    },
+    "github.integrate-review": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRepositoryId": {
+          "type": "string",
+          "description": "Repository identity from the latest fetch receipt; a mismatch refuses the call."
+        },
+        "localCommit": {
+          "type": ["string", "null"],
+          "description": "Local HEAD commit at the last observation; null when the branch has no commits."
+        },
+        "remoteCommit": {
+          "type": "string",
+          "description": "Exact fetched remote commit to compare against."
+        },
+        "expectedComparisonRevision": {
+          "type": "string",
+          "description": "Comparison revision from the compare receipt; a mismatch refuses the call."
+        }
+      },
+      "required": [
+        "owner",
+        "repo",
+        "projectId",
+        "branch",
+        "expectedRepositoryId",
+        "localCommit",
+        "remoteCommit",
+        "expectedComparisonRevision"
+      ],
+      "additionalProperties": false
+    },
+    "github.integrate": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRepositoryId": {
+          "type": "string",
+          "description": "Repository identity from the latest fetch receipt; a mismatch refuses the call."
+        },
+        "localCommit": {
+          "type": ["string", "null"],
+          "description": "Local HEAD commit at the last observation; null when the branch has no commits."
+        },
+        "remoteCommit": {
+          "type": "string",
+          "description": "Exact fetched remote commit to compare against."
+        },
+        "expectedComparisonRevision": {
+          "type": "string",
+          "description": "Comparison revision from the compare receipt; a mismatch refuses the call."
+        },
+        "expectedRevision": {
+          "type": "string",
+          "description": "Review revision from integrate-review; a mismatch refuses the call."
+        },
+        "confirm": {
+          "const": true,
+          "description": "Must be exactly true to execute the reviewed write."
+        }
+      },
+      "required": [
+        "owner",
+        "repo",
+        "projectId",
+        "branch",
+        "expectedRepositoryId",
+        "localCommit",
+        "remoteCommit",
+        "expectedComparisonRevision",
+        "expectedRevision",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "github.fetch": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRepositoryId": {
+          "type": "string",
+          "description": "Repository identity from the earlier repository read; a mismatch refuses the call."
+        }
+      },
+      "required": ["owner", "repo", "projectId", "branch", "expectedRepositoryId"],
+      "additionalProperties": false
+    },
+    "github.compare": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRepositoryId": {
+          "type": "string",
+          "description": "Repository identity from the latest fetch receipt; a mismatch refuses the call."
+        },
+        "localCommit": {
+          "type": ["string", "null"],
+          "description": "Local HEAD commit at the last observation; null when the branch has no commits."
+        },
+        "remoteCommit": {
+          "type": "string",
+          "description": "Exact fetched remote commit to compare against."
+        }
+      },
+      "required": [
+        "owner",
+        "repo",
+        "projectId",
+        "branch",
+        "expectedRepositoryId",
+        "localCommit",
+        "remoteCommit"
+      ],
+      "additionalProperties": false
+    },
+    "github.compare-file": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "KeeCo project ID holding the local clone."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Remote branch name, e.g. main."
+        },
+        "expectedRepositoryId": {
+          "type": "string",
+          "description": "Repository identity from the latest fetch receipt; a mismatch refuses the call."
+        },
+        "localCommit": {
+          "type": ["string", "null"],
+          "description": "Local HEAD commit at the last observation; null when the branch has no commits."
+        },
+        "remoteCommit": {
+          "type": "string",
+          "description": "Exact fetched remote commit to compare against."
+        },
+        "path": {
+          "type": "string",
+          "description": "Repository-relative file path from the comparison."
+        },
+        "expectedRevision": {
+          "type": "string",
+          "description": "Comparison revision from the compare receipt; a mismatch refuses the call."
+        }
+      },
+      "required": [
+        "owner",
+        "repo",
+        "projectId",
+        "branch",
+        "expectedRepositoryId",
+        "localCommit",
+        "remoteCommit",
+        "path",
+        "expectedRevision"
+      ],
+      "additionalProperties": false
+    },
+    "github.pull-requests": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        },
+        "state": {
+          "type": "string",
+          "enum": ["open", "closed", "all"],
+          "description": "Filter by pull request state; defaults to open."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    },
+    "github.pull-request": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Pull request number."
+        }
+      },
+      "required": ["owner", "repo", "number"],
+      "additionalProperties": false
+    },
+    "github.pull-files": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Pull request number."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        },
+        "head": {
+          "type": "string",
+          "description": "Exact head commit from pull-request; a mismatch refuses the call."
+        },
+        "base": {
+          "type": "string",
+          "description": "Exact base commit from pull-request; a mismatch refuses the call."
+        }
+      },
+      "required": ["owner", "repo", "number", "head", "base"],
+      "additionalProperties": false
+    },
+    "github.create-pull": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "commandKey": {
+          "type": "string",
+          "description": "Idempotency key for this pull request; reuse it verbatim when a response is lost. Never issue a second key for the same write."
+        },
+        "title": {
+          "type": "string",
+          "description": "Pull request title."
+        },
+        "body": {
+          "type": "string",
+          "description": "Optional pull request description."
+        },
+        "head": {
+          "type": "string",
+          "description": "Source branch with the changes."
+        },
+        "base": {
+          "type": "string",
+          "description": "Target branch to merge into."
+        },
+        "headCommit": {
+          "type": "string",
+          "description": "Exact observed commit of head; the call is refused if it changed."
+        },
+        "baseCommit": {
+          "type": "string",
+          "description": "Exact observed commit of base; the call is refused if it changed."
+        },
+        "draft": {
+          "type": "boolean",
+          "description": "Create as a draft pull request."
+        }
+      },
+      "required": [
+        "owner",
+        "repo",
+        "commandKey",
+        "title",
+        "head",
+        "base",
+        "headCommit",
+        "baseCommit"
+      ],
+      "additionalProperties": false
+    },
+    "github.pull-submissions": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    },
+    "github.clone": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "directoryName": {
+          "type": "string",
+          "description": "New child directory name created under the selected folder."
+        },
+        "selectionToken": {
+          "type": "string",
+          "description": "Short-lived token from the native folder selection; one clone per token."
+        },
+        "commandKey": {
+          "type": "string",
+          "description": "Idempotency key for this clone; reuse it verbatim when admission is uncertain."
+        }
+      },
+      "required": ["owner", "repo", "directoryName", "selectionToken", "commandKey"],
+      "additionalProperties": false
+    },
+    "github.clone-project": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "projectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name for the new managed KeeCo project."
+        },
+        "commandKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 160,
+          "description": "Idempotency key for this clone; reuse it verbatim when admission is uncertain."
+        }
+      },
+      "required": ["owner", "repo", "projectName", "commandKey"],
+      "additionalProperties": false
+    },
+    "github.repositories": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "github.branches": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    }
+  }
+}

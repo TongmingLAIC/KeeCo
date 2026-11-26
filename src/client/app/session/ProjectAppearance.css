@@ -30,8 +30,8 @@
   line-height: 1;
   color: var(--project-mark-color, currentColor);
 }
-.sess-project-mark[data-project-fill='filled'] svg,
-.sess-project-mark[data-project-fill='filled'] svg path {
+.sess-project-mark[data-project-fill='filled'] svg:not(.keeco-project-icon),
+.sess-project-mark[data-project-fill='filled'] svg:not(.keeco-project-icon) path {
   fill: currentColor;
 }
 .sess-project-appearance-trigger {

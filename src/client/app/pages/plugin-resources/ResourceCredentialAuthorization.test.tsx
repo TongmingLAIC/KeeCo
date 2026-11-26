@@ -1,3 +1,4 @@
+import { feishuCredentialAuthorization } from '../../../../../packages/plugins/src/modules/feishu/src/client/credentialAuthorization';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ConnectionIndexView } from '@keeco/contracts';
@@ -9,7 +10,7 @@ const flow = vi.hoisted(() => ({
   complete: undefined as undefined | ((connection: ConnectionIndexView) => Promise<void>),
   close: undefined as undefined | (() => void)
 }));
-vi.mock('@keeco/plugins/connections/client/ExternalAuthorization', () => ({
+vi.mock('@keeco/plugins/feishu/client/ExternalAuthorization', () => ({
   ExternalAuthorization: (props: {
     onAuthorized: typeof flow.complete;
     onClose: typeof flow.close;
@@ -60,6 +61,7 @@ function mount() {
   const tree = (value: string | null = null) => (
     <QueryClientProvider client={client}>
       <CredentialReferenceField
+        authorization={feishuCredentialAuthorization}
         itemId="item"
         configurationKey="credential"
         queryScope={['isolated']}

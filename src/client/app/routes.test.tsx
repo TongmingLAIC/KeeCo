@@ -44,6 +44,16 @@ describe('application routes', () => {
     };
     expect(element.props).toMatchObject({ to: '/settings', replace: true });
   });
+  it('sends the marketplace model entry to the model settings page, not the plugin directory', () => {
+    // The authoring workbench's "去授权模型" link points at /market/models. The
+    // marketplace has no model catalog, so rendering CapabilitiesPage there fell
+    // through to its plugins fallback and dropped the user on /market/plugins.
+    const element = matchRoutes(router.routes, '/market/models')?.at(-1)?.route.element as {
+      props?: { to?: string; replace?: boolean };
+    };
+    expect(element.props).toMatchObject({ to: '/settings/models', replace: true });
+    expect(matchRoutes(router.routes, '/settings/models')?.at(-1)?.route.element).toBeTruthy();
+  });
   function matchedSurfaces(path: string) {
     return (
       matchRoutes(router.routes, path)

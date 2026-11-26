@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { clientBackendFiles } from './impact.mjs';
+import { root } from './common.mjs';
 
 // Splitting the host-heavy authority matrix must retain every existing case.
 export const permissionMatrixMinimums = {
@@ -12,6 +14,28 @@ export const permissionMatrixMinimums = {
   'tests/application-permission-repreparation.sqlite.test.ts': 7
 };
 
+// Independent schemas let the process-crash matrix run across unit shards.
+export const nativeRecoveryMinimums = {
+  'tests/native-process-recovery.pg.test.ts': 19,
+  'tests/native-process-model-recovery.pg.test.ts': 23,
+  'tests/native-process-tool-recovery.pg.test.ts': 23,
+  'tests/native-process-continuation-recovery.pg.test.ts': 27
+};
+
+// Host-owned Office authorization stays in system CI across all document formats.
+export const officePermissionMinimums = {
+  'tests/app-store-office-selected-native.local.test.ts': 9,
+  'tests/app-store-office-selected-word-native.local.test.ts': 6,
+  'tests/app-store-office-selected-spreadsheet-native.local.test.ts': 9,
+  'tests/app-store-office-selected-presentation-pdf-native.local.test.ts': 10
+};
+
+export const projectWorkspaceMinimums = {
+  'tests/project-workspace.pg.test.ts': 1,
+  'tests/project-workspace-git.pg.test.ts': 1,
+  'tests/project-workspace-recovery.pg.test.ts': 1
+};
+
 // These contracts must execute in the full Linux CI, even when local tests opt out.
 export const criticalBackendFiles = [
   'tests/api-auth.test.ts',
@@ -23,7 +47,6 @@ export const criticalBackendFiles = [
   'tests/storage.integration.test.ts',
   'tests/resource-read-recovery-isolated.pg.test.ts',
   'tests/sandbox-execution.test.ts',
-  'tests/app-store-office-selected-native.local.test.ts',
   'tests/local-model-media.test.ts',
   'tests/local-meeting-connected-model.test.ts',
   'tests/native-code-sandbox.test.ts',
@@ -41,14 +64,16 @@ export const criticalBackendFiles = [
   'tests/companion-execution.test.ts',
   'tests/local-office-harness.test.ts',
   'tests/appweave-installation.test.ts',
-  'tests/project-workspace.pg.test.ts',
   'tests/project-repositories.pg.test.ts',
   'tests/published-api.pg.test.ts',
   'tests/published-worker-cli.pg.test.ts',
   'tests/local-snapshot-sandbox.test.ts',
   'tests/project-npm-sandbox.test.ts',
   'tests/interaction/browser-provider.test.ts',
-  ...Object.keys(permissionMatrixMinimums)
+  ...Object.keys(permissionMatrixMinimums),
+  ...Object.keys(nativeRecoveryMinimums),
+  ...Object.keys(officePermissionMinimums),
+  ...Object.keys(projectWorkspaceMinimums)
 ];
 
 export const criticalClientFiles = [
@@ -80,9 +105,11 @@ const permittedSkips = {
 
 const criticalCaseMinimums = {
   ...permissionMatrixMinimums,
+  ...nativeRecoveryMinimums,
+  ...officePermissionMinimums,
+  ...projectWorkspaceMinimums,
   // Twelve original cases plus the Linux refusal: four require Seatbelt.
   'tests/sandbox-execution.test.ts': 9,
-  'tests/app-store-office-selected-native.local.test.ts': 34,
   'tests/native-code-sandbox.test.ts': 4,
   'tests/coding-real-model-acceptance.test.ts': 14,
   'tests/session-title-local.test.ts': 6,
@@ -99,8 +126,14 @@ export function criticalFiles(suite) {
 }
 
 export function validateCriticalPlan(plan) {
+  if (plan.scope === 'docs') return;
+  const reduced = plan.scope === 'client' || plan.scope === 'client-docs';
+  const selected = reduced ? new Set(clientBackendFiles(root)) : null;
   for (const [files, matches] of [
-    [criticalBackendFiles, (suite) => suite.group?.startsWith('backend-')],
+    [
+      criticalBackendFiles.filter((file) => !selected || selected.has(file)),
+      (suite) => suite.group?.startsWith('backend-')
+    ],
     [criticalClientFiles, (suite) => suite.group === 'client']
   ]) {
     const assigned = Object.values(plan.suites)

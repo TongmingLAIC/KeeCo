@@ -102,6 +102,22 @@ describe('unified asset i18n', () => {
       assetI18nSchema.parse({ defaultLocale: 'en', translations: { en: { name: 1 } } })
     ).toThrow();
   });
+  it('retains fields across canonical aliases of the same locale', () => {
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'en_US',
+        translations: {
+          en_US: { name: 'Files', summary: 'Earlier summary' },
+          'en-us': { description: 'Documents', summary: 'Edited summary' }
+        }
+      })
+    ).toEqual({
+      defaultLocale: 'en-US',
+      translations: {
+        'en-US': { name: 'Files', description: 'Documents', summary: 'Edited summary' }
+      }
+    });
+  });
 });
 
 it('keeps standard plugin fields intact through installed component display', async () => {

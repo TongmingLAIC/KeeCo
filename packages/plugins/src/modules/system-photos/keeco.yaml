@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: photos
+  version: 1.0.0
   icon: icon.svg
-  displayName: 相册
-  summary: 选择照片或视频，将图片保存到系统相册。
+  title: 相册
+  description: 选择照片或视频，将图片保存到系统相册。
   purpose: content
   section: builtin
   i18n:
     en:
-      displayName: photos
-      summary: photos
+      title: Photos
+      description: Choose photos or videos and save images to the system photo library.
   tags:
     zh-CN:
       - 照片
@@ -19,6 +20,10 @@ metadata:
       - Photos
       - Videos
 spec:
+  patches:
+    insert:
+      - id: keeco-system-photos
+        name: '@keeco/plugins/photos'
   platforms: [ios, android]
   operations:
     media.pick:

@@ -94,6 +94,26 @@ it('accepts only element-bound nonempty scalar text grants and denies whole-slid
       false
     );
 });
+it('requires a slide or whole document to create a sibling and allows row edits on the selected table', () => {
+  const elementScope = omitScope(omitScope(scope, 'startCharacter'), 'endCharacter');
+  const slideScope = omitScope(elementScope, 'elementId');
+  const deckScope = omitScope(slideScope, 'slideId');
+  const copy = { type: 'duplicateElement', elementId: 'shape', clientRef: 'copy' };
+  for (const operation of ['transact', 'propose'] as const) {
+    expect(scopesAuthorize([elementScope], 'deck', operation, [copy])).toBe(false);
+    expect(scopesAuthorize([slideScope], 'deck', operation, [copy])).toBe(true);
+    expect(scopesAuthorize([deckScope], 'deck', operation, [copy])).toBe(true);
+    for (const type of ['insertTableRow', 'deleteTableRow']) {
+      const row = { type, elementId: 'shape', row: 0 };
+      expect(scopesAuthorize([elementScope], 'deck', operation, [row])).toBe(true);
+      expect(
+        scopesAuthorize([elementScope], 'deck', operation, [{ ...row, elementId: 'other' }])
+      ).toBe(false);
+      expect(scopesAuthorize([scope], 'deck', operation, [row])).toBe(false);
+    }
+  }
+});
+
 it('discloses selected scalars and native paragraph ranges, not runs, notes or sibling objects', () => {
   const selected = selectedPptxMetadata(metadata, [scope]);
   expect(selected).toEqual({

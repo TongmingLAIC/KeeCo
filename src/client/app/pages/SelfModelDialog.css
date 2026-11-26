@@ -1,0 +1,92 @@
+.self-model-dialog .self-model-discovery-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+
+.self-model-dialog .self-model-discovery-tools > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.self-model-dialog .self-model-list {
+  margin: 0;
+  padding: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+}
+
+.self-model-dialog .self-model-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+}
+
+.self-model-dialog .self-model-choice + .self-model-choice {
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.self-model-dialog .self-model-choice-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+}
+
+.self-model-dialog .self-model-choice-copy > strong {
+  font-weight: var(--keeco-weight-medium);
+}
+
+.self-model-dialog .self-model-choice[data-added] .self-model-choice-copy {
+  color: var(--keeco-color-text-secondary);
+}
+
+.self-model-dialog .self-model-added,
+.self-model-dialog .self-model-list-note {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.self-model-dialog .self-model-added {
+  flex-shrink: 0;
+}
+
+.self-model-dialog .self-model-list-note {
+  margin: 0;
+  padding: var(--keeco-space-3);
+}
+
+.self-model-dialog .self-model-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+
+.self-model-dialog .self-model-features > span {
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-model-soft);
+  color: var(--keeco-color-model-on-soft);
+  font-size: var(--keeco-font-caption);
+}
+
+.self-model-dialog .self-model-number {
+  width: 100%;
+}
+
+.self-model-dialog .self-model-modalities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  padding: var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-1);
+}
+
+.self-model-dialog .self-model-modalities > span:first-child {
+  color: var(--keeco-color-text-secondary);
+}

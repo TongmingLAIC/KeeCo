@@ -127,6 +127,14 @@ export function StandardPluginImportModal({
     } catch (cause) {
       if (mounted.current && !request.signal.aborted) {
         if (imported) {
+          const diagnostic =
+            cause instanceof ApiError
+              ? (cause.body as { error?: { reason?: string; message?: string } } | null)?.error
+              : undefined;
+          if (diagnostic?.reason === 'manifest_dependency_unresolved' && diagnostic.message) {
+            onImported(imported, diagnostic.message);
+            return;
+          }
           const message =
             cause instanceof ApiError && cause.status === 409
               ? '插件已导入。请在安装管理中检查现有版本，再决定是否升级。'
@@ -153,13 +161,18 @@ export function StandardPluginImportModal({
                 ?.error
             : undefined;
         if (
-          conflict?.code === 'skill_version_exists' &&
+          (conflict?.code === 'skill_version_exists' ||
+            conflict?.code === 'archive_version_exists') &&
           typeof conflict.expectedHeadDigest === 'string' &&
           /^sha256:[0-9a-f]{64}$/.test(conflict.expectedHeadDigest)
         ) {
           setHead(conflict.expectedHeadDigest);
           key.current = createClientIdempotencyKey('standard-plugin-import');
-          setError('此技能已有版本。可以保留现有安装并导入新版本。');
+          setError(
+            conflict.code === 'skill_version_exists'
+              ? '此技能已有版本。可以保留现有安装并导入新版本。'
+              : interfaceCopy('已存在此发行包。可以导入新版本，再从安装管理中升级。')
+          );
           return;
         }
         setError(
@@ -234,11 +247,11 @@ export function StandardPluginImportModal({
             />
           </div>
           <div>
-            <strong>{interfaceCopy(skillOnly ? 'SKILL.md' : '技能文件')}</strong>
+            <strong>{interfaceCopy(skillOnly ? 'SKILL.md' : '清单或技能文件')}</strong>
             <FilePicker
-              accept=".md"
+              accept={skillOnly ? '.md' : '.yaml,.md'}
               showSelection={false}
-              aria-label={interfaceCopy(skillOnly ? 'SKILL.md' : '技能文件')}
+              aria-label={interfaceCopy(skillOnly ? 'SKILL.md' : '清单或技能文件')}
               disabled={busy || !ready}
               onChange={(event) => select(event.target.files)}
             />

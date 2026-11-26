@@ -2,30 +2,47 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: klein
+  version: 2.0.0
   icon: icon.svg
-  displayName: Klein
-  summary: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
+  title: Klein
+  references:
+    - label: MCPWorkflow · GitHub
+      url: https://github.com/TongmingLAIC/MCPWorkflow
+  description: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
   purpose: integrations
-  section: lingji
+  section: linkee
   i18n:
     en:
-      displayName: Klein
-      summary: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
+      title: Klein
+      description: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
   tags:
     zh-CN:
+      - 灵玑
       - 网页自动化
       - 任务编排
     en:
+      - LinkeeOS
       - Web automation
       - Task orchestration
 spec:
+  patches:
+    insert:
+      - id: keeco-klein
+        name: '@keeco/plugins/klein'
+  contains:
+    skills:
+      - klein-discover
+      - klein-compile
+      - klein-author
+      - klein-run
+      - klein-repair
   operations:
     klein.inspect:
       kind: session
       entry: keeco-klein
       version: 2.0.0
       title: klein.inspect
-      description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow.
+      description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow, including request sites the compiler could not resolve and the data flows between requests. query narrows tools and interfaces; compiler supplies options for sources the analyzer cannot resolve alone. Each tool carries runtime, its entry under the runtime contract; an unresolved call may carry draft, a ready catalog entry.
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/klein.inspect
@@ -46,6 +63,19 @@ spec:
         klein:
           resourceType: klein
           action: klein.observe
+    klein.validate:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.validate
+      description: Validate catalog entries, a task graph, bindings and evidence without calling a model or building a package. Reads a project-relative workflowDirectory or inline documents and reports each stage error and every missing evidence item.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.validate
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.validate
     klein.compile:
       kind: session
       entry: keeco-klein
@@ -72,3 +102,48 @@ spec:
         klein:
           resourceType: klein
           action: klein.install
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: klein-discover
+  title: 收集网站证据
+  description: 收集 MCPWorkflow 任务图所需的源码证据、页面结构与回读契约。
+spec:
+  path: skills/klein-discover/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: klein-compile
+  title: 编译网站任务图
+  description: 用 MCPWorkflow 将已授权的网站项目和用户任务编译为可在会话标签运行、人工接管与交还的插件。
+spec:
+  path: skills/klein-compile/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: klein-author
+  title: 编写网站任务图
+  description: 编写、校验和编译 MCPWorkflow 任务图，包括协议速查和项目文件示例。
+spec:
+  path: skills/klein-author/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: klein-run
+  title: 运行网站任务
+  description: 在已授权的同站点标签运行已安装的 MCPWorkflow 任务图。
+spec:
+  path: skills/klein-run/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: klein-repair
+  title: 修复网站任务图
+  description: 根据 MCPWorkflow 的证据校验和运行回读修复工作流。
+spec:
+  path: skills/klein-repair/SKILL.md

@@ -17,7 +17,13 @@ import { ChannelError, type ChannelProvider } from './types.js';
  *    ambiguous match is never guessed.
  */
 
+export interface ChannelCredentialScope {
+  readonly tenantId: string;
+  readonly connectionId?: string;
+}
+
 export interface ChannelCredentialsView {
+  readonly [field: string]: unknown;
   readonly tenantId: string;
   readonly provider: ChannelProvider;
   readonly appId: string;
@@ -34,7 +40,10 @@ export interface ChannelCredentialsView {
 
 export interface ChannelCredentialsReader {
   /** Null when no row exists; throws ChannelError when ambiguous. */
-  resolve(provider: ChannelProvider): Promise<ChannelCredentialsView | null>;
+  resolve(
+    provider: ChannelProvider,
+    scope?: ChannelCredentialScope
+  ): Promise<ChannelCredentialsView | null>;
 }
 
 interface CredentialsRow extends QueryResultRow {
@@ -53,12 +62,15 @@ interface CredentialsRow extends QueryResultRow {
 export class PgChannelCredentialsReader implements ChannelCredentialsReader {
   constructor(private readonly pool: Pool) {}
 
-  async resolve(provider: ChannelProvider): Promise<ChannelCredentialsView | null> {
+  async resolve(
+    provider: ChannelProvider,
+    scope?: ChannelCredentialScope
+  ): Promise<ChannelCredentialsView | null> {
     const result = await this.pool.query<CredentialsRow>(
       `SELECT tenant_id, provider, app_id, app_secret, verification_token,
               bot_open_id, encrypt_key, group_mentions, timestamp_window_sec, agent_id
-         FROM channel_credentials WHERE provider = $1 ORDER BY tenant_id`,
-      [provider]
+         FROM channel_credentials WHERE provider = $1 AND ($2::text IS NULL OR tenant_id=$2) ORDER BY tenant_id`,
+      [provider, scope?.tenantId ?? null]
     );
     if (result.rows.length === 0) return null;
     if (result.rows.length > 1)

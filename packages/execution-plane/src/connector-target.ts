@@ -171,7 +171,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         id: capabilityId,
         version: native.version,
         sideEffect: native.effect,
-        description: native.title,
+        description: native.description ?? native.title,
         // Fixed-operation native tools must register the same sealed schema
         // that preparation and dispatch verify, without inventing input fields.
         inputSchema: nativeToolParameters(native.inputSchema, {

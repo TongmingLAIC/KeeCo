@@ -200,11 +200,11 @@ export class SystemCapabilityCatalog {
             .map((tool) =>
               this.project({
                 name: tool.id,
-                description: tool.title,
+                description: tool.description ?? tool.title,
                 display: {
                   provider: tool.providerTitle,
                   operation: tool.title,
-                  summary: tool.title
+                  summary: tool.description ?? tool.title
                 },
                 parameters: tool.inputSchema,
                 sideEffect: tool.sideEffect

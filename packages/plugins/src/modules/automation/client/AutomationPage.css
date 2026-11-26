@@ -36,30 +36,19 @@
   overflow: auto;
   padding: var(--keeco-space-3) var(--keeco-page-padding) var(--keeco-space-8);
 }
-.automation-shell > .keeco-view-tabs {
-  gap: calc(var(--keeco-space-4) + var(--keeco-space-3));
-  margin-block-end: var(--keeco-space-6);
-  border: 0;
-  overflow-x: auto;
+.automation-directory-bar {
+  margin-top: var(--keeco-space-1);
 }
-.automation-shell .keeco-view-tab {
-  flex: none;
-  padding-inline: 0;
-  white-space: nowrap;
+/* Tags keep their width, so a narrower screen moves the whole search group to a new line. */
+.automation-directory-bar .keeco-list-filters {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
-.automation-shell .keeco-view-tab[aria-selected='true'] {
-  color: var(--keeco-color-text-heading);
+.automation-directory-bar .automation-search {
+  width: 17em;
 }
 .automation-shell > section:not([role='tabpanel']) {
   padding-top: var(--keeco-space-3);
-}
-.automation-explorer-tools {
-  display: grid;
-  grid-template-columns: minmax(0, 304px) auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-  margin-bottom: var(--keeco-space-4);
 }
 .automation-table {
   table-layout: fixed;
@@ -472,12 +461,11 @@
   }
 }
 @container (max-width: 650px) {
-  .automation-shell > .keeco-view-tabs {
-    gap: var(--keeco-space-5);
-    margin-bottom: var(--keeco-space-4);
+  .automation-directory-bar > .keeco-page-actions {
+    flex: 1 1 100%;
   }
-  .automation-explorer-tools {
-    grid-template-columns: minmax(0, 175px) auto;
+  .automation-directory-bar .automation-search {
+    flex: 1 1 0%;
   }
   .automation-table,
   .automation-table tbody {

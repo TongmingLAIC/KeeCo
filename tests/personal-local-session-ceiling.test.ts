@@ -64,6 +64,22 @@ describe('data: personal-local session ceiling (E-CEIL wiring)', () => {
     expect(list.statusCode).toBe(200);
   });
 
+  it('registers the shared search route on the SQLite host', async () => {
+    const response = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/search/query',
+      headers: auth(),
+      payload: { query: '', category: 'sessions' }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      items: [],
+      unavailable: [],
+      hasMore: false,
+      categories: ['sessions', 'projects']
+    });
+  });
+
   it('refuses session and runtime requests while the owner scope is inactive', async () => {
     await database.query("UPDATE identity_tenants SET status='disabled' WHERE id=?", [tenantId]);
     try {

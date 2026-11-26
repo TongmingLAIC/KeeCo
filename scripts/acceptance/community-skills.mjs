@@ -293,13 +293,13 @@ try {
     changelog: 'Optimized in KeeCo',
     compatibility: makeDraft('1.0.0').compatibility
   };
-  const approval = await api('/api/v1/lingji-community/authorize', {});
+  const approval = await api('/api/v1/linkee-community/authorize', {});
   const requestId = new URL(approval.url).searchParams.get('keeco');
   await community('/keeco/authorization/' + requestId, {
     token: contributor.access_token,
     body: { decision: 'approved' }
   });
-  const linked = await api('/api/v1/lingji-community');
+  const linked = await api('/api/v1/linkee-community');
   assert.equal(linked.account.username, 'outsider');
   const preview = (await api('/api/v1/skills/hub/contributions', contribution)).data;
   assert.equal(preview.mode, 'fork');

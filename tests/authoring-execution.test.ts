@@ -252,6 +252,51 @@ describe('Coding test environment', () => {
     await session.close();
     await expect(access(directory)).rejects.toThrow();
   });
+  it('writes with the session-surface name (content) and the saved-example name (text) alike', async () => {
+    const port = createAuthoringCodingExecution({
+      authorize: async () => {},
+      ready: async () => true,
+      sandbox: { run: vi.fn(), recover: async () => {} }
+    });
+    const session = await port.open({
+      actor: actor(),
+      policy: { tools: ['project.files.write', 'project.files.read'], maxToolCalls: 16 },
+      signal: signal()
+    });
+    const read = async (path: string) =>
+      (await session.invoke('project.files.read', { path }, `read-${path}`, signal())) as {
+        text: string;
+      };
+    await session.invoke(
+      'project.files.write',
+      { path: 'a.js', content: 'console.log(1)' },
+      'w1',
+      signal()
+    );
+    await session.invoke(
+      'project.files.write',
+      { path: 'b.js', text: 'console.log(2)' },
+      'w2',
+      signal()
+    );
+    expect((await read('a.js')).text).toBe('console.log(1)');
+    expect((await read('b.js')).text).toBe('console.log(2)');
+    // Both names is ambiguous and neither is empty: each is refused with a
+    // readable reason instead of silently resolving to file contents.
+    await expect(
+      session.invoke(
+        'project.files.write',
+        { path: 'c.js', content: 'from-content', text: 'from-text' },
+        'w3',
+        signal()
+      )
+    ).rejects.toThrow('Supply exactly one of content or text.');
+    await expect(read('c.js')).rejects.toThrow();
+    await expect(
+      session.invoke('project.files.write', { path: 'd.js' }, 'w4', signal())
+    ).rejects.toThrow('Supply exactly one of content or text.');
+    await session.close();
+  });
   it('reports missing isolation instead of executing a host command', async () => {
     const run = vi.fn();
     const port = createAuthoringCodingExecution({

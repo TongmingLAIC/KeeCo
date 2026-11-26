@@ -40,7 +40,9 @@ export function knowledgePlanSelection(
   return {
     cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
     config: { planId },
-    operations: videoAvailable ? ['knowledge.brief', 'knowledge.video'] : ['knowledge.brief']
+    operations: videoAvailable
+      ? ['knowledge.brief', 'knowledge.video', 'knowledge.speech.get', 'knowledge.speech.save']
+      : ['knowledge.brief', 'knowledge.video']
   };
 }
 

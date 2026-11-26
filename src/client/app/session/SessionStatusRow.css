@@ -1,0 +1,120 @@
+/* Status row: capsules floating over the end of the transcript (the timeline's
+   .sess-scroll-tail); their popovers portal to the body, so the dialog re-declares the
+   session aliases the reused step styles read. */
+.sess-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
+  /* Only the capsules take the pointer; the transcript under the padding stays live. */
+  pointer-events: none;
+}
+.sess-status-capsule {
+  pointer-events: auto;
+}
+/* An outlined button is clear, which passed for white while the row sat on its own strip.
+   Over the transcript the capsules keep an opaque surface in every state, or the text behind
+   them would read through. The selector outweighs the button's own hover and active colors. */
+.sess-scroll-tail .sess-status-row > .sess-status-capsule.keeco-button {
+  --ant-btn-bg-color: var(--sess-surface);
+  --ant-btn-bg-color-hover: color-mix(in srgb, var(--sess-text) 5%, var(--sess-surface));
+  --ant-btn-bg-color-active: color-mix(in srgb, var(--sess-text) 8%, var(--sess-surface));
+}
+.sess-status-capsule-body {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.sess-status-capsule-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--keeco-color-text-body);
+}
+.sess-status-capsule-count {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.sess-status-dialog {
+  --sess-text: var(--keeco-color-text-body);
+  --sess-muted: var(--keeco-color-text-secondary);
+  --sess-border: var(--keeco-color-split);
+  --sess-surface: var(--keeco-color-bg-container);
+  --sess-subtle: var(--keeco-color-bg-fill);
+  --sess-accent: var(--keeco-color-primary);
+  /* Room for the focus ring of a full-width row, which sits outside the row's box. */
+  padding: var(--keeco-space-2);
+  max-height: min(60dvh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sess-status-dialog .sess-plan-objective {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-status-dialog .sess-plan-steps {
+  margin: 0;
+  padding: var(--keeco-space-2) var(--keeco-space-1) var(--keeco-space-1);
+}
+
+.sess-status-members {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-status-member-body {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.sess-status-member-text {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.sess-status-member-task {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: 20px;
+}
+.sess-status-member-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.sess-status-more {
+  margin-top: var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-split);
+}
+/* A delegation without an agent member reports its state but opens nothing. */
+.sess-status-task {
+  padding: var(--keeco-space-3);
+}
+.sess-status-more .sess-status-member-body {
+  grid-template-columns: 20px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+.sess-status-more-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--keeco-color-text-secondary);
+}

@@ -13,6 +13,12 @@
   gap: var(--keeco-space-3);
   min-width: 0;
 }
+.keeco-page-header-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+}
 .keeco-page-header h1 {
   margin: 0;
   color: var(--keeco-color-text-heading);

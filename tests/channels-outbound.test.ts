@@ -461,6 +461,8 @@ describe('channel host token', () => {
     const { token, expiresAt } = signer.issue(claims);
     expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
     expect(signer.resolveHostToken(token)).toEqual(claims);
+    const pinned = { ...claims, authorizationKey: 'installation:3:host' };
+    expect(signer.resolveHostToken(signer.issue(pinned).token)).toEqual(pinned);
     const other = new ChannelHostTokenSigner(
       Buffer.from('channel-other-key-0123456', 'utf8'),
       60_000

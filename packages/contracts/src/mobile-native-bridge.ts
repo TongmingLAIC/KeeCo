@@ -859,7 +859,7 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * shared paging lane crosses verbatim instead of freezing a first page);
  * `model.settings.save` takes `{ defaultModelId }` (string, required) with an
  * optional `defaultModelName` string; `model.provider.save` takes
- * `{ providerKey, name, baseUrl }` to create or `{ providerId, ...patch }` to
+ * `{ providerKey, name, alias?, baseUrl }` to create or `{ providerId, ...patch }` to
  * update, with an OPTIONAL WRITE-ONLY `apiKey` (sealed in the native OS
  * keystore, never read back); `model.model.save` takes
  * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`.
@@ -870,7 +870,7 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * `session.draft.create` and `runtime.modes` take NO payload;
  * `session.submission.status` takes `{ token }` (string 16..200);
  * `session.control` takes `{ sessionId, controlToken, action, ... }` with the
- * frozen control vocabulary (stop/continue/cancel_queued/edit_queued);
+ * frozen control vocabulary (stop/continue/cancel_queued/edit_queued/steer_queued);
  * `session.detail` takes `{ sessionId, afterInputSeq?, limit?, pendingOnly? }`;
  * `session.items` takes `{ sessionId, after?, before?, limit? }`;
  * `session.events` takes `{ sessionId, cursor?, previewSeq?, limit? }` (the
@@ -1285,13 +1285,15 @@ export function validateMobileNativeOperationPayload(
             'action',
             'expectedControlRevision',
             'inputId',
+            'targetRunId',
             'text',
-            'scope'
+            'scope',
+            'beforeInputId'
           ].includes(key)
       )
     ) {
       return controlFail(
-        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/text/scope'
+        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
       );
     }
     if (!isBoundedString(payload['sessionId'], 8, 64)) {
@@ -1301,9 +1303,22 @@ export function validateMobileNativeOperationPayload(
       return controlFail('session.control requires a bounded controlToken');
     }
     const action = payload['action'];
-    if (!includesValue(['stop', 'continue', 'cancel_queued', 'edit_queued'] as const, action)) {
+    if (
+      !includesValue(
+        [
+          'stop',
+          'continue',
+          'cancel_queued',
+          'edit_queued',
+          'steer_queued',
+          'send_queued',
+          'reorder_queued'
+        ] as const,
+        action
+      )
+    ) {
       return controlFail(
-        'session.control action must be stop, continue, cancel_queued or edit_queued'
+        'session.control action must be stop, continue, cancel_queued, edit_queued, steer_queued, send_queued or reorder_queued'
       );
     }
     const revision = payload['expectedControlRevision'];
@@ -1314,6 +1329,16 @@ export function validateMobileNativeOperationPayload(
     if (inputId !== undefined && inputId !== null && !isBoundedString(inputId, 1, 128)) {
       return controlFail('session.control inputId must be a bounded id string');
     }
+    const targetRunId = payload['targetRunId'];
+    if (
+      action === 'steer_queued' &&
+      (!isBoundedString(targetRunId, 1, 128) ||
+        !isBoundedString(inputId, 1, 128) ||
+        !isNonNegativeInt(revision))
+    )
+      return controlFail(
+        'session.control steer_queued requires inputId, targetRunId and expectedControlRevision'
+      );
     const text = payload['text'];
     if (
       text !== undefined &&
@@ -1338,6 +1363,19 @@ export function validateMobileNativeOperationPayload(
     }
     if (action === 'edit_queued' && (text === undefined || text === null)) {
       return controlFail('session.control requires text for edit_queued');
+    }
+    if (
+      (action === 'send_queued' || action === 'reorder_queued') &&
+      (!isBoundedString(inputId, 1, 128) || !isNonNegativeInt(revision))
+    )
+      return controlFail(`session.control ${action} requires inputId and expectedControlRevision`);
+    const beforeInputId = payload['beforeInputId'];
+    if (
+      action === 'reorder_queued' &&
+      beforeInputId !== null &&
+      !isBoundedString(beforeInputId, 1, 128)
+    ) {
+      return controlFail('session.control reorder_queued requires beforeInputId or null');
     }
     return { ok: true, value: payload };
   }
@@ -1453,12 +1491,12 @@ export function validateMobileNativeOperationPayload(
       );
     }
     const keys = Object.keys(payload);
-    const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
+    const allowed = ['providerId', 'providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status'];
     if (keys.some((key) => !allowed.includes(key))) {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status'
+          'model.provider.save accepts only providerId/providerKey/name/alias/baseUrl/apiKey/status'
         )
       );
     }
@@ -1483,6 +1521,15 @@ export function validateMobileNativeOperationPayload(
           )
         );
       }
+    }
+    const alias = payload['alias'];
+    if (typeof alias === 'string' && (!alias.trim() || alias.trim().length > 256)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save alias must be 1..256 characters'
+        )
+      );
     }
     const creating = !has('providerId');
     if (creating) {

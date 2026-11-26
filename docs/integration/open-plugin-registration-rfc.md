@@ -277,7 +277,7 @@ capabilityGroups:
 - **认证协议和身份分开。** `authMethods` 说明怎样连接，`identities` 说明哪个身份可执行操作。个人用户授权、企业应用凭据、密钥输入各自复用对应认证流程；协议和提供方必须能验证所需身份。OAuth 设备码属于账号登录；绑定一台设备则需要宿主另外核验设备归属、配对与在线状态。普通网页表单不能声明“已认证”。浏览器 OAuth 由宿主管理回调、PKCE 和凭据保管。[OAuth 安全规范](https://www.rfc-editor.org/rfc/rfc9700.html)
 - **权限逐操作声明。** 同一操作的多条 permission 均须满足。`target.input` 是相对于已校验输入的 JSON Pointer。宿主资源服务将引用解析为资源身份、归属和当前调用者的访问权；缺少解析器、资源不存在或越权都在派发前拒绝。列表操作应绑定到所选资料库，创建应绑定到目标容器，批量输入应逐项核验。仅作纯计算的操作写 `permissions: []` 即可。
 - **外部 scope 和 KeeCo 资源授权分别核验。** `scopeAlternatives` 外层任选一组、组内全部满足。首次授权从作者按最小权限排序的组合申请，已有有效授权可满足另一完整组合。续期等认证生命周期 scope 单列。即使外部账号可以读取整库，用户在 KeeCo 只授权了文档 A，处理函数也只能取得对 A 的受限访问。宿主应能把受限调用绑定到连接、操作、目标和允许的出站请求；上例的字段 `request` 限定到 GET 与固定路径模板，宿主将已核验资源对应的外部 ID 编码为单一路径段，并拒绝重定向。仅限制域名不足以承诺单文档权限。无法约束目标的连接操作必须揭示并申请其真实可访问范围。
-- **注册一次。** 作者通过 `ctx.tools.bind('documents.read', handler)` 绑定处理函数。宿主从 patch 读取连接提供方、操作权限和界面字段。启用时校验实际绑定的 ID、入口和契约；使用连接或资源时核对身份、scope 和目标。自定义协议或全新资源类型需实现带版本的宿主扩展，声明兼容性并通过同一套验收。普通处理函数仅取得当前授权的资源句柄。需要处理原始凭据的认证适配器属于单独受信的宿主扩展。[连接注册接口](../../packages/plugins/src/modules/connections/service/src/registry.ts)
+- **注册一次。** 作者通过 `ctx.tools.bind('documents.read', handler)` 绑定处理函数。宿主从 patch 读取连接提供方、操作权限和界面字段。启用时校验实际绑定的 ID、入口和契约；使用连接或资源时核对身份、scope 和目标。自定义协议或全新资源类型需实现带版本的宿主扩展，声明兼容性并通过同一套验收。普通处理函数仅取得当前授权的资源句柄。需要处理原始凭据的认证适配器属于单独受信的宿主扩展。[连接注册接口](../../packages/connections/src/registry.ts)
 
 ### 宿主在什么时候决定什么
 
@@ -289,7 +289,7 @@ capabilityGroups:
 | 每次调用         | 宿主按当前主体核对安装代次、选中连接、实际认证身份、当前有效 scope、资源授权和任务审批策略，随后签发本次调用的受限访问。若要求确认，确认绑定到本次操作与目标。缺一项则返回可恢复原因，处理函数执行次数为零。旧运行中的缓存不能使下一次派发越过撤销。 |
 | 升级、断开、停用 | 升级若增加写入、换接收方、放宽身份或扩大目标，展示权限差异并单独申请。已有只读授权只覆盖仍兼容的读取操作。断开连接或撤权后立即更新操作状态。审计记录主体、安装版本、操作、目标引用、决定与原因，过滤凭据和文档正文。                                 |
 
-外部 `request` 固定方法、HTTPS 源和路径，只替换一个目标路径段。写请求可用 `body.input` 引用输入中的 JSON 值。引用其他包的连接时，提供方必须公开匹配的请求与权限。宿主通过 `exec.requestResource(index)` 交付结果。本地目标目前支持 `artifact/read`，由文件读取策略复核。宿主用 `BundleResourceResolver.authorize` 和 `request` 接入其他资源类型，分别负责调用前的授权判定和执行时的资源访问。会话、系统应用和连接器保留各自的设备、资源及任务检查。[调用前检查](../../packages/plugins/src/modules/connections/service/src/resolve-invoke.ts) · [受保护工具的宿主实现](../../apps/api/src/declared-bundle-access.ts)
+外部 `request` 固定方法、HTTPS 源和路径，只替换一个目标路径段。写请求可用 `body.input` 引用输入中的 JSON 值。引用其他包的连接时，提供方必须公开匹配的请求与权限。宿主通过 `exec.requestResource(index)` 交付结果。本地目标目前支持 `artifact/read`，由文件读取策略复核。宿主用 `BundleResourceResolver.authorize` 和 `request` 接入其他资源类型，分别负责调用前的授权判定和执行时的资源访问。会话、系统应用和连接器保留各自的设备、资源及任务检查。[调用前检查](../../packages/connections/src/resolve-invoke.ts) · [受保护工具的宿主实现](../../apps/api/src/declared-bundle-access.ts)
 
 ### 后续交互目标
 
@@ -382,7 +382,8 @@ operations:
 
 ### 当前实现与重复入口
 
-- LinkeeMem 使用 Agent Plugins 格式。从随包文件静态解析可得到 `skill:linkeemem` 和 `mcp:linkeemem` 两项。Klein 的原生 Bundle 含四份 `skills/*/SKILL.md`，同一次 Bundle 解析只生成 `host` 组件。内置目录另行读取这些文档用于展示。仅凭目录里出现技能，无法确定它是否有可用于会话的安装绑定。[LinkeeMem 发行入口](../../apps/api/src/linkeemem-offer.ts) · [Bundle 解析](../../packages/imports/src/local-preview/bundle.ts) · [目录生成](../../apps/api/src/standard-plugin-catalog-entry.ts)
+- 内置 LinkeeMem 从 `keeco.yaml` 导入 `skill:linkeemem` 和 `mcp:linkeemem`。另行配置个人连接时，`configureLinkeeMemPlugin` 仍读取 Agent Plugins 格式。[发行清单](../../packages/plugins/src/modules/memory/keeco.yaml) · [导入入口](../../packages/plugins/src/modules/memory/host/offer.ts)
+- Klein 的原生 Bundle 解析生成 `host` 组件。目录页另行读取 `skills/klein-compile/SKILL.md` 作为使用说明。会话可用能力取决于操作声明和安装绑定。[操作声明](../../packages/plugins/src/modules/klein/keeco.yaml) · [Bundle 解析](../../packages/imports/src/local-preview/bundle.ts) · [目录用例](../../tests/standard-plugin-catalog-entry.test.ts)
 - LinkeeMem 试点按成员来源生成目录、筛选、计数和侧栏。已有的随包成员书签重定向到对应安装和修订。MCP 的历史调用仍可审计。[插件成员管理](../../src/client/app/pages/PluginMemberManagement.tsx) · [分类目录](../../src/client/app/pages/PluginLibraryPage.tsx) · [MCP 注册中心](../../src/client/app/pages/McpRegistry.tsx)
 - KeeCo 已有智能体与工作流定义、发布和运行服务。标准插件安装目前接纳的组件类型包括 `agent-skill` 和 `mcp-server`，尚缺少智能体与工作流的通用随包安装类型及回收接口。[安装服务](../../packages/plugin-platform/src/standard-service.ts) · [图定义](../../packages/contracts/src/graph-definition.ts) · [工作流安装与运行](../../apps/api/src/workflow-installations.ts)
 

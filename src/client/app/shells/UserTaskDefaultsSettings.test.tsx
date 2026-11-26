@@ -84,6 +84,7 @@ it('keeps native general preferences separate from model settings', () => {
   );
   expect(screen.queryByRole('combobox', { name: '默认模型' })).toBeNull();
   expect(screen.getByRole('combobox', { name: '界面语言' })).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: '首页布局' })).toBeNull();
   expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
   expect(screen.queryByRole('region', { name: '性能与存储' })).toBeNull();
   expect(screen.queryByText('正在读取决策设置…')).toBeNull();
@@ -137,15 +138,17 @@ it('requires acknowledgment before saving full access as the default', async () 
   await choosePermission('完全访问');
   const dialog = await screen.findByRole('dialog', { name: '启用完全访问权限' });
   expect(persist).not.toHaveBeenCalled();
-  expect(readUserTaskDefaults().permission).toBe('on_demand');
+  expect(readUserTaskDefaults().permission).toBe(defaultUserTaskDefaults.permission);
   expect(
     (within(dialog).getByRole('button', { name: '启用完全访问' }) as HTMLButtonElement).disabled
   ).toBe(true);
   fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(readUserTaskDefaults().permission).toBe('on_demand');
+  expect(readUserTaskDefaults().permission).toBe(defaultUserTaskDefaults.permission);
   await choosePermission('完全访问');
-  fireEvent.click(await screen.findByRole('checkbox', { name: /我了解此设置/ }));
+  fireEvent.click(
+    await screen.findByRole('checkbox', { name: '我了解减少操作前的确认可能带来的风险。' })
+  );
   fireEvent.click(screen.getByRole('button', { name: '启用完全访问' }));
   await waitFor(() => expect(readUserTaskDefaults().permission).toBe('full_access'));
   expect(persist).not.toHaveBeenCalled();

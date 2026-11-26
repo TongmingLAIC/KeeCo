@@ -385,7 +385,7 @@ export class HarnessInstallationService {
     }>(
       `SELECT i.id, i.tenant_id, i.desired_state FROM plugin_installations i
        JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
-       WHERE p.source_namespace <> 'agent-plugins'`
+       WHERE p.source_namespace NOT IN ('agent-plugins', 'keeco-manifest')`
     );
     const results: {
       installationId: string;

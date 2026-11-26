@@ -34,6 +34,30 @@ function renderAppearance(overrides: Partial<ComponentProps<typeof AppearanceSet
 describe('AppearanceSettings custom theme color', () => {
   afterEach(cleanup);
 
+  it('offers the theme mode before the interface language', () => {
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AppearanceSettings
+          sections={['language', 'themeMode']}
+          currentLanguage="zh-CN"
+          onLanguageChange={vi.fn()}
+          themeMode="light"
+          resolvedThemeMode="light"
+          themePackageId="default"
+          onThemeModeChange={vi.fn()}
+          onThemePackageChange={vi.fn()}
+          fontId="yahei"
+          onFontIdChange={vi.fn()}
+          fontSize={2}
+          onFontSizeChange={vi.fn()}
+        />
+      </ConfigProvider>
+    );
+    const language = screen.getByRole('combobox', { name: '界面语言' });
+    const theme = screen.getByRole('button', { name: '跟随系统' });
+    expect(theme.compareDocumentPosition(language) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('applies colors selected from the shared Ant color picker', async () => {
     const { onThemePackageChange, onCustomThemeColorChange } = renderAppearance();
 

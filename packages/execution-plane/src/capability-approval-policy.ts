@@ -1,3 +1,4 @@
+import { toolPermissionRule } from '@keeco/contracts';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import {
   permissionSource,
@@ -16,6 +17,7 @@ export function withCapabilityApprovalPolicy(
       const run = await store.getRun(input.runId);
       if (retiredApplicationCall(input.capabilityId, run)) return 'authorization-denied';
       const confirmation = await base.waiver(input);
+      if (confirmation === 'authorization-denied') return confirmation;
       let definition = permissions.definition(input.capabilityId, run ?? undefined);
       if (!definition) {
         const pin = run?.binding?.tools.find((tool) => tool.capability === input.capabilityId);
@@ -64,13 +66,24 @@ export function withCapabilityApprovalPolicy(
           : confirmation === 'confirmation-required'
             ? confirmation
             : 'authorization-required';
-      if (offer.requiresConfirmation || (offer.providerEnabled && offer.confirmationRequired))
-        return 'confirmation-required';
-      if (offer.providerEnabled)
-        return confirmation === 'confirmation-required' ? confirmation : 'persistent-grant';
+      if (offer.requiresConfirmation) return 'confirmation-required';
+      // Installation grants access to the provider. The run mode still decides
+      // whether this particular registered operation needs confirmation.
+      if (offer.providerEnabled) {
+        if (confirmation) return confirmation;
+        // Preserve the authority check at dispatch even when this mode permits
+        // the operation without a human answer.
+        const effect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
+        if (
+          !offer.confirmationRequired &&
+          toolPermissionRule({ mode: input.mode, sideEffect: effect }) === 'allow'
+        )
+          return 'persistent-grant';
+        return null;
+      }
       if (
         confirmation !== 'confirmation-required' &&
-        input.mode === 'on_demand' &&
+        (input.mode === 'on_demand' || input.mode === 'on_risk') &&
         ((offer.scope.kind === 'resources' &&
           offer.scope.recipient &&
           (await permissions.matchesTaskGrant(run, offer))) ||

@@ -76,6 +76,24 @@ export function renderHistoryTranscript(transcript: readonly DriverTranscriptEnt
   return `${HISTORY_START}${JSON.stringify(transcript)}${HISTORY_END}`;
 }
 
+/** Decode an entire host-owned history section. Never infer message roles from user text. */
+export function readHistoryTranscript(text: string): DriverTranscriptEntry[] {
+  if (!text.startsWith(HISTORY_START) || !text.endsWith(HISTORY_END))
+    throw new Error('context_history_container_invalid');
+  const parsed: unknown = JSON.parse(text.slice(HISTORY_START.length, -HISTORY_END.length));
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some(
+      (item) =>
+        !item ||
+        !['user', 'assistant', 'tool'].includes(item.role) ||
+        typeof item.content !== 'string'
+    )
+  )
+    throw new Error('context_history_container_invalid');
+  return parsed;
+}
+
 function containedHistory(
   transcript: readonly DriverTranscriptEntry[],
   digest: string
@@ -89,18 +107,7 @@ function containedHistory(
       if (end < 0) break;
       const text = entry.content.slice(start, end + HISTORY_END.length);
       if (historyContentDigest(text) === digest) {
-        const parsed: unknown = JSON.parse(entry.content.slice(start + HISTORY_START.length, end));
-        if (
-          !Array.isArray(parsed) ||
-          parsed.some(
-            (item) =>
-              !item ||
-              !['user', 'assistant', 'tool'].includes(item.role) ||
-              typeof item.content !== 'string'
-          )
-        )
-          throw new Error('context_history_container_invalid');
-        matches.push(parsed);
+        matches.push(readHistoryTranscript(text));
       }
       start = entry.content.indexOf(HISTORY_START, end + HISTORY_END.length);
     }

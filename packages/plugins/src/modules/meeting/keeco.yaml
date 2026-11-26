@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: meeting
+  version: 1.0.0
   icon: icon.svg
-  displayName: 会议
-  summary: 在共享会话中录音、转写和整理会议，内含纪要核对、需求、问题与行动分析技能。
+  title: 会议
+  description: 在共享会话中录音、转写和整理会议，内含纪要核对、需求、问题与行动分析技能。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      displayName: Meetings
-      summary: Record, transcribe and organize meetings in shared conversations, with bundled review and analysis skills.
+      title: Meetings
+      description: Record, transcribe and organize meetings in shared conversations, with bundled review and analysis skills.
   tags:
     zh-CN:
       - 录音
@@ -19,6 +20,16 @@ metadata:
       - Recording
       - Meeting notes
 spec:
+  patches:
+    insert:
+      - id: keeco-meeting
+        name: '@keeco/plugins/meeting'
+  contains:
+    skills:
+      - meeting-review
+      - meeting-requirements
+      - meeting-issues
+      - meeting-actions
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     meeting.read:
@@ -239,3 +250,87 @@ spec:
         meeting:
           resourceType: meeting
           action: meeting.research
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: meeting-review
+  title: 会议纪要核对
+  description: 逐项核对纪要与原始转写，检查遗漏、矛盾、归属和未经证实的结论。
+  i18n:
+    en:
+      title: Meeting notes review
+      description: Compare notes with the transcript and check omissions, contradictions, attribution and unsupported conclusions.
+  tags:
+    zh-CN:
+      - 会议
+      - 办公
+    en:
+      - Meetings
+      - Office
+spec:
+  path: skills/meeting-review/SKILL.md
+  hostEntry: keeco-meeting
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: meeting-requirements
+  title: 会议需求分析
+  description: 从原文提炼目标、需求、范围与验收条件，区分明确要求和建议。
+  i18n:
+    en:
+      title: Meeting requirements analysis
+      description: Extract goals, requirements, scope and acceptance criteria while distinguishing requests from suggestions.
+  tags:
+    zh-CN:
+      - 会议
+      - 办公
+    en:
+      - Meetings
+      - Office
+spec:
+  path: skills/meeting-requirements/SKILL.md
+  hostEntry: keeco-meeting
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: meeting-issues
+  title: 会议问题分析
+  description: 梳理现象、影响、原因证据、风险与待验证假设，不把推测当结论。
+  i18n:
+    en:
+      title: Meeting issue analysis
+      description: Organize symptoms, impacts, evidence, risks and hypotheses without presenting guesses as conclusions.
+  tags:
+    zh-CN:
+      - 会议
+      - 办公
+    en:
+      - Meetings
+      - Office
+spec:
+  path: skills/meeting-issues/SKILL.md
+  hostEntry: keeco-meeting
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: meeting-actions
+  title: 会议行动整理
+  description: 提取有依据的承诺、负责人和期限，区分待确认事项，不擅自创建任务。
+  i18n:
+    en:
+      title: Meeting action review
+      description: Extract supported commitments, owners and deadlines without creating tasks automatically.
+  tags:
+    zh-CN:
+      - 会议
+      - 办公
+    en:
+      - Meetings
+      - Office
+spec:
+  path: skills/meeting-actions/SKILL.md
+  hostEntry: keeco-meeting

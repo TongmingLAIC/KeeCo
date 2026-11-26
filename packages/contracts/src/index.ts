@@ -3,6 +3,7 @@ export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';
 export * from './plugin-display.js';
+export * from './plugin-references.js';
 export * from './resource-icon.js';
 export type { PluginDeliveryAttachment } from './plugin-delivery.js';
 export * from './plugin-definition.js';
@@ -587,7 +588,7 @@ export * from './desktop-companion.js';
 export type * from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
-export type { LingjiCommunityStatus, LingjiCommunityAuthorization } from './lingji-community.js';
+export type { LinkeeCommunityStatus, LinkeeCommunityAuthorization } from './linkee-community.js';
 export * from './peer-connection-reference.js';
 export * from './node-pairing-qr.js';
 

@@ -251,7 +251,8 @@ export interface MobileRelayDeps {
     trust: Pick<
       SqlitePeerTrustStore,
       'session' | 'pairsForOwner' | 'remoteWindows' | 'time' | 'pair' | 'invitationForRetry'
-    >;
+    > &
+      Partial<Pick<SqlitePeerTrustStore, 'checkpointExpiries'>>;
     resolveInvitationCode(token: string, code: string, connectionId?: string): Promise<unknown>;
     sync(token: string, pairingId: string): Promise<unknown>;
   };
@@ -373,16 +374,32 @@ export class MobileRelayTransport implements PeerAlternateTransport {
   async connect(pair: PeerPair, controlOnly = false): Promise<Duplex> {
     await this.refresh();
     const current = (await this.facts()).pairs.find((item) => item.id === pair.id);
-    const now = await this.deps.peer.trust.time();
-    const revoking =
-      current?.state === 'revoked' &&
-      current.updatedAt &&
-      Date.parse(current.updatedAt) + 600000 > Date.parse(now);
+    const trust = this.deps.peer.trust;
+    const now = await trust.time();
+    const nowMs = Date.parse(now);
+    const revocationDeadline =
+      current?.state === 'revoked' && current.updatedAt
+        ? Date.parse(current.updatedAt) + 600000
+        : NaN;
+    const revoking = revocationDeadline > nowMs;
+    if (controlOnly && revocationDeadline <= nowMs)
+      await trust.checkpointExpiries?.([new Date(revocationDeadline).toISOString()], now);
     if (!current || (current.state !== 'paired' && !(controlOnly && revoking)))
       throw new PeerTrustError('peer_relay_unavailable', 503);
-    for (const route of current.relayRoutes ?? []) {
+    const routes = current.relayRoutes ?? [];
+    const expired = routes.filter((route) => Date.parse(route.expiresAt) <= nowMs);
+    if (expired.length)
+      await trust.checkpointExpiries?.(
+        expired.map((route) => route.expiresAt),
+        now
+      );
+    for (const route of routes) {
       const client = this.clients.get(route.connectionId)?.client;
-      if (route.expiresAt <= now || !client || client.connection.instanceId !== route.instanceId)
+      if (
+        !(Date.parse(route.expiresAt) > nowMs) ||
+        !client ||
+        client.connection.instanceId !== route.instanceId
+      )
         continue;
       return client.connect(route.remoteDeviceId, undefined, controlOnly);
     }
@@ -396,14 +413,19 @@ export class MobileRelayTransport implements PeerAlternateTransport {
     const route = current.remoteRoute;
     const retry = await trust.invitationForRetry(current);
     const now = await trust.time();
+    const nowMs = Date.parse(now);
+    const invitation = retry?.invitation.version === 2 ? retry.invitation : undefined;
     if (
       current.state !== 'pending' ||
       !route ||
-      route.expiresAt <= now ||
-      retry?.invitation.version !== 2 ||
-      retry.invitation.expiresAt <= now
-    )
+      !(Date.parse(route.expiresAt) > nowMs) ||
+      !invitation ||
+      !(Date.parse(invitation.expiresAt) > nowMs)
+    ) {
+      if (current.state === 'pending')
+        await trust.checkpointExpiries?.([route?.expiresAt, invitation?.expiresAt], now);
       throw new PeerTrustError('peer_invitation_expired', 410);
+    }
     const client = this.clients.get(route.connectionId)?.client;
     if (
       !client ||
@@ -412,8 +434,8 @@ export class MobileRelayTransport implements PeerAlternateTransport {
     )
       throw new PeerTrustError('peer_relay_unavailable', 503);
     return client.connect(route.remoteDeviceId, {
-      invitationId: retry.invitation.invitationId,
-      ticket: retry.invitation.relay.ticket
+      invitationId: invitation.invitationId,
+      ticket: invitation.relay.ticket
     });
   }
 

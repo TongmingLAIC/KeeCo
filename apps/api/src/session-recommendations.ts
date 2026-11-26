@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { truncateText } from '@keeco/contracts/utf8';
 import { HighlightsError, type PgHighlights } from '@keeco/highlights';
 import type { HighlightView } from '@keeco/contracts';
 
@@ -10,7 +11,7 @@ export interface SessionRecommendation {
   prompt: string;
   source: '重点';
 }
-const flatten = (text: string, max: number) => text.replace(/\s+/gu, ' ').trim().slice(0, max);
+const flatten = (text: string, max: number) => truncateText(text.replace(/\s+/gu, ' ').trim(), max);
 
 /** Grounded shortcuts, not new tasks or persisted memory. No source, no card. */
 export function buildSessionRecommendations(

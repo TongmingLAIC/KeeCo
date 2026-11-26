@@ -1,3 +1,4 @@
+import type {} from './kimi-work-library.js';
 import type { Plugin } from '@keeco/cordis';
 import { NativeAgentCatalogLinks } from './catalog-links.js';
 import { DesktopExternalAgentLibrary } from './library.js';
@@ -7,13 +8,13 @@ import { NativeAcpLibrary } from './native-acp-library.js';
 import { OpenClawNativeLibrary } from './openclaw-library.js';
 import { WorkBuddyNativeLibrary } from './workbuddy-library.js';
 import { DeepSeekNativeLibrary } from './deepseek-library.js';
-import { KimiWorkNativeLibrary } from './kimi-work-library.js';
+import type { ExternalAgentProvider } from '@keeco/contracts';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
   links: Pick<
     NativeAgentCatalogLinks,
-    'sources' | 'sync' | 'history' | 'freezeHistory' | 'linkObservedSession'
+    'sources' | 'history' | 'freezeHistory' | 'linkObservedSession'
   >;
 }
 declare module '@keeco/cordis' {
@@ -33,6 +34,7 @@ export function createNativeAgentCatalogPlugin(input: {
     'deepseek-harness' | 'openclaw' | 'hermes-agent' | 'cursor'
   >;
   library?: DesktopExternalAgentLibrary;
+  enabled?(provider: ExternalAgentProvider): boolean;
   ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
   projectHistory?: ConstructorParameters<typeof NativeAgentCatalogLinks>[6];
 }): Plugin.Object {
@@ -47,7 +49,10 @@ export function createNativeAgentCatalogPlugin(input: {
           {
             codex: new CodexNativeLibrary(),
             cursor: new NativeAcpLibrary('cursor', undefined, input.nativeAcp?.cursor),
-            'kimi-work': new KimiWorkNativeLibrary(),
+            'kimi-work': {
+              read: () => ctx.kimiWorkLibrary.read(),
+              history: (ref) => ctx.kimiWorkLibrary.history(ref)
+            },
             workbuddy: new WorkBuddyNativeLibrary(),
             'deepseek-harness': new DeepSeekNativeLibrary(input.nativeAcp?.['deepseek-harness']),
             openclaw: new OpenClawNativeLibrary(input.nativeAcp?.openclaw),
@@ -60,12 +65,30 @@ export function createNativeAgentCatalogPlugin(input: {
           },
           ['workbuddy', 'claude-code']
         ); // Explicit metadata compatibility only.
+      const ensureEnabled = (provider: ExternalAgentProvider) => {
+        if (input.enabled && !input.enabled(provider))
+          throw new Error('external_agent_plugin_disabled');
+      };
+      const guardedLibrary: NativeAgentCatalog['library'] = {
+        async read(provider) {
+          ensureEnabled(provider);
+          const result = await library.read(provider);
+          ensureEnabled(provider);
+          return result;
+        },
+        async history(provider, ...args) {
+          ensureEnabled(provider);
+          const result = await library.history(provider, ...args);
+          ensureEnabled(provider);
+          return result;
+        }
+      };
       const links = new NativeAgentCatalogLinks(
         input.db,
         input.projects,
         input.sessions,
         input.workspaceId,
-        library,
+        guardedLibrary,
         input.ownedTurns,
         input.projectHistory
       );
@@ -89,13 +112,12 @@ export function createNativeAgentCatalogPlugin(input: {
       await links.initialize();
       ctx.provide('nativeAgentCatalog', {
         library: {
-          read: (...args) => own(() => library.read(...args)),
-          history: (...args) => own(() => library.history(...args))
+          read: (...args) => own(() => guardedLibrary.read(...args)),
+          history: (...args) => own(() => guardedLibrary.history(...args))
         },
         links: {
           linkObservedSession: (...args) => own(() => links.linkObservedSession(...args)),
           sources: (...args) => own(() => links.sources(...args)),
-          sync: (...args) => own(() => links.sync(...args)),
           freezeHistory: (...args) => own(() => links.freezeHistory(...args)),
           history: (...args) => own(() => links.history(...args))
         }

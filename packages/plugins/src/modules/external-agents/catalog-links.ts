@@ -14,12 +14,21 @@ import type {
 import type { DesktopExternalAgentLibrary } from './library.js';
 
 type Actor = ProjectActor;
-const keyOf = (provider: string, kind: string, ref: string) =>
+const keyOf = (provider: string, ref: string) =>
   `native-agent:${createHash('sha256')
-    .update(JSON.stringify([provider, kind, ref]))
+    .update(JSON.stringify([provider, 'session', ref]))
     .digest('hex')}`;
 
-/** Recoverable catalog import. Entity creation stays with the Project/Session owners. */
+export function supportsNativeSessionResume(provider: string) {
+  return (
+    process.platform === 'darwin' &&
+    ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
+      provider
+    )
+  );
+}
+
+/** Recoverable links for individual original-app sessions. */
 export class NativeAgentCatalogLinks {
   private readonly histories = new Map<
     string,
@@ -33,7 +42,7 @@ export class NativeAgentCatalogLinks {
     private readonly projects: ProjectRepository,
     private readonly sessions: SessionStore,
     private readonly workspaceId: string,
-    private readonly library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>,
+    private readonly library: Pick<DesktopExternalAgentLibrary, 'history'>,
     private readonly ownedTurns?: (
       provider: ExternalAgentProvider,
       sessionId: string,
@@ -197,15 +206,37 @@ export class NativeAgentCatalogLinks {
         sql: 'ALTER TABLE native_agent_history ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0'
       }
     ]);
-    await this.db.migrate('native_agent_catalog_links', 1, [
-      {
-        sql: `CREATE TABLE native_agent_catalog_links (
+    const linksVersion = Number(
+      (
+        await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'native_agent_catalog_links'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    if (linksVersion < 2)
+      await this.db.migrate('native_agent_catalog_links', 1, [
+        {
+          sql: `CREATE TABLE native_agent_catalog_links (
         tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, provider TEXT NOT NULL,
         kind TEXT NOT NULL CHECK(kind IN ('project','session')), external_ref TEXT NOT NULL,
         entity_id TEXT, title TEXT NOT NULL, project_path TEXT, source_updated_at TEXT,
         PRIMARY KEY(tenant_id,owner_user_id,provider,kind,external_ref),
         UNIQUE(tenant_id,owner_user_id,kind,entity_id)
       )`
+        }
+      ]);
+    // Keep existing IDs and direct links. The Session and Project owners
+    // include these rows in discovery when they have KeeCo activity.
+    await this.db.migrate('native_agent_catalog_links', 2, [
+      {
+        sql: `UPDATE sessions SET external_history=1 WHERE owner_type='human' AND EXISTS (
+          SELECT 1 FROM native_agent_catalog_links l WHERE l.kind='session' AND l.entity_id=sessions.id
+          AND l.tenant_id=sessions.tenant_id AND l.owner_user_id=sessions.owner_id)`
+      },
+      {
+        sql: `UPDATE projects SET external_history=1 WHERE EXISTS (
+          SELECT 1 FROM native_agent_catalog_links l WHERE l.kind='project' AND l.entity_id=projects.id
+          AND l.tenant_id=projects.tenant_id AND l.owner_user_id=projects.owner_user_id)`
       }
     ]);
   }
@@ -224,17 +255,7 @@ export class NativeAgentCatalogLinks {
         String(row.entity_id),
         {
           provider: String(row.provider) as ExternalAgentProvider,
-          resumeSupported:
-            [
-              'workbuddy',
-              'codex',
-              'deepseek-harness',
-              'hermes-agent',
-              'openclaw',
-              'cursor'
-            ].includes(String(row.provider)) &&
-            process.platform === 'darwin' &&
-            !!row.project_path,
+          resumeSupported: supportsNativeSessionResume(String(row.provider)) && !!row.project_path,
           projectPath: row.project_path === null ? null : String(row.project_path),
           ...(kind === 'session' ? { sessionRef: String(row.external_ref) } : {})
         }
@@ -242,67 +263,22 @@ export class NativeAgentCatalogLinks {
     ) as Record<string, NativeAgentSource>;
   }
 
-  async sync(actor: Actor, provider: ExternalAgentProvider) {
-    // Validates the account through the same owner used by ordinary projects.
-    await this.projects.list(actor);
-    return this.db.coordinate(
-      `native-catalog:${actor.tenantId}:${actor.userId}:${provider}`,
-      async () => {
-        const data = await this.library.read(provider);
-        if (data.state !== 'ready') throw new Error(`native_catalog_${data.state}`);
-        const projectIds = new Map<string, string>();
-        for (const project of data.projects) {
-          const id = await this.link(
-            actor,
-            provider,
-            'project',
-            project.path,
-            project.name,
-            project.path,
-            null
-          );
-          projectIds.set(project.path, id);
-        }
-        for (const session of data.sessions) {
-          await this.link(
-            actor,
-            provider,
-            'session',
-            session.externalRef,
-            session.title,
-            session.projectPath,
-            session.updatedAt
-          );
-        }
-        return {
-          provider,
-          projectIds: [...projectIds.values()],
-          sessionCount: data.sessions.length,
-          truncated: data.truncated
-        };
-      }
-    );
-  }
-
   /** Only trusted, live protocol observations enter here; never arbitrary browser references. */
   async linkObservedSession(
     actor: Actor,
     provider: ExternalAgentProvider,
-    session: { externalRef: string; title: string; projectPath: string | null }
+    session: {
+      externalRef: string;
+      title: string;
+      projectPath: string | null;
+      updatedAt?: string | null;
+    }
   ): Promise<string> {
     await this.projects.list(actor);
     return this.db.coordinate(
       `native-catalog:${actor.tenantId}:${actor.userId}:${provider}`,
       async () => {
-        return this.link(
-          actor,
-          provider,
-          'session',
-          session.externalRef,
-          session.title,
-          session.projectPath,
-          null
-        );
+        return this.link(actor, provider, session);
       }
     );
   }
@@ -310,20 +286,21 @@ export class NativeAgentCatalogLinks {
   private async link(
     actor: Actor,
     provider: ExternalAgentProvider,
-    kind: 'project' | 'session',
-    ref: string,
-    title: string,
-    path: string | null,
-    updatedAt: string | null
+    {
+      externalRef,
+      title,
+      projectPath,
+      updatedAt
+    }: Parameters<NativeAgentCatalogLinks['linkObservedSession']>[2]
   ): Promise<string> {
-    const keys = [actor.tenantId, actor.userId, provider, kind, ref];
+    const keys = [actor.tenantId, actor.userId, provider, 'session', externalRef];
     // Freeze the creation payload before crossing owner boundaries. A crash or
     // retry uses the same command and payload even if native titles later change.
     await this.db.query(
       `INSERT INTO native_agent_catalog_links
        (tenant_id,owner_user_id,provider,kind,external_ref,title,project_path,source_updated_at)
        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-      [...keys, title.slice(0, kind === 'project' ? 120 : 300), path, updatedAt]
+      [...keys, title.slice(0, 300), projectPath, updatedAt ?? null]
     );
     const row = (
       await this.db.query(
@@ -332,42 +309,44 @@ export class NativeAgentCatalogLinks {
       )
     ).rows[0]!;
     if (row.entity_id) return String(row.entity_id);
-    const commandKey = keyOf(provider, kind, ref);
-    const savedTitle = String(row.title);
-    let id: string;
-    if (kind === 'project') {
-      id = (await this.projects.create(actor, { name: savedTitle, description: '', commandKey }))
-        .id;
-    } else {
-      const parent = row.project_path
-        ? (
-            await this.db.query(
-              `SELECT entity_id FROM native_agent_catalog_links
+    // A pending legacy sync may already have created the session. Preserve
+    // its command payload and parent so the retry can recover that same ID.
+    const parent = row.project_path
+      ? (
+          await this.db.query(
+            `SELECT entity_id FROM native_agent_catalog_links
              WHERE tenant_id=? AND owner_user_id=? AND provider=? AND kind='project' AND external_ref=?`,
-              [actor.tenantId, actor.userId, provider, row.project_path]
-            )
-          ).rows[0]
-        : undefined;
-      const projectId = parent?.entity_id ? String(parent.entity_id) : undefined;
-      const session = await this.sessions.createSession({
-        sessionId: newEntityId(),
-        tenantId: actor.tenantId,
-        workspaceId: this.workspaceId,
-        ownerType: 'human',
-        ownerId: actor.userId,
-        title: savedTitle,
-        now: new Date(
-          typeof row.source_updated_at === 'string' ? row.source_updated_at : Date.now()
-        ),
-        management: { commandKey, ...(projectId ? { projectId } : {}) }
-      });
-      id = session.id;
-    }
-    await this.db.query(
-      `UPDATE native_agent_catalog_links SET entity_id=?
-       WHERE tenant_id=? AND owner_user_id=? AND provider=? AND kind=? AND external_ref=?`,
-      [id, ...keys]
-    );
-    return id;
+            [actor.tenantId, actor.userId, provider, row.project_path]
+          )
+        ).rows[0]
+      : undefined;
+    const projectId = parent?.entity_id ? String(parent.entity_id) : undefined;
+    const session = await this.sessions.createSession({
+      sessionId: newEntityId(),
+      tenantId: actor.tenantId,
+      workspaceId: this.workspaceId,
+      ownerType: 'human',
+      ownerId: actor.userId,
+      title: String(row.title),
+      now: new Date(typeof row.source_updated_at === 'string' ? row.source_updated_at : Date.now()),
+      management: {
+        commandKey: keyOf(provider, externalRef),
+        externalHistory: true,
+        ...(projectId ? { projectId } : {})
+      }
+    });
+    // Also cover a recovered creation whose original write predates the flag.
+    await this.db.transaction([
+      {
+        sql: "UPDATE sessions SET external_history=1 WHERE id=? AND tenant_id=? AND owner_type='human' AND owner_id=? AND external_history=0",
+        params: [session.id, actor.tenantId, actor.userId]
+      },
+      {
+        sql: `UPDATE native_agent_catalog_links SET entity_id=?
+         WHERE tenant_id=? AND owner_user_id=? AND provider=? AND kind=? AND external_ref=?`,
+        params: [session.id, ...keys]
+      }
+    ]);
+    return session.id;
   }
 }

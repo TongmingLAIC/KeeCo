@@ -12,6 +12,7 @@ export interface ProviderPatch {
   /** Compare-and-swap when a credential or its destination is changed. */
   expectedConnection?: Pick<ProviderRecord, 'credentialRef' | 'baseUrl'>;
   name?: string;
+  alias?: string | null;
   baseUrl?: string;
   credentialRef?: string;
   rpmLimit?: number | null;

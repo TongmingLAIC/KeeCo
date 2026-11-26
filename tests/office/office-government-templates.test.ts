@@ -75,47 +75,53 @@ it.each(['notice', 'request', 'report'])(
   }
 );
 
-it('keeps report Word tables editable and section boundaries intact', () => {
+it('keeps report Word tables editable and section headings intact', () => {
   const bytes = asset('special-report.docx');
   const engine = new DocxFormatEngine();
   const blocks = engine.inspect(bytes).metadata['blocks'] as {
     blockId: string;
     type: string;
+    style?: string;
     text?: string;
     editable?: boolean;
   }[];
   const cells = blocks.filter((b) => b.type === 'cell');
   expect(cells.length).toBeGreaterThan(60);
   expect(cells.every((b) => b.editable)).toBe(true);
+  // The blank report flows across pages; headings are numbered and no page break is forced.
+  expect(
+    blocks
+      .filter((b) => b.style === 'Heading1')
+      .map((b) => b.text)
+      .slice(0, 2)
+  ).toEqual(['一、总体进展', '二、主要工作及成效']);
+  expect(xml(bytes, 'word/document.xml')).not.toContain('<w:pageBreakBefore/>');
   const edited = engine.apply(bytes, [
     { type: 'setTextBody', blockId: cells[0]!.blockId, text: '汇报对象（已核对）' }
   ]);
-  expect(xml(edited.document, 'word/document.xml').match(/<w:pageBreakBefore\/>/g)).toHaveLength(5);
   expect(xml(edited.document, 'word/document.xml')).toContain('汇报对象（已核对）');
 });
 
-it('ships ten complete report slides with editable chart and table data inside the canvas', () => {
+it('ships fourteen review slides with editable chart and table data inside the canvas', () => {
   const bytes = asset('special-report.pptx');
   const opened = openDocument(bytes, host);
-  expect(opened.model.slides).toHaveLength(10);
+  expect(opened.model.slides).toHaveLength(14);
   const report = inspectDocument(opened);
-  const quarterly = report.slides[2]!.elements.find((element) => element.kind === 'table')!;
-  const rates = report.slides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
-  const value = (row: number, column: number) =>
-    Number(quarterly.cells!.find((cell) => cell.row === row && cell.column === column)!.text);
-  for (const [quarter, series] of rates.series.entries()) {
-    const revenueColumn = quarter + 1;
-    const marginColumn = quarter + 3;
-    const amounts = [1, 2, 3].map((row) => value(row, revenueColumn));
-    const margins = [1, 2, 3].map((row) => value(row, marginColumn));
-    expect(amounts.reduce((sum, amount) => sum + amount, 0)).toBe(value(4, revenueColumn));
-    expect(margins.reduce((sum, margin) => sum + margin, 0)).toBe(value(4, marginColumn));
-    expect(series.values).toEqual(margins.map((margin, index) => (margin / amounts[index]!) * 100));
-  }
-  expect([value(4, 3), value(4, 4)]).toEqual([66, 60]);
+  const quarterly = report.slides[4]!.elements.find((element) => element.kind === 'table')!;
+  const rates = report.slides[5]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  const header = (row: number) =>
+    quarterly.cells!.filter((cell) => cell.row === row).map((cell) => cell.text);
+  // The shipped table and chart carry prompts, not figures; each document replaces them.
+  expect(header(0)).toEqual(['业务板块', '上期收入', '本期收入', '上期毛利', '本期毛利']);
+  expect(header(4)).toEqual(['合计', '[金额]', '[金额]', '[金额]', '[金额]']);
+  expect(header(1).slice(1)).toEqual(['[金额]', '[金额]', '[金额]', '[金额]']);
+  expect(rates.series.map(({ values }) => values)).toEqual([
+    [32, 27, 30],
+    [28, 30, 24]
+  ]);
   const sourceChart = parseZip(bytes).entries.find((e) => e.name === 'ppt/charts/chart1.xml')!;
   expect(new TextDecoder().decode(readPartBytes(sourceChart, host))).toContain('<c:legend>');
-  const chartSlide = opened.model.slides[3]!;
+  const chartSlide = opened.model.slides[5]!;
   const chart = chartSlide.elements.find((e) => e.kind === 'graphicFrame')!;
   expect(chart).toBeDefined();
   const table = opened.model.slides[4]!.elements.find((e) => e.kind === 'graphicFrame')!;

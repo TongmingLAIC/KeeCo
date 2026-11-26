@@ -203,7 +203,9 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'goal.created': 'plan',
   'goal.updated': 'plan',
   'goal.woken': 'plan',
-  'goal.stopped': 'plan'
+  'goal.stopped': 'plan',
+  // An assistant's proposal for how to carry the task; the person decides.
+  'task.handoff': 'notice'
 };
 
 /** Non-item events that still belong to the timeline's activity feed.
@@ -282,6 +284,12 @@ const inputItemPayload = (row: AppendEventInput): Record<string, unknown> => {
     return {
       ...payload,
       origin: 'goal-continuation',
+      ...(row.type === 'input.rejected' ? { rejected: true } : {})
+    };
+  if (row.actor.type === 'service' && row.actor.id === 'task-handoff')
+    return {
+      ...payload,
+      origin: 'task-handoff',
       ...(row.type === 'input.rejected' ? { rejected: true } : {})
     };
   if (row.type === 'input.rejected') return { ...payload, rejected: true, retrying: false };

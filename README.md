@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="#core-explorations">Core explorations</a> · <a href="#architecture">Architecture</a> · <a href="#protocol-and-plugin-compatibility">Protocols</a> · <a href="#plugin-ecosystem">Plugins</a> · <a href="#quick-start">Quick start</a> · <a href="#contributing">Contributing</a> · <a href="#contributors">Contributors</a> · <a href="#licensing">License</a> · <a href="#about-us">About us</a>
+  <a href="#core-explorations">Core explorations</a> · <a href="#architecture">Architecture</a> · <a href="#capability-manifest-contract">Manifest contract</a> · <a href="#protocol-and-plugin-compatibility">Protocols</a> · <a href="#plugin-ecosystem">Plugins</a> · <a href="#quick-start">Quick start</a> · <a href="#contributing">Contributing</a> · <a href="#contributors">Contributors</a> · <a href="#licensing">License</a> · <a href="#about-us">About us</a>
 </p>
 
 ## What is KeeCo?
@@ -37,7 +37,7 @@ KeeCo conducts research and engineering exploration in four areas: **personal ag
 
 <a id="personal-agents"></a>
 
-### Personal agents · Connection and continuity ![Connect：Testing](https://img.shields.io/badge/Connect-Testing-2563eb?style=flat-square) ![Continue：Experimental](https://img.shields.io/badge/Continue-Experimental-d97706?style=flat-square)
+### Personal agents · Connection and continuity ![Connect：Testing](docs/assets/readme/connect-testing.svg) ![Continue：Experimental](docs/assets/readme/continue-experimental.svg)
 
 Lin[**KeeCo**](#personal-agents)nnect investigates contextual connections among individuals, agents, materials and external systems as a foundation for capability discovery and resource access. KeeCo's local identity, conversations, file management and external integrations provide the current implementation base. Research focuses on preserving provenance, visibility and access permissions so that agents operate within a clearly defined context.
 
@@ -47,7 +47,7 @@ Validation uses tasks that span multiple conversations, such as research and doc
 
 <a id="capability-composition"></a>
 
-### Capability composition · Organizing capabilities around a task ![Testing](https://img.shields.io/badge/Testing-2563eb?style=flat-square)
+### Capability composition · Organizing capabilities around a task ![Testing](docs/assets/readme/testing.svg)
 
 Lin[**KeeCo**](#capability-composition)mpose investigates task-specific capability composition, organizing models, skills, tools, plugins and memory into reusable configurations. Document research involves retrieval, citation and synthesis; code changes involve workspace access, execution and verification; external business operations require the relevant connections and authorization. KeeCo organizes these capabilities through conversation-level selection, Cordis plugins and the model gateway, with protocols such as MCP providing external tool access.
 
@@ -57,7 +57,7 @@ Evaluation will use controlled comparisons on fixed tasks to assess quality, tim
 
 <a id="collaboration"></a>
 
-### Collaboration · From shared understanding to shared outcomes ![Experimental](https://img.shields.io/badge/Experimental-d97706?style=flat-square)
+### Collaboration · From shared understanding to shared outcomes ![Experimental](docs/assets/readme/experimental.svg)
 
 Lin[**KeeCo**](#collaboration)llaborate investigates goal alignment and context sharing between people and agents, and among agents. KeeCo's conversations, materials and agent connections provide foundations for organizing task information and feedback. This direction examines shared understanding of goals, source materials and prior progress while preserving participant identity, visibility and resource permissions.
 
@@ -69,7 +69,7 @@ Evaluation will use tasks involving multiple people or agents to assess informat
 
 <a id="collective-intelligence"></a>
 
-### Collective intelligence · Shared judgment and evolving experience ![Exploring](https://img.shields.io/badge/Exploring-7c3aed?style=flat-square)
+### Collective intelligence · Shared judgment and evolving experience ![Exploring](docs/assets/readme/exploring.svg)
 
 Lin[**KeeCo**](#collective-intelligence)llective Intelligence investigates how participants with different knowledge, roles and methods form collective judgments that can be traced to evidence. Research includes independent analysis, evidence comparison, cross-review and synthesis. It examines the preservation of distinct perspectives, the evidential basis of conclusions and the effects of task allocation and communication on judgment quality.
 
@@ -79,18 +79,7 @@ Evaluation will compare groups with individual agents on quality, time and cost,
 
 **Stage key**: _Testing_ indicates an existing implementation undergoing behavioral and compatibility checks. _Experimental_ indicates evaluation of methods and outcomes on concrete tasks. _Exploring_ indicates research and mechanism design. Labels describe the current stage of each direction; plugin and platform availability is defined by the corresponding documentation and validation records.
 
-```mermaid
-flowchart TB
-    Person[Person] <-->|Connect · Continue| Agent[Personal agent]
-    Capabilities[Models · Skills · Plugins · Memory] -->|Compose| Agent
-    Agent <-->|Collaborate · Coordinate| Work[Shared tasks and context]
-    Peers[People and other agents] <--> Work
-    Work -->|Co-create| Results[Documents · Code · Work products]
-    Work -. Collective Intelligence .-> Review[Multiple perspectives and evaluation]
-    Results --> Review
-    Review -. Co-evolve .-> Experience[Validated experience]
-    Experience -.-> Agent
-```
+![Core exploration directions and feedback paths](docs/assets/readme/core-explorations.svg)
 
 These directions are connected within a shared workspace. Solid lines represent working relationships; dotted lines represent collective review and experience feedback paths that require further validation.
 
@@ -100,37 +89,85 @@ These directions are connected within a shared workspace. Solid lines represent 
 
 Desktop and browser interfaces share the client and Session conversation system. The backend manages identity, execution, resource access and storage; the model gateway and plugin system integrate and organize specific capabilities.
 
-```mermaid
-flowchart TB
-    Desktop[Desktop client] --> UI[Shared client · Session]
-    Browser[Browser] --> UI
-    UI --> Host[KeeCo backend]
-    Host --> Runtime[Agent runtime]
-    Runtime --> Gateway[Model gateway]
-    Runtime --> Plugins[Cordis plugins · Skills · Tools]
-    Gateway --> Models[Model services]
-    Plugins --> Resources[Files · Memory · External systems · Other agents]
-    Host --> Storage[Storage and resource management]
-    Storage --> SQLite[Personal local host: SQLite and local files]
-    Storage --> Postgres[Separate Web deployment: PostgreSQL and attachment storage]
-```
+![KeeCo architecture and deployment modes](docs/assets/readme/architecture.svg)
 
 Personal local mode uses SQLite, local file storage and the operating system keychain. A browser can connect to the same local host. Web deployments configure PostgreSQL, attachment storage and account services independently. External model and tool services process the requests sent to them; availability depends on installation, configuration and authorization.
 
 Developer references: [Architecture overview](docs/architecture-deployment.md) · [Plugin workspace](packages/plugins/README.md) · [Cordis authoring](docs/runtime/CORDIS-PLUGIN-AUTHORING.md) · [MCP](packages/protocol-mcp/README.md) · [A2A](packages/protocol-a2a/README.md) · [ACP](packages/protocol-acp/README.md)
 
+## Capability manifest contract
+
+The root-level `keeco.yaml` declares **what a package ships, which resources it uses, and what the host checks before binding or calling them**. The current authoring format is `keeco.dev/v1alpha1` (alpha). [Manifest standard](docs/standards/keeco-manifest/v1alpha1/README.md) · [Per-document JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
+
+### Packages and resources
+
+The manifest uses YAML 1.2. Each document declares one resource, with `---` between documents. Every document requires `apiVersion`, a case-sensitive `kind` and `metadata.name`. The package has exactly one root resource with no owner. To declare a package release version, set `metadata.version` on the root to a SemVer version.
+
+Within a package, a resource is addressed as `Kind/namespace/name`, for example `Agent/editorial/reviewer`. Each document declares its own namespace. The `default` namespace uses the shortened key `Kind/name`. The host assigns installation IDs.
+
+| `kind`     | What the resource provides                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Plugin`   | Organizes packaged members. It can assemble Cordis modules with `spec.patches` and declare native operations with `spec.operations`.               |
+| `Agent`    | Points to an agent graph with `spec.path`, declares native operations with `spec.operations`, or composes capabilities with `contains` and `uses`. |
+| `Skill`    | Points `spec.path` to a `SKILL.md`. Its `name` must match `spec.sourceName` if set, or `metadata.name` otherwise.                                  |
+| `Mcp`      | Points `spec.path` to an MCP configuration. Selects the `mcpServers` key given by `spec.sourceName`, or `metadata.name` if omitted.                |
+| `Workflow` | Points `spec.path` to a workflow graph that defines execution order.                                                                               |
+
+Implementation paths are relative to the package root and must resolve within the release. [Authoring guide for all five resource kinds](docs/standards/keeco-manifest/v1alpha1/authoring.md#五类资源)
+
+### Ownership, references and dependencies
+
+| Field               | Contract                                                                                                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `spec.contains`     | An Agent or Plugin declares the members it directly owns in its own package. Every non-root resource has exactly one direct owner, forming a single tree.                                                                                                    |
+| `spec.uses`         | Any resource can reference members in its own package or a dependency by kind, namespace and name. Multiple consumers can share a member. If a short name matches both a local member and a dependency alias, use a mapping to select the source explicitly. |
+| `spec.dependencies` | Only the root declares dependencies, keyed by alias. It can use a built-in or HTTPS manifest URL, or select an installed package by name and SemVer range. A `sha256:` release digest can pin a particular revision.                                         |
+
+A local reference defaults to the consumer's namespace. An external reference defaults to the provider root's namespace. Set `namespace` on the reference to select a different namespace.
+
+Here, `review-team` ships and uses a `reviewer` in the same namespace. The reviewer uses `code-review` as its local reference name for `Agent/keeco/codex` from the `codex-provider` dependency.
+
+```yaml
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: review-team, version: 1.0.0 }
+spec:
+  contains:
+    agents: [reviewer]
+  uses:
+    agents: [reviewer]
+  dependencies:
+    codex-provider: keeco://plugins/codex/keeco.yaml
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: reviewer }
+spec:
+  uses:
+    agents:
+      code-review: { dependency: codex-provider, namespace: keeco, name: codex }
+```
+
+### Validation, installation and execution
+
+1. **Import preview** validates document structure, the ownership tree and package-local references, then reads the packaged implementations. It reports duplicate names in the same kind and namespace, conflicting owners, unresolved local references and paths outside the package.
+2. **Dependency binding** checks the declared source, package name, version range, release digest and the kind, namespace and name of each target member. The binding records the provider's installation ID and resolved revision for later calls and audits.
+3. **Execution** requires a host that supports the capability. Native operations declare an ID, version, entry point and required permissions through `spec.operations`. The host checks each call against the current principal, installation and target resource. The example above describes resource relationships for preview. Running a review also requires a supported implementation and authorization.
+
+[Full composition example](docs/standards/keeco-manifest/v1alpha1/authoring.md#通过清单地址组合能力) · [Codex task execution manifest](packages/plugins/src/modules/external-agents/codex/keeco.yaml) · [Kimi Work manifest for read-only local project and session access](packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml)
+
 ## Protocol and plugin compatibility
 
 KeeCo uses protocol adapters to connect external agents and tools, and plugin formats to import reusable capabilities. The table defines the scope of the current implementation. Protocol capabilities are negotiated when a connection is established; plugin capabilities depend on package contents and host support.
 
-| Protocol or format                                                                                                       | Integration and supported scope                                                                                                                                                                                                                                             | References                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                         | Bidirectional A2A 1.0 adaptation: discover agents through Agent Cards and exchange tasks and streaming results through HTTP JSON-RPC and SSE.                                                                                                                               | [Adapter guide](packages/protocol-a2a/README.md)                                                                                                           |
-| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                           | ACP v1 client and agent roles with stdio connections, session interaction, permission requests and session resumption. Capabilities are negotiated during the handshake.                                                                                                    | [Adapter guide](packages/protocol-acp/README.md)                                                                                                           |
-| [**ATI**](src/documentation/content/app/agent-creation.md)                                                               | Included in the agent integration roadmap. The current guide marks it as awaiting connection; no operational integration flow is available. ![Exploring](https://img.shields.io/badge/Exploring-7c3aed?style=flat-square)                                                   | [Current integration status](src/documentation/content/app/agent-creation.md)                                                                              |
-| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                          | Official SDK integration for tool services over stdio and HTTP, including discovery and invocation. The host manages connections, credentials and invocation authorization.                                                                                                 | [Adapter guide](packages/protocol-mcp/README.md)                                                                                                           |
-| [**Agent Plugins**](https://agent-plugins.org/)                                                                          | Parse `plugin.json`, `skills/` and `mcp.json`; import and assemble supported Skill and MCP members while retaining provenance and diagnostics.                                                                                                                              | [Component admission](docs/integration/component-admission.md) · [KeeCo manifests and format conversion](docs/standards/keeco-manifest/v1alpha1/README.md) |
-| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness (**DSH**) | Recognize legacy DSH Bundle formats and adapt Cordis assembly. Client compatibility is limited to the service contracts and slots implemented by the current adapter. ![Partial compatibility](https://img.shields.io/badge/Partial_compatibility-d97706?style=flat-square) | [Component admission](docs/integration/component-admission.md) · [Client adapter scope](src/client/app/plugins/dshClientAdapter.ts)                        |
+| Protocol or format                                                                                                       | Integration and supported scope                                                                                                                                                                                                              | References                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                         | Bidirectional A2A 1.0 adaptation: discover agents through Agent Cards and exchange tasks and streaming results through HTTP JSON-RPC and SSE.                                                                                                | [Adapter guide](packages/protocol-a2a/README.md)                                                                                                           |
+| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                           | ACP v1 client and agent roles with stdio connections, session interaction, permission requests and session resumption. Capabilities are negotiated during the handshake.                                                                     | [Adapter guide](packages/protocol-acp/README.md)                                                                                                           |
+| [**ATI**](src/documentation/content/app/agent-creation.md)                                                               | Included in the agent integration roadmap. The current guide marks it as awaiting connection; no operational integration flow is available. ![Exploring](docs/assets/readme/exploring.svg)                                                   | [Current integration status](src/documentation/content/app/agent-creation.md)                                                                              |
+| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                          | Official SDK integration for tool services over stdio and HTTP, including discovery and invocation. The host manages connections, credentials and invocation authorization.                                                                  | [Adapter guide](packages/protocol-mcp/README.md)                                                                                                           |
+| [**Agent Plugins**](https://agent-plugins.org/)                                                                          | Parse `plugin.json`, `skills/` and `mcp.json`; import and assemble supported Skill and MCP members while retaining provenance and diagnostics.                                                                                               | [Component admission](docs/integration/component-admission.md) · [KeeCo manifests and format conversion](docs/standards/keeco-manifest/v1alpha1/README.md) |
+| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness (**DSH**) | Recognize legacy DSH Bundle formats and adapt Cordis assembly. Client compatibility is limited to the service contracts and slots implemented by the current adapter. ![Partial compatibility](docs/assets/readme/partial-compatibility.svg) | [Component admission](docs/integration/component-admission.md) · [Client adapter scope](src/client/app/plugins/dshClientAdapter.ts)                        |
 
 Integrated capabilities share installation management, conversation-level selection, permission checks and invocation records. Native plugin development is described in the [Cordis plugin guide](docs/runtime/CORDIS-PLUGIN-AUTHORING.md); licensing boundaries are described in the [plugin ecosystem](#plugin-ecosystem).
 
@@ -156,7 +193,7 @@ npm run setup
 npm run dev
 ```
 
-The default command starts the personal desktop host at **http://127.0.0.1:9900**. `npm run setup` creates the local configuration while preserving existing settings. Platform prerequisites and Windows/WSL configuration are documented in [desktop development](apps/desktop/README.md); Linux browser dependencies are covered in [development setup](CONTRIBUTING.md#checks).
+The default command starts the personal desktop host at **<http://127.0.0.1:9900>**. `npm run setup` creates the local configuration while preserving existing settings. Platform prerequisites and Windows/WSL configuration are documented in [desktop development](apps/desktop/README.md); Linux browser dependencies are covered in [development setup](CONTRIBUTING.md#checks).
 
 | Entry point                              | Command            |
 | ---------------------------------------- | ------------------ |

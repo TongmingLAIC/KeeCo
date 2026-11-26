@@ -7,6 +7,7 @@
  *
  * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
+import { sealModelDispatchInput } from '@keeco/harness';
 import { describe, expect, it, vi } from 'vitest';
 import {
   SessionScheduler,
@@ -54,6 +55,7 @@ interface Harness {
   service: SessionService;
   store: InMemorySessionStore;
   admission: InMemorySessionAdmission;
+  port: ScriptedPort;
   scheduler: SessionScheduler;
   steerResults: Map<string, SteerDeliveryOutcome>;
   errors: string[];
@@ -102,7 +104,7 @@ function harness(
     advance,
     onError: (sessionId) => errors.push(sessionId)
   });
-  return { service, store, admission, scheduler, steerResults, errors, facts, kicks };
+  return { service, store, admission, port, scheduler, steerResults, errors, facts, kicks };
 }
 
 async function startSession(h: Harness): Promise<string> {
@@ -161,6 +163,54 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       )
     ).toHaveLength(1);
     expect(h.facts.get('run-1')?.status).toBe('succeeded');
+  });
+  it('advances a held queue only to release a message the user sent now', async () => {
+    const h = harness();
+    const scope = { tenantId: TENANT };
+    const sessionId = await startSession(h);
+    const task = (status: string) => ({
+      runId: 'run-1',
+      status,
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: null
+    });
+    h.facts.set('run-1', task('running'));
+    const held = await queueInput(h, sessionId, 'held');
+    const sentNow = await queueInput(h, sessionId, 'sent now');
+    expect(h.port.submittedCount).toBe(1);
+    const stopped = await h.service.control(scope, actor, sessionId, {
+      controlToken: 'hold-the-queue',
+      action: 'stop',
+      expectedControlRevision: (await h.store.getSession(scope, sessionId))!.controlRevision
+    });
+    if (!stopped.ok) throw new Error(stopped.message);
+    h.facts.set('run-1', task('canceled'));
+    h.store.observeRunStatus('run-1', 'canceled');
+    // Nothing leaves a held queue on its own.
+    await h.scheduler.pump();
+    expect(h.port.submittedCount).toBe(1);
+    expect(
+      await h.service.control(scope, actor, sessionId, {
+        controlToken: 'send-while-held',
+        action: 'send_queued',
+        inputId: sentNow,
+        expectedControlRevision: stopped.controlRevision
+      })
+    ).toMatchObject({ ok: true, outcome: 'promoted' });
+    // The next pass releases that one message, and the queue stays held.
+    await h.scheduler.pump();
+    expect(h.port.submittedCount).toBe(2);
+    expect(await h.admission.getInput(scope, sessionId, sentNow)).toMatchObject({
+      status: 'runtime_received'
+    });
+    expect(await h.admission.getInput(scope, sessionId, held)).toMatchObject({
+      status: 'queued'
+    });
+    expect((await h.store.getSession(scope, sessionId))?.dispatchPaused).toBe(true);
+    await h.scheduler.pump();
+    expect(h.port.submittedCount).toBe(2);
   });
   it('records unsupported steer delivery as rejected once, without a received or processed claim', async () => {
     const h = harness();
@@ -242,7 +292,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     expect(events[1]?.payload).toMatchObject({ status: 'external-unknown', sourceInputSeq: 1 });
   });
 
-  it('does not project bridge settlement bookkeeping as a model call after the final answer', async () => {
+  it('keeps internal reviews and bridge settlement out of conversation call items', async () => {
     const h = harness();
     const sessionId = await startSession(h);
     h.facts.set('run-1', {
@@ -254,6 +304,18 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       output: null,
       failure: null,
       nativeCalls: [
+        {
+          runId: 'run-1',
+          callId: 'review',
+          attemptId: 'review-attempt',
+          providerOrTool: 'catalog:model',
+          kind: 'model',
+          dispatchState: 'completed',
+          intentRecordedAt: '2026-09-30T00:00:00Z',
+          receiptRecordedAt: '2026-09-30T00:00:01Z',
+          receipt: { outcome: 'failed' },
+          modelInput: sealModelDispatchInput({ purpose: 'tool-review', messages: [] })
+        },
         {
           runId: 'run-1',
           callId: 'bridge:run-1:settlement',
@@ -713,40 +775,56 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     });
   });
 
-  it('queues unused steer inputs whose target settled (S06 convergence)', async () => {
-    const h = harness();
-    const sessionId = await startSession(h);
-    const credential = await h.service.createDraft(TENANT, actor);
-    const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
-      submissionToken: credential.submissionToken,
-      text: 'go left',
-      sessionId,
-      kind: 'steer',
-      targetRunId: 'run-1'
-    });
-    expect(steer.ok && steer.disposition).toBe('steer_pending');
-    h.facts.set('run-1', {
-      runId: 'run-1',
-      status: 'failed',
-      executionKind: 'legacy',
-      runRole: 'root',
-      output: null,
-      failure: { code: 'model_error', message: 'boom' }
-    });
-    await h.scheduler.pump();
-    const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
-    if (!steer.ok) throw new Error(steer.code);
-    const steerInput = inputs.find((i) => i.id === steer.inputId);
-    expect(steerInput).toMatchObject({
-      kind: 'queue',
-      status: 'queued',
-      targetRunId: null,
-      claim: null,
-      blockedReason: 'target_settled_queued'
-    });
-    const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
-    expect(events.events.map((e) => e.type)).toContain('input.queued');
-  });
+  it.each(['new', 'queued'] as const)(
+    'queues unused %s steer inputs whose target settled (S06 convergence)',
+    async (origin) => {
+      const h = harness();
+      const sessionId = await startSession(h);
+      const credential = await h.service.createDraft(TENANT, actor);
+      const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+        submissionToken: credential.submissionToken,
+        text: 'go left',
+        sessionId,
+        kind: origin === 'queued' ? 'queue' : 'steer',
+        targetRunId: 'run-1'
+      });
+      expect(steer.ok && steer.disposition).toBe(origin === 'queued' ? 'queued' : 'steer_pending');
+      if (origin === 'queued' && steer.ok) {
+        const revision = (await h.store.getSession({ tenantId: TENANT }, sessionId))!
+          .controlRevision;
+        expect(
+          await h.service.control({ tenantId: TENANT }, actor, sessionId, {
+            controlToken: 'append-before-settlement',
+            action: 'steer_queued',
+            inputId: steer.inputId,
+            targetRunId: 'run-1',
+            expectedControlRevision: revision
+          })
+        ).toMatchObject({ ok: true, outcome: 'steered' });
+      }
+      h.facts.set('run-1', {
+        runId: 'run-1',
+        status: 'failed',
+        executionKind: 'legacy',
+        runRole: 'root',
+        output: null,
+        failure: { code: 'model_error', message: 'boom' }
+      });
+      await h.scheduler.pump();
+      const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
+      if (!steer.ok) throw new Error(steer.code);
+      const steerInput = inputs.find((i) => i.id === steer.inputId);
+      expect(steerInput).toMatchObject({
+        kind: 'queue',
+        status: 'queued',
+        targetRunId: null,
+        claim: null,
+        blockedReason: 'target_settled_queued'
+      });
+      const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+      expect(events.events.map((e) => e.type)).toContain('input.queued');
+    }
+  );
 
   it.each([false, true])(
     'recovers a committed legacy steer after a lost ACK (mainline moved: %s)',

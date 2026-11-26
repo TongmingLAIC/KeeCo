@@ -14,11 +14,14 @@ SPA 与后端的交互方式集中成一篇总览。实现状态以代码与可�
 | 认证模式 | `local-host`：自动引导本机所有者           | `managed`：登录页 / 注册 / 找回密码        |
 | 典型场景 | 个人数据、本机智能体、连接本人设备         | 企业成员、共享模型目录、用量 / 配额 / 审计 |
 
-两种形态**互斥且强制**（`scripts/dev.ts` 启动即校验）：
+每个应用实例选择一个业务数据库。`scripts/dev.ts` 在启动子进程前校验配置：
 
-- 桌面本机开发必须配置 `personal.dataRoot`，且**禁止**配置 `database`；
-- Web 开发必须显式配置 `database.connectionString`（`packages/config` 的 schema
-  强制 `postgres://` URL，默认 schema 名 `keeco`，可与既有系统共库隔离）。
+- 配置 `personal.dataRoot` 使用本机 SQLite 宿主。`npm run dev` 打开桌面窗口，
+  `npm run dev web` 打开默认浏览器，`npm run dev both` 同时打开两者。三个命令默认
+  读取 `config/local.yaml`，共用本机所有者、数据目录和 API。
+- 使用 PostgreSQL 时，以 `npm run dev web -- --config <file>` 显式选择包含
+  `database.connectionString` 的独立配置。`packages/config` 校验 PostgreSQL 连接地址，
+  默认 schema 名为 `keeco`。`storage.engine` 可显式选择引擎，必须与所提供的存储位置匹配。
 
 ## 2. 数据库引擎：共享契约、双轨实现
 
@@ -129,6 +132,7 @@ personal 租户（以设备名展示），选择它进入企业管理会得到�
 
 - **默认 SQLite 桌面**：`npm run dev`——宿主 `http://127.0.0.1:9900`，Vite
   `9901`（详见根 [README.md](../README.md)）。
+- **本机 SQLite 的浏览器入口**：`npm run dev web` 打开同一个宿主的应用地址。
 - **Web + PostgreSQL**：`npm run infra:up` 起依赖 → 准备带 `database` 段的配置 →
   `npm run db:migrate -- --config <file>` → `npm run dev web -- --config <file>`。
   凭据与实例配置保存在 Git 忽略的本地文件中，不得提交（见

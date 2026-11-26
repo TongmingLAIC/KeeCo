@@ -1050,6 +1050,7 @@ export class McpClientRuntime {
     return await this.deps.store.update(recordId, {
       state: toolSent ? 'unknown' : 'refused',
       failure: error instanceof McpBoundaryError ? error.code : 'protocol_failure',
+      failureDetail: error instanceof McpBoundaryError ? (error.detail ?? null) : null,
       cancelRequested: signal.aborted,
       result: null
     });
@@ -1121,8 +1122,10 @@ export class McpClientRuntime {
       if (input.onCatalog) await input.onCatalog(tools);
       const tool = tools.find((candidate) => candidate.name === input.toolName);
       if (!tool) throw new McpBoundaryError('tool_missing');
-      if (!this.validators.getValidator(tool.inputSchema)(args).valid)
-        throw new McpBoundaryError('invalid_arguments');
+      const checked = this.validators.getValidator(tool.inputSchema)(args);
+      // Field-level violations travel with the refusal so the caller can correct
+      // the call instead of retrying the same arguments.
+      if (!checked.valid) throw new McpBoundaryError('invalid_arguments', checked.errorMessage);
       let responses: InputResponses | undefined;
       let requestState: string | undefined;
       let progressCount = 0;

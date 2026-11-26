@@ -1,6 +1,6 @@
 import { setupI18n } from '../../src/client/shared/i18n';
 import { createRoot } from 'react-dom/client';
-import CollaborationActivity from '../../src/client/app/session/CollaborationActivity';
+import { CollaborationTasks } from '../../src/client/app/session/CollaborationActivity';
 import type { SessionItemView } from '../../src/client/app/session/types';
 
 const items: SessionItemView[] = ['prepare', 'publish'].map((id, index) => ({
@@ -20,4 +20,4 @@ const items: SessionItemView[] = ['prepare', 'publish'].map((id, index) => ({
   }
 }));
 setupI18n('zh-CN');
-createRoot(document.getElementById('root')!).render(<CollaborationActivity items={items} />);
+createRoot(document.getElementById('root')!).render(<CollaborationTasks items={items} />);

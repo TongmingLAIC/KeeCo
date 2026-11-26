@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionTimeline from './SessionTimeline';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
@@ -143,5 +143,68 @@ describe('conversation navigation', () => {
     expect(screen.queryByRole('button', { name: '跳转到这轮对话' })).toBeNull();
     view.rerender(<SessionTimeline {...props} draft />);
     expect(screen.queryByRole('navigation', { name: '对话导航' })).toBeNull();
+  });
+
+  it('coalesces burst scroll and resize measurements to one pass per animation frame', () => {
+    const frames: Array<{ id: number; callback: FrameRequestCallback }> = [];
+    const cancelled: number[] = [];
+    let nextFrameId = 1;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      const id = nextFrameId++;
+      frames.push({ id, callback });
+      return id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      cancelled.push(id);
+    });
+    const resizeCallbacks: Array<() => void> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resizeCallbacks.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const { unmount } = render(<SessionTimeline {...props} />);
+      act(() => {
+        while (frames.length > 0) frames.shift()?.callback(16);
+      });
+      const scroll = screen.getByLabelText('会话时间线');
+      const rounds = scroll.querySelectorAll('.sess-round[data-timeline-anchor]');
+      expect(rounds.length).toBeGreaterThan(2);
+      // Satisfy SessionTimeline's synchronous scroll-anchor check on the first round so
+      // spying on the second round isolates SessionNavigation's RAF-coalesced scan.
+      vi.spyOn(rounds[0]!, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 100
+      } as DOMRect);
+      const getSecondRoundRect = vi
+        .spyOn(rounds[1]!, 'getBoundingClientRect')
+        .mockReturnValue({ top: 0, bottom: 200 } as DOMRect);
+      getSecondRoundRect.mockClear();
+      fireEvent.scroll(scroll);
+      fireEvent.scroll(scroll);
+      act(() => {
+        for (const cb of resizeCallbacks) cb();
+      });
+      expect(getSecondRoundRect).not.toHaveBeenCalled();
+      expect(frames.length).toBeGreaterThanOrEqual(1);
+      act(() => {
+        while (frames.length > 0) frames.shift()?.callback(16);
+      });
+      expect(getSecondRoundRect).toHaveBeenCalledTimes(1);
+
+      fireEvent.scroll(scroll);
+      const pendingIds = frames.map((entry) => entry.id);
+      expect(pendingIds.length).toBeGreaterThanOrEqual(1);
+      unmount();
+      expect(cancelled).toEqual(expect.arrayContaining(pendingIds));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

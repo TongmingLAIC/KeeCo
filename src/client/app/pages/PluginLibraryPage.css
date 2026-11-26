@@ -125,6 +125,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.plugin-shortcuts .plugin-catalog-status {
+  margin-inline-start: auto;
+}
 .capability-mark.github-mark {
   color: var(--keeco-color-text-heading);
 }
@@ -231,22 +234,12 @@
   min-width: 0;
   container: plugin-directory / inline-size;
 }
-.plugin-catalog-view-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(7rem, 26%, 15rem);
+.plugin-catalog-tags {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--keeco-space-3);
-  margin-block-end: var(--keeco-space-4);
-  border-block-end: 1px solid var(--keeco-color-split);
-}
-.plugin-catalog-view-bar > .catalog-view-links {
-  align-self: stretch;
-  margin: 0;
-  border: 0;
-}
-.plugin-catalog-view-bar > .application-search {
-  width: 100%;
-  padding-block-end: var(--keeco-space-2);
+  gap: var(--keeco-space-2) var(--keeco-space-6);
+  min-width: 0;
 }
 @container plugin-directory (max-width: 32rem) {
   .plugin-catalog-tag-bar > .keeco-list-filters {
@@ -292,6 +285,38 @@
 .plugin-catalog-status[data-state='active'] {
   background: var(--keeco-color-success-soft);
   color: var(--keeco-color-success-on-soft);
+}
+.plugin-catalog-status[data-state='update-available'] {
+  min-height: var(--keeco-space-6);
+  border: 1px solid var(--keeco-color-warning-border);
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-label);
+  white-space: nowrap;
+}
+.plugin-catalog-status[data-state='update-available']::before {
+  content: none;
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']:has(.plugin-catalog-status[data-state='update-available']) {
+  --card-tags: max(var(--keeco-leading-body), var(--keeco-space-6));
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(> .capability-item-main [data-state='update-available']) {
+  border-color: var(--keeco-color-warning);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-warning-soft) 60%,
+    var(--keeco-color-bg-container)
+  );
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(> .capability-item-main [data-state='update-available']):hover {
+  background: var(--keeco-color-warning-soft);
 }
 .plugin-catalog-status:is([data-state='failed'], [data-state='partially_active']) {
   background: var(--keeco-color-warning-soft);

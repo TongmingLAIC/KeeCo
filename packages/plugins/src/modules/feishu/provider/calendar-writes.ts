@@ -12,12 +12,14 @@ const calendarId = z
   .min(1)
   .max(1024)
   .regex(/^[A-Za-z0-9_.@-]+$/)
-  .refine((value) => value !== '.' && value !== '..');
+  .refine((value) => value !== '.' && value !== '..')
+  .describe('日历 ID，来自 list-calendars 返回的日历列表。');
 const eventId = z
   .string()
   .min(1)
   .max(1024)
-  .regex(/^[A-Za-z0-9_-]+$/);
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .describe('日程 ID，来自读取日程结果。');
 const timezone = z
   .string()
   .min(1)
@@ -29,21 +31,29 @@ const timezone = z
     } catch {
       return false;
     }
-  });
-const time = z.union([
-  z.object({ date: z.iso.date() }).strict(),
-  z.object({ timestamp: z.string().regex(/^(0|[1-9]\d{0,11})$/), timezone }).strict()
-]);
+  })
+  .describe('IANA 时区标识，如 Asia/Shanghai。');
+const time = z
+  .union([
+    z.object({ date: z.iso.date() }).strict().describe('全天日程：日期（YYYY-MM-DD）。'),
+    z
+      .object({ timestamp: z.string().regex(/^(0|[1-9]\d{0,11})$/), timezone })
+      .strict()
+      .describe('精确时间：Unix 秒级时间戳字符串与时区。')
+  ])
+  .describe('日程时间；startTime 与 endTime 必须同时提供且使用同一种形式。');
 const location = z
   .object({
     name: z
       .string()
       .min(1)
       .max(512)
-      .refine((value) => value.trim().length > 0),
-    address: z.string().min(1).max(255).optional()
+      .refine((value) => value.trim().length > 0)
+      .describe('地点名称。'),
+    address: z.string().min(1).max(255).optional().describe('地点地址（可选）。')
   })
-  .strict();
+  .strict()
+  .describe('日程地点。');
 const changes = z
   .object({
     summary: z
@@ -51,10 +61,11 @@ const changes = z
       .min(1)
       .max(1000)
       .refine((value) => value.trim().length > 0)
-      .optional(),
-    location: location.optional(),
-    startTime: time.optional(),
-    endTime: time.optional()
+      .optional()
+      .describe('新的日程标题。'),
+    location: location.optional().describe('新的日程地点。'),
+    startTime: time.optional().describe('新的开始时间；必须与 endTime 成对修改。'),
+    endTime: time.optional().describe('新的结束时间；必须与 startTime 成对修改。')
   })
   .strict()
   .superRefine((value, context) => {

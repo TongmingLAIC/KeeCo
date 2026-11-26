@@ -1,8 +1,8 @@
-/* global document, innerWidth, innerHeight, getComputedStyle -- Evaluated only inside Playwright browser callbacks. */
+/* global document, innerWidth -- Evaluated only inside Playwright browser callbacks. */
 // Temporary personal-local SQLite, attachments, cookie and browser; never daily user data.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
@@ -28,10 +28,10 @@ const config = configSchema.parse({
   },
   personal: { dataRoot: join(root, 'owner') },
   artifacts: { directory: join(root, 'attachments') },
-  dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
   logging: { level: 'error' }
 });
 const options = {
+  staticRoot: resolve('dist/client'),
   admissionRuns: true,
   hostKey: {
     id: 'home-review',
@@ -51,12 +51,16 @@ const report = {
   errors: []
 };
 try {
+  await access(join(options.staticRoot, 'index.html'));
   host = await startPersonalLocal(config, options);
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     hasTouch: true
   });
+  await context.route(/^https?:/, (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
+  );
   const boot = await context.request.post(origin + '/api/v1/auth/local-default', {
     headers: {
       origin,
@@ -74,26 +78,53 @@ try {
     assert.equal(response.status(), 200, `${path}: ${await response.text()}`);
     return response.json();
   };
-  // Deterministic empty-state presentation; native live observation has separate acceptance.
-  await context.route('**/api/v1/running-agents', (route) =>
-    route.fulfill({
-      json: { observedAt: new Date().toISOString(), agents: [], originalApps: [] }
-    })
-  );
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.errors.push(String(error)));
-  await page.goto(origin);
-  const home = page.getByRole('region', { name: '首页', exact: true });
-  await home.getByRole('button', { name: '新增待办', exact: true }).waitFor();
-  await page.waitForFunction(() => !document.querySelector('.workspace-home [role=status]'));
-  assert.equal(await home.getByRole('heading', { name: /^(日程|待办|运行中|项目)$/ }).count(), 0);
-  await home.getByRole('region', { name: '日历', exact: true }).waitFor();
+  const openHome = async () => {
+    await page.goto(origin);
+    await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
+    const dialog = page.getByRole('dialog');
+    if (await dialog.isVisible()) {
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+    }
+  };
+  const settings = () => page.goto(origin + '/settings?section=appearance');
+  const choose = async (name, label) => {
+    const control = page.getByRole('combobox', { name, exact: true });
+    await control.click();
+    const list = await control.getAttribute('aria-controls');
+    const dropdown = page
+      .locator(`[id="${list}"]`)
+      .locator('xpath=ancestor::div[contains(@class, "ant-select-dropdown")][1]');
+    await dropdown
+      .locator('.ant-select-item-option-content')
+      .filter({ hasText: new RegExp(`^${label}$`) })
+      .click();
+    await page.keyboard.press('Escape');
+  };
+
+  await openHome();
+  const shortcuts = page.getByRole('navigation', { name: '首页应用' });
+  assert.equal(await shortcuts.count(), 0);
+  assert.equal(await page.locator('[data-home-panel]').count(), 0);
   await page.screenshot({ path: join(evidence, 'empty.png') });
-  report.checks.push('empty sections hidden; desktop calendar and existing composer available');
-  await home.getByRole('button', { name: '新增待办', exact: true }).click();
-  const taskInput = home.getByRole('textbox', { name: '新增待办', exact: true });
-  await taskInput.fill('准备下周会议资料');
+  await settings();
+  await choose('首页布局', '待办');
+  await choose('首页布局', '日程');
+  await choose('首页布局', '自动化任务概览');
+  await openHome();
+  const panel = page.getByRole('region', { name: '自动化任务概览', exact: true });
+  await panel.getByRole('link', { name: '新建任务' }).waitFor();
+  await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
+  await shortcuts.getByRole('link', { name: '待办' }).focus();
+  await page.keyboard.press('Enter');
+  const todos = page.getByRole('region', { name: '全部待办' });
+  await todos.getByRole('button', { name: '新增待办' }).click();
+  const editor = page.getByRole('dialog', { name: '新增待办' });
+  const input = editor.getByRole('textbox', { name: '待办名称' });
+  await input.fill('准备下周会议资料');
   let failSave = true;
   await context.route('**/api/v1/personal-todos', async (route) => {
     if (failSave && route.request().method() === 'POST')
@@ -103,49 +134,56 @@ try {
       });
     return route.continue();
   });
-  await taskInput.press('Enter');
-  await home.getByRole('alert').filter({ hasText: '临时保存失败' }).waitFor();
-  assert.equal(await taskInput.inputValue(), '准备下周会议资料');
+  await editor.getByRole('button', { name: '创建待办' }).click();
+  await editor.getByRole('alert').waitFor();
+  assert.equal(await input.inputValue(), '准备下周会议资料');
   failSave = false;
-  await taskInput.press('Enter');
-  await home.getByRole('checkbox', { name: '准备下周会议资料' }).waitFor();
+  await editor.getByRole('button', { name: '重试原内容' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  const checkbox = todos.getByRole('checkbox', { name: '准备下周会议资料' });
   await page.reload();
-  await home.getByRole('checkbox', { name: '准备下周会议资料' }).waitFor();
-  await home.getByRole('checkbox', { name: '准备下周会议资料' }).click();
-  await home.locator('summary').filter({ hasText: '已完成' }).click();
-  assert.equal(await home.getByRole('checkbox', { name: '准备下周会议资料' }).isChecked(), true);
-  await home.getByRole('checkbox', { name: '准备下周会议资料' }).click();
-  await home.getByRole('list', { name: '手动待办' }).getByText('准备下周会议资料').waitFor();
+  await checkbox.click();
+  await todos.getByRole('checkbox', { name: '准备下周会议资料', checked: true }).waitFor();
+  await todos.getByRole('button', { name: '撤销', exact: true }).click();
+  await todos.getByRole('checkbox', { name: '准备下周会议资料', checked: false }).waitFor();
+  await todos.getByRole('button', { name: '返回首页' }).click();
+  await shortcuts.getByRole('link', { name: '日程' }).click();
+  await page.waitForURL(origin + '/session/agenda');
+  await page.getByRole('heading', { name: '日程', exact: true }).first().waitFor();
   report.checks.push(
-    'keyboard create, failure retains draft, reload persists, complete and restore'
+    'home shortcut keyboard navigation, dedicated agenda and todo pages, todo failure retains the draft, retry and completion undo'
   );
-  const me = await api('/api/v1/me');
-  const source = (
-    await api('/api/v1/meeting-agenda', {
-      action: 'create-source',
-      provider: 'feishu',
-      label: '会议安排'
-    })
-  ).source;
-  const startsAt = new Date(Date.now() + 3600000).toISOString(),
-    endsAt = new Date(Date.now() + 7200000).toISOString();
-  const event = (
-    await api('/api/v1/meeting-agenda', {
-      action: 'import',
-      sourceId: source.id,
-      event: {
-        externalId: 'home-dashboard-event',
-        title: '产品进展讨论',
-        startsAt,
-        endsAt,
-        revisionAt: new Date().toISOString()
-      }
-    })
-  ).event;
-  const id = newEntityId(),
-    question = newEntityId();
-  const store = host.runtime.context.personalLocalSessions.store;
-  await store.createSession({
+
+  await settings();
+  await choose('应用排列方式', '列表');
+  await page.locator('.keeco-appearance-theme-card.is-dark').click();
+  await openHome();
+  await page.locator('.theme-dark .home-panels-list').waitFor();
+  await page.screenshot({ path: join(evidence, 'dark-desktop.png') });
+  await settings();
+  await page.locator('.keeco-appearance-theme-card.is-light').click();
+  await openHome();
+  await page.locator('.theme-light .home-panels-list').waitFor();
+  await page.reload();
+  await panel.getByRole('link', { name: '新建任务' }).waitFor();
+  report.checks.push('layout, plugin panel and light/dark appearances persist across visits');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await panel.getByRole('link', { name: '新建任务' }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
+    );
+    await page.screenshot({ path: join(evidence, `mobile-${width}.png`), animations: 'disabled' });
+  }
+  report.checks.push(
+    'selected plugin and shortcuts remain visible at 390px and 320px without horizontal overflow'
+  );
+
+  // Unsupported native history is still shown on the session page itself.
+  const me = await api('/api/center/v1/me');
+  const id = newEntityId();
+  await host.runtime.context.personalLocalSessions.store.createSession({
     tenantId: me.tenantId,
     sessionId: id,
     workspaceId: config.runtime.workspaceId,
@@ -154,197 +192,23 @@ try {
     title: '确认本周安排',
     now: new Date()
   });
-  await store.foldItemEvent({ tenantId: me.tenantId }, id, {
-    itemId: question,
-    kind: 'question',
-    parentItemId: null,
-    audience: 'members',
-    throughSeq: 1,
-    payload: { question: '请确认评审时间', status: 'open', blocking: 'session' },
-    now: new Date()
-  });
-  await page.reload();
-  await home.getByRole('link', { name: /产品进展讨论/ }).waitFor();
-  await home.getByRole('link', { name: /请确认评审时间/ }).waitFor();
-  assert.match(
-    await home.getByRole('link', { name: /请确认评审时间/ }).getAttribute('href'),
-    new RegExp(`highlightItem=${question}`)
-  );
-  const markedDay = home
-    .getByRole('region', { name: '日历' })
-    .getByRole('button', { name: /1 项日程/ })
-    .first();
-  await markedDay.click();
-  await home.getByRole('link', { name: /产品进展讨论/ }).waitFor();
-  await markedDay.press('ArrowRight');
-  assert.notEqual(await markedDay.evaluate((el) => document.activeElement === el), true);
-  await home
-    .getByRole('region', { name: '日历' })
-    .getByRole('button', { name: '全部日程' })
-    .click();
-  await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
-  await home.getByRole('link', { name: /产品进展讨论/ }).click();
-  await page.waitForURL((url) => url.searchParams.get('agendaEvent') === event.id);
-  await page.getByRole('dialog', { name: '产品进展讨论' }).waitFor();
-  report.checks.push(
-    'real agenda marked on calendar, keyboard selection, event opens original detail'
-  );
-  await page.goto(origin + '/settings?section=appearance');
-  await page.getByRole('combobox', { name: '首页布局' }).click();
-  await page.getByRole('option', { name: '列表', exact: true }).click();
-  await page.goto(origin);
-  await page.locator('.home-display-list').waitFor();
-  await page.reload();
-  await page.locator('.home-display-list').waitFor();
-  await page.screenshot({ path: join(evidence, 'list-desktop.png') });
-  report.checks.push('settings choice is consumed on home and persists after reload');
-  await page.goto(origin + '/settings?section=appearance');
-  await page.locator('.keeco-appearance-theme-card.is-dark').click();
-  await page.goto(origin);
-  await page.locator('.theme-dark .workspace-home').waitFor();
-  await home.getByRole('link', { name: /产品进展讨论/ }).waitFor();
-  await page.screenshot({ path: join(evidence, 'dark-desktop.png') });
-  await page.goto(origin + '/settings?section=appearance');
-  await page.locator('.keeco-appearance-theme-card.is-light').click();
-  await page.goto(origin);
-  await page.locator('.theme-light .workspace-home').waitFor();
-  report.checks.push('home content renders with both saved light and dark appearance');
-
-  // Run-display presentation only: ledger filtering is covered separately by store tests.
-  await context.route('**/api/v1/running-agents', (route) =>
-    route.fulfill({
-      json: {
-        observedAt: new Date().toISOString(),
-        originalApps: [
-          { provider: 'codex', state: 'unavailable' },
-          { provider: 'claude-code', state: 'ready', coverage: 'local-sessions' }
-        ],
-        agents: [
-          {
-            key: 'keeco',
-            name: 'KeeCo',
-            taskCount: 1,
-            scope: 'keeco',
-            sessions: [{ sessionId: id, title: '确认本周安排', taskCount: 1 }]
-          },
-          {
-            key: 'codex',
-            name: 'Codex',
-            taskCount: 3,
-            scope: 'keeco',
-            sessions: [{ sessionId: id, title: '确认本周安排', taskCount: 3 }]
-          },
-          {
-            key: 'claude-code',
-            name: 'Claude Code',
-            taskCount: 1,
-            scope: 'local',
-            sessions: [{ nativeRef: 'original-task', title: '原应用中的任务', taskCount: 1 }]
-          }
-        ]
-      }
-    })
-  );
-  await page.reload();
-  const agent = home.getByRole('region', { name: '运行中' });
-  const codex = agent.getByRole('button', { name: 'Codex，3 项执行任务' });
-  await codex.hover();
-  const popover = page.getByRole('dialog', { name: 'Codex的执行任务' });
-  const taskLink = popover.getByRole('link', { name: /确认本周安排/ });
-  await taskLink.waitFor();
-  assert.equal(await taskLink.getAttribute('href'), `/session/${id}`);
-  await taskLink.hover();
-  await page.screenshot({ path: join(evidence, 'agents-hover.png') });
-  await taskLink.click();
-  await page.waitForURL(origin + '/session/' + id);
-  await page.goto(origin);
-  const taskButton = home.getByRole('button', { name: 'Codex，3 项执行任务' });
-  await taskButton.focus();
-  await taskButton.press('ArrowDown');
-  await page.waitForFunction(() => document.activeElement?.closest('.home-agent-session-list'));
-  await page.keyboard.press('Escape');
-  assert.equal(await taskButton.evaluate((el) => document.activeElement === el), true);
-  report.checks.push(
-    'agent task counts, pointer hover, task navigation, keyboard focus and Escape (presentation fixture)'
-  );
-  await context.route('**/api/v1/running-agents/open', (route) => {
-    assert.deepEqual(route.request().postDataJSON(), {
-      provider: 'claude-code',
-      nativeRef: 'original-task'
-    });
-    return route.fulfill({ json: { sessionId: id } });
-  });
-  const claude = home.getByRole('button', { name: 'Claude Code，1 项执行任务' });
-  await claude.hover();
-  await page
-    .getByRole('dialog', { name: 'Claude Code的执行任务' })
-    .getByRole('button', { name: /原应用中的任务/ })
-    .click();
-  await page.waitForURL(origin + '/session/' + id);
   await context.route(`**/api/v1/sessions/${id}*`, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    data.session.nativeHistory = { state: 'unsupported', messages: [], truncated: false };
+    if (data.session)
+      data.session.nativeHistory = { state: 'unsupported', messages: [], truncated: false };
     return route.fulfill({ response, json: data });
   });
-  await page.reload();
-  await page.getByText('暂不支持读取原应用会话记录', { exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'native-history-unsupported.png') });
-  await page.setViewportSize({ width: 320, height: 844 });
-  await page.getByText('暂不支持读取原应用会话记录', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.goto(origin + '/session/' + id);
   const notice = page.getByText('暂不支持读取原应用会话记录', { exact: true });
+  await notice.waitFor();
   const noticeBox = await notice.boundingBox();
   assert.ok(
     noticeBox && noticeBox.width > 200 && noticeBox.height < 90,
-    'history status stays readable on narrow screens'
+    'native history notice stays readable at 320px'
   );
-  await page.screenshot({ path: join(evidence, 'native-history-unsupported-mobile.png') });
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await context.unroute(`**/api/v1/sessions/${id}*`);
-  await page.goto(origin);
-  report.checks.push(
-    'original-app task resolves on click; unsupported history stays explicit on desktop and 320px (presentation fixtures)'
-  );
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    await home.getByRole('button', { name: '新增待办', exact: true }).waitFor();
-    await page.locator('.workspace-home-compact').waitFor();
-    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, {
-      timeout: 3000
-    });
-    assert.equal(await home.getByRole('region', { name: '日历' }).count(), 0);
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    );
-    const mobileAgent = home.getByRole('button', { name: 'Codex，3 项执行任务' });
-    await mobileAgent.tap();
-    await page.getByRole('dialog', { name: 'Codex的执行任务' }).getByRole('link').waitFor();
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    );
-    await page.waitForFunction(() => {
-      const panel = document.querySelector('.home-agent-popover[role="dialog"]');
-      const popup = panel?.closest('.ant-popover');
-      if (!panel || !popup) return false;
-      const rect = panel.getBoundingClientRect();
-      return (
-        rect.left >= 0 &&
-        rect.right <= innerWidth &&
-        rect.top >= 0 &&
-        rect.bottom <= innerHeight &&
-        getComputedStyle(popup).opacity === '1'
-      );
-    });
-    await page.screenshot({ path: join(evidence, `mobile-${width}.png`), animations: 'disabled' });
-    assert.equal(await page.getByRole('dialog', { name: 'Codex的执行任务' }).isVisible(), true);
-    await mobileAgent.press('Escape');
-    await page.mouse.move(0, 0);
-    await page.getByRole('dialog', { name: 'Codex的执行任务' }).waitFor({ state: 'hidden' });
-  }
-  report.checks.push('390px and 320px use shared content without horizontal overflow');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  report.checks.push('session view reports unsupported native history on a narrow display');
   await host.close();
   host = await startPersonalLocal(config, options);
   const persisted = await api('/api/v1/personal-todos');

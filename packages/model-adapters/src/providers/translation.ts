@@ -4,7 +4,7 @@ import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protoco
 import { newEntityId } from '@keeco/ids';
 import { claudeToOpenAIRequest } from '../omniroute/translator/request/claude-to-openai.js';
 import { geminiToOpenAIRequest } from '../omniroute/translator/request/gemini-to-openai.js';
-import { asRecord } from './parse.js';
+import { asRecord, callIdFrom } from './parse.js';
 import { ProviderHttpError } from './errors.js';
 import { iterateSse } from './sse.js';
 import {
@@ -26,6 +26,12 @@ const supported = [
 ];
 const encoder = new TextEncoder();
 const MAX_BYTES = 16 * 1024 * 1024;
+// A call id minted here is replayed to the upstream provider, so it takes that
+// protocol's shape.
+const callIdMinter = (upstream: string) => {
+  const prefix = upstream === 'anthropic.messages' ? 'toolu_' : 'call_';
+  return () => `${prefix}${newEntityId()}`;
+};
 function requireNative(): never {
   throw new ProviderHttpError(
     'provider_native_required',
@@ -212,7 +218,7 @@ function imageSource(url: unknown): Json {
   return match ? { type: 'base64', media_type: match[1], data: match[2] } : { type: 'url', url };
 }
 
-function toClaude(body: Json, resolveMessagesCapacity: boolean): Json {
+function toClaude(body: Json): Json {
   const system: unknown[] = [];
   const messages: Json[] = [];
   for (const raw of list(body['messages'])) {
@@ -252,12 +258,9 @@ function toClaude(body: Json, resolveMessagesCapacity: boolean): Json {
       messages.push({ role: message['role'], content: parts });
     }
   }
-  // Structured generation can resolve an omitted limit at its authorized Messages destination.
+  // The gateway applies omitted allowances after choosing the upstream.
   const max = body['max_completion_tokens'] ?? body['max_tokens'];
-  if (
-    !(resolveMessagesCapacity && max === undefined) &&
-    (typeof max !== 'number' || !Number.isSafeInteger(max) || max <= 0)
-  )
+  if (max !== undefined && (typeof max !== 'number' || !Number.isSafeInteger(max) || max <= 0))
     requireNative();
   const choice = body['tool_choice'];
   return {
@@ -420,8 +423,7 @@ function toResponses(body: Json): Json {
 export function translateProtocolRequest(
   request: NativeModelRequest,
   upstream: string,
-  model: string,
-  resolveMessagesCapacity = false
+  model: string
 ): NativeModelRequest {
   if (supportsVideoTranslation(request.protocol, upstream)) {
     if (request.body instanceof FormData) return requireNative();
@@ -449,7 +451,7 @@ export function translateProtocolRequest(
   let body = chat(upstream)
     ? canonical
     : upstream === 'anthropic.messages'
-      ? toClaude(canonical, resolveMessagesCapacity)
+      ? toClaude(canonical)
       : upstream === 'gemini.generate_content'
         ? toGemini(canonical)
         : toResponses(canonical);
@@ -486,6 +488,7 @@ function textParts(value: unknown): string {
     .join('');
 }
 function canonicalResponse(protocol: string, body: Json): Completion {
+  const mint = callIdMinter(protocol);
   if (chat(protocol)) {
     const choice = record(list(body['choices'])[0]),
       message = record(choice['message']);
@@ -507,7 +510,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
         const tool = record(raw),
           fn = record(tool['function']);
         return {
-          id: String(tool['id']),
+          id: callIdFrom(tool['id'], mint),
           name: String(fn['name']),
           arguments: String(fn['arguments'])
         };
@@ -532,7 +535,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
         .map((p) => {
           const t = record(p);
           return {
-            id: String(t['id']),
+            id: callIdFrom(t['id'], mint),
             name: String(t['name']),
             arguments: JSON.stringify(t['input'])
           };
@@ -614,7 +617,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
       .map((p) => {
         const t = record(p);
         return {
-          id: String(t['call_id']),
+          id: callIdFrom(t['call_id'], mint),
           name: String(t['name']),
           arguments: String(t['arguments'])
         };
@@ -849,6 +852,7 @@ async function* translatedFrames(
   id: string
 ): AsyncGenerator<Uint8Array> {
   const target = request.protocol;
+  const mint = callIdMinter(upstream);
   const tools = new Map<number, Tool>();
   let text = '',
     finish = '',
@@ -953,8 +957,8 @@ async function* translatedFrames(
         invalid();
       let tool = tools.get(index);
       if (!tool) {
-        if (typeof call['id'] !== 'string' || typeof fn['name'] !== 'string') invalid();
-        tool = { id: call['id'], name: fn['name'], arguments: '' };
+        if (typeof fn['name'] !== 'string') invalid();
+        tool = { id: callIdFrom(call['id'], mint), name: fn['name'], arguments: '' };
         tools.set(index, tool);
         const block = blocks.size;
         blocks.set(`tool:${index}`, block);

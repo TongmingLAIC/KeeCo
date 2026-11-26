@@ -5,7 +5,7 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
-import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { ApiError, createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, PickerPopover } from '@keeco/components/basic';
 import {
@@ -65,7 +65,13 @@ export function useProjectsCatalog() {
         }
       })
       .catch((error) => {
-        if (active) setError(projectMessage(error));
+        if (!active) return;
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          setProjects([]);
+          setAvailable(false);
+          setLocalFoldersAvailable(false);
+        }
+        setError(projectMessage(error));
       })
       .finally(() => {
         if (active) setLoading(false);

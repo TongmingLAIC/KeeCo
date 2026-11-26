@@ -33,6 +33,7 @@ export type CatalogScope = 'platform' | 'own';
 export interface ProviderInput {
   readonly providerKey: string;
   readonly name: string;
+  readonly alias?: string;
   readonly baseUrl: string;
   /** Write-only: sealed before it reaches the store. */
   readonly apiKey: string | null;
@@ -45,6 +46,7 @@ export interface ProviderInput {
 
 export interface ProviderUpdateInput {
   readonly name?: string;
+  readonly alias?: string;
   readonly baseUrl?: string;
   /** Write-only: sealed when present; absence never touches the stored credential. */
   readonly apiKey?: string | null;
@@ -111,6 +113,7 @@ export interface ProviderView {
   readonly id: string;
   readonly providerKey: string;
   readonly name: string;
+  readonly alias?: string;
   readonly baseUrl: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
@@ -221,6 +224,7 @@ export class ModelCatalogService {
       );
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const id = newEntityId();
+    const alias = input.alias?.trim();
     const record: ProviderRecord = {
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -228,6 +232,7 @@ export class ModelCatalogService {
       tenantId: actor.tenantId,
       providerKey: input.providerKey,
       name: input.name,
+      ...(alias && alias !== input.name ? { alias } : {}),
       baseUrl: input.baseUrl,
       credentialRef: input.apiKey
         ? this.credentials.seal(input.apiKey, {
@@ -304,11 +309,15 @@ export class ModelCatalogService {
         'Changing the connection origin requires a new API Key'
       );
     }
+    const alias = input.alias?.trim();
     const patch = {
       ...(input.apiKey?.trim() || input.baseUrl !== undefined
         ? { expectedConnection: { credentialRef: prior.credentialRef, baseUrl: prior.baseUrl } }
         : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(alias !== undefined
+        ? { alias: alias && alias !== (input.name ?? prior.name) ? alias : null }
+        : {}),
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
       ...(input.tpmLimit !== undefined ? { tpmLimit: input.tpmLimit } : {}),
@@ -1006,6 +1015,7 @@ export class ModelCatalogService {
       id: provider.id,
       providerKey: provider.providerKey,
       name: provider.name,
+      ...(provider.alias ? { alias: provider.alias } : {}),
       baseUrl: provider.baseUrl,
       rpmLimit: provider.rpmLimit,
       tpmLimit: provider.tpmLimit,

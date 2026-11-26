@@ -33,7 +33,7 @@ export function FileTreeFind<T extends ExplorerEntry>({
 }: {
   nodes: Map<string, TreeNode<T>>;
   focusRequest: number;
-  list: (parent: T | null, signal: AbortSignal) => Promise<ExplorerDirectory<T>>;
+  list: (parent: T | null, signal: AbortSignal, cursor?: string) => Promise<ExplorerDirectory<T>>;
   locate: (entry: T, parents: T[]) => void;
 }) {
   const id = useId();
@@ -63,7 +63,7 @@ export function FileTreeFind<T extends ExplorerEntry>({
     if (!open) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(async () => {
-      const queue: T[][] = [[]];
+      const queue: Array<{ parents: T[]; after?: string }> = [{ parents: [] }];
       const seen = new Set<string>();
       const matches: Match<T>[] = [];
       let errors = false;
@@ -77,7 +77,7 @@ export function FileTreeFind<T extends ExplorerEntry>({
         const batch = queue.slice(cursor, Math.min(cursor + 4, budget));
         cursor += batch.length;
         const listings = await Promise.allSettled(
-          batch.map((path) => list(path.at(-1) ?? null, ctl.signal))
+          batch.map(({ parents, after }) => list(parents.at(-1) ?? null, ctl.signal, after))
         );
         if (ctl.signal.aborted) return;
         listings.forEach((result, i) => {
@@ -85,14 +85,16 @@ export function FileTreeFind<T extends ExplorerEntry>({
             errors = true;
             return;
           }
-          const parents = batch[i];
+          const { parents, after } = batch[i];
+          if (result.value.nextCursor && result.value.nextCursor !== after)
+            queue.push({ parents, after: result.value.nextCursor });
           for (const entry of result.value.entries) {
             if (seen.has(entry.key)) continue;
             seen.add(entry.key);
             const chain = [...parents, entry];
             const path = chain.map((item) => item.name).join('/');
             if (path.toLocaleLowerCase().includes(term)) matches.push({ entry, parents, path });
-            if (entry.folder) queue.push(chain);
+            if (entry.folder) queue.push({ parents: chain });
           }
         });
         const status =

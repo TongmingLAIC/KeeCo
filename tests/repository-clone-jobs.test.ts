@@ -1,11 +1,12 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryCredentialStore } from '@keeco/credentials';
+import { ConnectionsService } from '@keeco/connections';
 import {
-  ConnectionsService,
   createRepositoryHostingConnector,
   type RepositoryHostingOptions
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import type { RepositoryCloneView, RepositoryProvider } from '@keeco/contracts';
 
 const operations = ['clone-jobs', 'clone-status', 'cancel-clone'];
@@ -58,7 +59,10 @@ async function fixture(provider: RepositoryProvider, recovery = false) {
       };
     });
   }
-  const adapter = createRepositoryHostingConnector(provider, { transport, cloneJobs: jobs });
+  const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
+    transport,
+    cloneJobs: jobs
+  });
   const service = new ConnectionsService({
     store: new InMemoryCredentialStore(),
     adapters: [adapter],
@@ -157,7 +161,7 @@ for (const provider of ['github', 'gitee'] as const) {
     const f = await fixture(provider);
     try {
       expect(
-        createRepositoryHostingConnector(provider).operations.map((op) => op.id)
+        createRepositoryHostingConnector(repositoryProtocol(provider)).operations.map((op) => op.id)
       ).not.toContain('clone-status');
       const otherConnection = { ...f.job, id: newEntityId(), connectionId: newEntityId() };
       const otherProvider = {

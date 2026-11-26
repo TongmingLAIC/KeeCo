@@ -1,7 +1,26 @@
-import { forwardRef, type HTMLAttributes } from 'react';
+import { forwardRef, type HTMLAttributes, type KeyboardEvent } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 import { Button, type ButtonProps } from '../basic';
 import './SidebarNavigation.css';
+
+export function sidebarMenuItems(menu: HTMLElement) {
+  return [
+    ...menu.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
+    )
+  ].filter((item) => item.closest('[role="menu"]') === menu);
+}
+
+export function moveSidebarMenuFocus(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  event.stopPropagation();
+  const items = sidebarMenuItems(event.currentTarget);
+  if (!items.length) return;
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const next = event.key === 'ArrowDown' ? index + 1 : (index < 0 ? 0 : index) - 1;
+  items.at((next + items.length) % items.length)?.focus();
+}
 
 /** Compact navigation keeps neutral labels distinct from primary form actions. */
 export const SidebarLink = forwardRef<

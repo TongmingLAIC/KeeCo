@@ -21,7 +21,7 @@ import type { AgentPinAuthority, AgentSubmissionReference } from '@keeco/agent-r
 import { AgentPlatformError } from '@keeco/plugins/agents';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import type { AgentAuthoringService, AgentLifecycleService } from '@keeco/plugins/agents';
-import type { LingjiCommunity } from '@keeco/plugins/lingji-community';
+import type { LinkeeCommunity } from '@keeco/plugins/linkee-community';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { executableAgentConfigs } from './agent-center.js';
@@ -51,7 +51,7 @@ type CatalogSources = {
     service: import('@keeco/plugin-platform/resources').AppStoreManagementService;
     owner: import('@keeco/contracts').AppStoreOwner;
   } | null>;
-  community(actor: Actor): Promise<Pick<LingjiCommunity, 'search'> | null>;
+  community(actor: Actor): Promise<Pick<LinkeeCommunity, 'search'> | null>;
 };
 
 const directories = { plugin: 'plugins', skill: 'skills', mcp: 'mcp', agent: 'agents' } as const;

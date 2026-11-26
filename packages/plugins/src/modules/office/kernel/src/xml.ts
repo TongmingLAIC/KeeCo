@@ -93,7 +93,11 @@ export function escapeXmlText(text: string): string {
       'Text contains characters that are illegal in XML 1.0.'
     );
   }
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\r', '&#13;');
 }
 
 function textAt(bytes: Uint8Array, start: number, end: number): string {
@@ -274,12 +278,16 @@ function parseNodes(
         throw new OfficeError('packageRejected', 'XML declarations and entities are rejected.');
       } else {
         cursor += 2;
-        while (cursor < bytes.length && bytes[cursor] !== 62) {
+        while (!(bytes[cursor] === 63 && bytes[cursor + 1] === 62)) {
+          if (cursor + 1 >= bytes.length) {
+            throw new OfficeError(
+              'packageInvalid',
+              'XML processing instruction is not terminated.'
+            );
+          }
           cursor += 1;
         }
-        if (cursor >= bytes.length)
-          throw new OfficeError('packageInvalid', 'XML processing instruction is not terminated.');
-        cursor += 1;
+        cursor += 2;
       }
       push({ kind: 'other', start: otherStart, end: cursor });
       continue;
@@ -360,6 +368,14 @@ function parseNodes(
   return { nodes, cursor };
 }
 
+function assertUtf8XmlDeclaration(declaration: string): void {
+  const match = /\bencoding\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(declaration);
+  const declared = match?.[1] ?? match?.[2];
+  if (declared !== undefined && declared.toLowerCase() !== 'utf-8') {
+    throw new OfficeError('packageRejected', 'Only UTF-8 XML parts are accepted.');
+  }
+}
+
 export function parseXml(bytes: Uint8Array): XmlElement {
   // The bounded prefix may end inside a multibyte character. Keep that last
   // character buffered; parseNodes validates the complete text below.
@@ -369,8 +385,9 @@ export function parseXml(bytes: Uint8Array): XmlElement {
   if (head.includes('<!doctype') || head.includes('<!entity')) {
     throw new OfficeError('packageRejected', 'XML DTD and external entities are rejected.');
   }
-  if (/encoding\s*=\s*["'](?!utf-8)[^"']+["']/.test(head)) {
-    throw new OfficeError('packageRejected', 'Only UTF-8 XML parts are accepted.');
+  const headDeclaration = /^\s*<\?xml(?=[\s?])([\s\S]*?)\?>/.exec(head);
+  if (headDeclaration?.[1]) {
+    assertUtf8XmlDeclaration(headDeclaration[1]);
   }
   const scopes = [
     new Map([
@@ -379,6 +396,12 @@ export function parseXml(bytes: Uint8Array): XmlElement {
     ])
   ];
   const parsed = parseNodes(bytes, 0, scopes, 0, '', { nodes: 0 });
+  for (const node of parsed.nodes) {
+    if (node.kind !== 'other') continue;
+    if (/^<\?xml(?=[\s?])/i.test(textAt(bytes, node.start, Math.min(node.end, node.start + 6)))) {
+      assertUtf8XmlDeclaration(textAt(bytes, node.start + 5, node.end - 2));
+    }
+  }
   const roots = parsed.nodes.filter((node): node is XmlElement => node.kind === 'element');
   const root = roots[0];
   if (

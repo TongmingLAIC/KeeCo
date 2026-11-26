@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: deepseek-harness
+  version: 0.1.0
+  title: DeepSeek Harness
+  references:
+    - label: DeepSeek Harness · 中文说明
+      url: https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/README.zh.md
+  description: 编写代码、执行任务与验证结果
+  icon: icon.svg
+  source: https://github.com/deepseek-ai/deepseek-harness
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: dsh deepseek-harness
+    keeco.dev/catalog-order: '6'
+    keeco.dev/connection-protocol: ACP
+  i18n:
+    en:
+      title: DeepSeek Harness
+      description: Write code, carry out tasks and verify results.
+spec:
+  patches:
+    insert:
+      - id: keeco-deepseek-harness-connection
+        name: '@keeco/plugins/deepseek-harness'
+  platforms: [macos]
+  operations:
+    external.deepseek-harness.run:
+      kind: session
+      entry: keeco-deepseek-harness-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 DeepSeek Harness 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.deepseek-harness
+          action: external.deepseek-harness.run
+    external.deepseek-harness.status:
+      kind: session
+      entry: keeco-deepseek-harness-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 DeepSeek Harness 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.deepseek-harness
+          action: external.deepseek-harness.status
+    external.deepseek-harness.reconcile:
+      kind: session
+      entry: keeco-deepseek-harness-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 DeepSeek Harness 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.deepseek-harness
+          action: external.deepseek-harness.reconcile

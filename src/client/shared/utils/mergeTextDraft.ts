@@ -19,10 +19,12 @@ export function mergeTextDraft(
   };
   const mine = change(draft);
   const theirs = change(current);
-  if (mine.start === theirs.start || (mine.start < theirs.end && theirs.start < mine.end)) {
+  const concurrentInsertion =
+    mine.start === theirs.start && mine.start === mine.end && theirs.start === theirs.end;
+  if (concurrentInsertion || (mine.start < theirs.end && theirs.start < mine.end)) {
     return { text: draft, conflict: true };
   }
-  const [first, second] = [mine, theirs].sort((a, b) => a.start - b.start);
+  const [first, second] = [mine, theirs].sort((a, b) => a.start - b.start || a.end - b.end);
   return {
     text:
       base.slice(0, first.start) +

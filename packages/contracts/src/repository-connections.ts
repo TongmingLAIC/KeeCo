@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { projectCreateSchema, projectIdSchema } from './projects.js';
 
-export const repositoryProviderSchema = z.enum(['github', 'gitee']);
+export const repositoryProviderSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 export type RepositoryProvider = z.infer<typeof repositoryProviderSchema>;
 export const repositorySegmentSchema = z
   .string()
