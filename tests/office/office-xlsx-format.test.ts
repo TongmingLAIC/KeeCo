@@ -1989,7 +1989,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(result.document, 'xl/worksheets/sheet2.xml')).toEqual([
       'OtherData!A1+#REF!A1+#REF!A2',
       `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(#REF!A1="OtherData!",1,2)`,
-      'SUM(#REF!A1)'
+      'SUM(OtherData:OtherData!A1)'
     ]);
     const workbook = new TextDecoder().decode(
       new OoxmlPackage(result.document).part('xl/workbook.xml')
@@ -1997,6 +1997,92 @@ describe('XLSX worksheet structure edits', () => {
     expect(workbook).toContain('<definedName name="Target">#REF!$A$1</definedName>');
     expect(workbook).toContain('<definedName name="Unrelated">OtherData!$A$1</definedName>');
     expect(workbook).not.toContain('Report');
+  });
+
+  /** Data (s5, sheet9.xml) + Alpha (s6) + 'Beta X' (s7) + Gamma (s8) +
+   * Delta (s9) with 3D spans on Data whose ends hit every position: start,
+   * end, middle and both ends at once, plus a defined name spanning tabs. */
+  function threeDimensionalWorkbook(): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Alpha' },
+      { type: 'addSheet', name: 'Beta X' },
+      { type: 'addSheet', name: 'Gamma' },
+      { type: 'addSheet', name: 'Delta' }
+    ]);
+    const withFormulas = engine.apply(added.document, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'B1', formula: 'SUM(Alpha:Gamma!A1)' },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'B2', formula: `SUM('Beta X:Delta'!A1)` },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'B3', formula: `SUM('Beta X:Beta X'!A1)` },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'B4', formula: `'Beta X'!A1+Delta!A2` }
+    ]);
+    const archive = new OoxmlPackage(withFormulas.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    return archive.replaceParts({
+      'xl/workbook.xml': bytes(
+        workbook.replace(
+          '</sheets>',
+          '</sheets><definedNames><definedName name="Span">Alpha:Gamma!$A$1</definedName></definedNames>'
+        )
+      )
+    });
+  }
+
+  test('deleting a 3D reference endpoint shrinks the span like Excel', () => {
+    const engine = new XlsxFormatEngine();
+    const source = threeDimensionalWorkbook();
+    const spanOf = (document: Uint8Array): string => {
+      const workbook = new TextDecoder().decode(
+        new OoxmlPackage(document).part('xl/workbook.xml')
+      );
+      return /<definedName name="Span">([^<]*)<\/definedName>/.exec(workbook)![1]!;
+    };
+
+    // Deleting the start end (Alpha) pulls it inward to the next tab; the
+    // span keeps covering the same surviving sheets.
+    const start = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+    expect(formulasOf(start.document, 'xl/worksheets/sheet9.xml')[0]).toBe(
+      `SUM('Beta X:Gamma'!A1)`
+    );
+    expect(spanOf(start.document)).toBe(`'Beta X:Gamma'!$A$1`);
+
+    // Deleting a middle sheet (Beta X for Alpha:Gamma) leaves that span
+    // untouched; spans ending on it shrink, single-sheet and all-member
+    // spans collapse to #REF!.
+    const middle = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's7' }]);
+    expect(formulasOf(middle.document, 'xl/worksheets/sheet9.xml')).toEqual([
+      'SUM(Alpha:Gamma!A1)',
+      'SUM(Gamma:Delta!A1)',
+      'SUM(#REF!A1)',
+      '#REF!A1+Delta!A2'
+    ]);
+    expect(spanOf(middle.document)).toBe('Alpha:Gamma!$A$1');
+
+    // Deleting the end (Gamma) pulls that end back to the previous tab.
+    const end = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's8' }]);
+    expect(formulasOf(end.document, 'xl/worksheets/sheet9.xml')[0]).toBe(
+      `SUM('Alpha:Beta X'!A1)`
+    );
+    expect(spanOf(end.document)).toBe(`'Alpha:Beta X'!$A$1`);
+
+    // Deleting the workbook's last sheet shrinks a span that ended on it and
+    // fails only the single-sheet reference.
+    const last = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's9' }]);
+    expect(formulasOf(last.document, 'xl/worksheets/sheet9.xml')).toEqual([
+      'SUM(Alpha:Gamma!A1)',
+      `SUM('Beta X:Gamma'!A1)`,
+      `SUM('Beta X:Beta X'!A1)`,
+      `'Beta X'!A1+#REF!A2`
+    ]);
+
+    // Every result still recalculates and passes a structural re-inspection.
+    for (const result of [start, middle, end, last]) {
+      expect(new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml')))
+        .toContain('fullCalcOnLoad="1"');
+      expect(engine.inspect(result.document).metadata).toMatchObject({
+        sheetStructureEditable: true
+      });
+    }
   });
 
   /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
@@ -2169,7 +2255,8 @@ describe('XLSX worksheet structure edits', () => {
     const summary = decode('xl/worksheets/sheet1.xml');
     expect(summary).toContain('#REF!A1+SUM(#REF!A1:A2)');
     expect(summary).toContain(`IF(#REF!A1="Data!",#REF!A1,#REF!A1)`);
-    expect(summary).toContain('SUM(#REF!A1)');
+    // The 3D span loses its start end and shrinks to the surviving sheet.
+    expect(summary).toContain('SUM(Summary:Summary!A1)');
     const workbook = decode('xl/workbook.xml');
     expect(workbook).toContain('<definedName name="Total">#REF!$A$1</definedName>');
     expect(workbook).toContain(

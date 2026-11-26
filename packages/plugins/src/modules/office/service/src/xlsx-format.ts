@@ -1922,7 +1922,8 @@ function workbookStructureSafety(
   const protectedWorkbook = safety.protected || sheets.some((sheet) => sheet.protected);
   // Formulas, defined names and the calculation chain no longer block structure
   // edits: renameSheet rewrites every sheet reference it finds and deleteSheet
-  // turns them into #REF!, the same way Excel does. Charts, tables, pivot
+  // turns single-sheet references into #REF! while 3D spans shrink toward the
+  // surviving neighbour, the same way Excel does. Charts, tables, pivot
   // caches and external links embed sheet names in parts that are not scanned
   // here, so those workbooks stay structure-locked.
   return {
@@ -1948,17 +1949,27 @@ function renderSheetReference(names: readonly string[]): string {
   return `'${names.map((name) => name.replaceAll("'", "''")).join(':')}'!`;
 }
 
+/** Decides the fate of one sheet-name token inside a reference. `null` drops
+ * the whole reference to `#REF!`, a string replaces that end, `undefined`
+ * keeps it. `reference` carries the full token list and the position inside
+ * it (0 is the start of a 3D reference, 1 its end), so resolvers can shrink
+ * a 3D range toward the surviving sheet instead of failing the whole span. */
+type SheetReferenceResolver = (
+  name: string,
+  reference: { names: readonly string[]; index: number }
+) => string | null | undefined;
+
 /** Resolve every end of a sheet reference: `null` drops the whole reference to
  * `#REF!` (deleted sheet), a string renames that end, `undefined` keeps it. The
  * result is `undefined` when nothing changes. */
 function replaceSheetReferenceTokens(
   names: readonly string[],
-  resolve: (name: string) => string | null | undefined
+  resolve: SheetReferenceResolver
 ): string | undefined {
   let changed = false;
   const next: string[] = [];
-  for (const name of names) {
-    const replacement = resolve(name);
+  for (const [index, name] of names.entries()) {
+    const replacement = resolve(name, { names, index });
     if (replacement === null) return '#REF!';
     if (replacement === undefined) next.push(name);
     else {
@@ -1967,6 +1978,36 @@ function replaceSheetReferenceTokens(
     }
   }
   return changed ? renderSheetReference(next) : undefined;
+}
+
+const sameSheetName = (left: string, right: string): boolean =>
+  left.toLocaleLowerCase('en-US') === right.toLocaleLowerCase('en-US');
+
+/** Build the delete resolver for a sheet at `deletedIndex` of the workbook's
+ * tab `order`. A one-sheet reference dies to `#REF!`. A 3D reference loses one
+ * end and shrinks to the sheet that sat next to the deleted tab, the way Excel
+ * behaves: deleting a middle sheet leaves the span alone, deleting an end
+ * pulls that end inward, and a span whose every member is the deleted sheet
+ * collapses to `#REF!` rather than escaping to an unrelated neighbour. */
+function deletedSheetResolver(
+  order: readonly string[],
+  deletedIndex: number
+): SheetReferenceResolver {
+  const deleted = order[deletedIndex] ?? '';
+  return (referenced, reference) => {
+    if (!sameSheetName(referenced, deleted)) return undefined;
+    if (
+      reference.names.length < 2 ||
+      reference.names.every((name) => sameSheetName(name, deleted))
+    )
+      return null;
+    // The hit end shrinks toward the tab that neighboured the deleted sheet;
+    // when the deleted sheet sits at the edge of the workbook, fall back to
+    // the neighbour on the other side.
+    const inward = reference.index === 0 ? deletedIndex + 1 : deletedIndex - 1;
+    const outward = reference.index === 0 ? deletedIndex - 1 : deletedIndex + 1;
+    return order[inward] ?? order[outward] ?? null;
+  };
 }
 
 const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*/y;
@@ -1984,7 +2025,7 @@ const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*
  */
 function rewriteFormulaSheetReferences(
   formula: string,
-  resolve: (name: string) => string | null | undefined
+  resolve: SheetReferenceResolver
 ): string {
   let output = '';
   let index = 0;
@@ -2075,7 +2116,7 @@ const REFERENCE_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula
 
 function rewriteWorksheetSheetReferences(
   source: Uint8Array,
-  resolve: (name: string) => string | null | undefined
+  resolve: SheetReferenceResolver
 ): Uint8Array {
   const root = parseXml(source);
   const encoder = new TextEncoder();
@@ -2599,10 +2640,10 @@ function deleteWorkbookSheet(
     )
       throw new OfficeError('operationUnsupported', 'Workbook defined names cannot be remapped.');
     let removedNames = 0;
-    const matchDeleted = (referenced: string): string | null | undefined =>
-      referenced.toLocaleLowerCase('en-US') === expected.name.toLocaleLowerCase('en-US')
-        ? null
-        : undefined;
+    const matchDeleted = deletedSheetResolver(
+      entries.map((entry) => attr(entry, 'name') ?? ''),
+      index
+    );
     const namePatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
     for (const name of names) {
       const local = attr(name, 'localSheetId');
@@ -5006,13 +5047,14 @@ export class XlsxFormatEngine {
               'Worksheet has related parts that cannot be safely removed.'
             );
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
-          // References to the deleted sheet become #REF!, exactly like Excel
-          // does; fullCalcOnLoad refreshes the cached values on the next open,
-          // and the stale calculation chain is dropped for Excel to rebuild.
-          const dropDeleted = (referenced: string): string | null | undefined =>
-            referenced.toLocaleLowerCase('en-US') === entry.name.toLocaleLowerCase('en-US')
-              ? null
-              : undefined;
+          // References to the deleted sheet become #REF! and 3D spans shrink
+          // toward the surviving neighbour, exactly like Excel does;
+          // fullCalcOnLoad refreshes the cached values on the next open, and
+          // the stale calculation chain is dropped for Excel to rebuild.
+          const dropDeleted = deletedSheetResolver(
+            catalog.map((sheet) => sheet.name),
+            index
+          );
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': requestWorkbookRecalculation(workbook.document),
             // The worksheet relationship is mandatory, the calc chain one is
