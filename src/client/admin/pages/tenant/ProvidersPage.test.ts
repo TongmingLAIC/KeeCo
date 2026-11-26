@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildProviderMutation,
   isHttpOrHttpsUrl,
   protocolEvidencePresentation,
   providerDirectoryProtocolLabel,
@@ -258,6 +259,7 @@ describe('provider results stay separate', () => {
       baseUrl: 'https://api.example.org/v1',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active',
       hasCredential: true,
       credentialStatus: 'ok',
@@ -266,6 +268,7 @@ describe('provider results stay separate', () => {
     expect(saved.apiKey).toBe('');
     expect(saved).not.toHaveProperty('apiKeyPreview');
     expect(saved.name).toBe('云端主供');
+    expect(saved.spendLimitMicros).toBe(5_000_000);
 
     const retained = providerFormAfterFailedSave({
       providerKey: 'cloud-primary',
@@ -274,6 +277,7 @@ describe('provider results stay separate', () => {
       apiKey: 'sk-live-secret-value',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active'
     });
     expect(retained.apiKey).toBe('');
@@ -282,10 +286,32 @@ describe('provider results stay separate', () => {
       baseUrl: 'https://api.example.org/v1',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active'
     });
     expect(
       redactProviderSecret('上游拒绝了密钥 sk-live-secret-value', 'sk-live-secret-value')
     ).toBe('上游拒绝了密钥');
+  });
+});
+
+describe('buildProviderMutation spend ceiling', () => {
+  const base = {
+    providerKey: 'cloud-primary',
+    name: '云端主供',
+    baseUrl: 'https://api.example.org/v1',
+    apiKey: 'sk-live'
+  };
+
+  it('sends the daily spend ceiling as a positive integer', () => {
+    expect(buildProviderMutation({ ...base, spendLimitMicros: 5_000_000 }).spendLimitMicros).toBe(
+      5_000_000
+    );
+  });
+
+  it('treats 0 as unlimited and clears the ceiling with null, never by omitting it', () => {
+    const cleared = buildProviderMutation({ ...base, spendLimitMicros: 0 });
+    expect(cleared.spendLimitMicros).toBeNull();
+    expect(cleared).toHaveProperty('spendLimitMicros');
   });
 });

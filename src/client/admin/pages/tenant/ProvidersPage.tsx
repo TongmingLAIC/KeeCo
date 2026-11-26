@@ -205,6 +205,7 @@ export function providerFormFromSaved(provider: ProviderView): ProviderFormValue
     apiKey: '',
     rpmLimit: provider.rpmLimit ?? 0,
     tpmLimit: provider.tpmLimit ?? 0,
+    spendLimitMicros: provider.spendLimitMicros ?? 0,
     status: provider.status
   };
 }
@@ -216,6 +217,7 @@ export function providerFormAfterFailedSave(values: ProviderFormValues): Provide
     baseUrl: values.baseUrl,
     rpmLimit: values.rpmLimit,
     tpmLimit: values.tpmLimit,
+    spendLimitMicros: values.spendLimitMicros,
     status: values.status,
     apiKey: ''
   };
@@ -444,7 +446,8 @@ export default function ProvidersPage() {
       baseUrl: '',
       apiKey: '',
       rpmLimit: 0,
-      tpmLimit: 0
+      tpmLimit: 0,
+      spendLimitMicros: 0
     });
     setDrawerTab('config');
     setEditor({ open: true, mode: 'create' });
@@ -460,6 +463,7 @@ export default function ProvidersPage() {
       apiKey: '',
       rpmLimit: provider.rpmLimit ?? 0,
       tpmLimit: provider.tpmLimit ?? 0,
+      spendLimitMicros: provider.spendLimitMicros ?? 0,
       status: provider.status
     });
     setDrawerTab(tab);
@@ -491,7 +495,8 @@ export default function ProvidersPage() {
           baseUrl: payload.baseUrl,
           apiKey: payload.apiKey,
           rpmLimit: payload.rpmLimit,
-          tpmLimit: payload.tpmLimit
+          tpmLimit: payload.tpmLimit,
+          spendLimitMicros: payload.spendLimitMicros
         });
         applySavedProvider(saved);
       } else if (editor.open && editor.mode === 'edit') {
@@ -500,6 +505,7 @@ export default function ProvidersPage() {
           baseUrl: payload.baseUrl,
           rpmLimit: payload.rpmLimit,
           tpmLimit: payload.tpmLimit,
+          spendLimitMicros: payload.spendLimitMicros,
           status: payload.status
         };
         if (payload.apiKey) body.apiKey = payload.apiKey;
@@ -810,13 +816,20 @@ export default function ProvidersPage() {
               <table className="provider-directory" aria-label="供应商">
                 <thead>
                   <tr>
-                    {['供应商', '连接地址', '状态', '凭据', '协议检测', '已配置模型', '操作'].map(
-                      (label) => (
-                        <th scope="col" key={label}>
-                          {label}
-                        </th>
-                      )
-                    )}
+                    {[
+                      '供应商',
+                      '连接地址',
+                      '状态',
+                      '凭据',
+                      '协议检测',
+                      '每日费用上限',
+                      '已配置模型',
+                      '操作'
+                    ].map((label) => (
+                      <th scope="col" key={label}>
+                        {label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -859,6 +872,11 @@ export default function ProvidersPage() {
                             provider={provider}
                             onOpen={() => openEdit(provider, 'protocols')}
                           />
+                        </td>
+                        <td data-label="每日费用上限">
+                          {provider.spendLimitMicros
+                            ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
+                            : '不限'}
                         </td>
                         <td data-label="已配置模型">
                           {catalogReady ? count.toLocaleString(interfaceLocale()) : '—'}

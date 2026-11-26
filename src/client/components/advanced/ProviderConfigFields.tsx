@@ -13,6 +13,8 @@ export interface ProviderFormValues {
   apiKey?: string;
   rpmLimit?: number;
   tpmLimit?: number;
+  /** Daily spend ceiling in micro-units; 0 means unlimited. */
+  spendLimitMicros?: number;
   status?: 'active' | 'disabled';
 }
 
@@ -56,6 +58,7 @@ export function buildProviderMutation(values: ProviderFormValues): {
   apiKey: string;
   rpmLimit: number | null;
   tpmLimit: number | null;
+  spendLimitMicros: number | null;
   status?: ProviderFormValues['status'];
 } {
   return {
@@ -67,6 +70,9 @@ export function buildProviderMutation(values: ProviderFormValues): {
     // clearing an existing limit (omitting the field would preserve it).
     rpmLimit: nonnegativeInteger(values.rpmLimit) || null,
     tpmLimit: nonnegativeInteger(values.tpmLimit) || null,
+    // The spend ceiling uses the same zero-means-unlimited convention. Sending
+    // null (never omitting) is what lets an administrator remove an existing cap.
+    spendLimitMicros: nonnegativeInteger(values.spendLimitMicros) || null,
     ...(values.status ? { status: values.status } : {})
   };
 }
@@ -161,7 +167,7 @@ export function ProviderConfigFields({
         ) : null}
       </FormSection>
 
-      {/* RPM | TPM — two columns, with note below */}
+      {/* RPM | TPM | daily spend ceiling — with note below */}
       <FormSection title={interfaceCopy('调用限制')}>
         <Form.Item
           label={interfaceCopy('每分钟请求上限（RPM）')}
@@ -177,11 +183,20 @@ export function ProviderConfigFields({
         >
           <InputNumber min={limitsOptional ? 0 : 1} precision={0} style={{ width: '100%' }} />
         </Form.Item>
-        {limitsOptional ? (
-          <FormFull>
-            <FormHelpText>0 表示不限。</FormHelpText>
-          </FormFull>
-        ) : null}
+        <Form.Item
+          label={interfaceCopy('每日费用上限（微单位）')}
+          name="spendLimitMicros"
+          rules={limitsOptional ? [] : [{ required: true, message: '请输入每日费用上限' }]}
+        >
+          <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+        </Form.Item>
+        <FormFull>
+          <FormHelpText>
+            {limitsOptional
+              ? 'RPM、TPM 与每日费用上限中，0 表示不限。费用上限以计价货币的百万分之一为单位，达到后拒绝新的调用。'
+              : '费用上限以计价货币的百万分之一为单位，达到后拒绝新的调用。'}
+          </FormHelpText>
+        </FormFull>
       </FormSection>
 
       {/* 状态 — full-width, shown in edit mode */}
