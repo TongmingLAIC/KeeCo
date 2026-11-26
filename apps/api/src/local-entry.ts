@@ -2273,6 +2273,16 @@ export async function startPersonalLocal(
   // failing every public model call with a direct connection. The proxy comes
   // from validated YAML (personal.proxy), never ambient environment variables.
   const personalProxy = config.personal?.proxy;
+  if (!personalProxy && !options.hostKey?.resolveSystemProxy) {
+    const envProxy = process.env['https_proxy'] ?? process.env['HTTPS_PROXY'] ?? process.env['http_proxy'] ?? process.env['HTTP_PROXY'];
+    if (envProxy) {
+      console.warn(
+        `[personal-local] environment proxy detected (${envProxy}) but personal.proxy is not configured; ` +
+          'model provider calls will use a direct connection and may fail. ' +
+          'Set personal.proxy.url in the configuration file to use the proxy.'
+      );
+    }
+  }
   const localProviderFetch = createModelProviderFetch({
     allowPrivate: true,
     ...(options.hostKey?.resolveSystemProxy

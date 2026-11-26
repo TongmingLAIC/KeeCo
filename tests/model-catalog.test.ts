@@ -678,6 +678,13 @@ function catalogContract(
       expect(failure).toBeInstanceOf(CatalogError);
       expect(failure.code).toBe('modelhub_unavailable');
       expect(String(failure.message)).not.toContain(CANARY);
+
+      h.fakeFetch.impl = (async () => new Response('', { status: 404 })) as typeof fetch;
+      const missing = await h.service.discoverModels(ADMIN_T1, seeded.providerId).catch((e) => e);
+      expect(missing).toBeInstanceOf(CatalogError);
+      expect(missing.code).toBe('modelhub_unavailable');
+      expect(String(missing.message)).toContain('endpoint_missing');
+      expect(String(missing.message)).toContain('Check the base URL does not include extra path segments');
     });
 
     it('discovers Gemini generation models with the same base and authentication as inference', async () => {

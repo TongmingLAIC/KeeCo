@@ -274,10 +274,14 @@ export class ProviderProbe implements ProviderProbePort {
     }
     if (!response.ok) {
       const classified = classify(response.status);
+      const hint =
+        classified.failureKind === 'endpoint_missing'
+          ? ' Check the base URL does not include extra path segments such as /chat/completions.'
+          : '';
       throw new CatalogError(
         'modelhub_unavailable',
         502,
-        `model discovery failed: ${classified.failureKind ?? 'http_error'} (${response.status})`
+        `model discovery failed: ${classified.failureKind ?? 'http_error'} (${response.status}).${hint}`
       );
     }
     return { json, status: response.status };

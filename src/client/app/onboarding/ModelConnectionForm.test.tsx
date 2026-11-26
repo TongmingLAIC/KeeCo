@@ -89,6 +89,20 @@ it('validates connection fields before saving or discovering', async () => {
   expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
 });
 
+it('rejects a base URL that includes a concrete endpoint path', async () => {
+  mount('custom');
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://api.kimi.com/coding/v1/chat/completions' }
+  });
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+  load();
+  await screen.findByText(
+    '请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径'
+  );
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
 it('shows the Zhipu connection fields and validation in English', async () => {
   await i18n.changeLanguage('en-US');
   try {
