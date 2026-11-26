@@ -43,6 +43,24 @@ describe('buildTeamTree', () => {
     expect(root?.children?.[0].id).toBe('mid');
     expect(root?.children?.[0].children?.[0].id).toBe('leaf');
   });
+
+  it('shows cyclic teams and their descendants without dropping parent IDs', () => {
+    const tree = buildTeamTree([
+      team({ id: 'leaf', parentTeamId: 'b' }),
+      team({ id: 'b', parentTeamId: 'a' }),
+      team({ id: 'a', parentTeamId: 'b' }),
+      team({ id: 'self', parentTeamId: 'self' })
+    ]);
+    expect(tree).toMatchObject([
+      {
+        id: 'b',
+        parentTeamId: 'a',
+        children: [{ id: 'leaf' }, { id: 'a', parentTeamId: 'b' }]
+      },
+      { id: 'self', parentTeamId: 'self' }
+    ]);
+    expect(() => JSON.stringify(tree)).not.toThrow();
+  });
 });
 
 describe('teamAncestors', () => {

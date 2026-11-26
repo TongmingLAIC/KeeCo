@@ -21,6 +21,7 @@ import { automationApi, type AutomationTask as AutomationTaskWire } from './api'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 
 import { automationSections, type AutomationSection } from './sections';
@@ -333,6 +334,8 @@ export default function AutomationPage() {
 
   const directory = !runId && !detailView && !editorMode;
   const section = view === 'runs' ? 'runs' : filter;
+  // An empty run history carries the create action itself, as the empty task list does.
+  const runsEmpty = Boolean(runsQuery.data) && runs.length === 0;
   const title = interfaceCopy(
     runId
       ? '运行详情'
@@ -377,7 +380,7 @@ export default function AutomationPage() {
         )}
         <h1>{title}</h1>
         <div className="automation-header-actions">
-          {directory && (view === 'runs' || tasks.length > 0) && (
+          {directory && (view === 'runs' ? !runsEmpty : tasks.length > 0) && (
             <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
               {interfaceCopy('创建任务')}
             </PrimaryActionButton>
@@ -407,14 +410,45 @@ export default function AutomationPage() {
         }
       >
         {directory && (
-          <ViewTabs
-            id={tabsId}
-            panelId={panelId}
-            value={section}
-            onChange={openSection}
-            label={interfaceCopy('自动化任务')}
-            items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
-          />
+          <ListToolbar
+            className="automation-directory-bar"
+            actions={
+              view !== 'runs' && tasks.length > 0 ? (
+                <>
+                  <UnifiedSearchInput
+                    className="automation-search"
+                    type="search"
+                    aria-label={interfaceCopy('搜索任务')}
+                    placeholder={interfaceCopy('搜索任务')}
+                    value={searchValue}
+                    onChange={(value) => setSearchValue(value)}
+                    allowClear
+                  />
+                  <Select
+                    aria-label={interfaceCopy('全部触发方式')}
+                    prefix={<SlidersHorizontal size={15} aria-hidden />}
+                    variant="borderless"
+                    value={triggerFilter}
+                    onChange={setTriggerFilter}
+                    options={triggerFilterOptions.map((option) => ({
+                      value: option.value,
+                      label: interfaceCopy(option.label)
+                    }))}
+                  />
+                </>
+              ) : undefined
+            }
+          >
+            <ViewTabs
+              id={tabsId}
+              panelId={panelId}
+              value={section}
+              onChange={openSection}
+              appearance="pills"
+              label={interfaceCopy('自动化任务')}
+              items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
+            />
+          </ListToolbar>
         )}
         <section
           role={directory ? 'tabpanel' : undefined}
@@ -564,75 +598,56 @@ export default function AutomationPage() {
               isEmpty={() => false}
               onRetry={() => runsQuery.refetch()}
             >
-              {(data) => <RunList runs={data} runPath={runPath} />}
+              {(data) => (
+                <RunList
+                  runs={data}
+                  runPath={runPath}
+                  onCreate={() => navigate(taskPath('/automations/new'))}
+                />
+              )}
             </QueryState>
           ) : (
-            <>
-              {tasks.length > 0 && (
-                <div className="automation-explorer-tools">
-                  <UnifiedSearchInput
-                    type="search"
-                    aria-label={interfaceCopy('搜索任务')}
-                    placeholder={interfaceCopy('搜索任务')}
-                    value={searchValue}
-                    onChange={(value) => setSearchValue(value)}
-                    allowClear
-                  />
-                  <Select
-                    aria-label={interfaceCopy('全部触发方式')}
-                    prefix={<SlidersHorizontal size={15} aria-hidden />}
-                    variant="borderless"
-                    value={triggerFilter}
-                    onChange={setTriggerFilter}
-                    options={triggerFilterOptions.map((option) => ({
-                      value: option.value,
-                      label: interfaceCopy(option.label)
-                    }))}
-                  />
-                </div>
-              )}
-              <QueryState
-                isLoading={tasksQuery.isLoading}
-                error={tasksQuery.error}
-                errorMessage={
-                  <span className="automation-load-failure">
-                    <TriangleAlert size={28} aria-hidden />
-                    {interfaceCopy('任务列表读取失败')}
-                  </span>
-                }
-                data={tasksQuery.data ? visibleTasks : undefined}
-                isEmpty={(data) => data.length === 0}
-                onRetry={() => tasksQuery.refetch()}
-                empty={
-                  <section
-                    className={tasks.length ? 'automation-no-matches' : 'automation-empty-state'}
-                    aria-label={interfaceCopy('自动化空状态')}
-                  >
-                    <CalendarClock size={28} aria-hidden />
-                    <h2>
-                      {tasks.length
-                        ? interfaceCopy('没有符合条件的任务')
-                        : interfaceCopy('暂无自动化任务')}
-                    </h2>
-                    {!tasks.length ? (
-                      <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
-                        {interfaceCopy('创建任务')}
-                      </PrimaryActionButton>
-                    ) : searchValue || triggerFilter !== 'all' ? (
-                      <Button variant="outlined" onClick={clearFilters}>
-                        {interfaceCopy('清除筛选')}
-                      </Button>
-                    ) : (
-                      <Button variant="outlined" onClick={() => openSection('all')}>
-                        {interfaceCopy('全部任务')}
-                      </Button>
-                    )}
-                  </section>
-                }
-              >
-                {(data) => <TaskTable tasks={data} detailPath={detailPath} />}
-              </QueryState>
-            </>
+            <QueryState
+              isLoading={tasksQuery.isLoading}
+              error={tasksQuery.error}
+              errorMessage={
+                <span className="automation-load-failure">
+                  <TriangleAlert size={28} aria-hidden />
+                  {interfaceCopy('任务列表读取失败')}
+                </span>
+              }
+              data={tasksQuery.data ? visibleTasks : undefined}
+              isEmpty={(data) => data.length === 0}
+              onRetry={() => tasksQuery.refetch()}
+              empty={
+                <section
+                  className={tasks.length ? 'automation-no-matches' : 'automation-empty-state'}
+                  aria-label={interfaceCopy('自动化空状态')}
+                >
+                  <CalendarClock size={28} aria-hidden />
+                  <h2>
+                    {tasks.length
+                      ? interfaceCopy('没有符合条件的任务')
+                      : interfaceCopy('暂无自动化任务')}
+                  </h2>
+                  {!tasks.length ? (
+                    <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
+                      {interfaceCopy('创建任务')}
+                    </PrimaryActionButton>
+                  ) : searchValue || triggerFilter !== 'all' ? (
+                    <Button variant="outlined" onClick={clearFilters}>
+                      {interfaceCopy('清除筛选')}
+                    </Button>
+                  ) : (
+                    <Button variant="outlined" onClick={() => openSection('all')}>
+                      {interfaceCopy('全部任务')}
+                    </Button>
+                  )}
+                </section>
+              }
+            >
+              {(data) => <TaskTable tasks={data} detailPath={detailPath} />}
+            </QueryState>
           )}
         </section>
       </div>

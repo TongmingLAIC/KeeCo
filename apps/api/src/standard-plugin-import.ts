@@ -9,7 +9,7 @@ import {
   storedBuiltinPackageName,
   UnsupportedManifestPluginDeclaration
 } from '@keeco/contracts';
-import { sha256BytesHex } from '@keeco/contracts/sha256';
+import { sha256BytesHex, sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import {
   importManifestPackage,
@@ -25,6 +25,7 @@ import {
   type StandardPluginService
 } from '@keeco/plugin-platform';
 import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { platformCatalogBundles, type Composition } from '@keeco/plugins/composition';
 import {
   installedPreviousLinkeeMem,
   isShippedLinkeeMemDigest,
@@ -32,6 +33,7 @@ import {
 } from '@keeco/plugins/memory/host/offer';
 import { memoryRegistryProjection } from '@keeco/plugins/memory/host/registry';
 import {
+  hostedMemoryDeclaration,
   linkeeMemConnection,
   type MemoryLibraryRegistration,
   type MemoryServerStatus
@@ -68,11 +70,19 @@ export interface StandardPluginRoutesOptions {
   memoryServer?: {
     detect?(): Promise<{ url: string; requiresAuthorization?: true } | undefined>;
     status(actor: StandardActor): Promise<MemoryServerStatus>;
-    start?(actor: StandardActor, installationId: string, endpoint?: string): Promise<void>;
+    start?(
+      actor: StandardActor,
+      installationId: string,
+      endpoint?: string,
+      mode?: 'server'
+    ): Promise<void>;
+    stop?(actor: StandardActor): Promise<void>;
+    peers?(): Promise<{ endpoint: string }[]>;
   };
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
+  platformEntries?(actor: StandardActor): ReturnType<Composition['snapshot']>;
   cordisInventory?(
     actor: StandardActor
   ): Promise<import('@keeco/contracts').CordisInventoryEntry[]>;
@@ -99,9 +109,13 @@ export interface StandardPluginRoutesOptions {
     key: string;
     managedService?: ManagedPluginService;
     scope(actor: StandardActor): Promise<'tenant' | 'user'>;
-    presentation?(
-      actor: StandardActor
-    ): Promise<{ localAccounts?: boolean; calendarSource?: string; enterpriseId?: string }>;
+    presentation?(actor: StandardActor): Promise<{
+      localAccounts?: boolean;
+      calendarSource?: string;
+      enterpriseId?: string;
+      onlineConfigurationKey?: string;
+      configurationTenantId?: string;
+    }>;
   })[];
   browsableMemoryLibraries?(
     actor: StandardActor
@@ -160,12 +174,23 @@ export function registerStandardPluginRoutes(
   }));
   const hostOffers = offers.filter((offer) => 'bundle' in offer);
   const bundles = options.hostBundles ?? hostOffers.map((offer) => offer.bundle);
+  const platformProducts = platformCatalogBundles.map(({ supply, entries }) => ({
+    entries,
+    product: {
+      ...standardPluginCatalogEntry(supply, platformCatalogBundles),
+      key: supply.packageKey.replace(/^@keeco\/plugins\//, ''),
+      packageKey: supply.packageKey,
+      digest: supply.digest,
+      version: supply.originalVersion
+    }
+  }));
   const coreOffer = offers.find((offer) => offer.key === 'memory' && 'agentPlugin' in offer);
   async function startMemoryServer(
     actor: StandardActor,
     reply: FastifyReply,
     installation: Awaited<ReturnType<StandardPluginService['install']>>,
-    endpoint?: string
+    endpoint?: string,
+    mode?: 'server'
   ) {
     if (installation.observedState === 'tombstoned')
       return error(reply, 'memory_install_failed', 409);
@@ -173,7 +198,7 @@ export function registerStandardPluginRoutes(
     if (options.memoryServer.start) {
       await options.service.assertAction(actor, 'enable', { installationId: installation.id });
       try {
-        await options.memoryServer.start(actor, installation.id, endpoint);
+        await options.memoryServer.start(actor, installation.id, endpoint, mode);
       } catch (cause) {
         if (cause instanceof StandardPluginError && cause.code === 'unauthorized') throw cause;
         if (cause instanceof Error && cause.message === 'linkeemem_endpoint_changed')
@@ -183,13 +208,21 @@ export function registerStandardPluginRoutes(
         // A concurrent start may have finished. Return the observed state.
       }
     }
-    const server = await options.memoryServer.status(actor).catch(() => null);
+    const observed = await options.memoryServer.status(actor).catch(() => null);
+    const server: MemoryServerStatus | null | undefined =
+      mode === 'server' ? (observed?.localServer ?? observed) : observed;
     if (
       server?.state === 'client' &&
       (server.reason === 'connection' || (endpoint && !server.requiresAuthorization))
     )
       return error(reply, 'memory_client_failed', 502);
-    if (server && ['running', 'embedded', 'client', 'connected'].includes(server.state))
+    if (
+      server &&
+      (mode === 'server'
+        ? ['running', 'embedded']
+        : ['running', 'embedded', 'client', 'connected']
+      ).includes(server.state)
+    )
       return { ...installation, server };
     if (server?.state === 'unavailable' && server.reason === 'host')
       return error(reply, 'memory_server_unavailable', 503);
@@ -243,6 +276,7 @@ export function registerStandardPluginRoutes(
         };
       }
       if (
+        !input.integration &&
         options.memoryServer?.detect &&
         (await options.memoryServer.detect().catch(() => undefined))?.url ===
           new URL(input.url).href
@@ -299,6 +333,10 @@ export function registerStandardPluginRoutes(
                     : cause.code === 'invalid_package'
                       ? 400
                       : 409;
+          if (cause.reason === 'manifest_dependency_unresolved')
+            return reply
+              .code(status)
+              .send({ error: { code: cause.code, reason: cause.reason, message: cause.message } });
           return error(reply, cause.code, status, cause.reason);
         }
         return error(reply, 'standard_operation_failed', 500);
@@ -371,8 +409,19 @@ export function registerStandardPluginRoutes(
           };
         })
       );
+      const mounted = options.platformEntries?.(actor) ?? [];
+      const platformPlugins = platformProducts.flatMap(({ entries, product }) => {
+        const roots = entries.map((entry) =>
+          mounted.find((row) => row.id === entry.id && row.name === entry.name)
+        );
+        if (!roots.every((root) => root?.registered)) return [];
+        return [
+          { ...product, platformState: roots.every((root) => root?.active) ? 'active' : 'failed' }
+        ];
+      });
       return {
         packages,
+        ...(platformPlugins.length ? { platformPlugins } : {}),
         ...(catalogOffers.length
           ? {
               builtins: catalogOffers.map(({ key, supply, managedService }) => {
@@ -451,6 +500,45 @@ export function registerStandardPluginRoutes(
   );
   if (coreOffer) {
     app.get(
+      '/api/v1/standard-plugins/builtins/memory/peers',
+      handler(async (actor, _request, reply) => {
+        await options.service.assertAction(actor, 'read');
+        reply.header('cache-control', 'private, no-store');
+        if (!options.memoryServer?.peers) return error(reply, 'memory_server_unavailable', 503);
+        try {
+          return { peers: await options.memoryServer.peers() };
+        } catch {
+          return error(reply, 'memory_discovery_failed', 503);
+        }
+      })
+    );
+    app.post(
+      '/api/v1/standard-plugins/builtins/memory/server/stop',
+      handler(async (actor, _request, reply) => {
+        const receipt = (await options.service.listInstallations(actor)).find(
+          ({ installation, revision }) =>
+            isShippedLinkeeMemDigest(revision.digest) &&
+            installation.scopeKind === 'user' &&
+            installation.scopeId === actor.subjectId &&
+            installation.observedState !== 'tombstoned'
+        );
+        if (!options.memoryServer?.stop) return error(reply, 'memory_server_unavailable', 409);
+        await options.service.assertAction(
+          actor,
+          'disable',
+          receipt
+            ? { installationId: receipt.installation.id }
+            : {
+                packageKey: coreOffer.supply.packageKey,
+                scopeKind: 'user',
+                scopeId: actor.subjectId
+              }
+        );
+        await options.memoryServer.stop(actor);
+        return options.memoryServer.status(actor);
+      })
+    );
+    app.get(
       '/api/v1/standard-plugins/builtins/memory/server',
       handler(async (actor, request, reply) => {
         await options.service.assertAction(actor, 'read');
@@ -501,9 +589,14 @@ export function registerStandardPluginRoutes(
         if ('agentPlugin' in host) {
           if (actor.subjectKind !== 'user')
             throw new StandardPluginError('unauthorized', 'A personal owner is required');
-          const { idempotencyKey = newEntityId(), endpoint } = z
+          const {
+            idempotencyKey = newEntityId(),
+            endpoint,
+            mode
+          } = z
             .object({
               idempotencyKey: installSchema.shape.idempotencyKey.optional(),
+              mode: z.literal('server').optional(),
               endpoint: z.string().max(2048).optional()
             })
             .parse(request.body ?? {});
@@ -560,14 +653,18 @@ export function registerStandardPluginRoutes(
             return error(reply, 'memory_install_failed', 409);
           }
           return host === coreOffer
-            ? startMemoryServer(actor, reply, installation, endpoint)
+            ? startMemoryServer(actor, reply, installation, endpoint, mode)
             : host.managedService
               ? startManagedService(host.managedService, actor, reply, installation)
               : installation;
         }
+        const { idempotencyKey } = z
+          .object({ idempotencyKey: installSchema.shape.idempotencyKey.optional() })
+          .parse(request.body ?? {});
         const result = await initializeHostBundle(options.service, actor, host.bundle, {
           scopeKind,
-          enabled: false
+          enabled: false,
+          reinstallKey: sha256Hex(idempotencyKey ?? newEntityId())
         });
         const state = await options.service.inspect(actor, result.id);
         if (state.revision.digest !== host.supply.digest)
@@ -743,6 +840,7 @@ export function registerStandardPluginRoutes(
           coreOffer && rows.some((row) => isShippedLinkeeMemDigest(row.revision.digest))
             ? await options.memoryServer?.status(actor)
             : undefined;
+        const local = coreState?.localServer ?? coreState;
         const owned = rows.flatMap(({ installation, revision }) => {
           if (
             coreOffer &&
@@ -751,6 +849,15 @@ export function registerStandardPluginRoutes(
           )
             return [];
           const component = ownedMemoryLibraryComponent(actor, { installation, revision });
+          const config = component?.descriptor.config;
+          if (
+            config &&
+            typeof config === 'object' &&
+            'url' in config &&
+            config.url === hostedMemoryDeclaration &&
+            local?.libraryId !== installation.id
+          )
+            return [];
           return component ? [{ installation, revision, component }] : [];
         });
         const isEnabled = (status: string) => ['active', 'partially_active'].includes(status);
@@ -783,6 +890,7 @@ export function registerStandardPluginRoutes(
               installationId: installation.id,
               packageId: revision.packageId,
               packageKey: revision.packageKey,
+              ...(local?.libraryId === installation.id ? { hostedMemory: true as const } : {}),
               ...(coreState?.installationId === installation.id
                 ? { coreMemoryClient: true as const }
                 : {}),
@@ -799,9 +907,11 @@ export function registerStandardPluginRoutes(
               ...(url && ['https:', 'http:'].includes(url.protocol)
                 ? {
                     serverOrigin:
-                      coreState?.installationId === installation.id && coreState.endpoint
-                        ? new URL(coreState.endpoint).origin
-                        : url.origin
+                      local?.libraryId === installation.id && local.origin
+                        ? local.origin
+                        : coreState?.installationId === installation.id && coreState.endpoint
+                          ? new URL(coreState.endpoint).origin
+                          : url.origin
                   }
                 : {}),
               ...(binding ? { availableToolCount: binding.toolCount } : {}),
@@ -810,7 +920,7 @@ export function registerStandardPluginRoutes(
             };
           }
         );
-        return { connections };
+        return { connections, ...(local?.state === 'starting' ? { hostedStarting: true } : {}) };
       }
       await options.service.assertAction(actor, 'import');
       return { stdioPrograms: options.customMcpPrograms?.() ?? [] };
@@ -828,7 +938,12 @@ export function registerStandardPluginRoutes(
       const input = customMcpSchema.parse(request.body);
       if (input.transport === 'streamable-http' && input.integration && new URL(input.url).search)
         return error(reply, 'invalid_package', 400);
-      if (input.transport === 'streamable-http' && input.integration && coreOffer)
+      if (
+        input.transport === 'streamable-http' &&
+        input.integration &&
+        input.includeSkill &&
+        coreOffer
+      )
         return error(reply, 'linkeemem_managed_by_plugin', 409);
       if (input.transport === 'stdio' && !options.customMcpPrograms?.().includes(input.command))
         return error(reply, 'mcp_program_unavailable', 400);
@@ -862,13 +977,13 @@ export function registerStandardPluginRoutes(
               ...(body.directories ? { directories: body.directories } : {})
             });
       if (parsed && !parsed.ok) return error(reply, 'invalid_package', 400);
-      let supply:
-        ReturnType<typeof toStandardPackageSupply> | ReturnType<typeof toBundlePackageSupply>;
+      let supply: StandardPackageSupply;
       let standaloneSkill = body.format === 'skill';
       try {
         if (manifestImport) {
           const target = importManifestPackage(files, body.directories);
-          standaloneSkill = target.rootKind === 'Skill';
+          standaloneSkill =
+            target.rootKind === 'Skill' && target.supply.format !== 'keeco-manifest';
           supply = target.supply;
         } else
           supply = standaloneSkill
@@ -888,7 +1003,7 @@ export function registerStandardPluginRoutes(
           'Package extension or code inventory is invalid'
         );
       }
-      if (standaloneSkill || personalOwner) {
+      if (standaloneSkill || personalOwner || supply.format === 'keeco-manifest') {
         await options.service.assertAction(actor, 'import', { packageKey: supply.packageKey });
         const revisions = (await options.service.listRevisions(actor)).filter(
           (revision) => revision.packageKey === supply.packageKey

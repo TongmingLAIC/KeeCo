@@ -4,11 +4,7 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
-import CollaborationActivity, {
-  memberActivityRows,
-  MemberJoinCard,
-  CollaborationTasks
-} from './CollaborationActivity';
+import { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
@@ -21,9 +17,9 @@ import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
-import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import {
@@ -45,10 +41,12 @@ import {
  */
 
 import type { JSX, ReactNode } from 'react';
+import type { ConnectionInteractionView } from '@keeco/contracts';
 
 import {
   Fragment,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -75,7 +73,7 @@ import {
 } from 'lucide-react';
 import RunTree from './RunTree';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
-import { parallelDelegations, presentCall } from './callPresentation';
+import { parallelDelegations, presentCall, directCallChildren } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
 import ConversationProcessFlow from './ConversationProcessFlow';
 import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
@@ -108,6 +106,7 @@ import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
 import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
+import { taskHandoffLabel, taskHandoffOf } from './taskHandoff';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachmentGroup } from './SessionAttachment';
 import {
@@ -118,7 +117,6 @@ import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
-import { resolveBrandingAsset, useBranding } from '../../shared/branding';
 import type {
   SessionForkOriginView,
   SessionItemView,
@@ -140,13 +138,20 @@ interface SessionTimelineProps {
   collaboration?:
     | { members: readonly SessionAgentMember[]; onOpen: (key: string, name: string) => void }
     | undefined;
+  /** The host summarizes the running checklist in its status row, so a turn omits it. */
+  hoistLivePlan?: boolean;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
+  connectionRequests?: readonly ConnectionInteractionView[];
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
   renderInteraction?: (itemId: string) => ReactNode;
+  /** Whether plugins may show their own view below a call row. */
+  callExtensions?: boolean;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
+  /** Floats over the end of the transcript, just above the composer: the status capsules. */
+  tail?: ReactNode;
   state: SessionViewState;
   draft: boolean;
   sessionKey?: string;
@@ -269,10 +274,11 @@ function compactFailureKind(
   )
     return undefined;
   const provider = providerFailure(payload);
-  // These failures have their own content-policy or device-access guidance.
+  // Keep the specific guidance for failures with a distinct outcome.
   if (provider) {
     if (
       provider.code.startsWith('model_dlp_') ||
+      provider.code === 'provider_truncated' ||
       provider.code === 'device_access_revoked' ||
       provider.code === 'connected_model_not_authorized'
     )
@@ -476,6 +482,12 @@ function UserMessageItem({
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
+      </p>
+    );
+  if (payload.origin === 'task-handoff')
+    return (
+      <p className="sess-notice-item" data-kind="task-handoff">
+        {payload.rejected ? interfaceCopy('方案制定未执行') : interfaceCopy('按助手建议制定方案')}
       </p>
     );
   return (
@@ -689,23 +701,6 @@ function ForkOrigin({
   );
 }
 
-function AgentHeading({
-  profile
-}: { profile?: { name: string; avatarUrl?: string } } = {}): JSX.Element {
-  useInterfaceLanguage();
-  const { profile: branding } = useBranding();
-  return (
-    <div className="sess-turn-head">
-      <img
-        className="sess-turn-mark"
-        src={profile?.avatarUrl || resolveBrandingAsset(branding, 'logo_mark')}
-        alt=""
-      />
-      <span className="sess-turn-name">{profile?.name || 'KeeCo'}</span>
-    </div>
-  );
-}
-
 /** Animate only this bubble while the conversation and the reader's scroll position stay stable. */
 const StreamingAgentMessage = memo(function StreamingAgentMessage({
   text,
@@ -760,6 +755,12 @@ function AgentMessageItem({
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
+      </p>
+    );
+  if (payload.origin === 'task-handoff')
+    return (
+      <p className="sess-notice-item" data-kind="task-handoff">
+        {payload.rejected ? interfaceCopy('方案制定未执行') : interfaceCopy('按助手建议制定方案')}
       </p>
     );
   // External adapters publish protocol-designated summaries. Old native
@@ -933,6 +934,7 @@ function PlanItem({
   completedOnly?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
+  const compact = useCompactViewport();
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
   if (payload.goalId)
@@ -959,7 +961,11 @@ function PlanItem({
         {payload.status === 'paused' && goalAttentionText(payload.attention) ? (
           <p className="sess-goal-attention">
             {goalAttentionText(payload.attention)}{' '}
-            {interfaceCopy(' 在“会话操作 → 目标与续行”中重试。')}
+            {interfaceCopy(
+              compact
+                ? ' 在“工具 → 更多工具 → 目标与续行”中重试。'
+                : ' 在“打开工作区 → 更多工具 → 目标与续行”中重试。'
+            )}
           </p>
         ) : null}
       </section>
@@ -1035,7 +1041,7 @@ function PlanItem({
   );
 }
 
-/** One author and one ordered process per turn, followed by its final answer. */
+/** One ordered process per turn, followed by its final answer. */
 function AgentTurn({
   turn,
   renderEntry,
@@ -1043,12 +1049,16 @@ function AgentTurn({
   items,
   actions,
   profile,
+  toolPreviews,
   background = false,
-  compact = false
+  compact = false,
+  hoistLivePlan = false
 }: {
   compact?: boolean;
   background?: boolean;
+  hoistLivePlan?: boolean;
   profile?: { name: string; avatarUrl?: string };
+  toolPreviews?: ReadonlySet<string>;
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry) => JSX.Element | null;
   state: SessionViewState;
@@ -1059,12 +1069,15 @@ function AgentTurn({
   const incomplete = turn.incomplete;
   const renderStep = (entry: TimelineEntry) =>
     entry.kind === 'item' && entry.item.kind === 'plan' ? (
-      <PlanItem
-        key={entry.item.itemId}
-        item={entry.item}
-        live={entry === turn.plan}
-        completedOnly={!!incomplete}
-      />
+      // Only the running checklist moves to the status row; a settled one stays as the record.
+      hoistLivePlan && entry === turn.plan ? null : (
+        <PlanItem
+          key={entry.item.itemId}
+          item={entry.item}
+          live={entry === turn.plan}
+          completedOnly={!!incomplete}
+        />
+      )
     ) : (
       renderEntry(entry)
     );
@@ -1114,7 +1127,6 @@ function AgentTurn({
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
     >
-      {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
       {incomplete ? (
         <ConversationProcessFlow
           sessionId={state.session?.id}
@@ -1152,6 +1164,7 @@ function AgentTurn({
           items={items}
           renderEntry={renderStep}
           toolPreviews={
+            toolPreviews ??
             new Set(
               Object.entries(state.previews)
                 .filter(([, preview]) => preview.tool)
@@ -1175,601 +1188,491 @@ function AgentTurn({
   );
 }
 
-export default function SessionTimeline({
-  presentation = 'full',
-  collaboration,
-  backgroundRunIds = [],
-  state,
-  agentProfile,
-  supplementalEntries = [],
-  processDefinitions,
-  renderInteraction,
-  draft,
-  sessionKey = state.session?.id ?? 'new',
-  bottomRequest = 0,
-  inheritedMessages = [],
-  showForkOrigin = true,
-  hasOlder = false,
-  loadingOlder = false,
-  onLoadOlder,
-  onSurfaceApplied,
-  onOpenArtifact,
-  onBranch,
-  onContinueRead,
-  branching,
-  onRestore,
-  restoring,
-  restoreDisabled,
-  onOpenSession,
-  children
-}: SessionTimelineProps): JSX.Element {
-  const remoteSession = useRemoteSession();
-  const viewer = useContext(AuthContext)?.user;
-  const interfaceLanguage = useInterfaceLanguage();
-  const { assembler, registrations } = useMemo(
-    () => ({
-      assembler: new ConversationAssembler(new ConversationRegistry()),
-      registrations: new Map<
-        string,
-        { present: ConversationDefinition['present']; dispose: () => void }
-      >()
-    }),
-    [sessionKey, state.policyRevision]
-  );
-  // Contribution arrays are recomposed by the page. Preserve node caches when
-  // their definitions are unchanged, and dispose only removed/changed owners.
-  const definitions = new Map(
-    (processDefinitions ?? []).map((definition) => [definition.kind, definition])
-  );
-  for (const [kind, registration] of registrations) {
-    if (definitions.get(kind)?.present === registration.present) continue;
-    registration.dispose();
-    registrations.delete(kind);
+const EMPTY_BACKGROUND_RUN_IDS: readonly string[] = [];
+const EMPTY_CONNECTION_REQUESTS: readonly ConnectionInteractionView[] = [];
+const EMPTY_INHERITED_MESSAGES: NonNullable<SessionForkOriginView['messages']> = [];
+const EMPTY_SUPPLEMENTAL_ENTRIES: readonly SessionTimelineEntry[] = [];
+const EMPTY_MEMBER_ROWS: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]> =
+  new Map();
+const EMPTY_TOOL_PREVIEWS: ReadonlySet<string> = new Set();
+
+interface PreviewTargetFacts {
+  hasAny: boolean;
+  ids: Set<string>;
+  anchors: Set<string>;
+  runIds: Set<string>;
+  hasUnscopedTool: boolean;
+}
+
+function collectPreviewTargetFacts(previews: SessionViewState['previews']): PreviewTargetFacts {
+  const keys = Object.keys(previews);
+  const ids = new Set<string>(keys);
+  const anchors = new Set<string>();
+  const runIds = new Set<string>();
+  let hasUnscopedTool = false;
+  for (const id of keys) {
+    const preview = previews[id]!;
+    if (preview.anchorItemId) anchors.add(preview.anchorItemId);
+    if (preview.runId) runIds.add(preview.runId);
+    if (preview.tool && !preview.runId && !preview.anchorItemId) hasUnscopedTool = true;
   }
-  for (const [kind, definition] of definitions) {
-    if (!registrations.has(kind))
-      registrations.set(kind, {
-        present: definition.present,
-        dispose: assembler.registry.register(definition)
-      });
+  return { hasAny: keys.length > 0, ids, anchors, runIds, hasUnscopedTool };
+}
+
+function entryTouchesPreview(entry: PresentationEntry, facts: PreviewTargetFacts): boolean {
+  if (entry.kind === 'preview') return true;
+  if (entry.kind === 'item') {
+    if (!facts.hasAny) return false;
+    const itemId = entry.item.itemId;
+    if (facts.ids.has(itemId) || facts.anchors.has(itemId)) return true;
+    const runId = payloadOf(entry.item).runId;
+    return typeof runId === 'string' && facts.runIds.has(runId);
   }
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [pinned, setPinned] = useState(true);
-  const pinnedRef = useRef(true);
-  const programmaticTop = useRef<number | undefined>(undefined);
-  const previousSessionKey = useRef(sessionKey);
-  const setFollowing = (following: boolean) => {
-    pinnedRef.current = following;
-    setPinned(following);
-  };
-  const moveTo = (top: number) => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const target = Math.max(0, Math.min(top, node.scrollHeight - node.clientHeight));
-    if (Math.abs(node.scrollTop - target) <= 1) return;
-    node.scrollTop = target;
-    programmaticTop.current = node.scrollTop;
-  };
-  const followBottom = () => {
-    const node = scrollRef.current;
-    if (node && pinnedRef.current) moveTo(node.scrollHeight);
-  };
-  const [newContent, setNewContent] = useState(false);
-  const olderRequest = useRef(false);
-  const readingPosition = useRef<{
-    anchor?: HTMLElement;
-    offset: number;
-    height: number;
-    top: number;
-  }>(undefined);
-  const rememberPosition = () => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const rootTop = node.getBoundingClientRect().top;
-    const anchor = Array.from(node.querySelectorAll<HTMLElement>('[data-timeline-anchor]')).find(
-      (element) => element.getBoundingClientRect().bottom > rootTop
-    );
-    readingPosition.current = {
-      anchor,
-      offset: anchor ? anchor.getBoundingClientRect().top - rootTop : 0,
-      height: node.scrollHeight,
-      top: node.scrollTop
-    };
-  };
-  const previousContent = useRef<{
-    items: SessionItemView[];
-    previews: Record<string, string>;
-    ready: boolean;
-    inheritedCount: number;
-  }>(undefined);
-  const followThreshold = 96;
-  const historyThreshold = 240;
+  if (entry.running) return true;
+  if (!facts.hasAny) return false;
+  if (facts.hasUnscopedTool && !entry.process?.settled) return true;
+  if (entry.runIds?.some((id) => facts.runIds.has(id))) return true;
+  if (entry.answer && entryTouchesPreview(entry.answer, facts)) return true;
+  return (
+    entry.inline.some((item) => entryTouchesPreview(item, facts)) ||
+    (entry.process?.entries.some((item) => entryTouchesPreview(item, facts)) ?? false) ||
+    entry.surfaces.some((item) => entryTouchesPreview(item, facts)) ||
+    entry.files.some((item) => entryTouchesPreview(item, facts)) ||
+    entry.notices.some((item) => entryTouchesPreview(item, facts))
+  );
+}
 
-  const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
-  const failureCards = useMemo(() => {
-    const kinds = new Map<string, ReplyFailureKind>();
-    const runs = new Set<string>();
-    for (const item of items) {
-      const kind = compactFailureKind(item, items);
-      if (!kind) continue;
-      kinds.set(item.itemId, kind);
-      const runId = payloadOf(item).runId;
-      if (runId) runs.add(runId);
-    }
-    return { kinds, runs };
-  }, [items]);
-  const memberRequests = useMemo(
-    () =>
-      new Map(
-        items.flatMap((item) =>
-          item.sessionId === state.session?.id &&
-          item.kind === 'user_message' &&
-          item.requestedExecution
-            ? [[item.requestedExecution.runId, item] as const]
-            : []
-        )
-      ),
-    [items, state.session?.id]
-  );
-  const deliveredFilesByRun = useMemo(() => {
-    const files = new Map<string, string[]>();
-    for (const item of items) {
-      if (item.kind !== 'agent_message') continue;
-      const payload = payloadOf(item);
-      const media =
-        payload.lastEventType === 'plugin.delivery'
-          ? payload.pluginDelivery
-          : payload.lastEventType === 'application.delivery'
-            ? payload.applicationDelivery
-            : undefined;
-      if (!payload.runId || !media?.artifactId) continue;
-      const ids = files.get(payload.runId) ?? [];
-      ids.push(media.artifactId);
-      if (media.evidenceId) ids.push(media.evidenceId);
-      for (const file of media.attachments ?? []) ids.push(file.artifactId);
-      files.set(payload.runId, ids);
-    }
-    return files;
-  }, [items]);
-  const savedPages = useMemo(() => savedPageMessages(items), [items]);
-  const conversation = useMemo(
-    () => assembleSessionConversation(state, assembler),
-    [state, assembler, processDefinitions]
-  );
-  const entries = useMemo(
-    () =>
-      withMemberArrivals(
-        presentationEntries(state, conversation, failureCards.kinds),
-        collaboration?.members ?? [],
-        state
-      ),
-    [state, conversation, failureCards, collaboration?.members]
-  );
-  const parallel = useMemo(() => parallelDelegations(items), [items]);
-  // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
-  const receivedPreviews = useMemo(
-    () =>
-      Object.fromEntries<string>([
-        ...Object.keys(state.previews).flatMap((id) =>
-          (['text', 'reasoning_summary', 'tool'] as const).map((kind): [string, string] => [
-            `${id}:${kind}`,
-            previewText(state, id, kind)
-          ])
-        )
-      ]),
-    [state.previews]
-  );
+interface TimelineRoundData {
+  key: string;
+  head?: SessionItemView;
+  entries: PresentationEntry[];
+}
 
-  useLayoutEffect(() => {
-    if (previousSessionKey.current !== sessionKey) {
-      previousSessionKey.current = sessionKey;
-      previousContent.current = undefined;
-      olderRequest.current = false;
-    }
-    readingPosition.current = undefined;
-    setFollowing(true);
-    setNewContent(false);
-    followBottom();
-  }, [sessionKey, bottomRequest]);
+function roundIsLive(
+  round: TimelineRoundData,
+  awaitingTurn: TurnEntry | undefined,
+  isLastRound: boolean,
+  facts: PreviewTargetFacts
+): boolean {
+  if (isLastRound && awaitingTurn) return true;
+  if (facts.hasAny && round.head && facts.anchors.has(round.head.itemId)) return true;
+  return round.entries.some((entry) => entryTouchesPreview(entry, facts));
+}
 
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const onUserScroll = () => {
-      const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const atHistoryTop = hasOlder && node.scrollTop <= historyThreshold;
-      const pinnedNow = distance <= followThreshold && !atHistoryTop;
-      setFollowing(pinnedNow);
-      if (pinnedNow) setNewContent(false);
-      rememberPosition();
-      if (atHistoryTop && !loadingOlder && !olderRequest.current && onLoadOlder) {
-        olderRequest.current = true;
-        void onLoadOlder().finally(() => {
-          if (previousSessionKey.current === sessionKey) olderRequest.current = false;
-        });
+function renderBranchButton(params: {
+  from: BranchFrom;
+  label: string;
+  hint: string;
+  branching?: string | undefined;
+  restoring?: number | undefined;
+  onBranch?: ((from: BranchFrom) => void) | undefined;
+}): JSX.Element {
+  const { from, label, hint, branching, restoring, onBranch } = params;
+  const busy = branching === `${from.placement}:${from.inputSeq}`;
+  return (
+    <MessageActionButton
+      htmlType="button"
+      aria-label={busy ? interfaceCopy('{{v0}}中', { v0: label }) : label}
+      title={hint}
+      disabled={!!branching || restoring !== undefined}
+      aria-busy={busy || undefined}
+      onClick={() => onBranch?.(from)}
+    >
+      {busy ? (
+        <Loader2 size={14} className="sess-spinner" aria-hidden />
+      ) : from.placement === 'after' ? (
+        <Split size={15} style={{ transform: 'rotate(90deg)' }} aria-hidden />
+      ) : (
+        <Undo2 size={14} aria-hidden />
+      )}
+    </MessageActionButton>
+  );
+}
+
+function renderRestoreButton(params: {
+  item: SessionItemView;
+  onRestore?: ((inputSeq: number) => void) | undefined;
+  draft: boolean;
+  restoring?: number | undefined;
+  restoreDisabled?: boolean | undefined;
+  branching?: string | undefined;
+}): ReactNode {
+  const { item, onRestore, draft, restoring, restoreDisabled, branching } = params;
+  const payload = payloadOf(item);
+  const text = messageTextOf(item);
+  const inputSeq = payload.inputSeq;
+  if (!text || payload.rejected || !onRestore || draft || typeof inputSeq !== 'number') return null;
+  const busy = restoring === inputSeq;
+  return (
+    <MessageActionButton
+      htmlType="button"
+      aria-label={busy ? interfaceCopy('正在回到检查点') : interfaceCopy('回到此检查点')}
+      title={
+        restoreDisabled
+          ? interfaceCopy('请先停止当前任务并处理排队输入')
+          : interfaceCopy('回到这条消息发送前，恢复对话和输入')
       }
-    };
-    const onScroll = () => {
-      const expected = programmaticTop.current;
-      programmaticTop.current = undefined;
-      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
-        rememberPosition();
-        return;
-      }
-      onUserScroll();
-    };
-    const onWheel = (event: WheelEvent) => {
-      // At the top, another upward trackpad gesture may not change scrollTop
-      // and therefore emits no scroll event (including after a failed load).
-      if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop > historyThreshold) return;
-      programmaticTop.current = undefined;
-      onUserScroll();
-    };
-    node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', onWheel, { passive: true });
-    return () => {
-      node.removeEventListener('scroll', onScroll);
-      node.removeEventListener('wheel', onWheel);
-    };
-  }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
+      disabled={restoreDisabled || !!branching || restoring !== undefined}
+      aria-busy={busy || undefined}
+      onClick={() => onRestore(inputSeq)}
+    >
+      {busy ? (
+        <Loader2 size={14} className="sess-spinner" aria-hidden />
+      ) : (
+        <Undo2 size={14} aria-hidden />
+      )}
+    </MessageActionButton>
+  );
+}
 
-  useLayoutEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const previous = previousContent.current;
-    const position = readingPosition.current;
-    const firstKnownIndex = previous?.items.length
-      ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
-      : -1;
+function renderUserActions(params: {
+  item: SessionItemView;
+  presentation: 'full' | 'assistant' | 'member';
+  onRestore?: ((inputSeq: number) => void) | undefined;
+  draft: boolean;
+  restoring?: number | undefined;
+  restoreDisabled?: boolean | undefined;
+  branching?: string | undefined;
+}): ReactNode {
+  const { item, presentation, onRestore, draft, restoring, restoreDisabled, branching } = params;
+  if (presentation === 'assistant') return null;
+  const payload = payloadOf(item);
+  const text = messageTextOf(item);
+  if (
+    !text ||
+    payload.rejected ||
+    payload.origin === 'goal-continuation' ||
+    payload.origin === 'task-handoff'
+  )
+    return null;
+  return (
+    <div className="sess-message-actions" role="group" aria-label={interfaceCopy('消息操作')}>
+      <CopyButton text={text} label={interfaceCopy('复制消息')} />
+      {renderRestoreButton({ item, onRestore, draft, restoring, restoreDisabled, branching })}
+    </div>
+  );
+}
+
+function renderTurnActions(params: {
+  turn: TurnEntry;
+  presentation: 'full' | 'assistant' | 'member';
+  items: readonly SessionItemView[];
+  state: SessionViewState;
+  onBranch?: ((from: BranchFrom) => void) | undefined;
+  draft: boolean;
+  remoteSession: ReturnType<typeof useRemoteSession>;
+  branching?: string | undefined;
+  restoring?: number | undefined;
+}): ReactNode {
+  const { turn, presentation, items, state, onBranch, draft, remoteSession, branching, restoring } =
+    params;
+  if (presentation === 'assistant') return null;
+  const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
+  const text = answer?.text ?? answer?.summary;
+  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+  const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
+  const usage = hasUsage ? (
+    <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
+  ) : null;
+  if (turn.running) return usage;
+  if (!text && !modelName && !hasUsage) return null;
+  const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
+  return (
+    <div
+      className="sess-turn-actions"
+      role="group"
+      aria-label={interfaceCopy('回复操作')}
+      tabIndex={text ? undefined : 0}
+    >
+      {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
+      {presentation !== 'member' &&
+      !remoteSession &&
+      text &&
+      !draft &&
+      turn.answer?.kind === 'item' ? (
+        <ReplyFeedback
+          key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
+          sessionId={turn.answer.item.sessionId}
+          itemId={turn.answer.item.itemId}
+          completedRunId={completedReplyRun(state, turn.answer.item)}
+        />
+      ) : null}
+      {canBranch
+        ? renderBranchButton({
+            from: { inputSeq: turn.throughInputSeq ?? turn.inputSeq!, placement: 'after' },
+            label: interfaceCopy('从这里分支'),
+            hint: interfaceCopy('新建会话，带上到这条回复为止的对话继续'),
+            branching,
+            restoring,
+            onBranch
+          })
+        : null}
+      {modelName ? (
+        <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
+          <span className="sess-live-model">{modelName}</span>
+        </span>
+      ) : null}
+      {usage}
+    </div>
+  );
+}
+
+interface SessionRoundRowProps {
+  round: TimelineRoundData;
+  sessionKey: string;
+  showPin: boolean;
+  awaitingTurn: TurnEntry | undefined;
+  isLive: boolean;
+  state: SessionViewState;
+  items: readonly SessionItemView[];
+  receivedPreviews: Record<string, string>;
+  toolPreviews: ReadonlySet<string>;
+  conversationById: ReadonlyMap<
+    string,
+    ReturnType<typeof assembleSessionConversation>['nodes'][number]
+  >;
+  failureCards: { kinds: ReadonlyMap<string, ReplyFailureKind>; runs: ReadonlySet<string> };
+  memberRequests: ReadonlyMap<string, SessionItemView>;
+  deliveredFilesByRun: ReadonlyMap<string, string[]>;
+  savedPages: ReadonlyMap<string, string>;
+  parallel: ReadonlySet<string>;
+  memberRowsByKey: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]>;
+  collaborationMembers?: readonly SessionAgentMember[] | undefined;
+  collaborationOnOpen?: ((key: string, name: string) => void) | undefined;
+  connectionRequests: readonly ConnectionInteractionView[];
+  backgroundRunIds: readonly string[];
+  processDefinitions?: readonly ConversationDefinition[] | undefined;
+  presentation: 'full' | 'assistant' | 'member';
+  hoistLivePlan: boolean;
+  agentProfile?: { name: string; avatarUrl?: string } | undefined;
+  callExtensions?: boolean | undefined;
+  remoteSession: ReturnType<typeof useRemoteSession>;
+  draft: boolean;
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  interfaceLanguage: string;
+  branching?: string | undefined;
+  restoring?: number | undefined;
+  restoreDisabled?: boolean | undefined;
+  renderInteraction?: ((itemId: string) => ReactNode) | undefined;
+  onLoadOlder?: (() => Promise<void>) | undefined;
+  onSurfaceApplied: () => void;
+  onOpenArtifact?:
+    ((resourceId: string, versionRef: string, mode?: 'snapshot') => void) | undefined;
+  onBranch?: ((from: BranchFrom) => void) | undefined;
+  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
+  onRestore?: ((inputSeq: number) => void) | undefined;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameProcessDefinitions(
+  a: readonly ConversationDefinition[] | undefined,
+  b: readonly ConversationDefinition[] | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.kind !== b[i]!.kind || a[i]!.present !== b[i]!.present) return false;
+  }
+  return true;
+}
+
+function sameConnectionRequests(
+  a: readonly ConnectionInteractionView[],
+  b: readonly ConnectionInteractionView[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!;
+    const right = b[i]!;
     if (
-      (firstKnownIndex > 0 || inheritedMessages.length > (previous?.inheritedCount ?? 0)) &&
-      position &&
-      !pinnedRef.current
-    ) {
-      // Use the existing round's position: a reply may also grow at the bottom
-      // while history loads, and the browser may already have anchored the scroll.
-      moveTo(
-        position.anchor?.isConnected
-          ? node.scrollTop +
-              position.anchor.getBoundingClientRect().top -
-              node.getBoundingClientRect().top -
-              position.offset
-          : position.top + node.scrollHeight - position.height
-      );
-      rememberPosition();
-    }
-    if (previous?.ready && !pinnedRef.current) {
-      const known = new Map(previous.items.map((item) => [item.itemId, item.revision]));
-      const lastKnownIndex = items.findLastIndex((item) => known.has(item.itemId));
-      const changed = items.some(
-        (item) => known.has(item.itemId) && known.get(item.itemId) !== item.revision
-      );
-      const appended = items.some(
-        (item, index) => !known.has(item.itemId) && index > lastKnownIndex
-      );
-      if (
-        changed ||
-        appended ||
-        Object.entries(receivedPreviews).some(
-          ([key, text]) => text.length > 0 && text !== previous.previews[key]
-        )
-      )
-        setNewContent(true);
-    }
-    previousContent.current = {
-      items,
-      previews: receivedPreviews,
-      ready: state.status === 'ready',
-      inheritedCount: inheritedMessages.length
-    };
-  }, [items, receivedPreviews, state.status, state.previews, pinned, inheritedMessages]);
-
-  useLayoutEffect(() => {
-    followBottom();
-  }, [state.items, state.inputs, inheritedMessages.length]);
-
-  // File names/previews can resolve after the timeline item itself. Preserve
-  // bottom-follow for that layout change without moving a reader who scrolled up.
-  useEffect(() => {
-    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(followBottom);
-    observer.observe(contentRef.current);
-    if (scrollRef.current) observer.observe(scrollRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const streamingItemIds = Object.keys(state.previews);
-  const lastEntry = entries.at(-1);
-  // Between sending and the first visible step, the reply still has an author.
-  const awaitingReply =
-    lastEntry?.kind === 'item' &&
-    lastEntry.item.kind === 'user_message' &&
-    (state.liveRun != null ||
-      (!state.session?.dispatchPaused &&
-        state.inputs.some(
-          (input) =>
-            input.kind === 'advance' &&
-            input.status === 'accepted' &&
-            input.id === record(lastEntry.item.payload)?.inputId
-        ))) &&
-    !entries.some((entry) => entry.kind === 'turn' && entry.running);
-  const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
-  const awaitingRunId = liveRootRunId(state);
-  const awaitingTurn: TurnEntry | undefined = awaitingReply
-    ? {
-        kind: 'turn',
-        key: 'awaiting',
-        continuesHeading:
-          !!awaitingRunId &&
-          entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId)),
-        ...(awaitingRunId ? { runIds: [awaitingRunId] } : {}),
-        inline: [],
-        surfaces: [],
-        files: [],
-        notices: [],
-        running: true,
-        live: { kind: state.liveRun ? 'thinking' : 'starting' },
-        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-      }
-    : undefined;
-  // A question asked in one round splits into rounds of its own.
-  const rounds = useMemo(() => {
-    const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
-    for (const entry of entries) {
-      if (entry.kind === 'item' && entry.item.kind === 'user_message') {
-        grouped.push({ key: entry.item.itemId, head: entry.item, entries: [] });
-        continue;
-      }
-      if (!grouped.length) grouped.push({ key: 'lead', entries: [] });
-      grouped.at(-1)!.entries.push(entry);
-    }
-    return grouped;
-  }, [entries]);
-
-  const memberRows = useMemo(
-    () => memberActivityRows(collaboration?.members ?? [], state, viewer),
-    [collaboration?.members, state, viewer, interfaceLanguage]
-  );
-  const memberRowsByKey = useMemo(() => new Map(memberRows.map((r) => [r.key, r])), [memberRows]);
-  // A newest-first history window can begin halfway through a collaboration. Fetch the
-  // preceding page once so its initiating message and early delegates can appear together.
-  const rosterHistoryKey = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (
-      !hasOlder ||
-      loadingOlder ||
-      !onLoadOlder ||
-      !memberRows.length ||
-      rounds[0]?.key !== 'lead' ||
-      rosterHistoryKey.current === sessionKey
+      left !== right &&
+      (left.id !== right.id ||
+        left.runId !== right.runId ||
+        left.callId !== right.callId ||
+        left.status !== right.status ||
+        left.ready !== right.ready ||
+        left.revision !== right.revision ||
+        left.expiresAt !== right.expiresAt ||
+        left.requestDigest !== right.requestDigest)
     )
-      return;
-    rosterHistoryKey.current = sessionKey;
-    void onLoadOlder();
-  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
+      return false;
+  }
+  return true;
+}
 
-  const inheritedRounds = useMemo(() => {
-    const grouped: {
-      key: string;
-      head?: SessionForkOriginView['messages'][number];
-      replies: SessionForkOriginView['messages'];
-    }[] = [];
-    for (const message of inheritedMessages) {
-      if (message.role === 'input' || grouped.length === 0)
-        grouped.push({
-          key: `inherited:${message.index}`,
-          ...(message.role === 'input' ? { head: message } : {}),
-          replies: []
-        });
-      if (message.role === 'agent') grouped[grouped.length - 1]!.replies.push(message);
-    }
-    return grouped;
-  }, [inheritedMessages]);
-
-  const [pinnedQuestion, setPinnedQuestion] = useState<string>();
-  const navigationEntries = useMemo(() => {
-    const textOf = (entry: TimelineEntry | undefined): string => {
-      if (!entry) return '';
-      if (entry.kind === 'preview') return previewText(state, entry.itemId);
+function sameTimelineEntry(a: TimelineEntry, b: TimelineEntry): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'preview' && b.kind === 'preview')
+    return a.itemId === b.itemId && a.runId === b.runId;
+  if (a.kind === 'item' && b.kind === 'item') {
+    if (a.retainedStep !== b.retainedStep || a.memberArrival !== b.memberArrival) return false;
+    if (a.item === b.item) return true;
+    // withMemberArrivals builds a fresh synthetic notice item on each pass.
+    if (a.memberArrival)
       return (
-        payloadOf(entry.item).text ??
-        payloadOf(entry.item).excerpt ??
-        payloadOf(entry.item).summary ??
-        ''
+        a.item.itemId === b.item.itemId &&
+        a.item.revision === b.item.revision &&
+        a.item.kind === b.item.kind &&
+        record(a.item.payload)?.timelineAt === record(b.item.payload)?.timelineAt
       );
-    };
-    const result: SessionNavigationEntry[] = draft
-      ? []
-      : inheritedRounds.map((round) => ({
-          key: round.key,
-          question: round.head?.text || interfaceCopy('历史回复'),
-          answer: round.replies.map((reply) => reply.text).join('\n')
-        }));
-    for (const round of rounds) {
-      const answer = round.entries
-        .flatMap((entry) => {
-          if (entry.kind === 'turn') return textOf(entry.answer);
-          if (entry.kind === 'preview' || entry.item.kind === 'agent_message') return textOf(entry);
-          return [];
-        })
-        .filter(Boolean)
-        .join('\n');
-      if (!round.head && !answer) continue;
-      result.push({
-        key: round.key,
-        question: round.head
-          ? messageTextOf(round.head) || interfaceCopy('附件消息')
-          : interfaceCopy('会话回复'),
-        answer,
-        item:
-          round.head &&
-          payloadOf(round.head).origin !== 'goal-continuation' &&
-          !payloadOf(round.head).rejected &&
-          messageTextOf(round.head)
-            ? round.head
-            : undefined
-      });
-    }
-    return result;
-  }, [draft, inheritedRounds, rounds, state, interfaceLanguage]);
-  const questionKeys = JSON.stringify(
-    [...inheritedRounds, ...rounds].filter((round) => round.head).map((round) => round.key)
-  );
-  useEffect(() => {
-    setPinnedQuestion(undefined);
-    const root = scrollRef.current;
-    if (!root) return;
-    const questions = Array.from(root.querySelectorAll<HTMLElement>('.sess-round-question'));
-    const update = () => {
-      const viewport = root.getBoundingClientRect();
-      let previous: HTMLElement | undefined;
-      for (const question of questions) {
-        const rect = question.getBoundingClientRect();
-        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
-          setPinnedQuestion(undefined);
-          return;
-        }
-        if (rect.height > 0 && rect.bottom <= viewport.top) previous = question;
-      }
-      setPinnedQuestion(previous?.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor);
-    };
-    // Read every question together, including on scroll: a large scroll jump can
-    // move a question from below to above without changing its intersection ratio.
-    update();
-    root.addEventListener('scroll', update, { passive: true });
-    const observer =
-      typeof IntersectionObserver === 'undefined'
-        ? undefined
-        : new IntersectionObserver(update, { root, threshold: 0 });
-    questions.forEach((node) => observer?.observe(node));
-    return () => {
-      root.removeEventListener('scroll', update);
-      observer?.disconnect();
-    };
-  }, [questionKeys, sessionKey]);
+    return false;
+  }
+  return false;
+}
 
-  const branchButton = (from: BranchFrom, label: string, hint: string) => {
-    const busy = branching === `${from.placement}:${from.inputSeq}`;
-    return (
-      <MessageActionButton
-        htmlType="button"
-        aria-label={busy ? interfaceCopy('{{v0}}中', { v0: label }) : label}
-        title={hint}
-        disabled={!!branching || restoring !== undefined}
-        aria-busy={busy || undefined}
-        onClick={() => onBranch?.(from)}
-      >
-        {busy ? (
-          <Loader2 size={14} className="sess-spinner" aria-hidden />
-        ) : from.placement === 'after' ? (
-          <Split size={15} style={{ transform: 'rotate(90deg)' }} aria-hidden />
-        ) : (
-          <Undo2 size={14} aria-hidden />
-        )}
-      </MessageActionButton>
-    );
-  };
-  const restoreButton = (item: SessionItemView): ReactNode => {
-    const payload = payloadOf(item);
-    const text = messageTextOf(item);
-    const inputSeq = payload.inputSeq;
-    if (!text || payload.rejected || !onRestore || draft || typeof inputSeq !== 'number')
-      return null;
-    const busy = restoring === inputSeq;
-    return (
-      <MessageActionButton
-        htmlType="button"
-        aria-label={busy ? interfaceCopy('正在回到检查点') : interfaceCopy('回到此检查点')}
-        title={
-          restoreDisabled
-            ? interfaceCopy('请先停止当前任务并处理排队输入')
-            : interfaceCopy('回到这条消息发送前，恢复对话和输入')
-        }
-        disabled={restoreDisabled || !!branching || restoring !== undefined}
-        aria-busy={busy || undefined}
-        onClick={() => onRestore(inputSeq)}
-      >
-        {busy ? (
-          <Loader2 size={14} className="sess-spinner" aria-hidden />
-        ) : (
-          <Undo2 size={14} aria-hidden />
-        )}
-      </MessageActionButton>
-    );
-  };
-  const userActions = (item: SessionItemView): ReactNode => {
-    if (presentation === 'assistant') return null;
-    const payload = payloadOf(item);
-    const text = messageTextOf(item);
-    if (!text || payload.rejected || payload.origin === 'goal-continuation') return null;
-    return (
-      <div className="sess-message-actions" role="group" aria-label={interfaceCopy('消息操作')}>
-        <CopyButton text={text} label={interfaceCopy('复制消息')} />
-        {restoreButton(item)}
-      </div>
-    );
-  };
-  const turnActions = (turn: TurnEntry): ReactNode => {
-    if (presentation === 'assistant') return null;
-    const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
-    const text = answer?.text ?? answer?.summary;
-    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
-      turnRuntimeInfo(items, turn.runIds ?? []);
-    const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
-    const usage = hasUsage ? (
-      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
-    ) : null;
-    if (turn.running) return usage;
-    if (!text && !modelName && !hasUsage) return null;
-    const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
-    return (
-      <div
-        className="sess-turn-actions"
-        role="group"
-        aria-label={interfaceCopy('回复操作')}
-        tabIndex={text ? undefined : 0}
-      >
-        {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
-        {presentation !== 'member' &&
-        !remoteSession &&
-        text &&
-        !draft &&
-        turn.answer?.kind === 'item' ? (
-          <ReplyFeedback
-            key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
-            sessionId={turn.answer.item.sessionId}
-            itemId={turn.answer.item.itemId}
-            completedRunId={completedReplyRun(state, turn.answer.item)}
-          />
-        ) : null}
-        {canBranch
-          ? branchButton(
-              { inputSeq: turn.throughInputSeq ?? turn.inputSeq!, placement: 'after' },
-              interfaceCopy('从这里分支'),
-              interfaceCopy('新建会话，带上到这条回复为止的对话继续')
-            )
-          : null}
-        {modelName ? (
-          <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
-            <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
-            <span className="sess-live-model">{modelName}</span>
-          </span>
-        ) : null}
-        {usage}
-      </div>
-    );
-  };
+function sameTimelineEntryArray(a: readonly TimelineEntry[], b: readonly TimelineEntry[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!sameTimelineEntry(a[i]!, b[i]!)) return false;
+  return true;
+}
+
+function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind !== 'turn') return b.kind !== 'turn' && sameTimelineEntry(a, b);
+  if (b.kind !== 'turn') return false;
+  return (
+    a.key === b.key &&
+    a.background === b.background &&
+    a.foregroundContinuation === b.foregroundContinuation &&
+    a.running === b.running &&
+    a.startedAt === b.startedAt &&
+    a.inputSeq === b.inputSeq &&
+    a.throughInputSeq === b.throughInputSeq &&
+    sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
+    (a.answer === b.answer ||
+      (!!a.answer && !!b.answer && sameTimelineEntry(a.answer, b.answer))) &&
+    (a.plan === b.plan || (!!a.plan && !!b.plan && sameTimelineEntry(a.plan, b.plan))) &&
+    sameTimelineEntryArray(a.inline, b.inline) &&
+    sameTimelineEntryArray(a.surfaces, b.surfaces) &&
+    sameTimelineEntryArray(a.files, b.files) &&
+    sameTimelineEntryArray(a.notices, b.notices) &&
+    a.incomplete === b.incomplete &&
+    a.process?.key === b.process?.key &&
+    a.process?.settled === b.process?.settled &&
+    a.process?.running === b.process?.running &&
+    a.process?.attention === b.process?.attention &&
+    a.process?.outcome === b.process?.outcome &&
+    a.process?.observation === b.process?.observation &&
+    a.process?.duration === b.process?.duration &&
+    a.process?.currentRunId === b.process?.currentRunId &&
+    sameTimelineEntryArray(a.process?.entries ?? [], b.process?.entries ?? [])
+  );
+}
+
+function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean {
+  if (a === b) return true;
+  if (a.key !== b.key || a.head !== b.head || a.entries.length !== b.entries.length) return false;
+  for (let i = 0; i < a.entries.length; i++)
+    if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
+  return true;
+}
+
+function areSessionRoundPropsEqual(
+  prev: SessionRoundRowProps,
+  next: SessionRoundRowProps
+): boolean {
+  if (prev.isLive || next.isLive) return false;
+  return (
+    sameTimelineRound(prev.round, next.round) &&
+    prev.sessionKey === next.sessionKey &&
+    prev.showPin === next.showPin &&
+    prev.awaitingTurn === next.awaitingTurn &&
+    prev.items === next.items &&
+    prev.state.inputs === next.state.inputs &&
+    prev.state.liveRun === next.state.liveRun &&
+    prev.state.conversationEvents === next.state.conversationEvents &&
+    prev.state.session === next.state.session &&
+    prev.state.policyRevision === next.state.policyRevision &&
+    prev.state.status === next.state.status &&
+    prev.state.connection === next.state.connection &&
+    sameConnectionRequests(prev.connectionRequests, next.connectionRequests) &&
+    prev.collaborationMembers === next.collaborationMembers &&
+    prev.collaborationOnOpen === next.collaborationOnOpen &&
+    sameStringArray(prev.backgroundRunIds, next.backgroundRunIds) &&
+    prev.memberRowsByKey === next.memberRowsByKey &&
+    sameProcessDefinitions(prev.processDefinitions, next.processDefinitions) &&
+    prev.branching === next.branching &&
+    prev.restoring === next.restoring &&
+    prev.restoreDisabled === next.restoreDisabled &&
+    prev.presentation === next.presentation &&
+    prev.hoistLivePlan === next.hoistLivePlan &&
+    prev.agentProfile?.name === next.agentProfile?.name &&
+    prev.agentProfile?.avatarUrl === next.agentProfile?.avatarUrl &&
+    prev.callExtensions === next.callExtensions &&
+    prev.remoteSession === next.remoteSession &&
+    prev.draft === next.draft &&
+    prev.hasOlder === next.hasOlder &&
+    prev.loadingOlder === next.loadingOlder &&
+    prev.interfaceLanguage === next.interfaceLanguage &&
+    prev.renderInteraction === next.renderInteraction &&
+    prev.onSurfaceApplied === next.onSurfaceApplied &&
+    prev.onOpenArtifact === next.onOpenArtifact &&
+    prev.onBranch === next.onBranch &&
+    prev.onContinueRead === next.onContinueRead &&
+    prev.onRestore === next.onRestore &&
+    prev.onLoadOlder === next.onLoadOlder
+  );
+}
+
+const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProps): JSX.Element {
+  const {
+    round,
+    showPin,
+    awaitingTurn,
+    state,
+    items,
+    receivedPreviews,
+    toolPreviews,
+    conversationById,
+    failureCards,
+    memberRequests,
+    deliveredFilesByRun,
+    savedPages,
+    parallel,
+    memberRowsByKey,
+    collaborationMembers,
+    collaborationOnOpen,
+    backgroundRunIds,
+    presentation,
+    hoistLivePlan,
+    agentProfile,
+    callExtensions,
+    remoteSession,
+    draft,
+    hasOlder,
+    loadingOlder,
+    branching,
+    restoring,
+    restoreDisabled,
+    renderInteraction,
+    onLoadOlder,
+    onSurfaceApplied,
+    onOpenArtifact,
+    onBranch,
+    onContinueRead,
+    onRestore
+  } = props;
 
   const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
     if (entry.kind === 'item') {
-      if (entry.memberArrival && collaboration) {
+      if (entry.memberArrival && collaborationMembers && collaborationOnOpen) {
         const row = memberRowsByKey.get(entry.memberArrival);
         return row ? (
-          <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaboration.onOpen} />
+          <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaborationOnOpen} />
         ) : null;
       }
-      const node = conversation.byId.get(entry.item.itemId);
+      const node = conversationById.get(entry.item.itemId);
       if (
         node &&
         (record(entry.item.payload)?.lastEventType === 'process.updated' ||
@@ -1782,6 +1685,7 @@ export default function SessionTimeline({
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
+          hoistLivePlan={hoistLivePlan}
           background={
             entry.background ||
             (!entry.foregroundContinuation &&
@@ -1792,7 +1696,18 @@ export default function SessionTimeline({
           renderEntry={renderEntry}
           state={state}
           items={items}
-          actions={turnActions(entry)}
+          toolPreviews={toolPreviews}
+          actions={renderTurnActions({
+            turn: entry,
+            presentation,
+            items,
+            state,
+            onBranch,
+            draft,
+            remoteSession,
+            branching,
+            restoring
+          })}
         />
       );
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
@@ -1841,7 +1756,21 @@ export default function SessionTimeline({
     if (state.session?.forkOrigin && payloadOf(item).lastEventType === 'fork.created') return null;
     switch (item.kind) {
       case 'user_message':
-        return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
+        return (
+          <UserMessageItem
+            key={item.itemId}
+            item={item}
+            actions={renderUserActions({
+              item,
+              presentation,
+              onRestore,
+              draft,
+              restoring,
+              restoreDisabled,
+              branching
+            })}
+          />
+        );
       case 'agent_message': {
         const payload = payloadOf(item);
         if (
@@ -1889,16 +1818,11 @@ export default function SessionTimeline({
           <Fragment key={item.itemId}>
             <RunTree
               renderInteraction={renderInteraction}
+              callExtensions={callExtensions && presentation !== 'assistant'}
               executionRelation
               key={item.itemId}
               item={item}
-              children={
-                entry.retainedStep
-                  ? []
-                  : items.filter(
-                      (child) => child.kind === 'call' && child.parentItemId === item.itemId
-                    )
-              }
+              children={entry.retainedStep ? [] : directCallChildren(item.itemId, items)}
               descendants={items}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}
@@ -2062,7 +1986,18 @@ export default function SessionTimeline({
       }
       case 'plan':
         return <PlanItem key={item.itemId} item={item} />;
-      default:
+      default: {
+        const handoff = taskHandoffOf(item);
+        if (handoff)
+          return (
+            <p key={item.itemId} className="sess-notice-item" data-kind="task-handoff">
+              {interfaceCopy(taskHandoffLabel(handoff.mode))}
+              <span className="sess-task-handoff-text">{handoff.task}</span>
+              {handoff.reason ? (
+                <span className="sess-task-handoff-reason">{handoff.reason}</span>
+              ) : null}
+            </p>
+          );
         if (payloadOf(item).memory) {
           return !remoteSession ? (
             <PluginSurface
@@ -2135,8 +2070,702 @@ export default function SessionTimeline({
             {payloadOf(item).text ?? payloadOf(item).summary ?? item.kind}
           </p>
         );
+      }
     }
   };
+
+  return (
+    <TimelineRound
+      anchor={round.key}
+      showPin={showPin}
+      head={
+        round.head
+          ? {
+              item: round.head,
+              actions: renderUserActions({
+                item: round.head,
+                presentation,
+                onRestore,
+                draft,
+                restoring,
+                restoreDisabled,
+                branching
+              }),
+              undo: renderRestoreButton({
+                item: round.head,
+                onRestore,
+                draft,
+                restoring,
+                restoreDisabled,
+                branching
+              })
+            }
+          : undefined
+      }
+    >
+      <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
+      {awaitingTurn ? (
+        <AgentTurn
+          compact={presentation === 'assistant'}
+          hoistLivePlan={hoistLivePlan}
+          turn={awaitingTurn}
+          profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
+          renderEntry={renderEntry}
+          state={state}
+          items={items}
+          toolPreviews={toolPreviews}
+        />
+      ) : null}
+    </TimelineRound>
+  );
+}, areSessionRoundPropsEqual);
+
+export default function SessionTimeline({
+  presentation = 'full',
+  collaboration,
+  hoistLivePlan = false,
+  backgroundRunIds = EMPTY_BACKGROUND_RUN_IDS,
+  connectionRequests = EMPTY_CONNECTION_REQUESTS,
+  state,
+  agentProfile,
+  supplementalEntries = EMPTY_SUPPLEMENTAL_ENTRIES,
+  processDefinitions,
+  renderInteraction,
+  callExtensions,
+  draft,
+  sessionKey = state.session?.id ?? 'new',
+  bottomRequest = 0,
+  inheritedMessages = EMPTY_INHERITED_MESSAGES,
+  showForkOrigin = true,
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
+  onSurfaceApplied,
+  onOpenArtifact,
+  onBranch,
+  onContinueRead,
+  branching,
+  onRestore,
+  restoring,
+  restoreDisabled,
+  onOpenSession,
+  children,
+  tail
+}: SessionTimelineProps): JSX.Element {
+  const remoteSession = useRemoteSession();
+  const viewer = useContext(AuthContext)?.user;
+  const interfaceLanguage = useInterfaceLanguage();
+  const { assembler, registrations } = useMemo(
+    () => ({
+      assembler: new ConversationAssembler(new ConversationRegistry()),
+      registrations: new Map<
+        string,
+        { present: ConversationDefinition['present']; dispose: () => void }
+      >()
+    }),
+    [sessionKey, state.policyRevision]
+  );
+  // Contribution arrays are recomposed by the page. Preserve node caches when
+  // their definitions are unchanged, and dispose only removed/changed owners.
+  const definitions = new Map(
+    (processDefinitions ?? []).map((definition) => [definition.kind, definition])
+  );
+  for (const [kind, registration] of registrations) {
+    if (definitions.get(kind)?.present === registration.present) continue;
+    registration.dispose();
+    registrations.delete(kind);
+  }
+  for (const [kind, definition] of definitions) {
+    if (!registrations.has(kind))
+      registrations.set(kind, {
+        present: definition.present,
+        dispose: assembler.registry.register(definition)
+      });
+  }
+  const actionHandlersRef = useRef({
+    onSurfaceApplied,
+    onOpenArtifact,
+    onBranch,
+    onContinueRead,
+    onRestore,
+    onLoadOlder,
+    collaborationOnOpen: collaboration?.onOpen
+  });
+  useLayoutEffect(() => {
+    actionHandlersRef.current = {
+      onSurfaceApplied,
+      onOpenArtifact,
+      onBranch,
+      onContinueRead,
+      onRestore,
+      onLoadOlder,
+      collaborationOnOpen: collaboration?.onOpen
+    };
+  });
+  const handleSurfaceApplied = useCallback(() => {
+    actionHandlersRef.current.onSurfaceApplied();
+  }, []);
+  const handleOpenArtifact = useCallback(
+    (...args: [resourceId: string, versionRef: string, mode?: 'snapshot']) => {
+      actionHandlersRef.current.onOpenArtifact?.(...args);
+    },
+    []
+  );
+  const handleBranch = useCallback((from: BranchFrom) => {
+    actionHandlersRef.current.onBranch?.(from);
+  }, []);
+  const handleContinueRead = useCallback(
+    (callId: string) => actionHandlersRef.current.onContinueRead?.(callId) ?? Promise.resolve(),
+    []
+  );
+  const handleRestore = useCallback((inputSeq: number) => {
+    actionHandlersRef.current.onRestore?.(inputSeq);
+  }, []);
+  const handleLoadOlder = useCallback(
+    () => actionHandlersRef.current.onLoadOlder?.() ?? Promise.resolve(),
+    []
+  );
+  const handleCollaborationOpen = useCallback((key: string, name: string) => {
+    actionHandlersRef.current.collaborationOnOpen?.(key, name);
+  }, []);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState(true);
+  const pinnedRef = useRef(true);
+  const programmaticTop = useRef<number | undefined>(undefined);
+  const previousSessionKey = useRef(sessionKey);
+  const setFollowing = (following: boolean) => {
+    pinnedRef.current = following;
+    setPinned(following);
+  };
+  const moveTo = (top: number) => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const target = Math.max(0, Math.min(top, node.scrollHeight - node.clientHeight));
+    if (Math.abs(node.scrollTop - target) <= 1) return;
+    node.scrollTop = target;
+    programmaticTop.current = node.scrollTop;
+  };
+  const followBottom = () => {
+    const node = scrollRef.current;
+    if (node && pinnedRef.current) moveTo(node.scrollHeight);
+  };
+  const [newContent, setNewContent] = useState(false);
+  const olderRequest = useRef(false);
+  const readingPosition = useRef<{
+    anchor?: HTMLElement;
+    offset: number;
+    height: number;
+    top: number;
+  }>(undefined);
+  const rememberPosition = () => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const rootTop = node.getBoundingClientRect().top;
+    const anchor = Array.from(node.querySelectorAll<HTMLElement>('[data-timeline-anchor]')).find(
+      (element) => element.getBoundingClientRect().bottom > rootTop
+    );
+    readingPosition.current = {
+      anchor,
+      offset: anchor ? anchor.getBoundingClientRect().top - rootTop : 0,
+      height: node.scrollHeight,
+      top: node.scrollTop
+    };
+  };
+  const previousContent = useRef<{
+    items: SessionItemView[];
+    previews: Record<string, string>;
+    ready: boolean;
+    inheritedCount: number;
+  }>(undefined);
+  const followThreshold = 96;
+  const historyThreshold = 240;
+
+  const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const failureCards = useMemo(() => {
+    const kinds = new Map<string, ReplyFailureKind>();
+    const runs = new Set<string>();
+    for (const item of items) {
+      const kind = compactFailureKind(item, items);
+      if (!kind) continue;
+      kinds.set(item.itemId, kind);
+      const runId = payloadOf(item).runId;
+      if (runId) runs.add(runId);
+    }
+    return { kinds, runs };
+  }, [items]);
+  const memberRequests = useMemo(
+    () =>
+      new Map(
+        items.flatMap((item) =>
+          item.sessionId === state.session?.id &&
+          item.kind === 'user_message' &&
+          item.requestedExecution
+            ? [[item.requestedExecution.runId, item] as const]
+            : []
+        )
+      ),
+    [items, state.session?.id]
+  );
+  const deliveredFilesByRun = useMemo(() => {
+    const files = new Map<string, string[]>();
+    for (const item of items) {
+      if (item.kind !== 'agent_message') continue;
+      const payload = payloadOf(item);
+      const media =
+        payload.lastEventType === 'plugin.delivery'
+          ? payload.pluginDelivery
+          : payload.lastEventType === 'application.delivery'
+            ? payload.applicationDelivery
+            : undefined;
+      if (!payload.runId || !media?.artifactId) continue;
+      const ids = files.get(payload.runId) ?? [];
+      ids.push(media.artifactId);
+      if (media.evidenceId) ids.push(media.evidenceId);
+      for (const file of media.attachments ?? []) ids.push(file.artifactId);
+      files.set(payload.runId, ids);
+    }
+    return files;
+  }, [items]);
+  const savedPages = useMemo(() => savedPageMessages(items), [items]);
+  const conversation = useMemo(
+    () => assembleSessionConversation(state, assembler, items),
+    [state, assembler, items, processDefinitions]
+  );
+  const entries = useMemo(
+    () =>
+      withMemberArrivals(
+        presentationEntries(state, conversation, failureCards.kinds, connectionRequests, items),
+        collaboration?.members ?? [],
+        state
+      ),
+    [state, conversation, failureCards, collaboration?.members, connectionRequests, items]
+  );
+  const parallel = useMemo(() => parallelDelegations(items), [items]);
+  const toolPreviews = useMemo(() => {
+    const ids: string[] = [];
+    for (const [id, preview] of Object.entries(state.previews)) {
+      if (preview.tool) ids.push(id);
+    }
+    return ids.length ? new Set(ids) : EMPTY_TOOL_PREVIEWS;
+  }, [state.previews]);
+  // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
+  const receivedPreviews = useMemo(
+    () =>
+      Object.fromEntries<string>([
+        ...Object.keys(state.previews).flatMap((id) =>
+          (['text', 'reasoning_summary', 'tool'] as const).map((kind): [string, string] => [
+            `${id}:${kind}`,
+            previewText(state, id, kind)
+          ])
+        )
+      ]),
+    [state.previews]
+  );
+
+  useLayoutEffect(() => {
+    if (previousSessionKey.current !== sessionKey) {
+      previousSessionKey.current = sessionKey;
+      previousContent.current = undefined;
+      olderRequest.current = false;
+    }
+    readingPosition.current = undefined;
+    setFollowing(true);
+    setNewContent(false);
+    followBottom();
+  }, [sessionKey, bottomRequest]);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const onUserScroll = () => {
+      const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+      const atHistoryTop = hasOlder && node.scrollTop <= historyThreshold;
+      const pinnedNow = distance <= followThreshold && !atHistoryTop;
+      setFollowing(pinnedNow);
+      if (pinnedNow) setNewContent(false);
+      rememberPosition();
+      if (atHistoryTop && !loadingOlder && !olderRequest.current && onLoadOlder) {
+        olderRequest.current = true;
+        void onLoadOlder().finally(() => {
+          if (previousSessionKey.current === sessionKey) olderRequest.current = false;
+        });
+      }
+    };
+    const onScroll = () => {
+      const expected = programmaticTop.current;
+      programmaticTop.current = undefined;
+      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
+        rememberPosition();
+        return;
+      }
+      onUserScroll();
+    };
+    const onWheel = (event: WheelEvent) => {
+      // At the top, another upward trackpad gesture may not change scrollTop
+      // and therefore emits no scroll event (including after a failed load).
+      if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop > historyThreshold) return;
+      programmaticTop.current = undefined;
+      onUserScroll();
+    };
+    node.addEventListener('scroll', onScroll, { passive: true });
+    node.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      node.removeEventListener('scroll', onScroll);
+      node.removeEventListener('wheel', onWheel);
+    };
+  }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
+
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const previous = previousContent.current;
+    const position = readingPosition.current;
+    const firstKnownIndex = previous?.items.length
+      ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
+      : -1;
+    if (
+      (firstKnownIndex > 0 || inheritedMessages.length > (previous?.inheritedCount ?? 0)) &&
+      position &&
+      !pinnedRef.current
+    ) {
+      // Use the existing round's position: a reply may also grow at the bottom
+      // while history loads, and the browser may already have anchored the scroll.
+      moveTo(
+        position.anchor?.isConnected
+          ? node.scrollTop +
+              position.anchor.getBoundingClientRect().top -
+              node.getBoundingClientRect().top -
+              position.offset
+          : position.top + node.scrollHeight - position.height
+      );
+      rememberPosition();
+    }
+    if (previous?.ready && !pinnedRef.current) {
+      const known = new Map(previous.items.map((item) => [item.itemId, item.revision]));
+      const lastKnownIndex = items.findLastIndex((item) => known.has(item.itemId));
+      const changed = items.some(
+        (item) => known.has(item.itemId) && known.get(item.itemId) !== item.revision
+      );
+      const appended = items.some(
+        (item, index) => !known.has(item.itemId) && index > lastKnownIndex
+      );
+      if (
+        changed ||
+        appended ||
+        Object.entries(receivedPreviews).some(
+          ([key, text]) => text.length > 0 && text !== previous.previews[key]
+        )
+      )
+        setNewContent(true);
+    }
+    previousContent.current = {
+      items,
+      previews: receivedPreviews,
+      ready: state.status === 'ready',
+      inheritedCount: inheritedMessages.length
+    };
+  }, [items, receivedPreviews, state.status, state.previews, pinned, inheritedMessages]);
+
+  useLayoutEffect(() => {
+    followBottom();
+  }, [state.items, state.inputs, inheritedMessages.length]);
+
+  // File names/previews can resolve after the timeline item itself. Preserve
+  // bottom-follow for that layout change without moving a reader who scrolled up.
+  useEffect(() => {
+    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(followBottom);
+    observer.observe(contentRef.current);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const streamingItemIds = Object.keys(state.previews);
+  const lastEntry = entries.at(-1);
+  // Keep progress visible between admission and the first execution step.
+  const awaitingReply =
+    lastEntry?.kind === 'item' &&
+    lastEntry.item.kind === 'user_message' &&
+    (state.liveRun != null ||
+      (!state.session?.dispatchPaused &&
+        state.inputs.some(
+          (input) =>
+            input.kind === 'advance' &&
+            input.status === 'accepted' &&
+            input.id === record(lastEntry.item.payload)?.inputId
+        ))) &&
+    !entries.some((entry) => entry.kind === 'turn' && entry.running);
+  const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
+  const awaitingRunId = liveRootRunId(state);
+  const awaitingTurn: TurnEntry | undefined = awaitingReply
+    ? {
+        kind: 'turn',
+        key: 'awaiting',
+        ...(awaitingRunId ? { runIds: [awaitingRunId] } : {}),
+        inline: [],
+        surfaces: [],
+        files: [],
+        notices: [],
+        running: true,
+        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+      }
+    : undefined;
+  // A question asked in one round splits into rounds of its own.
+  const rounds = useMemo(() => {
+    const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
+    for (const entry of entries) {
+      if (entry.kind === 'item' && entry.item.kind === 'user_message') {
+        grouped.push({ key: entry.item.itemId, head: entry.item, entries: [] });
+        continue;
+      }
+      if (!grouped.length) grouped.push({ key: 'lead', entries: [] });
+      grouped.at(-1)!.entries.push(entry);
+    }
+    return grouped;
+  }, [entries]);
+
+  const memberRows = useMemo(
+    () => memberActivityRows(collaboration?.members ?? [], state, viewer),
+    [collaboration?.members, state.items, viewer, interfaceLanguage]
+  );
+  const memberRowsByKey = useMemo(
+    () => (memberRows.length ? new Map(memberRows.map((r) => [r.key, r])) : EMPTY_MEMBER_ROWS),
+    [memberRows]
+  );
+  // A newest-first history window can begin halfway through a collaboration. Fetch the
+  // preceding page once so its initiating message and early delegates can appear together.
+  const rosterHistoryKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !hasOlder ||
+      loadingOlder ||
+      !onLoadOlder ||
+      !memberRows.length ||
+      rounds[0]?.key !== 'lead' ||
+      rosterHistoryKey.current === sessionKey
+    )
+      return;
+    rosterHistoryKey.current = sessionKey;
+    void onLoadOlder();
+  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
+
+  const inheritedRounds = useMemo(() => {
+    const grouped: {
+      key: string;
+      head?: SessionForkOriginView['messages'][number];
+      replies: SessionForkOriginView['messages'];
+    }[] = [];
+    for (const message of inheritedMessages) {
+      if (message.role === 'input' || grouped.length === 0)
+        grouped.push({
+          key: `inherited:${message.index}`,
+          ...(message.role === 'input' ? { head: message } : {}),
+          replies: []
+        });
+      if (message.role === 'agent') grouped[grouped.length - 1]!.replies.push(message);
+    }
+    return grouped;
+  }, [inheritedMessages]);
+
+  const [pinnedQuestion, setPinnedQuestion] = useState<string>();
+  const inheritedNavEntries = useMemo<SessionNavigationEntry[]>(
+    () =>
+      draft
+        ? []
+        : inheritedRounds.map((round) => ({
+            key: round.key,
+            question: round.head?.text || interfaceCopy('历史回复'),
+            answer: round.replies.map((reply) => reply.text).join('\n')
+          })),
+    [draft, inheritedRounds, interfaceLanguage]
+  );
+  const navCacheRef = useRef<{
+    items: typeof items;
+    inputs: typeof state.inputs;
+    conversationEvents: typeof state.conversationEvents;
+    session: typeof state.session;
+    policyRevision: typeof state.policyRevision;
+    liveRun: typeof state.liveRun;
+    connectionRequests: typeof connectionRequests;
+    collaborationMembers: NonNullable<typeof collaboration>['members'] | undefined;
+    processDefinitions: typeof processDefinitions;
+    draft: typeof draft;
+    interfaceLanguage: typeof interfaceLanguage;
+    byRoundKey: Map<
+      string,
+      {
+        head: SessionItemView | undefined;
+        answerItems: (SessionItemView | undefined)[];
+        nav: SessionNavigationEntry | null;
+      }
+    >;
+  }>(undefined);
+  const navigationEntries = useMemo(() => {
+    const cache = navCacheRef.current;
+    if (
+      !cache ||
+      cache.items !== items ||
+      cache.inputs !== state.inputs ||
+      cache.conversationEvents !== state.conversationEvents ||
+      cache.session !== state.session ||
+      cache.policyRevision !== state.policyRevision ||
+      cache.liveRun !== state.liveRun ||
+      !sameConnectionRequests(cache.connectionRequests, connectionRequests) ||
+      cache.collaborationMembers !== collaboration?.members ||
+      !sameProcessDefinitions(cache.processDefinitions, processDefinitions) ||
+      cache.draft !== draft ||
+      cache.interfaceLanguage !== interfaceLanguage
+    ) {
+      navCacheRef.current = {
+        items,
+        inputs: state.inputs,
+        conversationEvents: state.conversationEvents,
+        session: state.session,
+        policyRevision: state.policyRevision,
+        liveRun: state.liveRun,
+        connectionRequests,
+        collaborationMembers: collaboration?.members,
+        processDefinitions,
+        draft,
+        interfaceLanguage,
+        byRoundKey: new Map()
+      };
+    }
+    const byRoundKey = navCacheRef.current!.byRoundKey;
+    const textOf = (entry: TimelineEntry | undefined): string => {
+      if (!entry) return '';
+      if (entry.kind === 'preview') return previewText(state, entry.itemId);
+      return (
+        payloadOf(entry.item).text ??
+        payloadOf(entry.item).excerpt ??
+        payloadOf(entry.item).summary ??
+        ''
+      );
+    };
+    const result: SessionNavigationEntry[] = [...inheritedNavEntries];
+    for (const round of rounds) {
+      let roundLiveOrPreview = false;
+      const answerItems: (SessionItemView | undefined)[] = [];
+      for (const entry of round.entries) {
+        if (entry.kind === 'preview') {
+          roundLiveOrPreview = true;
+          break;
+        }
+        if (entry.kind === 'turn') {
+          if (entry.running || entry.answer?.kind === 'preview') {
+            roundLiveOrPreview = true;
+            break;
+          }
+          answerItems.push(entry.answer?.item);
+        } else if (entry.item.kind === 'agent_message') {
+          answerItems.push(entry.item);
+        }
+      }
+      if (!roundLiveOrPreview) {
+        const cached = byRoundKey.get(round.key);
+        if (
+          cached &&
+          cached.head === round.head &&
+          cached.answerItems.length === answerItems.length &&
+          cached.answerItems.every((item, idx) => item === answerItems[idx])
+        ) {
+          if (cached.nav) result.push(cached.nav);
+          continue;
+        }
+      }
+      const answer = round.entries
+        .flatMap((entry) => {
+          if (entry.kind === 'turn') return textOf(entry.answer);
+          if (entry.kind === 'preview' || entry.item.kind === 'agent_message') return textOf(entry);
+          return [];
+        })
+        .filter(Boolean)
+        .join('\n');
+      if (!round.head && !answer) {
+        if (!roundLiveOrPreview)
+          byRoundKey.set(round.key, { head: round.head, answerItems, nav: null });
+        continue;
+      }
+      const nav: SessionNavigationEntry = {
+        key: round.key,
+        question: round.head
+          ? messageTextOf(round.head) || interfaceCopy('附件消息')
+          : interfaceCopy('会话回复'),
+        answer,
+        item:
+          round.head &&
+          payloadOf(round.head).origin !== 'goal-continuation' &&
+          !payloadOf(round.head).rejected &&
+          messageTextOf(round.head)
+            ? round.head
+            : undefined
+      };
+      if (!roundLiveOrPreview) byRoundKey.set(round.key, { head: round.head, answerItems, nav });
+      result.push(nav);
+    }
+    return result;
+  }, [
+    draft,
+    inheritedNavEntries,
+    rounds,
+    state,
+    items,
+    connectionRequests,
+    collaboration?.members,
+    processDefinitions,
+    interfaceLanguage
+  ]);
+  const questionKeys = JSON.stringify(
+    [...inheritedRounds, ...rounds].filter((round) => round.head).map((round) => round.key)
+  );
+  useEffect(() => {
+    setPinnedQuestion(undefined);
+    const root = scrollRef.current;
+    if (!root) return;
+    const questions = Array.from(root.querySelectorAll<HTMLElement>('.sess-round-question'));
+    let frame: number | undefined;
+    const update = () => {
+      const viewport = root.getBoundingClientRect();
+      let previous: HTMLElement | undefined;
+      for (const question of questions) {
+        const rect = question.getBoundingClientRect();
+        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
+          setPinnedQuestion(undefined);
+          return;
+        }
+        if (rect.height > 0 && rect.bottom <= viewport.top) previous = question;
+      }
+      setPinnedQuestion(previous?.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor);
+    };
+    const scheduleUpdate = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        update();
+      });
+    };
+    // Read every question together, including on scroll: a large scroll jump can
+    // move a question from below to above without changing its intersection ratio.
+    update();
+    root.addEventListener('scroll', scheduleUpdate, { passive: true });
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver(scheduleUpdate, { root, threshold: 0 });
+    questions.forEach((node) => observer?.observe(node));
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      root.removeEventListener('scroll', scheduleUpdate);
+      observer?.disconnect();
+    };
+  }, [questionKeys, sessionKey]);
+
+  const previewTargets = useMemo(() => collectPreviewTargetFacts(state.previews), [state.previews]);
+  const visibleRounds = presentation === 'assistant' ? rounds.slice(-1) : rounds;
+  const lastRoundKey = rounds.at(-1)?.key;
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
@@ -2197,7 +2826,6 @@ export default function SessionTimeline({
           }}
         >
           <div className="sess-chat-projection">
-            <CollaborationTasks items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
               <StatusNotice as="p" tone="info" className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}
@@ -2248,8 +2876,12 @@ export default function SessionTimeline({
                     }
                   >
                     {round.replies.length > 0 && (
-                      <article className="sess-turn">
-                        <AgentHeading profile={agentProfile} />
+                      <article
+                        className="sess-turn"
+                        aria-label={interfaceCopy('{{v0}} 的回复', {
+                          v0: agentProfile?.name || 'KeeCo'
+                        })}
+                      >
                         {round.replies.map((message) => (
                           <div className="sess-inherited-reply" key={message.index}>
                             <AgentMessageItem text={message.text} />
@@ -2267,48 +2899,72 @@ export default function SessionTimeline({
               <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
             ) : null}
             {[
-              ...(presentation === 'assistant' ? rounds.slice(-1) : rounds).map((round) => ({
-                key: round.key,
-                at: String(
-                  (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
-                    (round.entries[0]?.kind === 'item'
-                      ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
-                      : round.entries[0]?.kind === 'turn' &&
-                          round.entries[0].startedAt !== undefined
-                        ? new Date(round.entries[0].startedAt).toISOString()
-                        : undefined) ??
-                    state.session?.createdAt ??
-                    ''
-                ),
-                node: (
-                  <TimelineRound
-                    key={round.key}
-                    anchor={round.key}
-                    showPin={pinnedQuestion === round.key}
-                    head={
-                      round.head
-                        ? {
-                            item: round.head,
-                            actions: userActions(round.head),
-                            undo: restoreButton(round.head)
-                          }
-                        : undefined
-                    }
-                  >
-                    <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
-                    {awaitingTurn && round.key === rounds.at(-1)?.key ? (
-                      <AgentTurn
-                        compact={presentation === 'assistant'}
-                        turn={awaitingTurn}
-                        profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
-                        renderEntry={renderEntry}
-                        state={state}
-                        items={items}
-                      />
-                    ) : null}
-                  </TimelineRound>
-                )
-              })),
+              ...visibleRounds.map((round) => {
+                const isLastRound = round.key === lastRoundKey;
+                const roundAwaitingTurn = isLastRound ? awaitingTurn : undefined;
+                const isLive = roundIsLive(round, roundAwaitingTurn, isLastRound, previewTargets);
+                return {
+                  key: round.key,
+                  at: String(
+                    (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
+                      (round.entries[0]?.kind === 'item'
+                        ? (round.entries[0].item.payload as { timelineAt?: string })?.timelineAt
+                        : round.entries[0]?.kind === 'turn' &&
+                            round.entries[0].startedAt !== undefined
+                          ? new Date(round.entries[0].startedAt).toISOString()
+                          : undefined) ??
+                      state.session?.createdAt ??
+                      ''
+                  ),
+                  node: (
+                    <SessionRoundRow
+                      key={round.key}
+                      round={round}
+                      sessionKey={sessionKey}
+                      showPin={pinnedQuestion === round.key}
+                      awaitingTurn={roundAwaitingTurn}
+                      isLive={isLive}
+                      state={state}
+                      items={items}
+                      receivedPreviews={receivedPreviews}
+                      toolPreviews={toolPreviews}
+                      conversationById={conversation.byId}
+                      failureCards={failureCards}
+                      memberRequests={memberRequests}
+                      deliveredFilesByRun={deliveredFilesByRun}
+                      savedPages={savedPages}
+                      parallel={parallel}
+                      memberRowsByKey={memberRowsByKey}
+                      collaborationMembers={collaboration?.members}
+                      collaborationOnOpen={
+                        collaboration?.onOpen ? handleCollaborationOpen : undefined
+                      }
+                      connectionRequests={connectionRequests}
+                      backgroundRunIds={backgroundRunIds}
+                      processDefinitions={processDefinitions}
+                      presentation={presentation}
+                      hoistLivePlan={hoistLivePlan}
+                      agentProfile={agentProfile}
+                      callExtensions={callExtensions}
+                      remoteSession={remoteSession}
+                      draft={draft}
+                      hasOlder={hasOlder}
+                      loadingOlder={loadingOlder}
+                      interfaceLanguage={interfaceLanguage}
+                      branching={branching}
+                      restoring={restoring}
+                      restoreDisabled={restoreDisabled}
+                      renderInteraction={renderInteraction}
+                      onLoadOlder={onLoadOlder ? handleLoadOlder : undefined}
+                      onSurfaceApplied={handleSurfaceApplied}
+                      onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
+                      onBranch={onBranch ? handleBranch : undefined}
+                      onContinueRead={onContinueRead ? handleContinueRead : undefined}
+                      onRestore={onRestore ? handleRestore : undefined}
+                    />
+                  )
+                };
+              }),
               ...supplementalEntries
             ]
               .sort((a, b) => (supplementalEntries.length ? a.at.localeCompare(b.at) : 0))
@@ -2317,31 +2973,27 @@ export default function SessionTimeline({
               ))}
           </div>
           {children}
-          {collaboration && memberRows.length > 0 && (
-            <CollaborationActivity
-              rows={memberRows}
-              onOpen={collaboration.onOpen}
-              onLoadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
-            />
-          )}
         </div>
-        {!pinned ? (
-          <ConversationContentButton
-            kind="scroll-hint"
-            className="sess-new-content"
-            data-new={newContent || undefined}
-            aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
-            title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
-            onClick={() => {
-              setFollowing(true);
-              followBottom();
-              setNewContent(false);
-            }}
-          >
-            <ArrowDown size={15} aria-hidden />
-            {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
-          </ConversationContentButton>
-        ) : null}
+        <div className="sess-scroll-tail">
+          {!pinned ? (
+            <ConversationContentButton
+              kind="scroll-hint"
+              className="sess-new-content"
+              data-new={newContent || undefined}
+              aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
+              title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
+              onClick={() => {
+                setFollowing(true);
+                followBottom();
+                setNewContent(false);
+              }}
+            >
+              <ArrowDown size={15} aria-hidden />
+              {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
+            </ConversationContentButton>
+          ) : null}
+          {tail}
+        </div>
       </div>
     </div>
   );

@@ -12,7 +12,11 @@ export function OfficeSheetMenuButton({
   items: MenuProps['items'];
 }) {
   return (
-    <Dropdown trigger={['click']} destroyOnHidden menu={{ ...officeSheetMenuLayout, items }}>
+    <Dropdown
+      trigger={['click']}
+      destroyOnHidden
+      menu={{ ...officeSheetMenuLayout, triggerSubMenuAction: 'click', items }}
+    >
       <Button
         type="text"
         size="small"

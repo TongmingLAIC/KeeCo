@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
+import { lstatSync, watch as watchNative } from 'node:fs';
 import { lstat } from 'node:fs/promises';
-import { relative, sep } from 'node:path';
-import { watch, type FSWatcher } from 'chokidar';
+import { join, relative, sep } from 'node:path';
+import { watch } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 type Observation = {
   root: string;
-  watcher: FSWatcher;
+  close?: () => void | Promise<void>;
   epoch: string;
   revision: number;
   touched: number;
@@ -15,7 +16,42 @@ type Observation = {
   retryAt?: number;
   state: 'starting' | 'watching' | 'unavailable';
 };
-const ignoredDirectories = new Set(['node_modules', 'dist', 'target', '__pycache__']);
+const ignoredDirectories = new Set([
+  'node_modules',
+  'dist',
+  'target',
+  '__pycache__',
+  '.local',
+  '.next',
+  '.nuxt',
+  '.cache',
+  '.keeco',
+  '.turbo',
+  '.parcel-cache',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
+  '.venv',
+  '.gradle',
+  '.terraform',
+  '.expo',
+  '.dart_tool',
+  '.metals',
+  '.serverless'
+]);
+const ignoredPath = (name: string, stats?: { isDirectory(): boolean }) => {
+  const parts = name.split(sep);
+  return (
+    parts.length > 33 ||
+    parts.some(
+      (part, index) =>
+        ignoredDirectories.has(part) && (index < parts.length - 1 || stats?.isDirectory())
+    ) ||
+    (parts[0] === '.git' &&
+      (['objects', 'logs'].includes(parts[1] ?? '') || name.endsWith('.lock')))
+  );
+};
 
 /** Ephemeral invalidation hints, never file versions, resource IDs or authorization evidence. */
 export class LocalProjectChanges {
@@ -39,12 +75,91 @@ export class LocalProjectChanges {
   }
   private retire(key: string, entry: Observation) {
     if (this.observations.get(key) === entry) this.observations.delete(key);
-    this.closeWatcher(entry.watcher);
+    this.closeWatcher(entry);
   }
-  private closeWatcher(watcher: FSWatcher) {
-    const closing = watcher.close().finally(() => this.closing.delete(closing));
+  private closeWatcher(entry: Observation) {
+    const close = entry.close;
+    if (!close) return;
+    delete entry.close;
+    const closing = Promise.resolve(close()).finally(() => this.closing.delete(closing));
     this.closing.add(closing);
     void closing.catch(() => {});
+  }
+  private startWatcher(entry: Observation) {
+    const { root } = entry;
+    const unavailable = () => {
+      if (entry.state === 'unavailable') return;
+      entry.state = 'unavailable';
+      entry.retryAt = Date.now() + 60_000;
+      this.closeWatcher(entry);
+    };
+    // macOS supplies recursive FSEvents for a directory with one watcher.
+    if (process.platform === 'darwin' && this.limits.entries === undefined) {
+      try {
+        const watchStats = (name: string) => ({
+          isDirectory: () => {
+            try {
+              return lstatSync(join(root, name)).isDirectory();
+            } catch {
+              return false;
+            }
+          }
+        });
+        const watcher = watchNative(root, { recursive: true, persistent: false }, (_, name) => {
+          if (name === null || !ignoredPath(name, watchStats(name))) entry.revision += 1;
+        });
+        entry.close = () => watcher.close();
+        watcher.on('error', unavailable);
+        entry.state = 'watching';
+      } catch {
+        unavailable();
+      }
+      return;
+    }
+
+    const entries = new Set<string>();
+    const limit = this.limits.entries ?? LocalProjectChanges.entryLimit;
+    let stopped = false;
+    const watcher = watch(root, {
+      // Chokidar 4 only forwards asynchronous fs.watch errors in persistent mode.
+      // Pool eviction and plugin disposal close the native handles explicitly.
+      persistent: true,
+      ignoreInitial: true,
+      followSymlinks: false,
+      depth: 32,
+      usePolling: false,
+      atomic: true,
+      awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
+      ignored: (path, stats) => {
+        if (stopped) return true;
+        const name = relative(root, path);
+        if (ignoredPath(name, stats)) return true;
+        if (!stats || !name || entries.has(name)) return false;
+        if (entries.size < limit) {
+          entries.add(name);
+          return false;
+        }
+        stopped = true;
+        queueMicrotask(unavailable);
+        return true;
+      }
+    });
+    entry.close = () => {
+      stopped = true;
+      entries.clear();
+      const closing = watcher.close();
+      // Chokidar removes listeners during close while discovery can still report errors.
+      watcher.on('error', () => {});
+      return closing;
+    };
+    watcher.on('all', (event, path) => {
+      if (event === 'unlink' || event === 'unlinkDir') entries.delete(relative(root, path));
+      entry.revision += 1;
+    });
+    watcher.on('ready', () => {
+      if (entry.state === 'starting') entry.state = 'watching';
+    });
+    watcher.on('error', unavailable);
   }
   async observe(actor: ProjectActor, projectId: string) {
     if (!this.active) throw new ProjectError('project_unavailable', '文件变化监听已停用。');
@@ -62,69 +177,16 @@ export class LocalProjectChanges {
       if (!entry) {
         // Bound dormant resources. A full watcher pool falls back to ordinary authorized reads.
         if (this.observations.size >= 32) return { state: 'unavailable' as const, revision: null };
-        const root = access.path;
-        const entries = new Set<string>();
-        const limit = this.limits.entries ?? LocalProjectChanges.entryLimit;
-        let stopped = false;
-        const unavailable = () => {
-          if (created.state === 'unavailable') return;
-          stopped = true;
-          created.state = 'unavailable';
-          created.retryAt = Date.now() + 60_000;
-          entries.clear();
-          this.closeWatcher(watcher);
-        };
-        // Chokidar 4 watches filesystem events through Node's fs.watch.
-        // Count admitted paths as it discovers them so observers never scan
-        // or sort the watched tree to check its size.
-        const watcher = watch(root, {
-          persistent: false,
-          ignoreInitial: true,
-          followSymlinks: false,
-          depth: 32,
-          usePolling: false,
-          atomic: true,
-          awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
-          ignored: (path, stats) => {
-            if (stopped) return true;
-            const name = relative(root, path);
-            const parts = name.split(sep);
-            if (
-              parts.some((part) => ignoredDirectories.has(part)) ||
-              (parts[0] === '.git' &&
-                (['objects', 'logs'].includes(parts[1] ?? '') || path.endsWith('.lock')))
-            )
-              return true;
-            if (!stats || !name || entries.has(name)) return false;
-            if (entries.size < limit) {
-              entries.add(name);
-              return false;
-            }
-            // Finish the current discovery callback before closing the watcher.
-            stopped = true;
-            queueMicrotask(unavailable);
-            return true;
-          }
-        });
-        const created: Observation = {
-          root,
-          watcher,
+        entry = {
+          root: access.path,
           epoch: randomBytes(16).toString('hex'),
           revision: 0,
           touched: Date.now(),
           rootMtimeMs: 0,
           state: 'starting'
         };
-        this.observations.set(key, created);
-        watcher.on('all', (event, path) => {
-          if (event === 'unlink' || event === 'unlinkDir') entries.delete(relative(root, path));
-          created.revision += 1;
-        });
-        watcher.on('ready', () => {
-          if (created.state === 'starting') created.state = 'watching';
-        });
-        watcher.on('error', unavailable);
-        entry = created;
+        this.observations.set(key, entry);
+        this.startWatcher(entry);
       }
       entry.touched = Date.now();
       await access.validate();

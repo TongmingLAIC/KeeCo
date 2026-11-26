@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,11 +44,7 @@ export function CompanionGoals({
           </StatusNotice>
         )}
         {open && query.isError && (
-          <ContentState
-            tone="error"
-            title={interfaceCopy('持续目标读取失败')}
-            actions={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
-          />
+          <LoadFailure title={interfaceCopy('持续目标读取失败')} onRetry={query.refetch} />
         )}
         {open && query.isLoading && <ContentState busy title={interfaceCopy('正在读取…')} />}
         {open && query.data && !query.data.companion && (

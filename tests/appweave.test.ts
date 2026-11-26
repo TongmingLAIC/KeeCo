@@ -14,6 +14,9 @@ const run = async (args: string[]) => {
   });
 };
 describe('AppWeave plugin', () => {
+  it('settles recordings stopped during initial attachment', async () => {
+    await run(['integrations/appweave/tests/capture-lifecycle.test.mjs']);
+  });
   it.skipIf(!upstream || !process.env.APPWEAVE_TEST_DATABASE_CONFIG)(
     'probes a real isolated PostgreSQL schema with a read-only account',
     async () => {

@@ -7,6 +7,10 @@
     "patches/browser-scope.patch",
     "patches/database-boundaries.patch"
   ],
+  "archive": {
+    "file": "appweave/upstream-f0f3936c1ffb186c7b264965fff2717c97589ff5.tar.gz",
+    "sha256": "804eccb39dc59486f6f68cae6eb51a734988c01efd5be85c157994bfcd7eca9c"
+  },
   "modules": {
     "capture": "tracer-webapp/apps/server/src/services/page-trace-session.ts",
     "context": "context-model/src/agents/call-dir.ts",

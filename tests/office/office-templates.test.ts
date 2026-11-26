@@ -17,12 +17,15 @@ import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   applyCommands,
+  attr,
   deckFromTheme,
   inspectDocument,
   officeThemePackage,
   openDocument,
+  parseXml,
   parseZip,
-  THEME_LAYOUTS
+  THEME_LAYOUTS,
+  walkElements
 } from '@keeco/office-kernel';
 import {
   MemoryTemplateBlobs,
@@ -1949,3 +1952,30 @@ it('ships the direction of every gradient where Office and the renderer read it'
     }
   }
 });
+
+it.each(['pitch', 'weekly', 'special-report'])(
+  'keeps letter-spaced labels opaque for Impress export in %s',
+  (template) => {
+    const opened = openDocument(
+      readFileSync(
+        new URL(
+          `../../packages/plugins/src/modules/office/kernel/templates/${template}.pptx`,
+          import.meta.url
+        )
+      ),
+      createNodeHost()
+    );
+    let labels = 0;
+    for (const [part, bytes] of opened.parts) {
+      if (!/^ppt\/(?:slides|slideLayouts)\/[^/]+\.xml$/u.test(part)) continue;
+      walkElements(parseXml(bytes), (run) => {
+        if (run.localName !== 'rPr' || !(Number(attr(run, 'spc')) > 0)) return;
+        labels += 1;
+        walkElements(run, (color) => {
+          if (color.localName === 'alpha') expect(Number(attr(color, 'val')), part).toBe(100000);
+        });
+      });
+    }
+    expect(labels).toBeGreaterThan(0);
+  }
+);

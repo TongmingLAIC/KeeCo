@@ -64,6 +64,8 @@ export interface RunSessionContext {
   budgetDeadlineAt?: number;
   /** Submission options captured from the durable Session/delegation ceiling. */
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
+  /** The run answers one round of a persistent goal, not a fresh request. */
+  goalContinuation?: { goalId: string; wake: number };
   sections: readonly {
     role: 'input' | 'agent' | 'summary' | 'notice';
     text: string;

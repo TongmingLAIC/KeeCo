@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Download,
   Expand,
+  ImageDown,
   Headphones,
   Link2,
   LoaderCircle,
@@ -18,7 +19,7 @@ import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactP
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { performMobileDeviceAction } from '../../shared/api/mobileDevice';
+import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import './sessionMedia.css';
@@ -42,7 +43,8 @@ export function attachmentLinkId(href?: string) {
 const nativeAttachments = {
   get: getAgentAttachment,
   readBlob: readAgentAttachmentBlob,
-  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id })
+  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id }),
+  savePhoto: (id: string) => performMobileDeviceAction('photo.save', { attachmentId: id })
 };
 
 export function useMediaTransport() {
@@ -145,6 +147,55 @@ export function AttachmentDownload({
   );
 }
 
+/** Save a viewed image to the phone album. Only offered when the native bridge
+ * reports photo.save; the bytes never leave the authorized attachment flow. */
+export function PhotoSave({ id, children }: { id: string; children?: ReactNode }) {
+  const transport = useMediaTransport();
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!hasMobileNativeCarrier()) return;
+    const controller = new AbortController();
+    void mobileDeviceCapabilities(controller.signal)
+      .then((actions) => {
+        if (!controller.signal.aborted) setAvailable(actions.includes('photo.save'));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [id]);
+  if (!available) return null;
+  const label = copy('保存到相册');
+  return (
+    <>
+      <Button
+        type="text"
+        aria-label={label}
+        title={label}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError('');
+          try {
+            await transport?.savePhoto(id);
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : copy('保存失败'));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {children ?? <ImageDown size={17} aria-hidden="true" />}
+      </Button>
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+    </>
+  );
+}
+
 export function SessionLinkCard({
   href,
   title,
@@ -236,7 +287,14 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
           open
           overlaySize="wide"
           title={caption}
-          footer={id ? <AttachmentDownload id={id}>{copy('下载原图')}</AttachmentDownload> : null}
+          footer={
+            id ? (
+              <>
+                <PhotoSave id={id}>{copy('保存到相册')}</PhotoSave>
+                <AttachmentDownload id={id}>{copy('下载原图')}</AttachmentDownload>
+              </>
+            ) : null
+          }
           onCancel={() => setOpen(false)}
         >
           <img className="sess-photo-original" src={url} alt={caption} />

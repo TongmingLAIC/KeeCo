@@ -21,6 +21,7 @@ import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-referen
  */
 
 import type { Context } from '@keeco/cordis';
+import type { Agent } from '@keeco/harness/runtime/agent';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
@@ -32,6 +33,7 @@ import {
   invocationOf,
   describeToolForModel,
   modelFacingToolSchema,
+  type BoundTool,
   type ModelToolSpec,
   type RunRecord,
   type RunStore,
@@ -238,6 +240,52 @@ export function defineNativeTargetToolDefinitions(input: {
   });
 }
 
+/** Collect only this agent's visible or deferred tools and apply the current Run's binding. */
+function discoveryCatalog(agent: Agent, run: RunRecord) {
+  const entries = agent.ctx.tools.schemaEntries(agent);
+  const deferred = deferredSessionPlugins.get(agent);
+  if (deferred) {
+    const registered = new Set(entries.map((entry) => entry.schema.name));
+    for (const definition of deferred.definitions.values()) {
+      const { name, description, parameters } = definition;
+      if (!registered.has(name))
+        entries.push({ definition, schema: { name, description, parameters } });
+    }
+  }
+  const bindings = new Map<string, BoundTool[]>();
+  for (const tool of run.binding?.tools ?? []) {
+    const group = bindings.get(tool.capability);
+    if (group) group.push(tool);
+    else bindings.set(tool.capability, [tool]);
+  }
+  return entries.flatMap(({ schema, definition }) => {
+    const pin = definition.executionPin;
+    if (!pin) return [];
+    const bound = bindings
+      .get(pin.capability)
+      ?.find((tool) => pin.operation === undefined || tool.operations.includes(pin.operation));
+    if (
+      !bound ||
+      !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
+        sideEffect: definition.sideEffect ?? 'external-unknown',
+        executionPin: pin
+      })
+    )
+      return [];
+    return [
+      {
+        id: schema.name,
+        capabilityId: pin.capability,
+        description: schema.description,
+        inputSchema:
+          pin.operation === undefined
+            ? modelFacingToolSchema(schema.parameters, bound)
+            : schema.parameters
+      }
+    ];
+  });
+}
+
 /**
  * Project the tool inventory onto native ToolDefinitions. The output
  * contract is a plain object value; render keeps the model-facing text in
@@ -357,45 +405,8 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const deferred = agent && deferredSessionPlugins.get(agent);
           const lookup = spec.id === 'tools.load' || spec.id === 'catalog.search';
-          const schemas = lookup && agent ? agent.ctx.tools.schemas(agent) : undefined;
-          if (schemas && deferred) {
-            const registered = new Set(schemas.map((schema) => schema.name));
-            for (const { name, description, parameters } of deferred.definitions.values())
-              if (!registered.has(name)) schemas.push({ name, description, parameters });
-          }
-          const toolCatalog = schemas?.flatMap((schema) => {
-            const definition =
-              agent?.ctx.tools.get(schema.name, agent) ?? deferred?.definitions.get(schema.name);
-            const pin = definition?.executionPin;
-            const sealed = run.binding?.tools.find(
-              (tool) =>
-                tool.capability === pin?.capability &&
-                (pin.operation === undefined || tool.operations.includes(pin.operation))
-            );
-            if (
-              !definition ||
-              !pin ||
-              !sealed ||
-              !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
-                sideEffect: definition.sideEffect ?? 'external-unknown',
-                executionPin: pin
-              })
-            )
-              return [];
-            return [
-              {
-                id: schema.name,
-                capabilityId: pin.capability,
-                description: schema.description,
-                inputSchema:
-                  pin.operation === undefined
-                    ? modelFacingToolSchema(schema.parameters, sealed)
-                    : schema.parameters
-              }
-            ];
-          });
+          const toolCatalog = lookup && agent ? discoveryCatalog(agent, run) : undefined;
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const waitForChild =
             spec.id === 'agent.executePlan'

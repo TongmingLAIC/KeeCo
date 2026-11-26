@@ -325,6 +325,7 @@ export default function SessionAgentDebugConversation({
           {showStart ? null : (
             <SessionTimeline
               state={session.state}
+              connectionRequests={connectionRequests.requests}
               draft={!sessionId}
               sessionKey={sessionId ?? scope}
               agentProfile={agentProfile}

@@ -746,7 +746,11 @@ export default function AppLayout() {
                 inert={mobileNavOpen ? true : undefined}
                 aria-hidden={mobileNavOpen}
               >
-                <PageErrorBoundary pageLabel={interfaceCopy('当前页面')} resetKey={location.key}>
+                <PageErrorBoundary
+                  pageLabel={interfaceCopy('当前页面')}
+                  resetKey={location.key}
+                  collectLoadFailures={!embedded || !isSessionSurface}
+                >
                   <Outlet />
                 </PageErrorBoundary>
               </Content>

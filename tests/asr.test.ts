@@ -450,6 +450,12 @@ describe('asr service', () => {
     ).rejects.toMatchObject({ code: 'asr_invalid', message: '无效的语音识别模式。' });
   });
 
+  it('normalizes a padded recognition mode before storing it', async () => {
+    const { service, ids } = make();
+    await service.updatePreference(ids.tenantId, ids.userId, { mode: ' stream ' });
+    expect((await service.getPreferenceView(ids.tenantId, ids.userId)).mode).toBe('stream');
+  });
+
   it('openStream resolves personal-over-tenant, falls back, and fails unconfigured', async () => {
     const { service, ids } = make();
     const stubClient: AsrStreamClient = {

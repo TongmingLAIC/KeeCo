@@ -121,6 +121,12 @@ export function createRemoteSessionAttachments(target: RemoteSessionTarget) {
     get,
     upload,
     readBlob,
+    async savePhoto(id: string) {
+      const view = await get(id);
+      const blob = await readBlob(id);
+      const local = await uploadAgentAttachment(new File([blob], view.name, { type: blob.type }));
+      await performMobileDeviceAction('photo.save', { attachmentId: local.id });
+    },
     async importLocal(id: string) {
       const local = await getAgentAttachment(id);
       const bytes = await readAgentAttachmentBlob(id, undefined, PEER_SESSION_ATTACHMENT_MAX_BYTES);

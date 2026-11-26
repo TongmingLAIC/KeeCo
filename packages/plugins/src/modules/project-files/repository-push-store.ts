@@ -9,7 +9,7 @@ import type {
   RepositoryPushList,
   RepositoryPushVerification
 } from '@keeco/contracts';
-import type { RepositorySubmissionDatabase } from '@keeco/connections';
+import type { RepositorySubmissionDatabase } from '@keeco/repository-hosting';
 import { ProjectError } from '../sessions/index.js';
 
 export type RepositoryPushAccess = PersonalDataOwner & {

@@ -1,4 +1,4 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { StatusNotice, type NoticeTone } from '@keeco/components/basic/StatusNotice';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
@@ -11,10 +11,12 @@ import {
 import {
   canSelectForChat,
   catalogCapabilityLabels,
-  modelTypeLabel
+  modelTypeLabel,
+  serviceState
 } from '@keeco/shared/modelConfiguration';
 import { ModelUsageLine } from './ModelUsageLine';
 import { TranscriptionCheck } from './TranscriptionCheck';
+import { SelfModelDialog } from './SelfModelDialog';
 import type { UsageBreakdown } from '@keeco/shared/api';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -30,6 +32,8 @@ import {
   Modal,
   Select,
   Spin,
+  Switch,
+  Tooltip,
   UnifiedSearchInput
 } from '@keeco/components/basic';
 import {
@@ -39,24 +43,19 @@ import {
   useSelfUsage,
   useUpdateSelfMaasProvider,
   useDeleteSelfMaasProvider,
-  useDeleteSelfMaasModel
+  useDeleteSelfMaasModel,
+  useUpdateSelfMaasModel
 } from '@keeco/shared/hooks';
-import type { AuthorizedModel, SelfMaasProviderView } from '@keeco/shared/api';
+import type { AuthorizedModel, SelfMaasCatalogView, SelfMaasProviderView } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { checkModelReadiness, modelCheckFailure } from '../onboarding/modelReadiness';
 import './PersonalModelSettings.css';
 
-const serviceState = (service: SelfMaasProviderView) =>
-  service.status === 'disabled'
-    ? '已停用'
-    : service.credentialStatus === 'missing'
-      ? '需要填写密钥'
-      : service.credentialStatus === 'unavailable'
-        ? '密钥暂不可用'
-        : '已配置';
 const addressLabel = (value: string) => {
   try {
     return new URL(value).host;
@@ -89,14 +88,23 @@ export function PersonalModelSettings({
   const defaults = useUserDefaultModel();
   const remove = useDeleteSelfMaasProvider();
   const removeModel = useDeleteSelfMaasModel();
+  const updateModel = useUpdateSelfMaasModel();
   const { modal, message } = App.useApp();
   const [selectedId, setSelectedId] = useState<string>();
+  const [openedService, setOpenedService] = useState<SelfMaasProviderView>();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [connectionBusy, setConnectionBusy] = useState(false);
   useEffect(() => {
     setSelectedId(undefined);
   }, [sharedSearch]);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<{ provider?: SelfMaasProviderView }>();
+  const [editingModel, setEditingModel] = useState<SelfMaasCatalogView>();
   const [choosing, setChoosing] = useState<{ modelId?: string }>();
+  const [testing, setTesting] = useState<string>();
+  const [switching, setSwitching] = useState<string>();
+  /** What the last test or switch of a model came to, shown beside that model. */
+  const [notices, setNotices] = useState<Record<string, { tone: NoticeTone; text: string }>>({});
   const [error, setError] = useState('');
   const [localSearch, setLocalSearch] = useState('');
   const search = sharedSearch ?? localSearch;
@@ -104,6 +112,7 @@ export function PersonalModelSettings({
   const filteredServices = services.filter((service) =>
     [
       service.name,
+      service.alias,
       addressLabel(service.baseUrl),
       ...(models.data ?? [])
         .filter((model) => model.providerId === service.id)
@@ -116,6 +125,7 @@ export function PersonalModelSettings({
     ].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
   );
   const selected = services.find((service) => service.id === selectedId);
+  const providerModels = (models.data ?? []).filter((model) => model.providerId === selectedId);
   const refresh = () => {
     void providers.refetch();
     void models.refetch();
@@ -140,6 +150,57 @@ export function PersonalModelSettings({
     }
   }
 
+  const testNote = interfaceCopy('验证会产生少量用量。');
+  async function testModel(model: SelfMaasCatalogView) {
+    if (testing) return;
+    setTesting(model.id);
+    try {
+      const result = await checkModelReadiness(model.id);
+      const passed = result.status === 'available';
+      setNotices((current) => ({
+        ...current,
+        [model.id]: {
+          tone: passed ? 'success' : 'error',
+          text: passed ? interfaceCopy('可用') : modelCheckFailure(result)
+        }
+      }));
+    } catch {
+      setNotices((current) => ({
+        ...current,
+        [model.id]: {
+          tone: 'error',
+          text: interfaceCopy('模型验证失败，请检查连接或选择其他模型。')
+        }
+      }));
+    } finally {
+      setTesting(undefined);
+    }
+  }
+  async function toggleModel(model: SelfMaasCatalogView, enabled: boolean) {
+    if (switching) return;
+    setSwitching(model.id);
+    setNotices((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => id !== model.id))
+    );
+    try {
+      await updateModel.mutateAsync({
+        id: model.id,
+        body: { status: enabled ? 'enabled' : 'disabled' }
+      });
+    } catch {
+      // The switch follows the stored status, so a failed write leaves it where it was.
+      setNotices((current) => ({
+        ...current,
+        [model.id]: {
+          tone: 'error',
+          text: interfaceCopy(enabled ? '启用失败，请重试' : '停用失败，请重试')
+        }
+      }));
+    } finally {
+      setSwitching(undefined);
+    }
+  }
+
   const deleteService = (service: SelfMaasProviderView) => {
     const count = (models.data ?? []).filter((model) => model.providerId === service.id).length;
     modal.confirm({
@@ -151,6 +212,7 @@ export function PersonalModelSettings({
       onOk: async () => {
         try {
           await remove.mutateAsync(service.id);
+          setOpenedService(undefined);
           setSelectedId(undefined);
           refresh();
         } catch {
@@ -185,7 +247,7 @@ export function PersonalModelSettings({
         />
       )}
       {error && <Alert type="error" title={error} />}
-      {selected ? (
+      {selected && view !== 'services' ? (
         <>
           <div className="personal-model-toolbar">
             <Button
@@ -193,6 +255,7 @@ export function PersonalModelSettings({
               icon={<ChevronLeft size={16} />}
               onClick={() => {
                 setSelectedId(undefined);
+                setEditingModel(undefined);
                 setError('');
               }}
             >
@@ -242,10 +305,18 @@ export function PersonalModelSettings({
             <Spin />
           ) : (
             <ul className="personal-model-list">
-              {(models.data ?? [])
-                .filter((model) => model.providerId === selected.id)
-                .map((model) => (
-                  <li key={model.id} className="personal-model-row">
+              {providerModels.map((model) => {
+                const check: { tone: NoticeTone; text: string } | undefined =
+                  testing === model.id
+                    ? { tone: 'loading', text: interfaceCopy('测试中…') }
+                    : notices[model.id];
+                const disabled = model.status === 'disabled';
+                return (
+                  <li
+                    key={model.id}
+                    className="personal-model-row"
+                    data-disabled={disabled || undefined}
+                  >
                     <div className="personal-model-row-copy">
                       <strong>
                         {model.displayName || model.upstreamModelName || model.upstreamModelId}
@@ -264,87 +335,112 @@ export function PersonalModelSettings({
                           row={usage.data.byModel?.find((row) => row.id === model.id)}
                         />
                       )}
-                      <StatusNotice
-                        as="span"
-                        tone={
-                          model.status === 'disabled' ||
-                          (model.id === defaults.data?.defaultModelId && !defaults.data.available)
-                            ? 'warning'
-                            : 'info'
-                        }
-                      >
-                        {model.id === defaults.data?.defaultModelId
-                          ? interfaceCopy(defaults.data.available ? '默认模型' : '默认模型暂不可用')
-                          : model.status === 'disabled'
-                            ? interfaceCopy('已停用')
-                            : ''}
-                      </StatusNotice>
+                      {model.id === defaults.data?.defaultModelId && (
+                        <StatusNotice as="span" tone={defaults.data.available ? 'info' : 'warning'}>
+                          {interfaceCopy(defaults.data.available ? '默认模型' : '默认模型暂不可用')}
+                        </StatusNotice>
+                      )}
+                      {check && (
+                        <StatusNotice
+                          as="span"
+                          tone={check.tone}
+                          role={check.tone === 'error' ? 'alert' : 'status'}
+                        >
+                          {check.text}
+                        </StatusNotice>
+                      )}
                     </div>
-                    {!hasMobileNativeCarrier() &&
-                      model.nativeProtocols?.includes('openai.audio.transcriptions') && (
+                    <div className="personal-model-row-actions">
+                      {!hasMobileNativeCarrier() &&
+                        model.nativeProtocols?.includes('openai.audio.transcriptions') && (
+                          <Button
+                            type="text"
+                            disabled={model.status === 'disabled' || selected.status !== 'active'}
+                            onClick={() =>
+                              setTranscription({
+                                id: model.id,
+                                name: model.displayName || model.upstreamModelId
+                              })
+                            }
+                          >
+                            {interfaceCopy('语音转写')}
+                          </Button>
+                        )}
+                      {model.nativeProtocols?.includes('dashscope.asr.realtime') &&
+                        speechPreferenceKey && (
+                          <Button
+                            type="text"
+                            disabled={
+                              selectingSpeech ||
+                              model.status === 'disabled' ||
+                              selected.status !== 'active'
+                            }
+                            onClick={() => void useForSpeech(model.id)}
+                          >
+                            {interfaceCopy('设为转写模型')}
+                          </Button>
+                        )}
+                      {canSelectForChat(model) && (
                         <Button
                           type="text"
-                          disabled={model.status === 'disabled' || selected.status !== 'active'}
-                          onClick={() =>
-                            setTranscription({
-                              id: model.id,
-                              name: model.displayName || model.upstreamModelId
-                            })
-                          }
+                          disabled={model.status === 'disabled'}
+                          onClick={() => setChoosing({ modelId: model.id })}
                         >
-                          {interfaceCopy('语音转写')}
+                          {interfaceCopy('选择使用')}
                         </Button>
                       )}
-                    {model.nativeProtocols?.includes('dashscope.asr.realtime') &&
-                      speechPreferenceKey && (
-                        <Button
-                          type="text"
-                          disabled={
-                            selectingSpeech ||
-                            model.status === 'disabled' ||
-                            selected.status !== 'active'
-                          }
-                          onClick={() => void useForSpeech(model.id)}
-                        >
-                          {interfaceCopy('设为转写模型')}
-                        </Button>
+                      <Button type="text" onClick={() => setEditingModel(model)}>
+                        {interfaceCopy('编辑')}
+                      </Button>
+                      {canSelectForChat(model) && (
+                        <Tooltip title={testNote} trigger={['hover', 'focus']}>
+                          <Button
+                            type="text"
+                            aria-description={testNote}
+                            loading={testing === model.id}
+                            disabled={model.status === 'disabled'}
+                            onClick={() => void testModel(model)}
+                          >
+                            {interfaceCopy('测试')}
+                          </Button>
+                        </Tooltip>
                       )}
-                    {canSelectForChat(model) && (
                       <Button
                         type="text"
-                        disabled={model.status === 'disabled'}
-                        onClick={() => setChoosing({ modelId: model.id })}
-                      >
-                        {interfaceCopy('选择使用')}
-                      </Button>
-                    )}
-                    <Button
-                      type="text"
-                      disabled={removeModel.isPending}
-                      onClick={() =>
-                        modal.confirm({
-                          title: interfaceCopy('删除模型'),
-                          content: `删除“${model.displayName || model.upstreamModelId}”后，将无法在会话中选择它。`,
-                          okText: interfaceCopy('删除'),
-                          cancelText: interfaceCopy('取消'),
-                          okType: 'danger',
-                          onOk: async () => {
-                            try {
-                              await removeModel.mutateAsync(model.id);
-                              refresh();
-                            } catch {
-                              setError(interfaceCopy('模型删除失败，请重试'));
-                              throw new Error('delete_failed');
+                        disabled={removeModel.isPending}
+                        onClick={() =>
+                          modal.confirm({
+                            title: interfaceCopy('删除模型'),
+                            content: `删除“${model.displayName || model.upstreamModelId}”后，将无法在会话中选择它。`,
+                            okText: interfaceCopy('删除'),
+                            cancelText: interfaceCopy('取消'),
+                            okType: 'danger',
+                            onOk: async () => {
+                              try {
+                                await removeModel.mutateAsync(model.id);
+                                refresh();
+                              } catch {
+                                setError(interfaceCopy('模型删除失败，请重试'));
+                                throw new Error('delete_failed');
+                              }
                             }
-                          }
-                        })
-                      }
-                    >
-                      {interfaceCopy('删除')}
-                    </Button>
+                          })
+                        }
+                      >
+                        {interfaceCopy('删除')}
+                      </Button>
+                    </div>
+                    <Switch
+                      className="personal-model-switch"
+                      checked={!disabled}
+                      loading={switching === model.id}
+                      aria-label={model.displayName || model.upstreamModelId}
+                      onChange={(checked) => void toggleModel(model, checked)}
+                    />
                   </li>
-                ))}
-              {!(models.data ?? []).some((model) => model.providerId === selected.id) && (
+                );
+              })}
+              {!providerModels.length && (
                 <li className="personal-model-no-models">{interfaceCopy('尚未添加模型')}</li>
               )}
             </ul>
@@ -449,12 +545,19 @@ export function PersonalModelSettings({
                           <ListItemButton
                             variant={view === 'services' ? 'card' : undefined}
                             className="personal-model-service-row"
-                            onClick={() => setSelectedId(service.id)}
+                            onClick={() =>
+                              view === 'services'
+                                ? setOpenedService(service)
+                                : setSelectedId(service.id)
+                            }
                           >
                             <ProviderMark name={service.name} address={service.baseUrl} />
                             <span className="personal-model-row-copy">
-                              <strong>{service.name}</strong>
+                              <strong>{service.alias || service.name}</strong>
                               <span>
+                                {service.alias && service.alias !== service.name
+                                  ? `${service.name} · `
+                                  : null}
                                 {addressLabel(service.baseUrl)}
                                 {models.isSuccess &&
                                   ' · ' +
@@ -496,10 +599,28 @@ export function PersonalModelSettings({
       {transcription && (
         <TranscriptionCheck {...transcription} close={() => setTranscription(undefined)} />
       )}
-      {adding && (
+      {adding?.provider && selected && (
+        <SelfModelDialog
+          provider={adding.provider}
+          models={providerModels}
+          onClose={() => setAdding(undefined)}
+          onEditConnection={() => {
+            setAdding(undefined);
+            setEditing(true);
+          }}
+        />
+      )}
+      {editingModel && selected && (
+        <SelfModelDialog
+          provider={selected}
+          models={providerModels}
+          editing={editingModel}
+          onClose={() => setEditingModel(undefined)}
+        />
+      )}
+      {adding && !adding.provider && (
         <ModelSetupWizard
           manage
-          initialProvider={adding.provider}
           storageKey="model-service-settings"
           onClose={() => setAdding(undefined)}
           onConnected={() => {
@@ -517,6 +638,86 @@ export function PersonalModelSettings({
             refresh();
           }}
         />
+      )}
+      {view === 'services' && openedService && (
+        <Modal
+          open
+          className="model-settings-dialog"
+          overlaySize="form"
+          footer={null}
+          keyboard={!connectionBusy}
+          closable={!connectionBusy}
+          mask={{ closable: false }}
+          onCancel={() => {
+            if (!connectionBusy) setOpenedService(undefined);
+          }}
+          title={
+            <span className="model-settings-dialog-title">
+              <ProviderMark name={openedService.name} address={openedService.baseUrl} />
+              <span>
+                {openedService.name}
+                <small>{addressLabel(openedService.baseUrl)}</small>
+              </span>
+            </span>
+          }
+        >
+          <ModelSetupWizard
+            key={openedService.id}
+            embedded
+            manage
+            fixedChoice={matchSetupProvider(openedService.baseUrl)?.id ?? 'custom'}
+            existingProvider={openedService}
+            existingModels={(models.data ?? []).filter(
+              (model) => model.providerId === openedService.id
+            )}
+            storageKey="model-service-settings"
+            leadingAction={
+              <Button
+                className="model-settings-delete"
+                htmlType="button"
+                color="danger"
+                variant="solid"
+                disabled={remove.isPending || connectionBusy}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                {interfaceCopy('删除服务')}
+              </Button>
+            }
+            onBusyChange={setConnectionBusy}
+            onClose={() => setOpenedService(undefined)}
+            onConnected={() => {
+              setOpenedService(undefined);
+              refresh();
+            }}
+          />
+        </Modal>
+      )}
+      {confirmingDelete && openedService && (
+        <Modal
+          open
+          overlaySize="compact"
+          title={interfaceCopy('删除服务')}
+          okText={interfaceCopy('删除')}
+          cancelText={interfaceCopy('取消')}
+          okType="danger"
+          confirmLoading={remove.isPending}
+          onCancel={() => {
+            if (!remove.isPending) setConfirmingDelete(false);
+          }}
+          onOk={async () => {
+            try {
+              await remove.mutateAsync(openedService.id);
+              setConfirmingDelete(false);
+              setOpenedService(undefined);
+              setSelectedId(undefined);
+              refresh();
+            } catch {
+              void message.error(interfaceCopy('删除失败，请重试'));
+            }
+          }}
+        >
+          {`删除“${openedService.name}”及其 ${(models.data ?? []).filter((model) => model.providerId === openedService.id).length} 个模型后，将无法继续使用此连接。`}
+        </Modal>
       )}
       {editing && selected && (
         <EditService
@@ -681,6 +882,7 @@ function EditService({
 }) {
   const update = useUpdateSelfMaasProvider();
   const [form] = Form.useForm();
+  const name = Form.useWatch('name', form);
   const working = useRef(false);
   const [error, setError] = useState('');
   return (
@@ -700,17 +902,26 @@ function EditService({
         form={form}
         layout="vertical"
         requiredMark={false}
-        initialValues={{ name: service.name, baseUrl: service.baseUrl, status: service.status }}
+        initialValues={{
+          name: service.name,
+          alias: service.alias ?? '',
+          baseUrl: service.baseUrl,
+          status: service.status
+        }}
         disabled={update.isPending}
         onFinish={async (values) => {
           if (working.current) return;
           working.current = true;
           setError('');
           try {
+            const name = values.name.trim();
+            const alias = values.alias?.trim() || '';
             await update.mutateAsync({
               id: service.id,
               body: {
-                name: values.name.trim(),
+                name,
+                // The provider API clears an alias when it equals the service name.
+                ...(alias !== (service.alias ?? '') ? { alias: alias || name } : {}),
                 baseUrl: values.baseUrl.trim(),
                 status: values.status,
                 ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
@@ -732,6 +943,9 @@ function EditService({
           rules={[{ required: true, whitespace: true }]}
         >
           <Input maxLength={128} />
+        </Form.Item>
+        <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+          <Input maxLength={256} placeholder={name?.trim() || service.name} />
         </Form.Item>
         <Form.Item
           name="baseUrl"

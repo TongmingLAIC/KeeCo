@@ -1,3 +1,5 @@
+import { valid } from 'semver';
+
 /**
  * Plugin platform domain types (P10). Mirrors the legacy essentials:
  * - import records metadata only — importing never executes;
@@ -106,7 +108,6 @@ export class PluginPlatformError extends Error {
 }
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 export function assertValidDigest(digest: string): void {
   if (!DIGEST_PATTERN.test(digest)) {
@@ -118,7 +119,7 @@ export function assertValidDigest(digest: string): void {
 }
 
 export function assertValidVersion(version: string): void {
-  if (version === 'latest' || !VERSION_PATTERN.test(version)) {
+  if (!/^[0-9]/.test(version) || version.trim() !== version || !valid(version)) {
     throw new PluginPlatformError(
       'plugin_conflict',
       'version must be an explicit semver; "latest" is forbidden'

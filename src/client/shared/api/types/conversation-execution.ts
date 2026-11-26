@@ -354,7 +354,7 @@ export interface CollaborationRunView {
   /** Effective built-in Orchestrator preset; omitted only by historical callers. */
   collaborationMode?: CollaborationMode;
   /** Effective operation-confirmation policy sealed with this Run. */
-  permissionMode?: 'always_ask' | 'on_demand' | 'full_access';
+  permissionMode?: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
   /** User model preferences sealed with this run, restored when reopening a collaboration. */
   modelPreference?: string;
   thinkingEffort?: 'low' | 'standard' | 'high';
@@ -542,7 +542,7 @@ export interface StartCollaborationRunRequest {
   maxTokens?: number;
   /** Optional cost limit metadata for runtime policy evaluation. */
   maxCostMicros?: number;
-  permissionMode?: 'always_ask' | 'on_demand' | 'full_access';
+  permissionMode?: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
   modelPreference?: string;
   thinkingEffort?: 'low' | 'standard' | 'high';
   speedPreference?: 'fast' | 'balanced' | 'stable';

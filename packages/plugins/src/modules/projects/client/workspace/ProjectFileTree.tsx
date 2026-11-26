@@ -475,8 +475,8 @@ function ProjectFiles({
     return () => window.removeEventListener('keeco-project-files-changed', changed);
   }, [projectId]);
   const load = useCallback(
-    async (parent: ExplorerEntry | null, signal: AbortSignal) => {
-      const result = await listProjectFiles(projectId, parent?.key ?? '');
+    async (parent: ExplorerEntry | null, signal: AbortSignal, cursor?: string) => {
+      const result = await listProjectFiles(projectId, parent?.key ?? '', cursor, signal);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       return {
         entries: [
@@ -508,7 +508,7 @@ function ProjectFiles({
                       : ''
             };
           }),
-          ...(parent
+          ...(parent || cursor
             ? []
             : references.map((item) => ({
                 key: projectReferenceKey(item.id),
@@ -531,7 +531,8 @@ function ProjectFiles({
                 })
               })))
         ],
-        ...(result.truncated
+        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+        ...(result.truncated && !result.nextCursor
           ? { notice: interfaceCopy('目录超过 2000 项，当前仅显示前 2000 项') }
           : {})
       };

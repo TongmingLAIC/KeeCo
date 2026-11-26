@@ -1,6 +1,9 @@
-.unified-workspace.sess-root {
+.unified-workspace-frame {
   height: 100dvh;
-  --workspace-rail-width: 72px;
+}
+.unified-workspace.sess-root {
+  --workspace-rail-width: 56px;
+  --workspace-rail-item-size: 38px;
 }
 
 /*
@@ -29,7 +32,7 @@
     height: 100%;
     min-height: 0;
   }
-  .unified-workspace.sess-root {
+  .unified-workspace-frame {
     height: var(--mobile-viewport-height, 100%);
   }
 }
@@ -40,41 +43,45 @@
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
-  padding: 16px 8px 10px;
+  padding: var(--keeco-space-4) var(--keeco-space-2) var(--keeco-space-2);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-right: 1px solid var(--sess-border);
   background: color-mix(in srgb, var(--sess-accent) 4%, var(--sess-surface));
   scrollbar-width: thin;
 }
-.workspace-rail-brand {
-  display: grid;
-  place-items: center;
-  min-height: 38px;
-  margin-bottom: 8px;
-  flex: 0 0 auto;
-}
-.workspace-rail-brand img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
 .workspace-rail-primary,
 .workspace-rail-utilities {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  align-items: center;
+  gap: var(--keeco-space-1);
 }
 .workspace-rail-primary {
   flex: 0 1 auto;
   min-height: 0;
+  /* Let the icon badges use the rail gutters without widening the scroll area. */
+  margin-inline: calc(-1 * var(--keeco-space-2));
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.workspace-rail-primary > :is(a, button) {
-  flex: 0 0 auto;
+.workspace-rail
+  :is(.workspace-rail-primary, .workspace-rail-utilities)
+  > :is(.keeco-sidebar-link--rail, .keeco-sidebar-rail-button.keeco-button) {
+  flex: none;
+  inline-size: var(--workspace-rail-item-size);
+  block-size: var(--workspace-rail-item-size);
+  min-height: var(--workspace-rail-item-size);
+  padding: 0;
+  border-radius: var(--keeco-radius-md);
+}
+.workspace-rail-primary > .keeco-sidebar-rail-button[aria-current='page'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
 }
 .workspace-rail-utilities {
   margin-top: auto;
@@ -419,6 +426,7 @@
 
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .unified-workspace > .sess-history {
+    --sess-project-label-start: var(--keeco-space-8);
     background: color-mix(in srgb, var(--sess-accent) 3%, var(--sess-surface));
   }
   .unified-workspace > .sess-history .sess-companion-session {
@@ -431,43 +439,82 @@
     padding: var(--keeco-space-1) 0 var(--keeco-space-2);
   }
   .unified-workspace > .sess-history .sess-project-heading {
-    padding: 0;
-  }
-  .unified-workspace > .sess-history .sess-project-tree-row {
-    padding-right: 0;
+    padding-inline: var(--keeco-space-2);
   }
   .unified-workspace > .sess-history .sess-project-heading h2 {
     margin: 0;
   }
   .unified-workspace > .sess-history .sess-project-tree-item {
-    margin-bottom: var(--keeco-space-2);
+    margin-block-end: var(--keeco-space-2);
+  }
+  .unified-workspace > .sess-history .sess-project-tree-row {
+    min-height: var(--keeco-space-8);
+    gap: 0;
+    padding: 0;
   }
   .unified-workspace > .sess-history .sess-project-tree-name {
-    min-height: 36px;
-    gap: 10px;
+    min-height: var(--keeco-space-8);
+    gap: var(--keeco-space-2);
+    padding-inline-start: var(--keeco-space-2);
+    font-weight: var(--keeco-weight-medium);
   }
-  .unified-workspace > .sess-history .sess-project-tree-name > svg {
-    width: 22px;
-    height: 22px;
-    color: var(--sess-accent);
+  .unified-workspace > .sess-history .sess-project-tree-name > .sess-project-mark {
+    inline-size: var(--keeco-space-4);
   }
-  .unified-workspace > .sess-history .sess-project-toggle {
-    order: 2;
+  .unified-workspace > .sess-history .sess-project-tree-row .sess-project-toggle {
+    position: static;
+    inline-size: var(--keeco-space-6);
+    min-inline-size: var(--keeco-space-6);
+    block-size: var(--keeco-space-8);
+    color: var(--keeco-color-text-secondary);
+    opacity: 1;
+    pointer-events: auto;
   }
-  .unified-workspace > .sess-history .sess-project-hover-actions {
-    order: 1;
-    right: 32px;
+  .unified-workspace > .sess-history .sess-project-tree-row .sess-project-hover-actions {
+    inset-inline-end: 0;
+  }
+  .unified-workspace
+    > .sess-history
+    .sess-project-tree-row:has(.sess-project-toggle)
+    .sess-project-hover-actions {
+    inset-inline-end: var(--keeco-space-6);
   }
   .unified-workspace > .sess-history .sess-project-children {
-    padding-left: var(--keeco-space-3);
-    margin-bottom: var(--keeco-space-1);
+    padding-inline: 0;
+    margin-block: 0;
+  }
+  .unified-workspace > .sess-history .sess-history-entry {
+    min-height: var(--keeco-space-8);
+    padding-block: var(--keeco-space-1);
+  }
+  .unified-workspace > .sess-history .sess-history-entry:not([aria-current='page']) {
+    color: var(--keeco-color-text-secondary);
+  }
+  .unified-workspace > .sess-history .sess-history-entry:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-body);
   }
   .unified-workspace > .sess-history .sess-project-children .sess-history-entry {
-    min-height: 36px;
-    gap: 10px;
+    padding-inline-start: var(--sess-project-label-start);
   }
-  .unified-workspace > .sess-history .sess-project-children .sess-history-entry > svg {
-    flex-shrink: 0;
-    color: var(--sess-muted);
+  .unified-workspace
+    > .sess-history
+    .sess-project-children
+    .sess-history-entry
+    > .native-agent-badge {
+    position: absolute;
+    inset-inline-start: var(--keeco-space-2);
+  }
+  .unified-workspace > .sess-history .sess-history-pagination.keeco-button {
+    min-height: var(--keeco-space-8);
+    padding: var(--keeco-space-1) var(--keeco-space-2);
+    color: var(--keeco-color-text-tertiary);
+    font-size: var(--keeco-font-label);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .unified-workspace > .sess-history .sess-history-pagination.keeco-button:not(:disabled):hover {
+    color: var(--keeco-color-text-body);
+  }
+  .unified-workspace > .sess-history .sess-project-nav .sess-history-pagination {
+    margin-inline-start: calc(var(--sess-project-label-start) - var(--keeco-space-2));
   }
 }

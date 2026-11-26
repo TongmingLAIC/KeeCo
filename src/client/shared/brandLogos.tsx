@@ -292,7 +292,16 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     name: '智谱 AI',
     src: zhipuLogoUrl,
     sourceUrl: `${lobeIconSource}zhipu-color.svg`,
-    aliases: ['zhipu', 'zhipu ai', '智谱', '智谱ai'],
+    aliases: [
+      'zhipu',
+      'zhipu ai',
+      '智谱',
+      '智谱ai',
+      'glm-cn',
+      'bigmodel',
+      '智谱 Coding Plan（中国）',
+      '智谱标准 API（中国）'
+    ],
     tone: '#2454ff'
   },
   zai: {

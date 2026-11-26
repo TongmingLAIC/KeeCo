@@ -79,6 +79,78 @@ async function fixture(composer?: AgentReferenceComposer, contributorTimeoutMs =
   };
 }
 
+it.each(['retrieval', 'validation'] as const)(
+  'omits only unadopted memory on a draft %s timeout',
+  async (stage) => {
+    const h = await fixture(undefined, 180);
+    const late = deferred<string>();
+    const contribute = vi.fn(async () => (stage === 'retrieval' ? late.promise : 'private memory'));
+    const validate = vi.fn(async () => {
+      if (stage === 'validation') await late.promise;
+    });
+    try {
+      h.service.addContributor({
+        id: 'memory',
+        version: '1',
+        omitOnRetrievalTimeout: true,
+        contribute,
+        validate
+      });
+      h.service.addContributor({
+        id: 'required',
+        version: '1',
+        contribute: async () => 'current required context'
+      });
+      const expected = [{ source: 'memory', reason: 'retrieval-timeout' }];
+      const native = await h.prompt.assemble();
+      const evidence = native.evidence!.find((e) => e.kind === 'keeco.references')!
+        .value as AgentReferenceAssembly;
+      expect(evidence.exclusions).toEqual(expected);
+      expect(evidence.references.map((r) => r.id)).toEqual(['required']);
+      await native.validate!();
+      const legacy = await h.service.assemble(fullRequest());
+      expect(legacy.exclusions).toEqual(expected);
+      expect(
+        legacy.transcript.some((entry) => entry.content.includes('current required context'))
+      ).toBe(true);
+      late.resolve('late private material');
+      expect(JSON.stringify([native.contexts, legacy.transcript])).not.toContain('private memory');
+      expect(validate).toHaveBeenCalledTimes(stage === 'validation' ? 2 : 0);
+    } finally {
+      late.resolve('');
+      await h.close();
+    }
+  }
+);
+
+it('rechecks admitted memory at dispatch and propagates access denial and cancellation', async () => {
+  const h = await fixture(undefined, 180);
+  const late = deferred<void>();
+  const validate = vi.fn(async () => {});
+  try {
+    h.service.addContributor({
+      id: 'memory',
+      version: '1',
+      omitOnRetrievalTimeout: true,
+      contribute: async () => 'private memory',
+      validate
+    });
+    const admitted = await h.prompt.assemble();
+    validate.mockImplementation(async () => late.promise);
+    await expect(admitted.validate!()).rejects.toMatchObject({ name: 'TimeoutError' });
+    validate.mockRejectedValue(new Error('memory_access_revoked'));
+    await expect(h.service.assembleReferences(request)).rejects.toThrow('memory_access_revoked');
+    const controller = new AbortController();
+    controller.abort(new Error('user_cancelled'));
+    await expect(
+      h.service.assembleReferences({ ...request, signal: controller.signal })
+    ).rejects.toThrow('user_cancelled');
+  } finally {
+    late.resolve();
+    await h.close();
+  }
+});
+
 it('allows references within the default ten second context budget', async () => {
   const started = deferred<void>();
   const source = deferred<string>();

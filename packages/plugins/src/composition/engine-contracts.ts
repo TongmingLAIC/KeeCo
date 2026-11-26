@@ -17,12 +17,16 @@ export interface PluginEngineCall {
   arguments: Record<string, unknown>;
   signal: AbortSignal;
   assertCurrent(): Promise<void>;
+  /** True once the plugin's own activation ended. A call stopped by the user is not a revoked one. */
+  revoked?(): boolean;
   /** Trusted in-process Bundle dispatch, never accepted from model arguments. */
   bundleGuard?<T>(task: () => Promise<T>): Promise<T>;
   browserBinding?: { resourceId: string; fence: number };
   /** Host callback after the final browser authorization check and lease release. */
   afterBrowserRelease?(): void;
   readOnlyBrowser?: boolean;
+  /** Trusted capture tools may follow newly opened same-origin descendants of their starting page. */
+  allowSameOriginPopups?: boolean;
   useUniqueBrowser?: boolean;
   browserOrigin?: string;
   /** Compiled site tools require the browser to be returned by its human controller. */
@@ -39,5 +43,6 @@ export interface PluginEngine {
     runId: string;
     signal: AbortSignal;
     assertCurrent(): Promise<void>;
+    revoked?(): boolean;
   }): Promise<unknown>;
 }

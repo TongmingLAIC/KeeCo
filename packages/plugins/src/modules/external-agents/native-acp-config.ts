@@ -13,38 +13,26 @@ export const nativeAcpProviders = [
 export type NativeAcpProvider = (typeof nativeAcpProviders)[number];
 export const isNativeAcpProvider = (value: string): value is NativeAcpProvider =>
   nativeAcpProviders.some((provider) => provider === value);
-export const nativeAcpDefinitions = {
+export const nativeAcpCommands = {
   cursor: {
-    name: 'Cursor',
     command: 'cursor-agent',
     args: ['acp'],
-    state: '.cursor',
-    installationUrl: 'https://cursor.com/docs/cli/overview',
-    aliases: ['cursor', 'cursor-agent']
+    state: '.cursor'
   },
   'deepseek-harness': {
-    name: 'DeepSeek Harness',
     command: 'dsh',
     args: ['--profile', 'acp'],
-    state: '.dsh',
-    installationUrl: 'https://github.com/deepseek-ai/deepseek-harness',
-    aliases: ['dsh', 'deepseek-harness']
+    state: '.dsh'
   },
   openclaw: {
-    name: 'OpenClaw',
     command: 'openclaw',
     args: ['acp'],
-    state: '.openclaw',
-    installationUrl: 'https://docs.openclaw.ai/install',
-    aliases: ['openclaw']
+    state: '.openclaw'
   },
   'hermes-agent': {
-    name: 'Hermes Agent',
     command: 'hermes',
     args: ['acp'],
-    state: '.hermes',
-    installationUrl: 'https://hermes-agent.nousresearch.com/docs/getting-started/installation/',
-    aliases: ['hermes', 'hermes-agent']
+    state: '.hermes'
   }
 } as const;
 
@@ -69,7 +57,7 @@ export interface NativeAcpLaunch {
 
 /** Recognize native/Node/Python entrypoints, never interpret arbitrary shell launchers. */
 export async function discoverNativeAcp(provider: NativeAcpProvider, root: string, path: string) {
-  const definition = nativeAcpDefinitions[provider];
+  const definition = nativeAcpCommands[provider];
   const home = userInfo().homedir;
   for (const directory of [...new Set([...path.split(delimiter), join(home, '.local/bin')])]) {
     if (!directory.startsWith('/')) continue;

@@ -46,6 +46,8 @@ import {
   type LlmResolvedModelInfo,
   type ContentBlock
 } from '@keeco/harness/runtime/types';
+import { joinContextSections } from '@keeco/harness/runtime/context';
+import { SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
 import { receiptUsageToRuntime } from './native-model-receipt.js';
 import type {
   ModelContentPart,
@@ -57,7 +59,10 @@ import type {
   ModelResponse,
   ModelStreamDelta
 } from '@keeco/agent-runtime';
+import { isTransientProviderRefusal, transientRetryDelay } from '@keeco/model-adapters';
 import { assertNativeModelInput, enterNativeModelInput, dispatchCallId } from './runs.js';
+
+const TRANSIENT_MODEL_RETRIES = 2;
 
 /** Builds the governed client one adapter generation binds to (C08.5). */
 export type GovernedClientFactory = (providerRoute: string) => ModelClient;
@@ -94,7 +99,8 @@ export type GovernedInvocationResolver = (
 export interface GovernedHistoryProjection {
   project(
     invocation: InvocationContext,
-    request: ModelGenerateRequest
+    request: ModelGenerateRequest,
+    hasNativeSessionHistory?: boolean
   ): Promise<{
     transcript: DriverTranscriptEntry[];
     strategyVersion: string;
@@ -117,6 +123,36 @@ export class UnsupportedContentError extends Error {
       `governed model pipeline cannot carry '${blockType}' blocks in ${role} messages; refusing the dispatch rather than dropping content`
     );
     this.name = 'UnsupportedContentError';
+  }
+}
+
+/** A retry is a new governed dispatch under the same ledger call; nothing streamed yet means nothing to retract. */
+async function dispatchWithTransientRetry(
+  client: ModelClient,
+  request: ModelGenerateRequest
+): Promise<ModelResponse> {
+  for (let retry = 0; ; retry++) {
+    let streamed = false;
+    try {
+      return await client.generate({
+        ...request,
+        ...(retry > 0 ? { recoveryAttempt: (request.recoveryAttempt ?? 0) + retry } : {}),
+        onDelta: (delta) => {
+          streamed = true;
+          request.onDelta?.(delta);
+        }
+      });
+    } catch (error) {
+      if (
+        streamed ||
+        retry >= TRANSIENT_MODEL_RETRIES ||
+        request.signal?.aborted ||
+        !isTransientProviderRefusal(error)
+      )
+        throw error;
+      await transientRetryDelay(retry, request.signal);
+      request.signal?.throwIfAborted();
+    }
   }
 }
 
@@ -151,8 +187,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
   }
 
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
-    // Retry policy stays with the governed client; the DSH-level retry
-    // listener is not duplicated here (single resolution point, C08.4).
+    // Transient refusals are retried inside dispatch(), around the governed
+    // client; the DSH-level retry listener stays unused (C08.4).
     return undefined;
   }
 
@@ -226,7 +262,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
           `governed dispatch refused: route ${options.provider}/${options.model} disagrees with the sealed binding model ${invocation.modelIdentifier}; the DSH model id is a routing request, never a re-selection (R03.2)`
         );
     }
-    const mapped = mapNativeModelRequest(options);
+    const mapped = mapNativeModelParts(options);
     const request: ModelGenerateRequest = {
       acceptTruncatedOutput: true,
       transcript: mapped.transcript,
@@ -243,12 +279,19 @@ export class GovernedLlmAdapter extends LlmAdapter {
     };
     const projected =
       this.historyProjection && invocation
-        ? await this.historyProjection.project(invocation, {
-            ...request,
-            ...(options.signal ? { signal: options.signal } : {})
-          })
+        ? await this.historyProjection.project(
+            invocation,
+            {
+              ...request,
+              ...(options.signal ? { signal: options.signal } : {})
+            },
+            !!mapped.history
+          )
         : undefined;
-    if (projected) request.transcript = projected.transcript;
+    request.transcript = [
+      ...(mapped.history?.entries ?? []),
+      ...(projected?.transcript ?? mapped.transcript)
+    ];
     const receipts =
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.references') ?? [];
     if (receipts.length > 1) throw new Error('native_context_adoption_ambiguous');
@@ -265,8 +308,25 @@ export class GovernedLlmAdapter extends LlmAdapter {
       throw new Error('native_history_adoption_validator_unavailable');
     if (history && history.strategyVersion !== history.adoption.strategy.version)
       throw new Error('native_history_strategy_mismatch');
+    let sessionAdoption = history?.adoption;
+    if (mapped.history && sessionAdoption) {
+      if (sessionAdoption.containerDigest !== historyContentDigest(mapped.history.text))
+        throw new Error('context_history_container_mismatch');
+      // Prove the original placement before merging with potentially identical live entries.
+      assertHistoryAdoption(
+        sessionAdoption.request,
+        sessionAdoption,
+        [{ role: 'user', content: mapped.history.text }],
+        request.tools
+      );
+      const { containerDigest: _container, entries, ...adoption } = sessionAdoption;
+      sessionAdoption = {
+        ...adoption,
+        entries: entries.map(({ containerDigest: _placement, ...entry }) => entry)
+      };
+    }
     const historyAdoption = mergeHistoryAdoptions([
-      ...(history ? [history.adoption] : []),
+      ...(sessionAdoption ? [sessionAdoption] : []),
       ...(projected?.adoption ? [projected.adoption] : [])
     ]);
     request.contextPack = createContextPackManifest(request, {
@@ -307,7 +367,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
         await enterNativeModelInput(options);
         assertNativeModelInput(options, !!this.boundNamespace);
         request.signal?.throwIfAborted();
-        return client.generate(request);
+        return dispatchWithTransientRetry(client, request);
       })
       .then((response) => {
         // R03.4: settle under the same stable block ids the deltas used —
@@ -663,6 +723,14 @@ export function mapNativeModelRequest(
   tools: ModelGenerateRequest['tools'];
   instructions: string[];
 } {
+  const { transcript, tools, instructions, history } = mapNativeModelParts(options);
+  return { transcript: [...(history?.entries ?? []), ...transcript], tools, instructions };
+}
+
+function mapNativeModelParts(
+  options: Pick<GenerateOptions, 'provider' | 'model' | 'messages' | 'tools' | 'system'>
+) {
+  let history: { text: string; entries: DriverTranscriptEntry[] } | undefined;
   const instructions: string[] = [];
   if (options.system !== undefined) instructions.push(options.system);
   const transcript: DriverTranscriptEntry[] = [];
@@ -697,6 +765,28 @@ export function mapNativeModelRequest(
         break;
       }
       case 'user': {
+        if (message.source?.kind === 'runtime-context' && message.source.form === 'snapshot') {
+          const sections = message.source.sections;
+          const marked = sections.filter((section) =>
+            section.name.startsWith(SESSION_TRANSCRIPT_SECTION_PREFIX)
+          );
+          if (marked.length) {
+            if (
+              marked.length !== 1 ||
+              blocks.length !== 1 ||
+              blocks[0]?.type !== 'text' ||
+              blocks[0].text !== joinContextSections(sections)
+            )
+              throw new Error('context_history_container_mismatch');
+            const text = marked[0]!.text;
+            history = { text, entries: readHistoryTranscript(text) };
+            const remaining = joinContextSections(
+              sections.filter((section) => section !== marked[0])
+            );
+            if (remaining) transcript.push({ role: 'user', content: remaining });
+            break;
+          }
+        }
         transcript.push({ role: 'user', ...mapContent(blocks, 'user') });
         break;
       }
@@ -752,6 +842,7 @@ export function mapNativeModelRequest(
   }
   return {
     transcript,
+    history,
     tools: (options.tools ?? []).map((tool) => ({
       id: tool.name,
       description: tool.description,
@@ -821,6 +912,9 @@ function mapContent(
 import {
   createContextPackManifest,
   mergeHistoryAdoptions,
+  readHistoryTranscript,
+  historyContentDigest,
+  assertHistoryAdoption,
   assertContextPackInput,
   validateModelDispatch,
   type AgentReferenceAssembly

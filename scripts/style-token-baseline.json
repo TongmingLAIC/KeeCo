@@ -681,9 +681,6 @@
     "src/client/app/permissions/ExternalAgentAccessDialog.css": {
       "color": 2
     },
-    "src/client/app/permissions/ExternalAgentManager.css": {
-      "color": 2
-    },
     "src/client/app/permissions/ExternalAgentModelSource.css": {
       "color": 2
     },

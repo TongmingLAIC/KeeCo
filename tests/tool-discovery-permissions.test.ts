@@ -2,7 +2,10 @@ import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localizedText } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
-import { NativeAgentTools } from '@keeco/execution-plane';
+import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-plane';
+import type { NativeToolInvoker } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
@@ -100,25 +103,26 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
     permissions,
     native,
     discover,
+    tool,
     block: () => {
       blocked = true;
     }
   };
 }
 
-it('filters disabled results before search ranking and exact-name loading, including the inventory', async () => {
+it('authorizes only search matches and refuses disabled exact-name loads and inventory entries', async () => {
   const f = await fixture();
   try {
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
       loadedTools: ['project.files.read'],
-      hasMore: false
+      hasMore: true
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
     // Discovery reads both executor settings and the shared system policy.
     expect(f.storage.settings).toHaveBeenCalledTimes(2);
     expect(f.storage.settings).toHaveBeenCalledWith(
       'account',
-      ['project.files.read', 'files.read'],
+      ['project.files.read'],
       'system:keeco'
     );
     await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
@@ -147,6 +151,41 @@ it('accepts purpose text with exact names without broadening authorization or di
     await expect(f.discover({ names: ['files.read'], query: 'read files' })).rejects.toThrow(
       'Only tools currently available'
     );
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('continues searching after a denied best match without authorizing unrelated operations', async () => {
+  const f = await fixture();
+  try {
+    f.definitions.reverse();
+    expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
+      loadedTools: ['project.files.read'],
+      hasMore: false
+    });
+    expect(f.storage.settings).toHaveBeenCalledWith('account', ['files.read'], 'system:keeco');
+    expect(f.storage.settings).toHaveBeenCalledWith(
+      'account',
+      ['project.files.read'],
+      'system:keeco'
+    );
+  } finally {
+    await f.native.close();
+  }
+});
+
+// Regression: a model asking for limit: 40 (as agent.result allows) must not be
+// refused by a tighter tools.load cap; only values beyond the shared 50 cap fail.
+it('accepts discovery limits up to 50 and refuses 51', async () => {
+  const f = await fixture();
+  try {
+    await expect(f.discover({ module: 'project-files', limit: 40 })).resolves.toMatchObject({
+      module: 'project-files',
+      operations: ['project.files.read']
+    });
+    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 50 }).success).toBe(true);
+    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 51 }).success).toBe(false);
   } finally {
     await f.native.close();
   }
@@ -414,5 +453,51 @@ it('lists and searches the currently discoverable operations by their owning mod
     expect(await f.discover({ overview: true })).toEqual({ modules: [] });
   } finally {
     await f.native.close();
+  }
+});
+
+it('builds each discovery catalog from one scoped registry view and the current binding', async () => {
+  const f = await preparedGeneration('discovery-view');
+  const { run } = await evidenceFixture();
+  const ids = Array.from({ length: 80 }, (_, i) => 'fixture.read' + i);
+  const invoke = vi.fn<NativeToolInvoker>(async () => ({}));
+  try {
+    const definitions = defineNativeToolDefinitions({
+      specs: ['tools.load', 'catalog.search', ...ids].map((id) => ({
+        id,
+        description: id,
+        schema: { type: 'object' },
+        sideEffect: 'none'
+      })),
+      runFor: async () => run,
+      invoke
+    });
+    for (const definition of definitions) f.tools.register(definition);
+    const agent = { id: 'discovery-agent', ctx: f.generation.internalContext() };
+    const exec = {
+      callId: 'discovery',
+      signal: new AbortController().signal,
+      agent
+    } as unknown as Parameters<NonNullable<ToolDefinition['execute']>>[1];
+    const snapshot = vi.spyOn(f.tools, 'schemaEntries');
+    const lookup = vi.spyOn(f.tools, 'get');
+    for (const [i, discovery] of definitions.slice(0, 2).entries()) {
+      const allowed = ids.filter((_, idx) => idx % 2 === i);
+      run.binding = {
+        ...run.binding!,
+        tools: allowed.map((capability) => ({
+          capability,
+          capabilityVersion: '1',
+          operations: [],
+          plugin: null
+        }))
+      };
+      await discovery.execute!({}, exec);
+      expect(invoke.mock.lastCall?.[4]?.toolCatalog?.map((row) => row.id)).toEqual(allowed);
+    }
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    await f.host.close();
   }
 });

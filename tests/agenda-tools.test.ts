@@ -28,3 +28,20 @@ it('rejects incomplete event input and missing execution authority before resolv
   ).rejects.toThrow();
   expect(resolve).not.toHaveBeenCalled();
 });
+it('states the one-year read window in the schema instead of refusing at run time', () => {
+  const read = agendaTools(
+    () => undefined,
+    async () => {
+      throw new Error('unused');
+    }
+  ).find((tool) => tool.id === 'agenda.events.read')!;
+  const from = '2026-01-01T00:00:00+08:00';
+  const until = (days: number) => new Date(Date.parse(from) + days * 86_400_000).toISOString();
+  expect(read.schema.safeParse({ from, until: until(1) }).success).toBe(true);
+  expect(read.schema.safeParse({ from, until: until(366) }).success).toBe(true);
+  const tooLong = read.schema.safeParse({ from, until: until(367) });
+  expect(tooLong.success).toBe(false);
+  expect(read.schema.safeParse({ from: '2026-01-02T00:00:00+08:00', until: from }).success).toBe(
+    false
+  );
+});

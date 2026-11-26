@@ -8,7 +8,7 @@ export function prepareProjectDraftMove(
   source: string,
   destination: string
 ) {
-  const copies: { oldKey: string; newKey: string; copied: string }[] = [];
+  const copies: { oldKey: string; newKey: string; original: string; copied: string }[] = [];
   if (scope) {
     const resource = `project-file:${projectId}:`;
     const prefix = editorDraftKey(scope, resource).slice(0, -2);
@@ -30,7 +30,7 @@ export function prepareProjectDraftMove(
           data: { ...record.data, file: { ...record.data.file, path: nextPath } }
         });
         localStorage.setItem(nextKey, copied);
-        copies.push({ oldKey: key, newKey: nextKey, copied });
+        copies.push({ oldKey: key, newKey: nextKey, original: raw, copied });
       }
     } catch (error) {
       for (const copy of copies)
@@ -42,7 +42,12 @@ export function prepareProjectDraftMove(
   }
   return {
     commit: () => {
-      for (const copy of copies) localStorage.removeItem(copy.oldKey);
+      for (const copy of copies)
+        if (
+          localStorage.getItem(copy.oldKey) === copy.original &&
+          localStorage.getItem(copy.newKey) === copy.copied
+        )
+          localStorage.removeItem(copy.oldKey);
     },
     rollback: () => {
       for (const copy of copies)

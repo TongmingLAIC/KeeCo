@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authorizeLibraryTools, withLibraryOperation } from './memory-library-tools.js';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
@@ -7,6 +9,8 @@ import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform'
 import { experienceOperations } from '@keeco/plugins/memory/experience-workflow';
 import {
   isLinkeeMemRegistration,
+  linkeeMemConnection,
+  memoryManagement,
   type LibraryAccess,
   type LibrarySection
 } from '@keeco/plugins/memory/public';
@@ -76,6 +80,44 @@ export async function browsableMemoryLibraries(
     });
   }
   return available;
+}
+
+export async function memoryLibraryUIBindings(
+  host: readonly { pluginKey: string; active: boolean }[],
+  session: StandardMcpSession | null | undefined,
+  resolveActor: () => StandardActor | null | Promise<StandardActor | null>,
+  source: 'http-session' | 'trusted-local'
+) {
+  // The embedded plugin already supplies the workspace. Client-only mode has its own owner.
+  if (!session || host.some((row) => row.pluginKey === memoryManagement.key && row.active))
+    return [];
+  const actor = await resolveActor();
+  if (!actor) return [];
+  const installations = await session.service.installationContext(actor, 'mcp-server');
+  const owned = installations.filter(
+    (row) =>
+      ['active', 'partially_active'].includes(row.installation.observedState) &&
+      ownedMemoryLibraryComponent(actor, row)
+  );
+  if (!owned.length) return [];
+  const live = await browsableMemoryLibraries(session, actor, source);
+  const libraries = owned.flatMap((row) => {
+    const binding = live.get(row.installation.id);
+    return binding &&
+      binding.packageDigest === row.revision.digest &&
+      binding.controlVersion === row.installation.controlVersion
+      ? [[row.installation.id, binding] as const]
+      : [];
+  });
+  if (!libraries.length) return [];
+  libraries.sort(([left], [right]) => left.localeCompare(right));
+  return [
+    {
+      pluginKey: linkeeMemConnection.serverName,
+      version: memoryManagement.version,
+      generation: createHash('sha256').update(JSON.stringify(libraries)).digest('hex')
+    }
+  ];
 }
 
 export async function readMemoryLibrary(

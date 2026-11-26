@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsCenter, SettingsProfileLayout } from './SettingsCenter';
 import { ResourcesCenter } from '../workspace/ResourcesCenter';
-import MemoryPage from '@keeco/plugins/memory/client/MemoryPage';
+import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
 import { i18n } from '@keeco/shared/i18n';
 import { settingsGroups } from './settingsNavigation';
 import { createApplicationUI } from '../plugins/runtime';
@@ -111,7 +111,7 @@ function setup(initial = '/memory/personal') {
                   element={
                     <UISurfaceProvider value={memoryRuntime.registry}>
                       <ResourcesCenter>
-                        <MemoryPage />
+                        <MemoryWorkspaceSurface />
                       </ResourcesCenter>
                     </UISurfaceProvider>
                   }

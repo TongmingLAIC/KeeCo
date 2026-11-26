@@ -24,6 +24,8 @@ export interface ArtifactMetaStore {
   /** Insert; (tenant_id, idempotency_key) unique — conflict returns null. */
   insert(record: ArtifactRecord, idempotencyKey: string | null): Promise<ArtifactRecord | null>;
   get(tenantId: string, id: string): Promise<ArtifactRecord | null>;
+  /** Batch tenant-scoped receipt read; ids without a row are simply absent. */
+  getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]>;
   /** GC-only lookup by raw id (staging reconciliation spans tenants). */
   findById(id: string): Promise<ArtifactRecord | null>;
   findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null>;

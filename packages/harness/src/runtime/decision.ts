@@ -56,6 +56,8 @@ export type DecisionAnswer =
   | {
       readonly status: 'resolved';
       readonly choice: string;
+      /** Concise explanation, separate from the evidence and selected action. */
+      readonly rationale?: string;
       readonly uncertainty?: DecisionUncertainty;
       readonly respondent?: (
         | { readonly accountId: string; readonly ownerId?: never }

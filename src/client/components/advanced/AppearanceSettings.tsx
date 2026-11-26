@@ -1,6 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ColorInput, Input, Select, Switch } from '@keeco/components/basic';
-import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useEffect, useState, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -128,18 +129,6 @@ export function AppearanceSettings({
 
   return (
     <SettingsSection className={`keeco-appearance ${className}`.trim()}>
-      {show('language') ? (
-        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
-          <Select
-            aria-label={t('settings.appearance.interfaceLanguage')}
-            value={currentLanguage}
-            options={languageOptions}
-            onChange={onLanguageChange}
-            {...appearanceSelectProps}
-          />
-        </AppearanceRow>
-      ) : null}
-
       {show('themeMode') ? (
         <AppearanceRow
           id="settings-appearance"
@@ -171,13 +160,7 @@ export function AppearanceSettings({
                   onClick={() => onThemeModeChange(option.value)}
                 >
                   <span className="keeco-appearance-theme-tone" aria-hidden="true">
-                    {option.value === 'dark' ? (
-                      <Moon size={20} />
-                    ) : option.value === 'light' ? (
-                      <Sun size={20} />
-                    ) : (
-                      <Monitor size={20} />
-                    )}
+                    <NavigationIcon name={option.value} active={themeMode === option.value} />
                   </span>
                   <span>
                     <strong>{t(option.labelKey)}</strong>
@@ -191,6 +174,18 @@ export function AppearanceSettings({
               ))}
             </div>
           )}
+        </AppearanceRow>
+      ) : null}
+
+      {show('language') ? (
+        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
+          <Select
+            aria-label={t('settings.appearance.interfaceLanguage')}
+            value={currentLanguage}
+            options={languageOptions}
+            onChange={onLanguageChange}
+            {...appearanceSelectProps}
+          />
         </AppearanceRow>
       ) : null}
 

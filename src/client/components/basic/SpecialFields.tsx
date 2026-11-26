@@ -56,7 +56,7 @@ export interface ColorInputProps {
   'aria-label'?: string;
   title?: string;
   children?: ReactNode;
-  placement?: 'bottom' | 'right';
+  placement?: 'bottom' | 'right' | 'rightTop';
 }
 export function ColorInput({
   value,

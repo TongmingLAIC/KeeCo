@@ -21,6 +21,7 @@ type Member = {
   name: string;
   description?: string;
   markdown?: string;
+  dependency?: { alias: string; source: string };
   transport?: string;
   i18n?: AssetI18n;
 };
@@ -68,17 +69,19 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
       Mcp: 'MCP 服务'
     };
     for (const [kind, label] of Object.entries(labels)) {
-      const members = [...assembly.parts.values()]
-        .filter((p) => p.resource.kind === kind && p.owner !== null)
-        .map((p) => ({
+      const members = [...assembly.parts]
+        .filter(([, p]) => p.resource.kind === kind && p.owner !== null)
+        .map(([key, p]) => ({
           ...previewDisplay(p),
-          key: p.resource.kind + '/' + p.resource.metadata.name
+          key
         }));
       if (members.length) groups.push({ label, members });
     }
-    const deps = Object.values(resource.spec.dependencies ?? {}).map((d) => ({
-      name: d.package,
-      description: d.version
+    const deps = Object.entries(resource.spec.dependencies ?? {}).map(([alias, d]) => ({
+      key: alias,
+      name: d.package ?? alias,
+      description: [d.manifest, d.version, d.digest].filter(Boolean).join(' · '),
+      ...(d.manifest ? { dependency: { alias, source: d.manifest } } : {})
     }));
     if (deps.length) groups.push({ label: '依赖插件', members: deps });
     if (assembly.entries.length)
@@ -87,7 +90,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
         members: assembly.entries.map((e) => ({ name: e.name, description: e.id }))
       });
     const operations = [...assembly.parts.values()].flatMap((part) =>
-      part.asset.kind === 'Plugin'
+      'contract' in part.asset && part.asset.contract
         ? part.asset.contract.capabilities.map((op) => ({
             name: String(op.title),
             description: String(op.description)
@@ -102,7 +105,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
         version: supply.originalVersion,
         groups,
         warnings: [],
-        standaloneSkill: resource.kind === 'Skill'
+        standaloneSkill: resource.kind === 'Skill' && supply.format !== 'keeco-manifest'
       };
     } catch (cause) {
       if (!(cause instanceof parsers.UnsupportedManifestTarget)) throw cause;

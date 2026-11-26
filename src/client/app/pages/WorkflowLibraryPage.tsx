@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -7,6 +8,8 @@ import { hasPermission } from '@keeco/shared/auth/rbac';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -57,6 +60,7 @@ export function WorkflowLibraryPage() {
     setParams(next, { replace: true });
   };
   const search = params.get('q') ?? params.get('search') ?? '';
+  const workflowScope = params.get('group') ?? '';
   const query = search.trim().toLocaleLowerCase();
   const workflows = catalog.data ?? [];
   const receipts = installs.data?.filter((row) => row.status === 'installed') ?? [];
@@ -88,41 +92,45 @@ export function WorkflowLibraryPage() {
       <CapabilityCatalogHeader
         title={copy('工作流目录')}
         actions={
-          canEdit && (
-            <Button icon={<Plus size={16} />} onClick={() => change('create', 'workflow')}>
-              {copy('创建工作流')}
-            </Button>
-          )
+          <>
+            <div className="application-search">
+              <UnifiedSearchInput
+                aria-label={copy('搜索工作流')}
+                placeholder={copy('搜索工作流')}
+                value={search}
+                onChange={(value) => change('q', value)}
+              />
+            </div>
+            {canEdit && (
+              <Button icon={<Plus size={16} />} onClick={() => change('create', 'workflow')}>
+                {copy('创建工作流')}
+              </Button>
+            )}
+          </>
         }
       />
-      <UnifiedSearchInput
-        aria-label={copy('搜索工作流')}
-        placeholder={copy('搜索工作流')}
-        value={search}
-        onChange={(value) => change('q', value)}
-      />
-      {(catalog.isError || installs.isError) && (
-        <ContentState
-          tone="error"
-          title={copy('无法读取工作流')}
-          actions={
-            <Button
-              onClick={() => {
-                void catalog.refetch();
-                void installs.refetch();
-              }}
-            >
-              {copy('重试')}
-            </Button>
-          }
-        />
-      )}
+      <ListToolbar divided className="plugin-catalog-tag-bar">
+        <div className="plugin-catalog-tags">
+          <MarketplaceTagFilter
+            ariaLabel={copy('工作流目录')}
+            value={workflowScope}
+            options={[
+              { value: '', label: copy('全部') },
+              { value: 'installed', label: copy('已安装') },
+              { value: 'not-installed', label: copy('未安装') }
+            ]}
+            onChange={(value) => change('group', value || undefined)}
+          />
+        </div>
+      </ListToolbar>
+      {catalog.isError && <LoadFailure title={copy('无法读取工作流')} onRetry={catalog.refetch} />}
+      {installs.isError && <LoadFailure title={copy('暂时无法读取安装状态。')} onRetry={installs.refetch} />}
       {control.isError && (
         <StatusNotice as="p" tone="error" role="alert">
           {copy('工作流操作失败，请刷新后重试。')}
         </StatusNotice>
       )}
-      {available.length > 0 && (
+      {workflowScope !== 'installed' && available.length > 0 && (
         <CapabilityList title={copy('工作流')}>
           {available.map((row) => (
             <CapabilityListItem
@@ -153,7 +161,7 @@ export function WorkflowLibraryPage() {
           ))}
         </CapabilityList>
       )}
-      {installed.length > 0 && (
+      {workflowScope !== 'not-installed' && installed.length > 0 && (
         <CapabilityList title={copy('已安装的工作流')}>
           {installed.map((row) => {
             const source = workflows.find((item) => item.id === row.workflowId);
@@ -200,7 +208,13 @@ export function WorkflowLibraryPage() {
           })}
         </CapabilityList>
       )}
-      {!visible.length && !installed.length && !catalog.isError && !installs.isError && (
+      {(workflowScope === 'installed'
+        ? !installed.length
+        : workflowScope === 'not-installed'
+          ? !available.length
+          : !visible.length && !installed.length) &&
+        !catalog.isError &&
+        !installs.isError && (
         <ContentState
           busy={catalog.isPending || installs.isPending}
           title={copy(

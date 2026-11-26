@@ -14,17 +14,21 @@ const token = z
   .regex(/^[A-Za-z0-9_-]+$/);
 const selectionSchema = z
   .strictObject({
-    fileToken: token,
-    fileType: z.enum(['file', 'docx', 'bitable', 'doc', 'sheet', 'mindnote', 'folder', 'slides']),
-    sourceFolderToken: token,
-    targetFolderToken: token
+    fileToken: token.describe('要移动的文件 token，来自文件列表读取结果。'),
+    fileType: z
+      .enum(['file', 'docx', 'bitable', 'doc', 'sheet', 'mindnote', 'folder', 'slides'])
+      .describe('文件类型。'),
+    sourceFolderToken: token.describe('当前所在文件夹 token。'),
+    targetFolderToken: token.describe('目标文件夹 token；必须与源文件夹不同。')
   })
   .refine(
     (value) =>
       value.sourceFolderToken !== value.targetFolderToken &&
       !(value.fileType === 'folder' && value.fileToken === value.targetFolderToken)
   );
-const taskInput = z.strictObject({ taskId: token });
+const taskInput = z.strictObject({
+  taskId: token.describe('移动任务 ID，来自移动文件的受理结果或任务读取。')
+});
 const taskEvidence = z.strictObject({
   fileToken: token,
   fileType: z.literal('folder'),

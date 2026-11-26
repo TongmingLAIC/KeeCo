@@ -1010,3 +1010,295 @@ it('preserves an unclaimed transport failure beyond five attempts and keeps back
     rows: [{ id: first.inputId }]
   });
 });
+
+it('moves queued input into the live run atomically, retains attachments and survives a lost response', async () => {
+  const first = await accept({
+    kind: 'queue',
+    content: { text: 'next call' },
+    attachmentVersionIds: ['attachment']
+  });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const other = await accept({ sessionId: first.sessionId, kind: 'queue' });
+  if (other.outcome !== 'accepted') throw new Error(other.outcome);
+  const ports = runPort(script);
+  ports.liveRootRun = async () => ({ runId: 'running', status: 'running' });
+  const store = new SqliteSessionAdmission(database, ports);
+  const scope = { tenantId: 'tenant-a' };
+  const before = await store.getInput(scope, first.sessionId, first.inputId);
+  const intent = {
+    controlToken: 'append-queue-sqlite',
+    sessionId: first.sessionId,
+    tenantId: 'tenant-a',
+    actorType: 'human' as const,
+    actorId: 'user-1',
+    action: 'steer_queued' as const,
+    inputId: first.inputId,
+    targetRunId: 'running',
+    steerAuthorityCeiling: { executionBinding: { model: 'current-model' } },
+    expectedControlRevision: (await sessions.getSession(scope, first.sessionId))!.controlRevision,
+    scope: 'session' as const,
+    now: after(2000)
+  };
+  const result = await store.applyControl(intent);
+  expect(result).toMatchObject({ outcome: 'steered', runId: 'running', runIds: [] });
+  expect(await new SqliteSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
+  expect(await store.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+    ...before,
+    kind: 'steer',
+    status: 'accepted',
+    targetRunId: 'running',
+    authorityCeiling: intent.steerAuthorityCeiling,
+    updatedAt: after(2000)
+  });
+  expect(await store.getInput(scope, first.sessionId, other.inputId)).toMatchObject({
+    status: 'queued'
+  });
+  ports.liveRootRun = async () => null;
+  expect(
+    await store.applyControl({
+      ...intent,
+      controlToken: 'target-ended',
+      inputId: other.inputId,
+      expectedControlRevision: result.controlRevision
+    })
+  ).toMatchObject({ outcome: 'steer_target_settled' });
+  expect(await store.getInput(scope, first.sessionId, other.inputId)).toMatchObject({
+    status: 'queued'
+  });
+});
+
+const queuedTexts = ['first', 'send now', 'last'] as const;
+const controlOf = (first: { sessionId: string }, action: 'send_queued' | 'reorder_queued') => ({
+  controlToken: `${action}-sqlite`,
+  sessionId: first.sessionId,
+  tenantId: 'tenant-a',
+  actorType: 'human' as const,
+  actorId: 'user-1',
+  action,
+  inputId: '',
+  expectedControlRevision: 0,
+  scope: 'session' as const,
+  now: after(2000)
+});
+/** Settles a claimed input so the next one can leave the queue. */
+const settleClaimed = (
+  store: SqliteSessionAdmission,
+  sessionId: string,
+  inputId: string,
+  at: number
+) =>
+  store.markInputEvidence(
+    { tenantId: 'tenant-a' },
+    sessionId,
+    inputId,
+    'runtime_received',
+    {},
+    after(at)
+  );
+
+it('sends a queued message now: it leads the queue, interrupts the task and replays a lost response', async () => {
+  const first = await accept({ kind: 'queue', content: { text: queuedTexts[0] } });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const second = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: queuedTexts[1] }
+  });
+  const third = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: queuedTexts[2] }
+  });
+  if (second.outcome !== 'accepted' || third.outcome !== 'accepted')
+    throw new Error('queue failed');
+  const ports = runPort(script);
+  ports.liveRootRun = async () => ({ runId: 'running', status: 'running' });
+  ports.liveRunIds = async (_tenantId, _sessionId, scope) =>
+    scope === 'run' ? ['running'] : ['running', 'child'];
+  const store = new SqliteSessionAdmission(database, ports);
+  const scope = { tenantId: 'tenant-a' };
+  const intent = {
+    ...controlOf(first, 'send_queued'),
+    inputId: second.inputId,
+    targetRunId: 'running',
+    expectedControlRevision: (await sessions.getSession(scope, first.sessionId))!.controlRevision
+  };
+  const result = await store.applyControl(intent);
+  // The task yields, but the queue is not held.
+  expect(result).toMatchObject({
+    outcome: 'promoted',
+    runId: 'running',
+    runIds: ['running', 'child'],
+    dispatchPaused: false
+  });
+  expect(await new SqliteSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
+  expect(await store.getInput(scope, first.sessionId, second.inputId)).toMatchObject({
+    status: 'queued',
+    queuePosition: -1
+  });
+  expect(await store.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+    queuePosition: null
+  });
+  // Another task than the one the user saw is never interrupted.
+  expect(
+    await store.applyControl({
+      ...intent,
+      controlToken: 'other-task',
+      inputId: third.inputId,
+      targetRunId: 'another-run',
+      expectedControlRevision: result.controlRevision
+    })
+  ).toMatchObject({ outcome: 'send_target_settled' });
+  expect(await store.getInput(scope, first.sessionId, third.inputId)).toMatchObject({
+    status: 'queued',
+    queuePosition: null
+  });
+  // Only the sender moves their own message.
+  expect(
+    await store.applyControl({
+      ...intent,
+      controlToken: 'foreign',
+      actorId: 'user-2',
+      inputId: third.inputId,
+      expectedControlRevision: result.controlRevision
+    })
+  ).toMatchObject({ outcome: 'permission_denied' });
+  // Once the task settles the message sent now leaves first; the rest keep their order.
+  ports.liveRootRun = async () => null;
+  script.liveRoot = false;
+  const left: unknown[] = [];
+  for (const at of [3000, 4000, 5000]) {
+    const claimed = await store.claimNextQueued(
+      scope,
+      first.sessionId,
+      'run',
+      `r-${at}`,
+      after(at)
+    );
+    if (!claimed) break;
+    left.push(claimed.input.content);
+    await settleClaimed(store, first.sessionId, claimed.input.id, at);
+  }
+  expect(left).toEqual([{ text: 'send now' }, { text: 'first' }, { text: 'last' }]);
+});
+
+it('releases only the message sent now from a held queue', async () => {
+  const first = await accept({ kind: 'queue', content: { text: 'held' } });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const second = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: 'send now' }
+  });
+  if (second.outcome !== 'accepted') throw new Error(second.outcome);
+  const store = new SqliteSessionAdmission(database, runPort(script));
+  const scope = { tenantId: 'tenant-a' };
+  const stopped = await store.applyControl({
+    controlToken: 'hold-the-queue',
+    sessionId: first.sessionId,
+    tenantId: 'tenant-a',
+    actorType: 'human',
+    actorId: 'user-1',
+    action: 'stop',
+    inputId: null,
+    expectedControlRevision: (await sessions.getSession(scope, first.sessionId))!.controlRevision,
+    scope: 'session',
+    now: after(1000)
+  });
+  expect(stopped).toMatchObject({ outcome: 'stopped', dispatchPaused: true });
+  expect(
+    await store.claimNextQueued(scope, first.sessionId, 'run', 'held', after(1500))
+  ).toBeNull();
+  // Without a running task there is nothing to interrupt; the message only moves ahead.
+  expect(
+    await store.applyControl({
+      ...controlOf(first, 'send_queued'),
+      controlToken: 'send-while-held',
+      inputId: second.inputId,
+      expectedControlRevision: stopped.controlRevision
+    })
+  ).toMatchObject({ outcome: 'promoted', runIds: [], dispatchPaused: true });
+  expect(
+    await store.applyControl({
+      ...controlOf(first, 'reorder_queued'),
+      controlToken: 'reorder-while-promoted',
+      inputId: second.inputId,
+      expectedControlRevision: stopped.controlRevision + 1
+    })
+  ).toMatchObject({ outcome: 'not_queued', controlRevision: stopped.controlRevision + 1 });
+  expect(
+    await store.claimNextQueued(scope, first.sessionId, 'run', 'sent-now', after(3000))
+  ).toMatchObject({ input: { id: second.inputId, status: 'attached', queuePosition: -1 } });
+  // Everything else keeps waiting for an explicit continue.
+  await settleClaimed(store, first.sessionId, second.inputId, 3000);
+  expect(
+    await store.claimNextQueued(scope, first.sessionId, 'run', 'rest', after(4000))
+  ).toBeNull();
+  expect(await store.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+    status: 'queued'
+  });
+});
+
+it('moves a queued message by hand and keeps later sends behind the moved ones', async () => {
+  const first = await accept({ kind: 'queue', content: { text: 'first' } });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const second = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: 'second' }
+  });
+  const third = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: 'third' }
+  });
+  if (second.outcome !== 'accepted' || third.outcome !== 'accepted')
+    throw new Error('queue failed');
+  const store = new SqliteSessionAdmission(database, runPort(script));
+  const scope = { tenantId: 'tenant-a' };
+  const intent = {
+    ...controlOf(first, 'reorder_queued'),
+    inputId: third.inputId,
+    beforeInputId: second.inputId,
+    expectedControlRevision: (await sessions.getSession(scope, first.sessionId))!.controlRevision
+  };
+  expect(await store.applyControl(intent)).toMatchObject({ outcome: 'reordered', runIds: [] });
+  expect(await new SqliteSessionAdmission(database, runPort(script)).applyControl(intent)).toEqual(
+    expect.objectContaining({ outcome: 'reordered' })
+  );
+  // An anchor that is no longer queued leaves the queue untouched.
+  expect(
+    await store.applyControl({
+      ...intent,
+      controlToken: 'missing-anchor',
+      inputId: first.inputId,
+      beforeInputId: 'gone',
+      expectedControlRevision: intent.expectedControlRevision + 1
+    })
+  ).toMatchObject({ outcome: 'not_queued' });
+  const later = await accept({
+    sessionId: first.sessionId,
+    kind: 'queue',
+    content: { text: 'later send' }
+  });
+  if (later.outcome !== 'accepted') throw new Error(later.outcome);
+  const left: unknown[] = [];
+  for (const at of [3000, 4000, 5000, 6000]) {
+    const claimed = await store.claimNextQueued(
+      scope,
+      first.sessionId,
+      'run',
+      `r-${at}`,
+      after(at)
+    );
+    if (!claimed) break;
+    left.push(claimed.input.content);
+    await settleClaimed(store, first.sessionId, claimed.input.id, at);
+  }
+  expect(left).toEqual([
+    { text: 'first' },
+    { text: 'third' },
+    { text: 'second' },
+    { text: 'later send' }
+  ]);
+});

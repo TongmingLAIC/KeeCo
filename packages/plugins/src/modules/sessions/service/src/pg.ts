@@ -1985,7 +1985,7 @@ export class PgSessionStore
     }
     if (patch.authorization !== undefined) {
       params.push(JSON.stringify(patch.authorization));
-      sets.push(`authorization = $${params.length}::jsonb`);
+      sets.push(`"authorization" = $${params.length}::jsonb`);
     }
     if (patch.nextWake !== undefined) {
       params.push(patch.nextWake);
@@ -1998,6 +1998,10 @@ export class PgSessionStore
     if (patch.attention !== undefined) {
       params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
       sets.push(`attention = $${params.length}::jsonb`);
+    }
+    if (patch.stopEpoch !== undefined) {
+      params.push(patch.stopEpoch);
+      sets.push(`stop_epoch = $${params.length}`);
     }
     params.push(patch.now, goalId, sessionId, scope.tenantId, patch.expectedRevision);
     // params.length is the 1-based position of the LAST pushed value; the

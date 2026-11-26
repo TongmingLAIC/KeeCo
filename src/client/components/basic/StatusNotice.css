@@ -101,3 +101,19 @@
     margin-inline-start: calc(18px + var(--keeco-space-2));
   }
 }
+
+.load-failure-notice {
+  align-items: baseline;
+}
+.load-failure-notice .keeco-disclosure-summary {
+  min-height: 0;
+  padding-block: var(--keeco-space-1);
+  padding-inline-start: 0;
+  color: inherit;
+}
+.load-failure-notice ul {
+  max-block-size: 35vh;
+  overflow: auto;
+  margin-block: var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-5);
+}

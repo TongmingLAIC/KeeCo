@@ -35,6 +35,10 @@ export interface AgentReferenceAssembly {
   /** Binds this derived view to one authorized retrieval, never grants authority. */
   readonly request: Omit<AgentReferenceRequest, 'signal'>;
   readonly references: readonly (AgentReferenceMaterial & { readonly digest: string })[];
+  readonly exclusions?: readonly {
+    readonly source: string;
+    readonly reason: 'retrieval-timeout';
+  }[];
 }
 
 /** Shared by ordinary execution and native Harness; implementations own retrieval policy. */
@@ -127,11 +131,13 @@ export function readReferenceProjection(
 
 export function createReferenceAssembly(
   request: AgentReferenceRequest,
-  materials: readonly AgentReferenceMaterial[]
+  materials: readonly AgentReferenceMaterial[],
+  exclusions?: AgentReferenceAssembly['exclusions']
 ): AgentReferenceAssembly {
   return {
     version: 'agent-references-v1',
     request: referenceRequestFacts(request),
+    ...(exclusions?.length ? { exclusions: structuredClone(exclusions) } : {}),
     references: materials.map(({ id, version, content }) => ({
       id,
       version,
@@ -139,6 +145,18 @@ export function createReferenceAssembly(
       digest: digest(content)
     }))
   };
+}
+
+export function renderReferenceContent(
+  material: AgentReferenceAssembly['references'][number]
+): string {
+  return JSON.stringify({
+    kind: 'reference',
+    source: material.id,
+    version: material.version,
+    digest: material.digest,
+    content: material.content
+  });
 }
 
 /** Validate a replaceable port's output and serialize references identically on both paths.
@@ -186,13 +204,7 @@ export function projectReferenceAssembly(
     });
     transcript.push({
       role: 'user',
-      content: JSON.stringify({
-        kind: 'reference',
-        source: material.id,
-        version: material.version,
-        digest: material.digest,
-        content: material.content
-      })
+      content: renderReferenceContent(material)
     });
   }
   return { transcript, contributions };

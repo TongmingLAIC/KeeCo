@@ -223,3 +223,52 @@ it('keeps observations read-only, avoids managed/foreign duplicates and validate
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('coalesces concurrent installed() scans across LocalNativeRunningAgents.read() callers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-native-coalesce-'));
+  const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
+  const actor = { tenantId: newEntityId(), userId: newEntityId(), ownerId: newEntityId() };
+  try {
+    await db.query(
+      'CREATE TABLE external_agent_calls(provider TEXT,thread_id TEXT,owner_id TEXT,state TEXT)'
+    );
+    let releaseScan!: (providers: Array<'claude-code'>) => void;
+    const installed = vi.fn(
+      () =>
+        new Promise<Array<'claude-code'>>((resolve) => {
+          releaseScan = resolve;
+        })
+    );
+    const original = new LocalNativeRunningAgents({
+      db,
+      installed,
+      observer: {
+        read: async (provider) => ({
+          provider,
+          state: 'ready',
+          coverage: 'local-sessions',
+          sessions: []
+        })
+      },
+      links: { linkObservedSession: async () => newEntityId() }
+    });
+
+    const first = original.read(actor, []);
+    const second = original.read(actor, []);
+    await vi.waitFor(() => expect(installed).toHaveBeenCalledTimes(1));
+    releaseScan(['claude-code']);
+    const [firstApps, secondApps] = await Promise.all([first, second]);
+    expect(firstApps).toEqual([
+      { provider: 'claude-code', state: 'ready', coverage: 'local-sessions' }
+    ]);
+    expect(secondApps).toEqual(firstApps);
+
+    const third = original.read(actor, []);
+    await vi.waitFor(() => expect(installed).toHaveBeenCalledTimes(2));
+    releaseScan(['claude-code']);
+    await third;
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -37,6 +37,13 @@ describe('collaborationHistoryGroups', () => {
     expect(groups[0].items.map((entry) => entry.id)).toEqual(['today', 'today-2']);
   });
 
+  it('falls back to creation when a historical update timestamp is unreadable', () => {
+    const entry = { id: 'history', updatedAt: 'unknown', createdAt: '2026-08-28T10:00:00' };
+    expect(groupCollaborationsByTime([entry], now)).toMatchObject([
+      { label: '昨天', items: [entry] }
+    ]);
+  });
+
   it('splits initiated and participated, then groups each by time', () => {
     const sections = groupCollaborationsByParticipation(
       [

@@ -67,3 +67,20 @@
   grid-column: 2;
   justify-self: end;
 }
+.repository-authorization-token {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.repository-authorization-token label {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+}
+.repository-authorization-token-hint,
+.repository-authorization-token-error {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}
+.repository-authorization-token-error {
+  color: var(--keeco-color-error-on-soft, var(--keeco-color-text-secondary));
+}

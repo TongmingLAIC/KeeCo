@@ -1,0 +1,12 @@
+flowchart TB
+    Desktop[Desktop client] --> UI[Shared client · Session]
+    Browser[Browser] --> UI
+    UI --> Host[KeeCo backend]
+    Host --> Runtime[Agent runtime]
+    Runtime --> Gateway[Model gateway]
+    Runtime --> Plugins[Cordis plugins · Skills · Tools]
+    Gateway --> Models[Model services]
+    Plugins --> Resources[Files · Memory · External systems · Other agents]
+    Host --> Storage[Storage and resource management]
+    Storage --> SQLite[Personal local host: SQLite and local files]
+    Storage --> Postgres[Separate Web deployment: PostgreSQL and attachment storage]

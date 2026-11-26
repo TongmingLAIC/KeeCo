@@ -199,9 +199,12 @@ it('keeps one plugin surface, one settings entry and the same playing media thro
 it('preserves pending finish across views, routes actions once and keeps capture and playback mutually exclusive', async () => {
   const m = meeting();
   const view = render(<Fixture meeting={m} />, { wrapper: PluginHost });
+  fireEvent.click(await screen.findByRole('button', { name: '音量' }));
+  expect(await screen.findByRole('slider', { name: '音量' })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '继续录音' }));
   expect(m.start).toHaveBeenCalledOnce();
   view.rerender(<Fixture meeting={{ ...m, open: true, starting: true, busy: true }} />);
+  await waitFor(() => expect(screen.queryByRole('slider', { name: '音量' })).toBeNull());
   expect(
     screen.getByRole('button', { name: '播放音频：会议录音回放 1' }).closest('[inert]')
   ).not.toBeNull();

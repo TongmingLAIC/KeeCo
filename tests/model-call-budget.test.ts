@@ -56,79 +56,70 @@ describe('explicit host-owned model call budgets', () => {
     'openai.responses',
     'anthropic.messages',
     'gemini.generate_content'
-  ])(
-    'maps the explicit output budget for %s without restoring legacy defaults',
-    async (protocol) => {
-      const f = await fixture();
-      const client = createProviderModelClient({
-        protocol,
-        baseUrl: f.baseUrl,
-        model: 'fixture',
-        apiKey: 'fixture-key',
-        maxTokens: 3
-      });
-      const input = {
-        transcript: [{ role: 'user' as const, content: 'test' }],
-        tools: [],
-        stream: false
-      };
-      await client.generate({ ...input, callBudget: { maxInputTokens: 100, maxOutputTokens: 50 } });
-      expect(f.requests).toHaveLength(1); // bounded Anthropic does not need a capacity GET
-      const bounded = f.requests[0]!.body;
-      const field =
-        protocol === 'openai.responses'
-          ? 'max_output_tokens'
-          : protocol === 'gemini.generate_content'
-            ? 'generationConfig.maxOutputTokens'
-            : 'max_tokens';
-      expect(bounded).toHaveProperty(field, 50);
-      expect(bounded).not.toHaveProperty('max_completion_tokens');
-      for (let turn = 0; turn < 2; turn++) {
-        await client.generate(input);
-        const ordinary = f.requests.at(-1)!.body;
-        if (protocol === 'anthropic.messages') expect(ordinary).toHaveProperty(field, 8192);
-        else expect(ordinary).not.toHaveProperty(field);
-      }
+  ])('maps the explicit output budget and the shared default for %s', async (protocol) => {
+    const f = await fixture();
+    const client = createProviderModelClient({
+      protocol,
+      baseUrl: f.baseUrl,
+      model: 'fixture',
+      apiKey: 'fixture-key',
+      maxTokens: 3
+    });
+    const input = {
+      transcript: [{ role: 'user' as const, content: 'test' }],
+      tools: [],
+      stream: false
+    };
+    await client.generate({ ...input, callBudget: { maxInputTokens: 100, maxOutputTokens: 50 } });
+    expect(f.requests).toHaveLength(1); // bounded Anthropic does not need a capacity GET
+    const bounded = f.requests[0]!.body;
+    const field =
+      protocol === 'openai.responses'
+        ? 'max_output_tokens'
+        : protocol === 'gemini.generate_content'
+          ? 'generationConfig.maxOutputTokens'
+          : 'max_tokens';
+    expect(bounded).toHaveProperty(field, 50);
+    expect(bounded).not.toHaveProperty('max_completion_tokens');
+    for (let turn = 0; turn < 2; turn++) {
+      await client.generate(input);
+      const ordinary = f.requests.at(-1)!.body;
+      expect(ordinary).toHaveProperty(field, 25_600);
     }
-  );
+  });
   it.each([
     'openai.chat',
     'ark.chat',
     'openai.responses',
     'anthropic.messages',
     'gemini.generate_content'
-  ])(
-    'uses trusted capacity for required %s requests and caps explicit budgets',
-    async (protocol) => {
-      const f = await fixture();
-      const client = createProviderModelClient({
-        protocol,
-        baseUrl: f.baseUrl,
-        model: 'fixture',
-        apiKey: 'key',
-        modelOutputCapacity: 512000
-      });
-      const input = { transcript: [{ role: 'user' as const, content: 'long output' }], tools: [] };
-      await client.generate(input);
-      await client.generate(input);
-      await client.generate({
-        ...input,
-        callBudget: { maxInputTokens: 100, maxOutputTokens: 600000 }
-      });
-      const field =
-        protocol === 'openai.responses'
-          ? 'max_output_tokens'
-          : protocol === 'gemini.generate_content'
-            ? 'generationConfig.maxOutputTokens'
-            : 'max_tokens';
-      expect(f.requests).toHaveLength(3);
-      for (const request of f.requests.slice(0, 2)) {
-        if (protocol === 'anthropic.messages') expect(request.body).toHaveProperty(field, 512000);
-        else expect(request.body).not.toHaveProperty(field);
-      }
-      expect(f.requests[2]!.body).toHaveProperty(field, 512000);
-    }
-  );
+  ])('retains the shared default for %s below a larger catalog capacity', async (protocol) => {
+    const f = await fixture();
+    const client = createProviderModelClient({
+      protocol,
+      baseUrl: f.baseUrl,
+      model: 'fixture',
+      apiKey: 'key',
+      modelOutputCapacity: 512000
+    });
+    const input = { transcript: [{ role: 'user' as const, content: 'long output' }], tools: [] };
+    await client.generate(input);
+    await client.generate(input);
+    await client.generate({
+      ...input,
+      callBudget: { maxInputTokens: 100, maxOutputTokens: 600000 }
+    });
+    const field =
+      protocol === 'openai.responses'
+        ? 'max_output_tokens'
+        : protocol === 'gemini.generate_content'
+          ? 'generationConfig.maxOutputTokens'
+          : 'max_tokens';
+    expect(f.requests).toHaveLength(3);
+    for (const request of f.requests.slice(0, 2))
+      expect(request.body).toHaveProperty(field, 25_600);
+    expect(f.requests[2]!.body).toHaveProperty(field, 512000);
+  });
   it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
     'rejects an invalid token bound %s',
     (value) => {

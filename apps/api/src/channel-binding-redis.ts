@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   CHANNEL_BINDING_CODE_INVALID,
   type ChannelActor,
+  type ChannelBindingCodeOwner,
   type ChannelBindingCodeStore,
   type ChannelBindingProvider
 } from '@keeco/identity';
@@ -102,7 +103,7 @@ export class RedisChannelBindingCodeStore implements ChannelBindingCodeStore {
 
   async put(
     provider: ChannelBindingProvider,
-    actor: ChannelActor,
+    actor: ChannelBindingCodeOwner,
     code: string,
     ttlMs: number
   ): Promise<void> {
@@ -114,7 +115,16 @@ export class RedisChannelBindingCodeStore implements ChannelBindingCodeStore {
     const codeKeyPrefix = codeKey.slice(0, codeKey.length - code.length);
     await this.connection.client.eval(ISSUE_SCRIPT, {
       keys: [codeKey, this.activeKey(provider, actor)],
-      arguments: [`${actor.tenantId}\0${actor.userId}`, String(ttl), codeKeyPrefix, code]
+      arguments: [
+        [
+          actor.tenantId,
+          actor.userId,
+          ...(actor.authorizationKey ? [actor.authorizationKey] : [])
+        ].join('\0'),
+        String(ttl),
+        codeKeyPrefix,
+        code
+      ]
     });
   }
 
@@ -122,7 +132,7 @@ export class RedisChannelBindingCodeStore implements ChannelBindingCodeStore {
     provider: ChannelBindingProvider,
     providerUserId: string,
     code: string
-  ): Promise<ChannelActor> {
+  ): Promise<ChannelBindingCodeOwner> {
     this.guard();
     const result = (await this.connection.client.eval(CLAIM_SCRIPT, {
       keys: [this.codeKey(provider, code), this.failureKey(provider, providerUserId)],
@@ -131,8 +141,13 @@ export class RedisChannelBindingCodeStore implements ChannelBindingCodeStore {
     const claimed = result?.[0] ?? 0;
     const value = result?.[1] ?? '';
     if (claimed !== 1 || value === '') throw CHANNEL_BINDING_CODE_INVALID;
-    const cut = value.indexOf('\0');
-    if (cut <= 0 || cut === value.length - 1) throw CHANNEL_BINDING_CODE_INVALID;
-    return { tenantId: value.slice(0, cut), userId: value.slice(cut + 1) };
+    const parts = value.split('\0');
+    if (parts.length < 2 || parts.length > 3 || parts.some((part) => !part))
+      throw CHANNEL_BINDING_CODE_INVALID;
+    return {
+      tenantId: parts[0]!,
+      userId: parts[1]!,
+      ...(parts[2] ? { authorizationKey: parts[2] } : {})
+    };
   }
 }

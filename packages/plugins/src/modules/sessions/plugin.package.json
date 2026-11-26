@@ -20,20 +20,13 @@
     },
     "./sessions/package.json": "./package.json"
   },
-  "files": [
-    "keeco.yaml",
-    "icon.svg",
-    "cordis.patch.yml",
-    "dist/plugin.mjs",
-    "dist/mobile.mjs",
-    "dist/portable.mjs"
-  ],
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "dist/mobile.mjs", "dist/portable.mjs"],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "mobile", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./sessions"
       }
     }

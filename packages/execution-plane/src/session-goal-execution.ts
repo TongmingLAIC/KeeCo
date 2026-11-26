@@ -95,6 +95,7 @@ export async function authorizedExecutionGoal(
   );
   const normalized = (value: import('@keeco/contracts').SessionGoalExecution) => ({
     ...value,
+    plugins: value.plugins ?? [],
     skills: value.skills ?? [],
     knowledgeBaseIds: value.knowledgeBaseIds ?? [],
     resourceReferences: value.resourceReferences ?? []

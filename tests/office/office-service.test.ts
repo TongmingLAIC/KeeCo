@@ -914,6 +914,34 @@ describe('16 operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'version_conflict' });
   });
 
+  test('exposes brand revoke and confirm as Office operations', async () => {
+    const calls: string[] = [];
+    const catalog: Record<string, unknown> = {
+      mutate: async (_request: unknown, action: (value: unknown) => Promise<unknown>) =>
+        action(catalog),
+      revokeBrand: async (_actor: DocumentActor, brandId: string) => {
+        calls.push(`revoke:${brandId}`);
+      },
+      listBrands: async () => [],
+      confirmBrand: async (_actor: DocumentActor, brandId: string) => {
+        calls.push(`confirm:${brandId}`);
+      }
+    };
+    const service = new OfficeService({
+      store: new InMemoryDocumentStore(),
+      attachments: memoryAttachments(),
+      compute: () => {
+        throw new Error('compute is not used by the brand lifecycle');
+      },
+      installationAuthorizer: { authorize: async () => true },
+      templates: catalog as never
+    });
+    liveServices.push(service);
+    await service.invoke(actor, 'revokebrand', JSON.stringify({ brandId: 'b1' }), 'rb-1');
+    await service.invoke(actor, 'confirmbrand', JSON.stringify({ brandId: 'b2' }), 'cb-1');
+    expect(calls).toEqual(['revoke:b1', 'confirm:b2']);
+  });
+
   test('undo restores previous content as a new version without deleting history', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);
@@ -1481,9 +1509,40 @@ describe('Word operations over the Document authority', () => {
       'confirm',
       JSON.stringify({ documentId: opened.documentId, proposalId: proposed.proposalId }),
       'word-confirm'
-    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    )) as { version: number; digest: string; metadata: { blocks: Array<{ text: string }> } };
     expect(confirmed.version).toBe(2);
     expect(confirmed.metadata.blocks[0]?.text).toBe('Reviewed Word');
+
+    const resized = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: opened.documentId,
+        baseVersion: confirmed.version,
+        baseDigest: confirmed.digest,
+        commands: [
+          {
+            type: 'setPageLayout',
+            pageLayout: {
+              widthPt: 841.9,
+              heightPt: 1190.25,
+              orientation: 'portrait'
+            }
+          }
+        ]
+      }),
+      'word-explicit-page-size'
+    )) as {
+      metadata: {
+        pageLayout: { pageSize: string; widthPt: number; heightPt: number; orientation: string };
+      };
+    };
+    expect(resized.metadata.pageLayout).toMatchObject({
+      pageSize: 'custom',
+      orientation: 'portrait'
+    });
+    expect(resized.metadata.pageLayout.widthPt).toBeCloseTo(841.9, 1);
+    expect(resized.metadata.pageLayout.heightPt).toBeCloseTo(1190.25, 1);
   });
 
   test('keeps remaining Word commands in a partial-confirm continuation', async () => {
@@ -2949,6 +3008,140 @@ test('fills a preserved template page in place, keeps its identity and resumes/r
   const after = await inspectView({ ...context, service: revived.service });
   expect(after.metadata.slides.map((page) => page.slideId)).toEqual(originalIds);
   expect(JSON.stringify(after.metadata.slides[0])).toContain('实际项目');
+});
+
+test('lays out repeated prototypes atomically, protects edits, restores versions and exports clean PPTX files', async () => {
+  const ctx = await createdDeck();
+  const { service, store, documentId, attachments } = ctx;
+  let request = 0;
+  const invoke = (
+    operation: string,
+    input: Record<string, unknown>,
+    source: 'model' | 'human' = 'human'
+  ) =>
+    service.invokeWithContext(
+      humanContext({ source }),
+      operation,
+      JSON.stringify({ documentId, ...input }),
+      `layout-${++request}`
+    );
+  const head = () => store.readDocument(actor, documentId, 0);
+  const deck = await inspectView(ctx);
+  const prototype = deck.metadata.slides[0]!.slideId;
+  const originalIds = deck.metadata.slides.map((slide) => slide.slideId);
+  const outline = (titles: string[]) => ({
+    title: 'Progress',
+    designMode: 'preserveTemplate',
+    pages: titles.map((title) => ({ title, purpose: 'Report', templateSlideId: prototype }))
+  });
+  const generationOf = async (operation: string, input: Record<string, unknown>) => {
+    const receipt = (await invoke(operation, input)) as {
+      metadata: { generation: GenerationState };
+    };
+    return receipt.metadata.generation;
+  };
+  const titles = ['First', 'Second', 'Third'];
+  const start = await generationOf('startgeneration', { outline: outline(titles) });
+  const ids = start.pages.map((page) => page.slideId!);
+  expect(new Set(ids).size).toBe(3);
+  expect(start.baseVersion).toBe(ctx.version);
+  expect(ids[0]).toBe(prototype);
+  expect((await inspectView(ctx)).metadata.slides.map((slide) => slide.slideId)).toEqual([
+    ...ids,
+    ...originalIds.slice(1)
+  ]);
+  await expect(invoke('inspect', {})).resolves.toMatchObject({
+    generation: { id: start.id, baseVersion: ctx.version }
+  });
+  expect(
+    (await generationOf('updateoutline', { outline: outline(titles) })).pages.map(
+      (page) => page.slideId
+    )
+  ).toEqual(ids);
+  await expect(invoke('export', {}, 'model')).rejects.toThrow('生成尚未完成');
+  const draft = (await invoke('export', {})) as { attachmentId: string };
+  const assertClean = (bytes: Uint8Array) => {
+    const pkg = new OoxmlPackage(bytes);
+    expect(pkg.has('docProps/keecoGeneration.xml')).toBe(false);
+    for (const name of ['_rels/.rels', '[Content_Types].xml'])
+      expect(new TextDecoder().decode(pkg.part(name))).not.toContain('keecoGeneration');
+  };
+  assertClean(attachments.published.get(draft.attachmentId)!);
+  const written = (index: number, overwrite = false) =>
+    invoke('generatepage', {
+      generationId: start.id,
+      pageIndex: index,
+      plan: { slides: [{}] },
+      ...(overwrite ? { overwrite } : {})
+    });
+  await written(1);
+  const more = await generationOf('updateoutline', { outline: outline([...titles, 'Fourth']) });
+  expect(more.pages.slice(0, 3).map((page) => page.slideId)).toEqual(ids);
+  expect(more.copies).toHaveLength(3);
+  await expect(
+    invoke('updateoutline', {
+      outline: outline(titles),
+      baseVersion: ctx.version,
+      baseDigest: ctx.digest
+    })
+  ).rejects.toMatchObject({ code: 'version_conflict' });
+  const fewer = await generationOf('updateoutline', { outline: outline(titles.slice(0, 2)) });
+  expect(fewer.copies).toHaveLength(1);
+  const beforeEdit = await head();
+  await invoke('transact', {
+    baseVersion: beforeEdit.version,
+    baseDigest: beforeEdit.digest,
+    commands: [{ type: 'setNotes', slideId: ids[1], text: 'Manual notes' }]
+  });
+  const edited = await head();
+  await expect(written(2)).rejects.toThrow('手动修改');
+  await expect(invoke('updateoutline', { outline: outline(['First']) })).rejects.toThrow(
+    '已被编辑'
+  );
+  expect((await head()).version).toBe(edited.version);
+  // Files saved by an older version may contain the original document's live generation.
+  const legacy = await attachments.publish(
+    actor,
+    'legacy-progress-file',
+    'legacy.pptx',
+    edited.content
+  );
+  const imported = (await service.invoke(
+    actor,
+    'open',
+    JSON.stringify({ attachmentId: legacy.id }),
+    'layout-legacy-import'
+  )) as { documentId: string };
+  const copy = await store.readDocument(actor, imported.documentId, 0);
+  expect(copy.version).toBe(1);
+  assertClean(copy.content);
+  const filled = await written(2, true);
+  expect(await written(2, true)).toEqual(filled);
+  const beforeSecondEdit = await head();
+  await invoke('transact', {
+    baseVersion: beforeSecondEdit.version,
+    baseDigest: beforeSecondEdit.digest,
+    commands: [{ type: 'setNotes', slideId: ids[1], text: 'Updated again' }]
+  });
+  await expect(written(2)).rejects.toThrow('手动修改');
+  await expect(written(2, true)).resolves.toMatchObject({ version: beforeSecondEdit.version + 2 });
+  const final = (await invoke('export', {}, 'model')) as { attachmentId: string };
+  assertClean(attachments.published.get(final.attachmentId)!);
+  expect(new OoxmlPackage(attachments.published.get(final.attachmentId)!).styleDigests()).toEqual(
+    new OoxmlPackage(
+      (await store.readDocument(actor, documentId, ctx.version)).content
+    ).styleDigests()
+  );
+  const next = await generationOf('startgeneration', { outline: outline(['First', 'Second']) });
+  expect(next.id).not.toBe(start.id);
+  const latest = await head();
+  await invoke('undo', {
+    baseVersion: latest.version,
+    baseDigest: latest.digest,
+    targetVersion: start.baseVersion
+  });
+  expect((await head()).digest).toBe(ctx.digest);
+  expect(await invoke('inspect', {})).not.toHaveProperty('generation');
 });
 
 test('native model writes return compact receipts and explicit inspection still reads the saved workbook', async () => {

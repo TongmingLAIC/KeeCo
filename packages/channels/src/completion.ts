@@ -37,6 +37,7 @@ export interface RunLaunchRequest {
   readonly runId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly providerConversation: string;
 }
 
@@ -110,6 +111,7 @@ export class OutboundRunCompletion implements RunCompletion {
       runId: request.runId,
       provider: request.provider,
       accountId: request.accountId,
+      ...(request.authorizationKey ? { authorizationKey: request.authorizationKey } : {}),
       providerConversation: request.providerConversation,
       kind,
       text,
@@ -134,6 +136,7 @@ export async function enqueueStatusNotice(
       runId: request.runId,
       provider: request.provider,
       accountId: request.accountId,
+      ...(request.authorizationKey ? { authorizationKey: request.authorizationKey } : {}),
       providerConversation: request.providerConversation,
       kind: 'status_notice',
       text: CHANNEL_STATUS_NOTICE_TEXT
@@ -199,6 +202,7 @@ export class RunCompletionReconciler implements RunCompletionRouteRegistrar {
       collaborationId,
       provider: request.provider,
       accountId,
+      ...(request.authorizationKey ? { authorizationKey: request.authorizationKey } : {}),
       providerConversation,
       state: 'pending',
       nextCheckAt: now,
@@ -231,6 +235,7 @@ export class RunCompletionReconciler implements RunCompletionRouteRegistrar {
       runId: route.runId,
       provider: route.provider,
       accountId: route.accountId,
+      ...(route.authorizationKey ? { authorizationKey: route.authorizationKey } : {}),
       providerConversation: route.providerConversation
     };
     let outcome: RunOutcome;

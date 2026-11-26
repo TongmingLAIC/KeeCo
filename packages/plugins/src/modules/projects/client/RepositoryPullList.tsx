@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryPullCreate } from './RepositoryPullCreate';
@@ -125,10 +126,7 @@ export function RepositoryPullList({
         </StatusNotice>
       )}
       {query.isError && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {query.error.message}
-          <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
-        </StatusNotice>
+        <LoadFailure title={query.error.message} onRetry={query.refetch} />
       )}
       {!query.isError && (
         <div className="repository-browser-list">

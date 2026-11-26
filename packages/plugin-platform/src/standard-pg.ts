@@ -1,7 +1,56 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { pluginOwnerKey, type PluginOwner } from '@keeco/contracts';
 import type { StandardState } from './standard-types.js';
 import { StandardPluginError, emptyStandardState } from './standard-types.js';
+
+const standardTables = [
+  ['plugin_standard_revisions', 'revisions'],
+  ['plugin_standard_imports', 'imports'],
+  ['plugin_standard_controls', 'controls'],
+  ['plugin_standard_audits', 'audits']
+] as const;
+
+const packageRowsSql = `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace IN ('agent-plugins','bundle','keeco-manifest')`;
+
+const installationRowsSql = `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace IN ('agent-plugins','bundle','keeco-manifest')`;
+
+/** Load one tenant partition. JSON snapshots avoid timestamp coercion and keep source versions losslessly separate. */
+async function loadStandardState(
+  client: PoolClient,
+  tenantId: string,
+  owner: PluginOwner
+): Promise<StandardState> {
+  const state = emptyStandardState();
+  for (const [table, field] of standardTables) {
+    const result = await client.query<{ record: unknown }>(
+      `SELECT record FROM ${table} WHERE tenant_id=$1 ORDER BY id`,
+      [tenantId]
+    );
+    Object.assign(state, { [field]: result.rows.map((row) => row.record) });
+  }
+  const base = await client.query<{ record: StandardState['packages'][number] }>(packageRowsSql, [
+    tenantId
+  ]);
+  const packageOwner = (packageId: string) => {
+    const revision = state.revisions.find((row) => row.packageId === packageId);
+    if (!revision || pluginOwnerKey(revision.owner) !== pluginOwnerKey(owner))
+      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+    return structuredClone(revision.owner);
+  };
+  state.packages = base.rows.map((row) => ({
+    ...row.record,
+    owner: packageOwner(row.record.id)
+  }));
+  const installs = await client.query<{ record: StandardState['installations'][number] }>(
+    installationRowsSql,
+    [tenantId]
+  );
+  state.installations = installs.rows.map((row) => ({
+    ...row.record,
+    owner: packageOwner(row.record.packageId)
+  }));
+  return state;
+}
 
 /** Companion rows share the base platform transaction and configured search_path. */
 export async function standardPgTransaction<T>(
@@ -21,42 +70,7 @@ export async function standardPgTransaction<T>(
       'SELECT tenant_id FROM plugin_standard_tenants WHERE tenant_id=$1 FOR UPDATE',
       [tenantId]
     );
-    const state = emptyStandardState();
-    // JSON snapshots avoid timestamp coercion and keep source versions losslessly separate.
-    for (const [table, field] of [
-      ['plugin_standard_revisions', 'revisions'],
-      ['plugin_standard_imports', 'imports'],
-      ['plugin_standard_controls', 'controls'],
-      ['plugin_standard_audits', 'audits']
-    ] as const) {
-      const result = await client.query<{ record: unknown }>(
-        `SELECT record FROM ${table} WHERE tenant_id=$1 ORDER BY id`,
-        [tenantId]
-      );
-      Object.assign(state, { [field]: result.rows.map((row) => row.record) });
-    }
-    const base = await client.query<{ record: StandardState['packages'][number] }>(
-      `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace IN ('agent-plugins','bundle')`,
-      [tenantId]
-    );
-    const packageOwner = (packageId: string) => {
-      const revision = state.revisions.find((row) => row.packageId === packageId);
-      if (!revision || pluginOwnerKey(revision.owner) !== pluginOwnerKey(owner))
-        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
-      return structuredClone(revision.owner);
-    };
-    state.packages = base.rows.map((row) => ({
-      ...row.record,
-      owner: packageOwner(row.record.id)
-    }));
-    const installs = await client.query<{ record: StandardState['installations'][number] }>(
-      `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace IN ('agent-plugins','bundle')`,
-      [tenantId]
-    );
-    state.installations = installs.rows.map((row) => ({
-      ...row.record,
-      owner: packageOwner(row.record.packageId)
-    }));
+    const state = await loadStandardState(client, tenantId, owner);
     const before = structuredClone(state);
     const output = mutate(state);
     for (const records of Object.values(state))
@@ -163,6 +177,29 @@ export async function standardPgTransaction<T>(
           throw new StandardPluginError('conflict', 'Companion row belongs to another tenant');
       }
     }
+    await client.query('COMMIT');
+    return structuredClone(output);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Read-only snapshot of the same partition. A repeatable-read transaction keeps every
+ * table on one committed revision and never writes the owner document. */
+export async function standardPgRead<T>(
+  pool: Pool,
+  tenantId: string,
+  owner: PluginOwner,
+  read: (state: StandardState) => T
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const state = await loadStandardState(client, tenantId, owner);
+    const output = read(state);
     await client.query('COMMIT');
     return structuredClone(output);
   } catch (error) {

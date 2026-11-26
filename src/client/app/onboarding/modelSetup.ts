@@ -6,14 +6,18 @@ import {
 import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
-import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
 import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import {
+  recommendedModelConfig,
+  recommendedModelFields
+} from '@keeco/shared/selfModelRecommendation';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { checkModelReadiness, modelCheckFailure } from './modelReadiness';
 
 export class SetupConnectionError extends Error {}
 export interface ModelSetupValues {
   name: string;
+  alias?: string;
   baseUrl: string;
   apiKey: string;
   upstreamModelId: string;
@@ -31,8 +35,10 @@ export interface SetupProgress {
 /** Discovery uses the same persisted, encrypted connection contract as submission. */
 export async function saveModelSetupConnection(values: ModelSetupValues, progress: SetupProgress) {
   const baseUrl = values.baseUrl.trim().replace(/\/+$/, '');
+  const name = values.name?.trim() || progress.savedProvider?.name || new URL(baseUrl).hostname;
   const provider = {
-    name: values.name?.trim() || new URL(baseUrl).hostname,
+    name,
+    ...(values.alias !== undefined ? { alias: values.alias.trim() || name } : {}),
     baseUrl,
     ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
   };
@@ -72,12 +78,11 @@ export async function saveModelSetup(
       discoveredModels = discovered.data;
       // Discovery is advisory. Only real language inference can mark a candidate usable.
       const listed = discovered.data.map((model) => model.id);
-      const preferred = preset
-        ? [
-            preset.suggestedModel,
-            ...listed.filter((id) => omniRouteModelDeclaration(preset.id, id))
-          ]
-        : listed;
+      const suggested = preset?.suggestedModel;
+      const preferred =
+        suggested && listed.includes(suggested)
+          ? [suggested, ...listed.filter((id) => id !== suggested)]
+          : listed;
       candidates = [...new Set(preferred)]
         .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
         .slice(0, 3);
@@ -106,8 +111,15 @@ export async function saveModelSetup(
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,
-      ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
-      ...(capacity ? { maxOutputTokens: capacity } : {}),
+      ...recommendedModelFields(
+        recommendedModelConfig({
+          baseUrl: values.baseUrl,
+          upstreamModelId,
+          discovered: metadata
+        }),
+        values.protocol,
+        { maxOutputTokens: capacity }
+      ),
       modelTypes: ['text'],
       protocol: values.protocol
     };

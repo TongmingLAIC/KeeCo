@@ -212,6 +212,12 @@ export interface ProjectFileEntry {
   version: number | null;
   sizeBytes: number | null;
 }
+export type ProjectFileDirectory = {
+  prefix: string;
+  entries: ProjectFileEntry[];
+  truncated: boolean;
+  nextCursor?: string;
+};
 export interface ProjectFilePathIndex {
   paths: string[];
   truncated: boolean;
@@ -294,7 +300,7 @@ export interface ProjectCatalogView {
 }
 
 export interface ProjectRepositoryLink {
-  provider: 'github' | 'gitee';
+  provider: string;
   connectionId: string;
   externalId: string;
   owner: string;

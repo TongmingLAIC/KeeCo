@@ -1,3 +1,4 @@
+import { messagingIdentityPolicy as identityPolicy } from '@keeco/plugins/composition/messaging-applications';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -105,6 +106,7 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
       }
     };
     const access = {
+      identityPolicy,
       bindings,
       users,
       tenants: {

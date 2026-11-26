@@ -21,6 +21,19 @@ const call = (payload: unknown): SessionItemView => ({
 });
 
 describe('live status', () => {
+  it('does not count a pending service connection as model thinking', () => {
+    const view = render(
+      <TurnLiveStatus live={{ kind: 'connection' }} state={initialSessionViewState} items={[]} />
+    );
+    expect(screen.getByRole('status').textContent).toBe('等待你连接服务');
+    expect(document.querySelector('.sess-live')?.getAttribute('aria-busy')).toBeNull();
+    expect(document.querySelector('.sess-live-elapsed')).toBeNull();
+    view.rerender(
+      <TurnLiveStatus live={{ kind: 'thinking' }} state={initialSessionViewState} items={[]} />
+    );
+    expect(screen.getByRole('status').textContent).toBe('正在思考');
+    expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
+  });
   it('waits for a real decision and resumes only after its answered receipt', () => {
     const pending = { kind: 'decision' as const, item: call({ decision: { status: 'pending' } }) };
     const view = render(

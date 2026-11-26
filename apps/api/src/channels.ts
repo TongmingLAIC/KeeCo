@@ -7,7 +7,7 @@ import {
   type ChannelAdmissionLimiter,
   type ChannelProvider,
   type ChannelRegistry,
-  type FeishuBotLinkResolver,
+  type MessagingBotLinkResolver,
   type InboundService
 } from '@keeco/channels';
 
@@ -15,15 +15,14 @@ import {
  * Channel webhook surface (P15 batch 3), ported from the legacy Go
  * `messaging/transport/http/handler.go`.
  *
- * - POST /integrations/feishu/events — dedicated Feishu callback route.
- * - POST /integrations/:provider/events — generic ingress; unknown providers
+ * - POST /integrations/:provider/tenants/:tenantId/events — scoped ingress.
+ * - POST /integrations/:provider/events — legacy unambiguous ingress; unknown providers
  *   are rejected with 404 channel_not_registered BEFORE any decode side
  *   effect, so a route registration alone never widens the admitted set.
  * - GET /integrations/events?provider= — admin-console URL verification echo
  *   (WeCom/WeChat), 404 unless the registered decoder is also a verifier.
- * - GET /api/center/v1/integrations/feishu/bot-link — session-guarded admin
- *   share link; the identity-side resolver is the P01 gap, so it answers the
- *   legacy bounded 503 channel_bot_link_unavailable until wired.
+ * - GET /api/center/v1/integrations/:provider/bot-link — session-guarded admin
+ *   share link; an unavailable resolver returns channel_bot_link_unavailable.
  *
  * Bodies are captured raw (provider signatures cover the exact bytes) behind
  * the legacy 1MB bound. Errors use the platform {error:{code,message,
@@ -41,7 +40,7 @@ export interface ChannelRouteOptions {
   inbound: InboundService | null;
   /** Resolve the active Cordis admission service for each request. */
   resolveInbound?: () => InboundService | null;
-  botLink: FeishuBotLinkResolver | null;
+  botLink: MessagingBotLinkResolver | null;
   /** Directory-backed admin judgment for the bot-link route (P01 round-23:
    *  the authorization plane judges 'model.manage'; no local role set). */
   requireAdmin: (user: { id: string; tenantId: string }) => Promise<boolean>;
@@ -64,7 +63,9 @@ export interface ChannelBindingBinder {
     provider: ChannelProvider,
     providerUserId: string,
     displayName: string,
-    code: string
+    code: string,
+    expectedTenantId?: string,
+    assertActive?: () => Promise<void>
   ): Promise<void>;
 }
 
@@ -89,10 +90,6 @@ export function channelRequestHostname(request: FastifyRequest): string {
   return host.trim().toLowerCase();
 }
 
-function headerString(value: string | string[] | undefined): string {
-  return typeof value === 'string' ? value : '';
-}
-
 export function registerChannelRoutes(app: FastifyInstance, options: ChannelRouteOptions): void {
   const { botLink } = options;
 
@@ -115,34 +112,20 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     const body = request.body as Buffer;
     if (!Buffer.isBuffer(body) || body.length === 0 || body.length > MAX_CHANNEL_EVENT_BYTES)
       return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
-    const signatureHeader =
-      provider === 'telegram'
-        ? 'x-telegram-bot-api-secret-token'
-        : provider === 'dingtalk'
-          ? 'sign'
-          : 'x-lark-signature';
-    if (provider === 'telegram') {
-      const names = request.raw.rawHeaders.filter((_, index) => index % 2 === 0);
-      if (names.filter((name) => name.toLowerCase() === signatureHeader).length > 1)
-        return fail(
-          reply,
-          request,
-          401,
-          'channel_event_unauthorized',
-          'Channel event authentication failed.'
-        );
-    }
     let outcome;
     try {
       outcome = await decoder.decode(
         channelRequestHostname(request),
         {
-          timestamp: headerString(
-            request.headers[provider === 'dingtalk' ? 'timestamp' : 'x-lark-request-timestamp']
-          ),
-          nonce: headerString(request.headers['x-lark-request-nonce']),
-          signature: headerString(request.headers[signatureHeader]),
-          query: request.query as Record<string, string | string[] | undefined>
+          timestamp: '',
+          nonce: '',
+          signature: '',
+          headers: request.headers,
+          rawHeaders: request.raw.rawHeaders,
+          query: request.query as Record<string, string | string[] | undefined>,
+          ...((request.params as { tenantId?: string }).tenantId
+            ? { credentialScope: { tenantId: (request.params as { tenantId: string }).tenantId } }
+            : {})
         },
         body
       );
@@ -212,7 +195,9 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           provider,
           binding.providerUserId,
           binding.providerUserId,
-          binding.code
+          binding.code,
+          outcome.credentialTenantId,
+          outcome.assertActive
         );
       } catch {
         // Legacy host flow: a rejected bind answers 400 binding_rejected.
@@ -238,7 +223,11 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         'Channel message admission is unavailable.'
       );
     try {
-      const receipt = await inbound.admit(outcome.message);
+      const receipt = await inbound.admitChannel(
+        outcome.credentialTenantId ?? '',
+        outcome.message,
+        outcome.assertActive
+      );
       return reply.send({
         accepted: true,
         provider: receipt.provider,
@@ -301,8 +290,8 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       { parseAs: 'buffer', bodyLimit: MAX_CHANNEL_EVENT_BYTES + 1 },
       rawParser
     );
-    scope.post('/integrations/feishu/events', async (request, reply) =>
-      webhook(request, reply, 'feishu')
+    scope.post('/integrations/:provider/tenants/:tenantId/events', async (request, reply) =>
+      webhook(request, reply, (request.params as { provider: string }).provider)
     );
     scope.post('/integrations/:provider/events', async (request, reply) =>
       webhook(request, reply, (request.params as { provider: string }).provider)
@@ -322,10 +311,25 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         'channel_not_registered',
         'Channel provider is not registered.'
       );
-    const { echo, ok } = await verifier.verify(
-      channelRequestHostname(request),
-      request.query as Record<string, string | string[] | undefined>
-    );
+    let verified;
+    try {
+      verified = await verifier.verify(
+        channelRequestHostname(request),
+        request.query as Record<string, string | string[] | undefined>,
+        typeof (request.query as { tenantId?: unknown }).tenantId === 'string'
+          ? { tenantId: (request.query as { tenantId: string }).tenantId }
+          : undefined
+      );
+    } catch {
+      return fail(
+        reply,
+        request,
+        503,
+        'channel_event_unavailable',
+        'Application verification unavailable.'
+      );
+    }
+    const { echo, ok } = verified;
     if (!ok)
       return fail(
         reply,
@@ -337,7 +341,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     return reply.type('text/plain').send(echo);
   });
 
-  app.get('/api/center/v1/integrations/feishu/bot-link', async (request, reply) => {
+  app.get('/api/center/v1/integrations/:provider/bot-link', async (request, reply) => {
     // Session guard (PROTECTED_API_PREFIXES) answers anonymous callers first;
     // this branch only fires when identity itself is disabled.
     const principal = request.sessionPrincipal;
@@ -353,7 +357,10 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         'Channel bot share link is unavailable.'
       );
     try {
-      const link = await botLink.feishuBotLink(channelRequestHostname(request));
+      const link = await botLink.botLink(
+        (request.params as { provider: string }).provider,
+        channelRequestHostname(request)
+      );
       return reply.send({ appId: link.appId, botOpenId: link.botOpenId, link: link.link });
     } catch {
       return fail(

@@ -117,9 +117,11 @@ export function goalAdmissionMatches(
     !goal.nextWake ||
     !Number.isFinite(goal.nextWake.getTime()) ||
     goal.nextWake > input.now ||
-    fence.wake > (goal.quota?.maxWakes ?? 1) ||
-    (goal.continuationPolicy?.maxWakes !== undefined &&
-      fence.wake > goal.continuationPolicy.maxWakes)
+    // A natural goal carries no quota, so it has no wake budget to exceed.
+    (goal.quota !== null &&
+      (fence.wake > (goal.quota.maxWakes ?? 1) ||
+        (goal.continuationPolicy?.maxWakes !== undefined &&
+          fence.wake > goal.continuationPolicy.maxWakes)))
   )
     return false;
   const elapsed = goal.quota?.maxElapsedMs;

@@ -230,34 +230,75 @@ function itemRun(item: SessionItemView) {
   return record(item.payload)?.runId ?? item.process?.runId;
 }
 
+interface CoordinatorDurableCache {
+  membersLength: number;
+  stateItems: SessionViewState['items'];
+  stateOrder: SessionViewState['itemOrder'];
+  stateEvents: SessionViewState['conversationEvents'];
+  childIds: Set<string | undefined>;
+  items: SessionViewState['items'];
+  itemOrder: SessionViewState['itemOrder'];
+  conversationEvents: SessionViewState['conversationEvents'];
+}
+
+const coordinatorDurableCache = new WeakMap<
+  readonly SessionAgentMember[],
+  CoordinatorDurableCache
+>();
+
 /** Scope both durable items and transient frames when switching between agents. */
 export function coordinatorView(
   state: SessionViewState,
   members: readonly SessionAgentMember[]
 ): SessionViewState {
   if (!members.length) return state;
-  const childIds = new Set(members.map((member) => member.runId).filter(Boolean));
-  const memberItems = new Set(members.map((member) => member.item.itemId));
-  const items = Object.fromEntries(
-    Object.entries(state.items).filter(
-      ([id, item]) =>
-        !memberItems.has(id) &&
-        !memberItems.has(item.parentItemId ?? '') &&
-        !childIds.has(String(itemRun(item)))
-    )
+  let durable = coordinatorDurableCache.get(members);
+  if (
+    !durable ||
+    durable.membersLength !== members.length ||
+    durable.stateItems !== state.items ||
+    durable.stateOrder !== state.itemOrder ||
+    durable.stateEvents !== state.conversationEvents
+  ) {
+    const childIds = new Set(members.map((member) => member.runId).filter(Boolean));
+    const memberItems = new Set(members.map((member) => member.item.itemId));
+    const items = Object.fromEntries(
+      Object.entries(state.items).filter(
+        ([id, item]) =>
+          !memberItems.has(id) &&
+          !memberItems.has(item.parentItemId ?? '') &&
+          !childIds.has(String(itemRun(item)))
+      )
+    );
+    durable = {
+      membersLength: members.length,
+      stateItems: state.items,
+      stateOrder: state.itemOrder,
+      stateEvents: state.conversationEvents,
+      childIds,
+      items,
+      itemOrder: state.itemOrder.filter((id) => items[id]),
+      conversationEvents: state.conversationEvents?.filter(
+        (event) => !memberItems.has(event.itemId) && !childIds.has(event.process.runId)
+      )
+    };
+    coordinatorDurableCache.set(members, durable);
+  }
+  const hasChildPreview = Object.values(state.previews).some(
+    (preview) => Boolean(preview.runId) && durable.childIds.has(preview.runId)
   );
   return {
     ...state,
-    conversationEvents: state.conversationEvents?.filter(
-      (event) => !memberItems.has(event.itemId) && !childIds.has(event.process.runId)
-    ),
-    items,
-    itemOrder: state.itemOrder.filter((id) => items[id]),
-    previews: Object.fromEntries(
-      Object.entries(state.previews).filter(
-        ([, preview]) => !preview.runId || !childIds.has(preview.runId)
-      )
-    )
+    conversationEvents: durable.conversationEvents,
+    items: durable.items,
+    itemOrder: durable.itemOrder,
+    previews: hasChildPreview
+      ? Object.fromEntries(
+          Object.entries(state.previews).filter(
+            ([, preview]) => !preview.runId || !durable.childIds.has(preview.runId)
+          )
+        )
+      : state.previews
   };
 }
 

@@ -10,11 +10,10 @@ import {
   channelProvider,
   mergeChannel,
   publicChannel
-} from '@keeco/plugins/connections/channels/configuration';
+} from '@keeco/plugins/composition/messaging-applications';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { assertTenantContext, pluginFail, PluginHttpError, pluginProblem } from './plugin-http.js';
-export { channelConfigurationFields } from '@keeco/plugins/connections/channels/configuration';
 
 type Actor = { tenantId: string; userId: string };
 export function onlinePluginConfigurationKey(document: {
@@ -60,22 +59,19 @@ export function registerPluginOnlineConfiguration(
       if (!provider && !isPlatformPluginSettingsKey(key)) throw pluginFail.notFound();
       const platform = await options.authorize(actor, 'platform.catalog.manage');
       if (!provider && !platform) throw pluginFail.denied();
-      if (provider) {
-        const sole = await options.credentials?.readSole(channelCredentialKey(provider));
-        if (sole && sole.tenantId !== actor.tenantId) throw pluginFail.denied();
-        // Global ingress is not yet keyed by enterprise. Only the platform
-        // owner may claim an empty route; the owning enterprise can rotate it.
-        if (!sole && !platform) throw pluginFail.denied();
-      }
+
       return { actor, key, provider };
     };
     const view = async (key: string, provider: ChannelProvider | undefined, actor: Actor) => {
       if (provider)
-        return publicChannel(
-          provider,
-          await options.credentials?.readRecord(actor.tenantId, channelCredentialKey(provider)),
-          !!options.writableCredentials
-        );
+        return {
+          ...publicChannel(
+            provider,
+            await options.credentials?.readRecord(actor.tenantId, channelCredentialKey(provider)),
+            !!options.writableCredentials
+          ),
+          callbackPath: `/integrations/${encodeURIComponent(provider)}/tenants/${encodeURIComponent(actor.tenantId)}/events`
+        };
       const store = platformPluginConfiguration(options.config);
       if (!store || !isPlatformPluginSettingsKey(key)) throw pluginFail.notConfigured();
       return store.view(key);
@@ -100,18 +96,13 @@ export function registerPluginOnlineConfiguration(
         if (!store) throw pluginFail.notConfigured();
         const credentialKey = channelCredentialKey(provider);
         const legacy = await options.credentials?.readRecord(actor.tenantId, credentialKey);
-        await store.modifyRecord(
-          actor.tenantId,
-          credentialKey,
-          (current) => {
-            const prior = current ?? legacy;
-            if (channelConfigurationVersion(prior) !== expectedControlVersion)
-              throw pluginFail.conflict('配置已更新，请刷新后重试。');
-            const next = mergeChannel(provider, prior, values, pluginFail.invalid);
-            return validateOnly ? undefined : next;
-          },
-          true
-        );
+        await store.modifyRecord(actor.tenantId, credentialKey, (current) => {
+          const prior = current ?? legacy;
+          if (channelConfigurationVersion(prior) !== expectedControlVersion)
+            throw pluginFail.conflict('配置已更新，请刷新后重试。');
+          const next = mergeChannel(provider, prior, values, pluginFail.invalid);
+          return validateOnly ? undefined : next;
+        });
         return view(key, provider, actor);
       }
       const store = platformPluginConfiguration(options.config);

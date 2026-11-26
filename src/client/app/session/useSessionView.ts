@@ -49,9 +49,9 @@ import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 const TIMELINE_PAGE_SIZE = 40;
+const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
 
 export interface SessionSubmitInput {
-  goal?: import('@keeco/contracts').SessionGoalOptions;
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   text: string;
   attachments: SessionAttachmentRef[];
@@ -79,6 +79,8 @@ export interface SessionSubmitInput {
 export interface SessionSubmitResult {
   ok: boolean;
   sessionId?: string;
+  /** The admitted input, once the server has accepted it. */
+  inputId?: string;
   disposition?: string;
   recoverySessionId?: string;
   error?: string;
@@ -110,6 +112,11 @@ export interface UseSessionViewResult {
   resume: () => Promise<void>;
   withdraw: (inputId: string) => Promise<void>;
   editQueued: (inputId: string, text: string) => Promise<void>;
+  steerQueued: (inputId: string) => Promise<void>;
+  /** Stops the running task and sends this queued message next. */
+  sendQueued: (inputId: string) => Promise<void>;
+  /** Moves a queued message before another one; null is the end of the queue. */
+  reorderQueued: (inputId: string, beforeInputId: string | null) => Promise<void>;
   rename: (title: string) => Promise<void>;
   archive: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -844,7 +851,6 @@ export function useSessionView(
         const liveRun = state.liveRun as { runId?: string } | null;
         const result = await sendSessionInput(key, {
           text,
-          ...(input.goal ? { goal: input.goal } : {}),
           ...(input.reviewedPlan ? { reviewedPlan: input.reviewedPlan } : {}),
           // Steer content object rides only when annotations are attached;
           // display-only fields (targetName) never cross the wire — the
@@ -898,10 +904,17 @@ export function useSessionView(
               }
             : {})
         });
+        if (sessionId && state.session?.externalAgent && actor === entryActor.current)
+          window.dispatchEvent(new Event('keeco-projects-changed'));
         if (!sessionId) {
           if (embeddedRef.current) {
             embeddedRef.current.onCreated(result.sessionId);
-            return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+            return {
+              ok: true,
+              sessionId: result.sessionId,
+              inputId: result.inputId,
+              disposition: result.disposition
+            };
           }
           if (!resolvedTarget)
             seedSessionPreferences(
@@ -942,7 +955,12 @@ export function useSessionView(
         // Same session: the tail delivers the facts; refresh the page so
         // queue/steer state stays exact even if the stream lags.
         void loadDetail();
-        return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+        return {
+          ok: true,
+          sessionId: result.sessionId,
+          inputId: result.inputId,
+          disposition: result.disposition
+        };
       } catch (error) {
         const message = presentSessionSubmissionError(error);
         return {
@@ -1084,22 +1102,73 @@ export function useSessionView(
     [sessionId, userId, identity, loadDetail, rememberControlConflict]
   );
 
-  const editQueued = useCallback(
-    async (inputId: string, text: string) => {
-      if (!sessionId || !state.session || accessRevoked.current) throw new Error('会话尚未就绪。');
+  const updateQueued = useCallback(
+    async (
+      inputId: string,
+      action: 'edit_queued' | 'steer_queued' | 'send_queued' | 'reorder_queued',
+      options: { text?: string; beforeInputId?: string | null } = {}
+    ) => {
+      const control = controlRef.current;
+      if (
+        !sessionId ||
+        control?.sessionId !== sessionId ||
+        accessRevoked.current ||
+        activeSession.current !== sessionId ||
+        activeIdentity.current !== identity
+      )
+        throw new Error(interfaceCopy('会话尚未就绪。'));
+      const liveRun = state.liveRun as { runId?: string } | null;
+      if (action === 'steer_queued' && !liveRun?.runId)
+        throw new Error(interfaceCopy('当前任务已结束，消息将按队列顺序处理。'));
       try {
-        await sessionControl(sessionId, {
-          controlToken: `edit-${userId}-${inputId}-${state.session.controlRevision}`,
-          action: 'edit_queued',
-          expectedControlRevision: state.session.controlRevision,
+        const result = await sessionControl(sessionId, {
+          controlToken: `${action}-${userId}-${inputId}-${control.controlRevision}`,
+          action,
+          expectedControlRevision: control.controlRevision,
           inputId,
-          text
+          ...(options.text !== undefined ? { text: options.text } : {}),
+          // Steer and send-now join or interrupt the running task; without one,
+          // a sent-now message only moves to the head of a paused queue.
+          ...((action === 'steer_queued' || action === 'send_queued') && liveRun?.runId
+            ? { targetRunId: liveRun.runId }
+            : {}),
+          ...(action === 'reorder_queued' ? { beforeInputId: options.beforeInputId ?? null } : {})
         });
+        if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+        if (result.controlRevision !== undefined) {
+          controlRef.current = { ...control, controlRevision: result.controlRevision };
+          dispatch({ type: 'controlReceipt', sessionId, controlRevision: result.controlRevision });
+        }
+      } catch (error) {
+        rememberControlConflict(error);
+        throw error;
       } finally {
-        void loadDetail();
+        if (
+          activeSession.current === sessionId &&
+          activeIdentity.current === identity &&
+          !accessRevoked.current
+        )
+          void loadDetail();
       }
     },
-    [sessionId, userId, state.session, loadDetail]
+    [sessionId, userId, identity, state.liveRun, loadDetail, rememberControlConflict]
+  );
+  const editQueued = useCallback(
+    (inputId: string, text: string) => updateQueued(inputId, 'edit_queued', { text }),
+    [updateQueued]
+  );
+  const steerQueued = useCallback(
+    (inputId: string) => updateQueued(inputId, 'steer_queued'),
+    [updateQueued]
+  );
+  const sendQueued = useCallback(
+    (inputId: string) => updateQueued(inputId, 'send_queued'),
+    [updateQueued]
+  );
+  const reorderQueued = useCallback(
+    (inputId: string, beforeInputId: string | null) =>
+      updateQueued(inputId, 'reorder_queued', { beforeInputId }),
+    [updateQueued]
   );
 
   const rename = useCallback(
@@ -1121,6 +1190,11 @@ export function useSessionView(
     await archiveSession(sessionId, state.session.revision);
   }, [sessionId, state.session]);
 
+  const reconnect = useCallback(async () => {
+    setStreamRetry((value) => value + 1);
+    await loadDetail();
+  }, [loadDetail]);
+
   return useMemo(
     () => ({
       state,
@@ -1133,18 +1207,20 @@ export function useSessionView(
       resume,
       withdraw,
       editQueued,
+      steerQueued,
+      sendQueued,
+      reorderQueued,
       rename,
       archive,
       loadOlder,
       hasOlder,
       loadingOlder,
       inheritedMessages:
-        state.connection === 'revoked' || state.needsResync ? [] : inheritedMessages,
+        state.connection === 'revoked' || state.needsResync
+          ? EMPTY_INHERITED_MESSAGES
+          : inheritedMessages,
       showForkOrigin,
-      reconnect: async () => {
-        setStreamRetry((value) => value + 1);
-        await loadDetail();
-      },
+      reconnect,
       refresh: loadDetail
     }),
     [
@@ -1158,8 +1234,12 @@ export function useSessionView(
       resume,
       withdraw,
       editQueued,
+      steerQueued,
+      sendQueued,
+      reorderQueued,
       rename,
       archive,
+      reconnect,
       loadDetail,
       loadOlder,
       hasOlder,

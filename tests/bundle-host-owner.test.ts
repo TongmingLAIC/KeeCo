@@ -11,6 +11,7 @@ import {
 import { PackageStore } from '@keeco/harness';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import { toBundlePackageSupply } from '@keeco/imports';
+import { runtimeHostFamily } from '@keeco/plugins/composition';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
 
@@ -67,6 +68,75 @@ it('activates two independently imported exports at the same npm version', async
     expect(installations.every((id) => owner.isReady(id))).toBe(true);
   } finally {
     await owner.close();
+    await host.closeAndConfirm();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('activates an installed Bundle that declares the desktop runtime family', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-family-'));
+  const host = new HarnessBootstrap({ role: 'api', ownerId: 'family-test' });
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const actor = { tenantId: 'owner', subjectId: 'operator', subjectKind: 'user' as const };
+  const owners: BundleHostOwner[] = [];
+  const open = (role: string) => {
+    const owner: BundleHostOwner = new BundleHostOwner({
+      host,
+      store: new PackageStore(join(root, role, 'content')),
+      runtimeRoot: join(root, role, 'runtime'),
+      hostPeers: [],
+      service: () => service,
+      hostRole: role,
+      read: async (context, id) => {
+        const { stream } = await artifacts.open(context.actor.tenantId, id);
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+        return Buffer.concat(chunks);
+      }
+    });
+    owners.push(owner);
+    const service: StandardPluginService = new StandardPluginService(
+      new InMemoryPluginPlatformStore(),
+      {
+        artifacts,
+        authority: { authorize: async () => true },
+        owners: { 'bundle-host': owner }
+      }
+    );
+    return { owner, service };
+  };
+  const files = nativeBundleFiles(
+    '@example/family',
+    '1.0.0',
+    'export function apply() {}',
+    'family',
+    []
+  ).map(({ path, bytes }) => {
+    if (path !== 'package.json') return { path, content: bytes };
+    const manifest = JSON.parse(bytes.toString('utf8'));
+    manifest.keeco.runtime.bundle.platforms = ['desktop'];
+    return { path, content: Buffer.from(JSON.stringify(manifest)) };
+  });
+  const enable = async (service: StandardPluginService) => {
+    const revision = await service.importPackage(actor, toBundlePackageSupply(files), 'family');
+    const installed = await service.install(actor, {
+      packageId: revision.packageId,
+      idempotencyKey: 'family'
+    });
+    await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+    await service.enable(actor, installed.id, installed.controlVersion);
+    return installed.id;
+  };
+  try {
+    const family = open(runtimeHostFamily(process.platform));
+    expect(family.owner.isReady(await enable(family.service))).toBe(true);
+    // The operating system alone is not the family an installed Bundle declares.
+    const operatingSystem = open(process.platform);
+    await expect(enable(operatingSystem.service)).rejects.toThrow(
+      'Plugin component operation failed'
+    );
+  } finally {
+    for (const owner of owners) await owner.close();
     await host.closeAndConfirm();
     await rm(root, { recursive: true, force: true });
   }

@@ -2,9 +2,11 @@ import { pluginPackageTags } from './standard-plugin-catalog-entry.js';
 import {
   documentAssetLocalization,
   pluginDeclarationDisplay,
-  pluginReleaseIcons
+  pluginReleaseIcons,
+  releasePluginReferences
 } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
+import { archivedLinkeeMemCatalogSupply } from '@keeco/plugins/memory/host/offer';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
 import { shippedSessionCommand } from './session-command-plugins.js';
@@ -21,10 +23,12 @@ export function standardPluginDisplay(revision: StandardRevision): {
   const manifest = revision.originalManifest;
   const tags = pluginPackageTags(manifest);
   const bundle = revision.components.some((component) => component.kind === 'bundle-host');
-  const sourceNamespace = bundle ? 'bundle' : 'agent-plugins';
+  const sourceNamespace =
+    revision.format === 'keeco-manifest' ? 'keeco-manifest' : bundle ? 'bundle' : 'agent-plugins';
   const name = typeof manifest['name'] === 'string' ? manifest['name'] : revision.packageKey;
   const summary = typeof manifest['description'] === 'string' ? manifest['description'] : '';
   const releaseId = `standard:${revision.packageId}`;
+  const references = releasePluginReferences(revision).root;
   const release: Record<string, unknown> = {
     schemaVersion: 'tlaic.plugin.release/v1',
     releaseId,
@@ -36,8 +40,15 @@ export function standardPluginDisplay(revision: StandardRevision): {
       name,
       summary,
       ...documentAssetLocalization(manifest),
+      ...(references ? { references } : {}),
       ...(bundle ? pluginDeclarationDisplay(revision) : {}),
-      publisher: command ? 'KeeCo' : bundle ? 'Bundle package' : 'Agent Plugins package',
+      publisher: command
+        ? 'KeeCo'
+        : revision.format === 'keeco-manifest'
+          ? 'KeeCo manifest'
+          : bundle
+            ? 'Bundle package'
+            : 'Agent Plugins package',
       publisherOrigin: command ? 'first-party' : 'third-party',
       sceneTags: command
         ? ['指令', 'Cordis']
@@ -57,11 +68,15 @@ export function standardPluginDisplay(revision: StandardRevision): {
     releaseDigest,
     revision.createdAt
   );
-  // Resolve only the logo declared by this immutable package. Do not turn an
-  // arbitrary manifest URL into a network request when a conversation opens.
-  const resourceIcon = pluginReleaseIcons(revision).root;
+  // Older shipped commands predate packaged artwork. Their host supplies the same local icon.
+  const resourceIcon = pluginReleaseIcons(revision).root ?? command?.icon;
   if (resourceIcon && !/^https?:/i.test(resourceIcon)) {
     display['product'] = { ...(display['product'] as object), icon: resourceIcon };
+  }
+  const archivedMemory = !references && archivedLinkeeMemCatalogSupply(revision);
+  const archivedReferences = archivedMemory && releasePluginReferences(archivedMemory).root;
+  if (archivedReferences) {
+    display['product'] = { ...(display['product'] as object), references: archivedReferences };
   }
   if (command) {
     display['product'] = {

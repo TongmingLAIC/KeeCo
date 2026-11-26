@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ContentState, Select } from '@keeco/components/basic';
@@ -168,11 +169,7 @@ export function ModelUsageHistory({ active }: { active: boolean }) {
         />
       </div>
       {history.isError ? (
-        <ContentState
-          tone="error"
-          title={interfaceCopy('使用记录读取失败')}
-          actions={<Button onClick={() => void history.refetch()}>{interfaceCopy('重试')}</Button>}
-        />
+        <LoadFailure title={interfaceCopy('使用记录读取失败')} onRetry={history.refetch} />
       ) : !data ? (
         <ContentState busy title={interfaceCopy('正在读取用量')} />
       ) : data.rows.length === 0 ? (

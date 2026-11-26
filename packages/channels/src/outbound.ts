@@ -1,3 +1,4 @@
+import type { ChannelRoutingIdentity } from './account-history.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -35,6 +36,7 @@ export interface OutboundDelivery {
   readonly tenantId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly providerConversation: string;
   readonly text: string;
   readonly content?: ChannelContent;
@@ -77,6 +79,7 @@ export interface OutboundStore {
 }
 
 export interface OutboundOptions {
+  readonly routingIdentity?: ChannelRoutingIdentity;
   readonly scanIntervalMs?: number;
   readonly batchSize?: number;
   readonly maxAttempts?: number;
@@ -87,6 +90,7 @@ export interface OutboundOptions {
 }
 
 interface NormalizedOptions {
+  routingIdentity?: ChannelRoutingIdentity | undefined;
   scanIntervalMs: number;
   batchSize: number;
   maxAttempts: number;
@@ -98,6 +102,7 @@ interface NormalizedOptions {
 /** Legacy OutboundOptions.normalized: 2s scan, batch 8, 5 attempts, 1min backoff, 2min lease. */
 function normalizeOptions(options: OutboundOptions): NormalizedOptions {
   return {
+    routingIdentity: options.routingIdentity,
     scanIntervalMs:
       options.scanIntervalMs && options.scanIntervalMs > 0 ? options.scanIntervalMs : 2000,
     batchSize: options.batchSize && options.batchSize > 0 ? options.batchSize : 8,
@@ -114,6 +119,7 @@ export interface OutboundEnqueueRequest {
   readonly runId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly providerConversation: string;
   readonly kind: OutboundKind;
   readonly text: string;
@@ -137,6 +143,7 @@ export function outboundAad(message: {
   runId: string;
   provider: string;
   accountId: string;
+  authorizationKey?: string;
   providerConversation: string;
   kind: string;
   deliveryKey: string;
@@ -151,7 +158,8 @@ export function outboundAad(message: {
       message.accountId,
       message.providerConversation,
       message.kind,
-      message.deliveryKey
+      message.deliveryKey,
+      ...(message.authorizationKey ? [message.authorizationKey] : [])
     ].join('\0'),
     'utf8'
   );
@@ -210,10 +218,19 @@ export class OutboundService {
     )
       throw new ChannelError('channel_outbound_invalid', 'messaging: outbound message is invalid');
     // Legacy: delivery key from the full routing identity (48 hex chars).
+    const routingAccountId =
+      (await this.options.routingIdentity?.({
+        tenantId: request.actor.tenantId,
+        userId: request.actor.userId,
+        provider: request.provider,
+        accountId,
+        providerConversation,
+        runId
+      })) ?? accountId;
     const deliveryKey = stableChannelId(
       'channel-outbound-',
       request.provider,
-      accountId,
+      routingAccountId,
       providerConversation,
       runId,
       request.kind,
@@ -228,6 +245,7 @@ export class OutboundService {
       runId,
       provider: request.provider,
       accountId,
+      ...(request.authorizationKey ? { authorizationKey: request.authorizationKey } : {}),
       providerConversation,
       kind: request.kind,
       payloadCiphertext: '',
@@ -320,6 +338,7 @@ export class OutboundDispatcher {
         tenantId: message.tenantId,
         provider: message.provider,
         accountId: message.accountId,
+        ...(message.authorizationKey ? { authorizationKey: message.authorizationKey } : {}),
         providerConversation: message.providerConversation,
         ...payload
       });

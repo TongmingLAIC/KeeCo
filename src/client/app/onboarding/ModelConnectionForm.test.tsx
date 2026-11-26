@@ -8,6 +8,7 @@ import {
   type SelfMaasProviderView
 } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
+import { i18n } from '@keeco/shared/i18n';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
 
@@ -86,6 +87,26 @@ it('validates connection fields before saving or discovering', async () => {
   await screen.findByText('请填写 API 地址');
   expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
   expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
+it('shows the Zhipu connection fields and validation in English', async () => {
+  await i18n.changeLanguage('en-US');
+  try {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Zhipu Coding Plan (China)' }));
+    expect(screen.getByPlaceholderText('Paste your API key')).toBeTruthy();
+    expect(await screen.findByLabelText('Max output tokens')).toBe(
+      screen.getByPlaceholderText('e.g. 131072')
+    );
+    expect(screen.getByText('Enter this limit if your provider does not report it.')).toBeTruthy();
+    cleanup();
+    mount('custom');
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
+    expect(await screen.findByText('Enter the API URL.')).toBeTruthy();
+  } finally {
+    cleanup();
+    await i18n.changeLanguage('zh-CN');
+  }
 });
 
 it('loads searchable choices without creating a model and clears them when the source changes', async () => {
@@ -361,11 +382,10 @@ it('shows the capacity field for a fixed Anthropic preset and clears it when swi
   expect(((await screen.findByLabelText('最大输出 Token 数')) as HTMLInputElement).value).toBe('');
 });
 
-it('registers a realtime speech model with the capability tag while keeping the conversation default', async () => {
+it('shows a clicked provider as a connection panel with its known models', async () => {
   vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
-    id: 'speech-model'
+    id: 'catalog-1'
   } as SelfMaasCatalogView);
-  const saved = vi.fn();
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
@@ -373,29 +393,202 @@ it('registers a realtime speech model with the capability tag while keeping the 
       <MemoryRouter>
         <ModelSetupWizard
           manage
+          fixedChoice="moonshot"
           embedded
-          initialProvider={provider}
-          storageKey="speech-setup"
+          storageKey="provider-panel"
           onClose={() => {}}
-          onConnected={saved}
         />
       </MemoryRouter>
     </QueryClientProvider>
   );
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '配置用途' }));
-  fireEvent.click(await screen.findByText('实时语音识别（Paraformer）'));
-  fireEvent.change(screen.getByLabelText('上游模型 ID'), { target: { value: 'fun-asr-realtime' } });
-  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  expect((screen.getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+    'https://api.moonshot.ai/v1'
+  );
+  const alias = screen.getByLabelText('供应商别称') as HTMLInputElement;
+  expect(alias.value).toBe('Moonshot AI · Kimi');
+  fireEvent.change(alias, { target: { value: '个人 Kimi' } });
+  expect(screen.getByRole('combobox', { name: 'API 格式' })).toBeTruthy();
+  expect(screen.getByText('kimi-k2.6')).toBeTruthy();
+  expect(screen.queryByText('1M')).toBeNull();
+  expect(screen.queryByText('视觉')).toBeNull();
+  expect(screen.queryByLabelText('配置用途')).toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'test-kimi-key' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
   await waitFor(() =>
-    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+    expect(selfMaasProvidersApi.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        providerId: provider.id,
-        upstreamModelId: 'fun-asr-realtime',
-        protocol: 'dashscope.asr.realtime',
-        modelTypes: ['audio'],
-        modelFeatures: ['realtime-transcription']
+        baseUrl: 'https://api.moonshot.ai/v1',
+        apiKey: 'test-kimi-key',
+        name: 'Moonshot AI · Kimi',
+        alias: '个人 Kimi'
       })
     )
   );
-  expect(saved).toHaveBeenCalledWith(false);
+  expect(selfMaasCatalogApi.create).toHaveBeenCalledTimes(1);
+  expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      upstreamModelId: 'kimi-k2.6',
+      protocol: 'openai.chat',
+      modelFeatures: []
+    })
+  );
+  const created = vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0];
+  expect(created).not.toHaveProperty('contextLength');
+  expect(created).not.toHaveProperty('protocolCapabilities');
+});
+
+it('updates switch state on a saved connection without creating another provider', async () => {
+  vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({
+    id: 'updated'
+  } as SelfMaasCatalogView);
+  const saved = {
+    ...provider,
+    id: 'moonshot-provider',
+    name: 'Moonshot AI · Kimi',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    providerKey: 'moonshot-key'
+  };
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="moonshot"
+          embedded
+          existingProvider={saved}
+          existingModels={
+            [
+              {
+                id: 'on-model',
+                upstreamModelId: 'kimi-k2.6',
+                status: 'enabled',
+                nativeProtocols: ['openai.chat']
+              },
+              {
+                id: 'off-model',
+                upstreamModelId: 'kimi-k3',
+                status: 'disabled',
+                nativeProtocols: ['openai.chat']
+              }
+            ] as SelfMaasCatalogView[]
+          }
+          storageKey="provider-panel"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByText('已加入 2 个模型');
+  expect((screen.getByLabelText('供应商别称') as HTMLInputElement).value).toBe(saved.name);
+  fireEvent.change(screen.getByLabelText('供应商别称'), { target: { value: '备用 Kimi' } });
+  expect(screen.getByRole('switch', { name: '启用 kimi-k2.6' }).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  expect(screen.getByRole('switch', { name: '启用 kimi-k3' }).getAttribute('aria-checked')).toBe(
+    'false'
+  );
+  fireEvent.click(screen.getByRole('switch', { name: '启用 kimi-k3' }));
+  fireEvent.click(screen.getByRole('switch', { name: '启用 kimi-k2.6' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
+  await waitFor(() =>
+    expect(selfMaasProvidersApi.update).toHaveBeenCalledWith(
+      'moonshot-provider',
+      expect.objectContaining({
+        name: 'Moonshot AI · Kimi',
+        alias: '备用 Kimi',
+        baseUrl: 'https://api.moonshot.ai/v1'
+      })
+    )
+  );
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasCatalogApi.create).not.toHaveBeenCalled();
+  expect(selfMaasCatalogApi.update).toHaveBeenCalledWith('off-model', { status: 'enabled' });
+  expect(selfMaasCatalogApi.update).toHaveBeenCalledWith('on-model', { status: 'disabled' });
+});
+
+it('refreshes the model list from the provider and leaves new rows switched off', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
+    data: [
+      { id: 'kimi-k2.6', contextLength: 262144, vision: true },
+      { id: 'kimi-refresh', contextLength: 1000000, reasoning: true }
+    ]
+  });
+  const saved = {
+    ...provider,
+    id: 'moonshot-provider',
+    name: 'Moonshot AI · Kimi',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    providerKey: 'moonshot-key'
+  };
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="moonshot"
+          embedded
+          existingProvider={saved}
+          existingModels={
+            [
+              {
+                id: 'on-model',
+                upstreamModelId: 'kimi-k2.6',
+                status: 'enabled',
+                nativeProtocols: ['openai.chat']
+              }
+            ] as SelfMaasCatalogView[]
+          }
+          storageKey="provider-panel"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByText('已加入 1 个模型');
+  expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledWith(
+    'moonshot-provider',
+    'openai.chat'
+  );
+  const refresh = screen.getByRole('button', { name: '刷新模型列表' });
+  await waitFor(() => expect(refresh.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(refresh);
+  await screen.findByText('模型列表已刷新');
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();
+  expect(screen.getByText('kimi-refresh')).toBeTruthy();
+  expect(screen.queryByText('262K')).toBeNull();
+  expect(screen.queryByText('1M')).toBeNull();
+  expect(screen.getByText('视觉')).toBeTruthy();
+  expect(screen.getByText('推理')).toBeTruthy();
+  expect(
+    screen.getByRole('switch', { name: '启用 kimi-refresh' }).getAttribute('aria-checked')
+  ).toBe('false');
+  expect(screen.getByRole('switch', { name: '启用 kimi-k2.6' }).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+});
+
+it('stores the first model the provider directory returned, without a local capability guess', async () => {
+  vi.mocked(selfMaasCatalogApi.create).mockRejectedValueOnce(new Error('stop before inference'));
+  mount();
+  chooseProvider('智谱 Coding Plan（中国）');
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'test-plan-key' } });
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        upstreamModelId: 'model-a',
+        protocol: 'anthropic.messages',
+        modelFeatures: []
+      })
+    )
+  );
+  const created = vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0];
+  expect(created).not.toHaveProperty('contextLength');
+  expect(created).not.toHaveProperty('protocolCapabilities');
 });

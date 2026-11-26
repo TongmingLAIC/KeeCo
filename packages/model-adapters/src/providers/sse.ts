@@ -10,7 +10,7 @@ export interface SseFrame {
 function parseBlock(block: string): SseFrame | null {
   let event = 'message';
   const data: string[] = [];
-  for (const line of block.split(/\r?\n/)) {
+  for (const line of block.split('\n')) {
     if (!line || line.startsWith(':')) continue;
     const split = line.indexOf(':');
     const field = split === -1 ? line : line.slice(0, split);
@@ -41,6 +41,7 @@ export async function* iterateSse(
   }
   const decoder = new TextDecoder();
   let buffer = '';
+  let previousChunkEndedInCr = false;
   let total = 0;
   try {
     for (;;) {
@@ -56,8 +57,12 @@ export async function* iterateSse(
           'model provider response exceeded size limit'
         );
       }
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
+      const decoded = decoder.decode(value, { stream: true });
+      if (!decoded) continue;
+      const text = previousChunkEndedInCr && decoded.startsWith('\n') ? decoded.slice(1) : decoded;
+      previousChunkEndedInCr = decoded.endsWith('\r');
+      buffer += text.replace(/\r\n?/g, '\n');
+      const parts = buffer.split('\n\n');
       buffer = parts.pop() ?? '';
       for (const block of parts) {
         const frame = parseBlock(block);
@@ -69,7 +74,12 @@ export async function* iterateSse(
     if (trailing) yield trailing;
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
-    throw classifyAbort(caller, timeoutMs);
+    if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
+    throw new ProviderHttpError(
+      'provider_stream_interrupted',
+      502,
+      'model provider stream interrupted'
+    );
   } finally {
     // A downstream converter can reject a frame or the caller can close early.
     // Release the upstream body and its accounting lifecycle in both cases.
@@ -79,7 +89,7 @@ export async function* iterateSse(
 }
 
 function* framesFromText(text: string): Generator<SseFrame> {
-  for (const block of text.split(/\r?\n\r?\n/)) {
+  for (const block of text.replace(/\r\n?/g, '\n').split('\n\n')) {
     const frame = parseBlock(block);
     if (frame) yield frame;
   }

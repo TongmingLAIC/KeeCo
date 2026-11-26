@@ -25,15 +25,14 @@ export async function capture(upstream, directory, input, call) {
     triggers = [],
     failures = [];
   let invalid;
+  const inScope = () =>
+    [page, ...sessions.keys()].every(
+      (p) => p.isClosed() || p.url() === 'about:blank' || new URL(p.url()).origin === origin
+    );
   const check = async () => {
     signal.throwIfAborted();
     await assertCurrent();
-    if (
-      [page, ...sessions.keys()].some(
-        (p) => !p.isClosed() && p.url() !== 'about:blank' && new URL(p.url()).origin !== origin
-      )
-    )
-      throw Error('appweave_browser_origin_changed');
+    if (!inScope()) throw Error('appweave_browser_origin_changed');
   };
   const options = { cdpPort: 0, targetHint: '', captureBefore: true, pageName: 'KeeCo' };
   const attach = async (target, parent, early) => {
@@ -96,12 +95,16 @@ export async function capture(upstream, directory, input, call) {
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
   let heartbeat;
+  let stopped = false;
   try {
     await attach(page);
     popups.watch(page);
     heartbeat = setInterval(() => {
       void check().catch((error) => {
+        // A stopped call ends the recording below; it is not a page that left its scope.
+        if (signal.aborted) return;
         invalid = error;
         abort.abort();
       });
@@ -131,13 +134,25 @@ export async function capture(upstream, directory, input, call) {
         waitForPageRecording: (child) => popups.waitFor(child)
       });
       await jsonFile(join(directory, 'exploration.json'), result);
-    } else {
+    } else if (input.durationMs) {
       await delay(input.durationMs, undefined, { signal: abort.signal }).catch((error) => {
         if (!abort.signal.aborted) throw error;
       });
+    } else if (!abort.signal.aborted) {
+      // Initial page/snapshot attachment can finish after the user has already stopped.
+      await new Promise((resolve) =>
+        abort.signal.addEventListener('abort', resolve, { once: true })
+      );
     }
     if (invalid) throw invalid;
-    await check();
+    // A recording the user stopped keeps what it lawfully recorded while the page stayed in scope.
+    // Its authorization was current throughout and is checked again whenever the task is used. An
+    // activation that ended revoked the call, and an interrupted exploration is not a result.
+    if (signal.aborted && input.mode !== 'explore') {
+      stopped = true;
+      if (call.revoked?.()) signal.throwIfAborted();
+      if (!inScope()) throw Error('appweave_browser_origin_changed');
+    } else await check();
   } finally {
     clearInterval(heartbeat);
     signal.removeEventListener('abort', stop);
@@ -151,7 +166,7 @@ export async function capture(upstream, directory, input, call) {
       }
     }
   }
-  await check();
+  if (!stopped) await check();
   const selection = { source: 'custom', resolvedCategories: [] };
   const segments = {
     segments: [],
@@ -183,7 +198,7 @@ export async function capture(upstream, directory, input, call) {
       )
     );
   }
-  await check();
+  if (!stopped) await check();
   return {
     origin,
     profiles: profiles.map((p) => ({
@@ -195,6 +210,7 @@ export async function capture(upstream, directory, input, call) {
     })),
     failures,
     performanceTrace: 'not_collected_browser_wide_trace_requires_separate_scope',
-    initialPopupNetwork: 'unknown_events_excluded_until_page_scope_is_known'
+    initialPopupNetwork: 'unknown_events_excluded_until_page_scope_is_known',
+    ...(stopped ? { stoppedEarly: true } : {})
   };
 }

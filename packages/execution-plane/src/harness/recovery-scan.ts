@@ -91,3 +91,24 @@ export async function scanBridgeRecoverableRuns(
   );
   return result.rows.map((row) => ({ runId: row.id, tenantId: row.tenant_id }));
 }
+
+/**
+ * Route one adoption round nominee by nominee. The scan order is fixed, so a
+ * run whose routing throws is reported on its own and the round moves on —
+ * otherwise a run that fails on every pass holds back every run behind it on
+ * every pass. A failing scan rejects before anything is routed.
+ */
+export async function adoptBridgeRecoverableRuns(options: {
+  readonly scan: () => Promise<readonly BridgeRecoverableRun[]>;
+  readonly route: (entry: BridgeRecoverableRun) => Promise<unknown>;
+  readonly onFailed: (entry: BridgeRecoverableRun, error: unknown) => void;
+}): Promise<void> {
+  const recoverable = await options.scan();
+  for (const entry of recoverable) {
+    try {
+      await options.route(entry);
+    } catch (error) {
+      options.onFailed(entry, error);
+    }
+  }
+}

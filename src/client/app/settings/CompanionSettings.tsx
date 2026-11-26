@@ -1,8 +1,8 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { personalCompanionApi } from '../session/personalCompanionApi';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
-import { CompanionWindowSettings } from '../companion/CompanionWindowSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -110,7 +110,7 @@ export function CompanionSettingsForm({
       toolOptions.push({ value: id, label: `${id}（当前不可用）`, disabled: true });
   const dirty = !!record && JSON.stringify(record.settings) !== baseline;
   useEffect(() => {
-    host?.setCloseWarning(dirty ? '常驻会话设置尚未保存。' : undefined);
+    host?.setCloseWarning(dirty ? 'Kee 设置尚未保存。' : undefined);
     return () => host?.setCloseWarning(undefined);
   }, [dirty, host]);
   useEffect(() => {
@@ -191,7 +191,7 @@ export function CompanionSettingsForm({
           )
         }
       />
-      {!settingsLayout && <h1>{interfaceCopy('常驻会话')}</h1>}
+      {!settingsLayout && <h1>{interfaceCopy('Kee')}</h1>}
       {session.data?.companion &&
         (host?.titlebarElement ? (
           createPortal(
@@ -211,14 +211,8 @@ export function CompanionSettingsForm({
           </div>
         ))}
       {session.isError && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {interfaceCopy('会话读取失败')}{' '}
-          <Button type="text" onClick={() => void session.refetch()}>
-            {interfaceCopy('重试')}
-          </Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('会话读取失败')} onRetry={session.refetch} />
       )}
-      <CompanionWindowSettings />
       {!subjectId ? (
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('请先验证账号身份。')}
@@ -246,7 +240,7 @@ export function CompanionSettingsForm({
           <AppearanceRow
             title={interfaceCopy('任务执行')}
             description={interfaceCopy(
-              '仅控制此常驻会话。暂停后保留聊天和历史，停止后续任务工具，不影响其他会话。'
+              '仅控制 Kee 的私人会话。暂停后保留聊天和历史，停止后续任务工具，不影响其他会话。'
             )}
           >
             <Switch
@@ -459,12 +453,7 @@ export function CompanionSettingsForm({
             </AppearanceRow>
           )}
           {tools.isError && (
-            <StatusNotice as="p" tone="error" role="alert">
-              {interfaceCopy('工具列表读取失败，原委托已保留。')}{' '}
-              <Button type="text" onClick={() => void tools.refetch()}>
-                {interfaceCopy('重试')}
-              </Button>
-            </StatusNotice>
+            <LoadFailure title={interfaceCopy('工具列表读取失败，原委托已保留。')} onRetry={tools.refetch} />
           )}
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select

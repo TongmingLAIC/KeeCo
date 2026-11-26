@@ -1,4 +1,32 @@
-export type AddressSearchEngine = 'Google' | 'Bing';
+export const browserSearchEngines = ['Google', 'Bing', 'Baidu', 'DuckDuckGo'] as const;
+export type AddressSearchEngine = (typeof browserSearchEngines)[number];
+
+export function browserSearchHome(engine: AddressSearchEngine) {
+  return {
+    Google: 'https://www.google.com/',
+    Bing: 'https://www.bing.com/',
+    Baidu: 'https://www.baidu.com/',
+    DuckDuckGo: 'https://duckduckgo.com/'
+  }[engine];
+}
+
+export function browserSearchUrl(query: string, engine: AddressSearchEngine = 'Google') {
+  const url = new URL(
+    { Google: 'search', Bing: 'search', Baidu: 's', DuckDuckGo: '' }[engine],
+    browserSearchHome(engine)
+  );
+  url.searchParams.set(engine === 'Baidu' ? 'wd' : 'q', query.trim());
+  return url.href;
+}
+
+/** Saved home addresses must be web URLs, never search text or embedded credentials. */
+export function browserHomeAddress(input: string): string | null {
+  if (input.length > 2048) return null;
+  const target = browserAddressTarget(input);
+  if (target?.kind !== 'url') return null;
+  const url = parseBrowserUrl(target.url);
+  return url && !url.username && !url.password ? url.href : null;
+}
 
 export function parseBrowserUrl(address: string): URL | null {
   try {
@@ -6,11 +34,6 @@ export function parseBrowserUrl(address: string): URL | null {
   } catch {
     return null;
   }
-}
-
-export function googleSearchUrl(query: string) {
-  const params = new URLSearchParams({ q: query.trim() });
-  return `https://www.google.com/search?${params}`;
 }
 
 /** Resolve an address-bar submission locally. Only the resulting navigation contacts a site. */
@@ -42,9 +65,5 @@ export function browserAddressTarget(
     )
       return { kind: 'url', url: candidate };
   }
-  const url =
-    engine === 'Bing'
-      ? 'https://www.bing.com/search?' + new URLSearchParams({ q: text })
-      : googleSearchUrl(text);
-  return { kind: 'search', url };
+  return { kind: 'search', url: browserSearchUrl(text, engine) };
 }

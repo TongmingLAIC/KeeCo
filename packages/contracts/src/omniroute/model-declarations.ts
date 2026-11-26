@@ -225,3 +225,9 @@ export function omniRouteModelDeclaration(
   const entries = declarations[provider]!;
   return Object.hasOwn(entries, model) ? entries[model] : undefined;
 }
+
+/** Known upstream ids for a preset, in declaration order. */
+export function omniRouteProviderModelIds(provider: string): readonly string[] {
+  if (!Object.hasOwn(declarations, provider)) return [];
+  return Object.keys(declarations[provider]!);
+}

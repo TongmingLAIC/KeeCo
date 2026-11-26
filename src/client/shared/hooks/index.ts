@@ -193,10 +193,7 @@ import {
 } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth/useCurrentUser';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
-import {
-  discoveredComposerModel,
-  type ComposerExecutionModel
-} from '@keeco/shared/hooks/composerModelDiscovery';
+import { type ComposerExecutionModel } from '@keeco/shared/hooks/composerModelDiscovery';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { unwrap, type QueryOpts } from '@keeco/shared/hooks/querySupport';
 
@@ -2057,6 +2054,7 @@ export function useSelfExecutionModels(
         return {
           id: provider.id,
           name: provider.name,
+          alias: provider.alias,
           providerKey: provider.providerKey,
           personal: true,
           modelOrigin: provider.modelOrigin,
@@ -2086,7 +2084,8 @@ export function useSelfExecutionModels(
     }
     for (const model of enabled ? (selectedCatalog.data ?? []) : []) {
       const provider = providers.data?.find((item) => item.id === model.providerId);
-      if (!provider || loadedProviders.has(provider.id)) continue;
+      // A switched-off model is not usable and does not belong in the picker.
+      if (!provider || loadedProviders.has(provider.id) || model.status === 'disabled') continue;
       merged.set(model.id, {
         ...directory.data?.find(
           (item) =>
@@ -2104,9 +2103,7 @@ export function useSelfExecutionModels(
             ? '供应商已停用'
             : provider.credentialStatus !== 'ok'
               ? '请先在个人供应商中配置有效凭据'
-              : model.status !== 'enabled'
-                ? '模型已停用'
-                : undefined
+              : undefined
       });
     }
     if (enabled) {
@@ -2115,7 +2112,7 @@ export function useSelfExecutionModels(
         if (!provider) continue;
         for (const model of query.data?.models ?? []) {
           const provider = providers.data?.find((item) => item.id === model.providerId);
-          if (!provider) continue;
+          if (!provider || model.status === 'disabled') continue;
           merged.set(model.id, {
             ...directory.data?.find(
               (item) =>
@@ -2134,16 +2131,8 @@ export function useSelfExecutionModels(
                 ? '供应商已停用'
                 : provider.credentialStatus !== 'ok'
                   ? '请先在个人供应商中配置有效凭据'
-                  : model.status !== 'enabled'
-                    ? '模型已停用'
-                    : undefined
+                  : undefined
           });
-        }
-        const savedIds = new Set((query.data?.models ?? []).map((model) => model.upstreamModelId));
-        for (const discovered of query.data?.discovered ?? []) {
-          if (savedIds.has(discovered.id)) continue;
-          const model = discoveredComposerModel(provider, discovered);
-          merged.set(model.modelId, model);
         }
       }
     }

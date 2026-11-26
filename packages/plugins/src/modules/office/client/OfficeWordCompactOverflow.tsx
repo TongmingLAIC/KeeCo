@@ -19,7 +19,8 @@ const alignments = [
   ['left', '左对齐', AlignLeft],
   ['center', '居中对齐', AlignCenter],
   ['right', '右对齐', AlignRight],
-  ['justify', '两端对齐', AlignJustify]
+  ['justify', '两端对齐', AlignJustify],
+  ['distribute', '分散对齐', AlignJustify]
 ] as const;
 
 /** Compact overflow contains displaced controls and one row of paragraph actions. */
@@ -112,19 +113,7 @@ export function OfficeWordCompactOverflow({
                   </span>
                 ),
                 onClick: () => onChange({ align: value })
-              })),
-              {
-                key: 'distributed',
-                label: (
-                  <span
-                    aria-label={interfaceCopy('分散对齐')}
-                    title={interfaceCopy('分散对齐 · 此功能暂未接入')}
-                  >
-                    <AlignJustify size={15} aria-hidden />
-                  </span>
-                ),
-                disabled: true
-              }
+              }))
             ],
             mixed.has('align') ? [] : [format.align || 'left']
           )}

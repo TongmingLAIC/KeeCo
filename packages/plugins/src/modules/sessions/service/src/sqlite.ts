@@ -6,6 +6,7 @@ import {
   assertProcessReplay
 } from './process-event-integrity.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
+import { listedSessionSql } from './catalog-listing-sqlite.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
@@ -327,17 +328,18 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
 
   /** Idempotent; matches migration 0164 plus the later columns this port uses. */
   async initialize(): Promise<void> {
-    // Recheck the recorded step's checksum on restart. Always submit the latest
-    // step so the driver can reject a database created by a newer runtime.
-    const recorded = await this.database.query(
-      'SELECT version FROM keeco_schema_versions WHERE domain=?',
-      ['sessions']
-    );
-    const version = Number(recorded.rows[0]?.['version'] ?? 0);
-    if (version <= 1)
-      await this.database.migrate('sessions', 1, [
-        {
-          sql: `CREATE TABLE IF NOT EXISTS sessions (
+    await this.database.coordinate('sessions:initialize', async () => {
+      // Recheck the recorded step's checksum on restart. Always submit the latest
+      // step so the driver can reject a database created by a newer runtime.
+      const recorded = await this.database.query(
+        'SELECT version FROM keeco_schema_versions WHERE domain=?',
+        ['sessions']
+      );
+      const version = Number(recorded.rows[0]?.['version'] ?? 0);
+      if (version <= 1)
+        await this.database.migrate('sessions', 1, [
+          {
+            sql: `CREATE TABLE IF NOT EXISTS sessions (
           id TEXT PRIMARY KEY,
           tenant_id TEXT NOT NULL,
           workspace_id TEXT NOT NULL,
@@ -359,47 +361,47 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`
-        },
-        {
-          sql: 'CREATE INDEX IF NOT EXISTS sessions_scope_idx ON sessions(tenant_id,workspace_id,updated_at DESC)'
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_aliases (
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS sessions_scope_idx ON sessions(tenant_id,workspace_id,updated_at DESC)'
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_aliases (
           tenant_id TEXT NOT NULL, source_kind TEXT NOT NULL, source_id TEXT NOT NULL,
           session_id TEXT NOT NULL, created_at INTEGER NOT NULL,
           PRIMARY KEY (tenant_id, source_kind, source_id))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_memberships (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_memberships (
           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
           principal_type TEXT NOT NULL, principal_id TEXT NOT NULL, role TEXT NOT NULL,
           history_grant INTEGER NOT NULL DEFAULT 0, history_from_input_seq INTEGER,
           status TEXT NOT NULL DEFAULT 'active', policy_revision INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
           UNIQUE (session_id, principal_type, principal_id))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_drafts (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_drafts (
           id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_id TEXT NOT NULL,
           submission_token TEXT NOT NULL UNIQUE, consumed_at INTEGER,
           created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_submissions (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_submissions (
           tenant_id TEXT NOT NULL, actor_id TEXT NOT NULL, submission_token TEXT NOT NULL,
           payload_digest TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'accepted',
           receipt TEXT, session_id TEXT, input_id TEXT, reason TEXT, created_at INTEGER NOT NULL,
           PRIMARY KEY (tenant_id, actor_id, submission_token))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_controls (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_controls (
           control_token TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
           actor_type TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL,
           expected_control_revision INTEGER NOT NULL, outcome TEXT NOT NULL DEFAULT 'pending',
           result TEXT, intent TEXT, created_at INTEGER NOT NULL, settled_at INTEGER)`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_inputs (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_inputs (
           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
           input_seq INTEGER NOT NULL, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL,
           authority_ceiling TEXT NOT NULL DEFAULT 'null', kind TEXT NOT NULL,
@@ -408,9 +410,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           status TEXT NOT NULL DEFAULT 'accepted', claim TEXT, blocked_reason TEXT,
           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
           UNIQUE (session_id, input_seq))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_events (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_events (
           session_id TEXT NOT NULL, seq INTEGER NOT NULL, event_id TEXT NOT NULL,
           schema_version INTEGER NOT NULL DEFAULT 1, source_kind TEXT NOT NULL,
           source_id TEXT NOT NULL, source_event_id TEXT NOT NULL,
@@ -419,52 +421,52 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           payload TEXT NOT NULL, occurred_at INTEGER NOT NULL,
           PRIMARY KEY (session_id, seq),
           UNIQUE (session_id, source_kind, source_event_id))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_items (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_items (
           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
           kind TEXT NOT NULL, parent_item_id TEXT, audience TEXT NOT NULL DEFAULT 'members',
           revision INTEGER NOT NULL DEFAULT 0, through_seq INTEGER NOT NULL DEFAULT 0,
           payload TEXT NOT NULL, updated_at INTEGER NOT NULL,
           UNIQUE (session_id, id))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_projection_offsets (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_projection_offsets (
           session_id TEXT NOT NULL, source_kind TEXT NOT NULL, source_event_id TEXT NOT NULL,
           projection_kind TEXT NOT NULL, durable_offset INTEGER NOT NULL,
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (session_id, source_kind, source_event_id, projection_kind))`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_goals (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_goals (
           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
           revision INTEGER NOT NULL DEFAULT 0, objective TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'active', next_wake INTEGER,
           stop_epoch INTEGER NOT NULL DEFAULT 0, quota TEXT, continuation_policy TEXT,
           "authorization" TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-        },
-        {
-          sql: 'CREATE INDEX IF NOT EXISTS session_goals_due_idx ON session_goals(status,next_wake)'
-        },
-        {
-          sql: 'CREATE INDEX IF NOT EXISTS session_inputs_queue_idx ON session_inputs(session_id,input_seq)'
-        }
-      ]);
-    // v2: the durable question and delegation facts live in the SESSION domain,
-    // not in A04's agent-runtime domain. Owners were split ambiguously in the
-    // first pass (agent_runtime's ledger comment assigns these tables to the
-    // session domain; the recovery comment called them A04-owned), so this
-    // migration is the single local DDL authority and A04/queries stay
-    // read-only. A04's `agent_runs` domain remains independent; no FK is
-    // declared across domains, only the shared column contract (timestamps are
-    // INTEGER epoch ms here, unlike agent_runs' ISO TEXT). Order: A02's owner
-    // applies `sessions` v1 then v2 at boot before any admission, recovery or
-    // Run submit reads these tables; every reader still probes table existence
-    // and treats absence as "no such durable fact", never as "assume provided".
-    if (version <= 2)
-      await this.database.migrate('sessions', 2, [
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_questions (
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS session_goals_due_idx ON session_goals(status,next_wake)'
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS session_inputs_queue_idx ON session_inputs(session_id,input_seq)'
+          }
+        ]);
+      // v2: the durable question and delegation facts live in the SESSION domain,
+      // not in A04's agent-runtime domain. Owners were split ambiguously in the
+      // first pass (agent_runtime's ledger comment assigns these tables to the
+      // session domain; the recovery comment called them A04-owned), so this
+      // migration is the single local DDL authority and A04/queries stay
+      // read-only. A04's `agent_runs` domain remains independent; no FK is
+      // declared across domains, only the shared column contract (timestamps are
+      // INTEGER epoch ms here, unlike agent_runs' ISO TEXT). Order: A02's owner
+      // applies `sessions` v1 then v2 at boot before any admission, recovery or
+      // Run submit reads these tables; every reader still probes table existence
+      // and treats absence as "no such durable fact", never as "assume provided".
+      if (version <= 2)
+        await this.database.migrate('sessions', 2, [
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_questions (
           tenant_id TEXT NOT NULL,
           session_id TEXT NOT NULL,
           question_id TEXT NOT NULL,
@@ -490,22 +492,22 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           PRIMARY KEY (tenant_id, session_id, question_id),
           CHECK (NOT answer_effects_pending OR status='answered')
         )`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_questions_open_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_questions_open_idx
           ON session_questions (tenant_id, session_id) WHERE status='asked'`
-        },
-        {
-          sql: `CREATE UNIQUE INDEX IF NOT EXISTS session_questions_source_key
+          },
+          {
+            sql: `CREATE UNIQUE INDEX IF NOT EXISTS session_questions_source_key
           ON session_questions (tenant_id, session_id, source_key) WHERE source_key IS NOT NULL`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_question_answer_recovery_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_question_answer_recovery_idx
           ON session_questions (answer_recovery_after, tenant_id, session_id)
           WHERE answer_effects_pending=1`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_delegations (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_delegations (
           id TEXT PRIMARY KEY,
           tenant_id TEXT NOT NULL,
           session_id TEXT NOT NULL,
@@ -533,22 +535,22 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_delegations_session_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_delegations_session_idx
           ON session_delegations (session_id, created_at)`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_delegations_parent_active_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_delegations_parent_active_idx
           ON session_delegations (tenant_id, session_id, parent_run_id)
           WHERE state IN ('pending','dispatched','waiting_question','awaiting_resolution')`
-        },
-        {
-          sql: `CREATE UNIQUE INDEX IF NOT EXISTS session_delegations_child_run_key
+          },
+          {
+            sql: `CREATE UNIQUE INDEX IF NOT EXISTS session_delegations_child_run_key
           ON session_delegations (child_run_id) WHERE child_run_id IS NOT NULL`
-        },
-        {
-          sql: `CREATE TABLE IF NOT EXISTS session_delegation_resources (
+          },
+          {
+            sql: `CREATE TABLE IF NOT EXISTS session_delegation_resources (
           tenant_id TEXT NOT NULL,
           session_id TEXT NOT NULL,
           resource_key TEXT NOT NULL,
@@ -556,38 +558,74 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           released_at INTEGER,
           PRIMARY KEY (tenant_id, session_id, resource_key)
         )`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_delegation_resources_holder_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_delegation_resources_holder_idx
           ON session_delegation_resources (tenant_id, session_id, delegation_id)
           WHERE released_at IS NULL`
-        }
-      ]);
-    if (version <= 3)
-      await this.database.migrate('sessions', 3, [
-        {
-          sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
-        }
-      ]);
-    if (version <= 4)
-      await this.database.migrate('sessions', 4, [
-        {
-          sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))'
-        }
-      ]);
-    // The companion pump pages through run-raised questions by ID within each session.
-    await this.database.migrate('sessions', 5, [
-      {
-        sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
+          }
+        ]);
+      if (version <= 3)
+        await this.database.migrate('sessions', 3, [
+          {
+            sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
+          }
+        ]);
+      if (version <= 4)
+        await this.database.migrate('sessions', 4, [
+          {
+            sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))'
+          }
+        ]);
+      // The companion pump pages through run-raised questions by ID within each session.
+      if (version <= 4)
+        await this.database.migrate('sessions', 5, [
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
           ON session_questions (tenant_id, session_id, question_id)
           WHERE status='asked' AND asked_by_run IS NOT NULL`
-      }
-    ]);
-    await this.database.migrate('session-import-origin', 1, [
-      {
-        sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'
-      }
-    ]);
+          }
+        ]);
+      // v6 (migration 0422): a queued message can take a position ahead of its
+      // sequence, when the user sends it now or moves it by hand.
+      if (version <= 5)
+        await this.database.migrate('sessions', 6, [
+          { sql: 'ALTER TABLE session_inputs ADD COLUMN queue_position INTEGER' }
+        ]);
+      await this.database.migrate('sessions', 7, [
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_outbound_idx
+          ON session_delegations (session_id, tenant_id)
+          WHERE execution_scope IS NOT NULL AND state IN ('pending','dispatched')`
+        },
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_local_idx
+          ON session_delegations (session_id, tenant_id)
+          WHERE execution_scope IS NULL AND state IN ('pending','dispatched')`
+        },
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_controls_unsettled_idx
+          ON session_controls (session_id, tenant_id, created_at)
+          WHERE settled_at IS NULL AND intent IS NOT NULL AND result IS NOT NULL`
+        },
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_event_idx
+          ON session_events (session_id, type, event_id)`
+        },
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_seq_idx
+          ON session_events (session_id, type, seq DESC)`
+        }
+      ]);
+      await this.database.migrate('session-import-origin', 1, [
+        {
+          sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'
+        }
+      ]);
+      await this.database.migrate('session-external-history', 1, [
+        { sql: 'ALTER TABLE sessions ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
+      ]);
+    });
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -816,8 +854,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
         const statements: SessionSqlStatement[] = [
           {
-            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at)
-            VALUES (?,?,?,?,?,'open',?,?,?)
+            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at,external_history)
+            VALUES (?,?,?,?,?,'open',?,?,?,?)
             ON CONFLICT(id) DO NOTHING`,
             params: [
               input.sessionId,
@@ -827,7 +865,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
               input.ownerId,
               input.title,
               input.now.getTime(),
-              input.now.getTime()
+              input.now.getTime(),
+              input.management?.externalHistory ? 1 : 0
             ]
           }
         ];
@@ -1096,7 +1135,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     params.push(limit + 1);
     const result = await this.database.query(
       `SELECT s.* FROM sessions s
-       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned'
+       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
          AND EXISTS (SELECT 1 FROM session_memberships m
            WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human'
              AND m.status='active' AND (${subjectClause}))
@@ -2086,6 +2125,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       if (patch.attention !== undefined) {
         sets.push('attention=?');
         params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
+      }
+      if (patch.stopEpoch !== undefined) {
+        sets.push('stop_epoch=?');
+        params.push(patch.stopEpoch);
       }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
       const fence = patch.sessionFence;

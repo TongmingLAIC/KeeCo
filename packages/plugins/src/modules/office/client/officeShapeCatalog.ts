@@ -1,9 +1,12 @@
+/** Catalog aliases that insert a line layer with OOXML arrowheads. */
+export const ARROW_LINE_PRESETS = new Set(['oneEndArrowStraight', 'twoEndArrowStraight']);
+
 /** UI-only inventory observed in WorkBuddy. Preset names are drawing aliases, not entity IDs. */
 export const officeShapeCatalog = [
   {
     items: [
       {
-        preset: 'noHeadStraight',
+        preset: 'line',
         label: '直线'
       },
       {

@@ -34,6 +34,15 @@ export class PgInstallationPreparation {
     const scope = preparationScope(inputScope);
     return pgCoordinatedTransaction(this.records.pool, 'app-store:catalog', async () => {
       const timestamp = this.now().toISOString();
+      const params = [
+        timestamp,
+        scope.owner.kind,
+        scope.owner.id,
+        scope.target.kind,
+        scope.target.host,
+        scope.target.hostId
+      ];
+      if (installationId !== undefined) params.push(installationId);
       const rows = (
         await pgExecutor(this.records.pool).query(
           `SELECT o.id FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
@@ -42,20 +51,14 @@ export class PgInstallationPreparation {
         AND o.record_json::jsonb->'target'->>'kind'=$4
         AND o.record_json::jsonb->'target'->>'host'=$5
         AND o.record_json::jsonb->'target'->>'hostId'=$6
-        AND (o.phase='pending' OR (o.phase='preparing' AND o.lease_until<=$1)) ORDER BY o.id`,
-          [
-            timestamp,
-            scope.owner.kind,
-            scope.owner.id,
-            scope.target.kind,
-            scope.target.host,
-            scope.target.hostId
-          ]
+        AND (o.phase='pending' OR (o.phase='preparing' AND o.lease_until<=$1))
+        ${installationId === undefined ? '' : 'AND o.installation_id=$7'}
+        ORDER BY o.id`,
+          params
         )
       ).rows;
       for (const row of rows) {
         const operation = (await this.records.rawOperation(String(row['id'])))!;
-        if (installationId !== undefined && operation.installationId !== installationId) continue;
         if (!scopeCovers(scope, operation.owner, operation.target, operation.preparationBindings))
           continue;
         const installation = await this.records.requireInstallation(

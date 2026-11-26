@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { GraphPlanBudget, GraphPlanError, type GraphPlan } from './plan-types.js';
 import { snapshotGraphData } from './snapshot.js';
-import { chargeGraphValue, GraphEvaluationBudget, type GraphValue } from './value.js';
+import {
+  chargeGraphValue,
+  GraphEvaluationBudget,
+  GraphEvaluationError,
+  type GraphValue
+} from './value.js';
 
 export const GRAPH_DRIVER_VERSION = 'keeco-graph-driver/v1';
 export const GRAPH_DRIVER_LIMITS = { maxBytes: 8 * 1024 * 1024, maxTransitions: 100_000 };
@@ -14,6 +19,16 @@ export class GraphDriverError extends Error {
     super(message);
     this.name = 'GraphDriverError';
   }
+}
+
+/** The reducer types everything it rejects. Raised over an admitted checkpoint,
+ * the same plan, state and receipts raise it again on every step. */
+export function graphReducerFailure(
+  error: unknown
+): { code: GraphDriverError['code'] | GraphEvaluationError['code']; message: string } | null {
+  if (error instanceof GraphDriverError || error instanceof GraphEvaluationError)
+    return { code: error.code, message: error.message };
+  return null;
 }
 
 export interface GraphPathSegment {

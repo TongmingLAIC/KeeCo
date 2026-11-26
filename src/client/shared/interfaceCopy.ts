@@ -21,14 +21,15 @@ export function interfaceCopy(
 ): string {
   const key = source.trim();
   if (!key) return source;
-  const translated = i18n.t(key, {
-    ns: 'interface',
-    keySeparator: false,
-    nsSeparator: false,
-    lng: language,
-    defaultValue: key,
-    ...values
-  });
+  const translated =
+    i18n.t(key, {
+      ns: 'interface',
+      keySeparator: false,
+      nsSeparator: false,
+      lng: language,
+      defaultValue: key,
+      ...values
+    }) ?? key;
   return (
     source.slice(0, source.indexOf(key)) +
     translated +

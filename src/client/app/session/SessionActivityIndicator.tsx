@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import { CircleHelp, Clock3, Loader2 } from 'lucide-react';
 import { productStatusPresentation } from '@keeco/components/basic/ProductStatus';
 import { listSessions } from './sessionApi';
@@ -18,6 +27,18 @@ export function liveSessionActivity(run: unknown): SessionActivityState | null {
 }
 const ActivityContext = createContext<ReadonlyMap<string, SessionActivityState>>(new Map());
 
+function sameActivityMap(
+  left: ReadonlyMap<string, SessionActivityState>,
+  right: ReadonlyMap<string, SessionActivityState>
+): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const [id, state] of left) {
+    if (right.get(id) !== state) return false;
+  }
+  return true;
+}
+
 /** The active conversation streams immediately; other rows use the authorized live-run roster. */
 export function SessionActivityProvider({
   active,
@@ -32,39 +53,78 @@ export function SessionActivityProvider({
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshing = false;
+    let refreshAfterFlight = false;
+    const isHidden = () => document.visibilityState === 'hidden';
     const refresh = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (cancelled || refreshing || isHidden()) return;
+      refreshing = true;
+      refreshAfterFlight = false;
       try {
-        if (document.visibilityState !== 'hidden') {
-          const next = new Map<string, SessionActivityState>();
-          let cursor: string | undefined;
-          do {
-            const page = await listSessions({ runningOnly: true, limit: 100, cursor });
-            if (cancelled) return;
-            for (const session of page.sessions) {
-              const activity = liveSessionActivity(session.liveRun);
-              if (activity) next.set(session.id, activity);
-            }
-            cursor = page.nextCursor;
-          } while (cursor);
-          setRoster(next);
-        }
+        const next = new Map<string, SessionActivityState>();
+        let cursor: string | undefined;
+        do {
+          if (cancelled || isHidden()) return;
+          const page = await listSessions({ runningOnly: true, limit: 100, cursor });
+          if (cancelled || isHidden() || refreshAfterFlight) return;
+          for (const session of page.sessions) {
+            const activity = liveSessionActivity(session.liveRun);
+            if (activity) next.set(session.id, activity);
+          }
+          cursor = page.nextCursor;
+        } while (cursor && !cancelled && !isHidden());
+        setRoster((previous) => (sameActivityMap(previous, next) ? previous : next));
       } catch {
         // Do not keep claiming a background run is active after losing its source.
-        if (!cancelled) setRoster(new Map());
+        if (!cancelled && !isHidden() && !refreshAfterFlight)
+          setRoster((previous) => (previous.size === 0 ? previous : new Map()));
       } finally {
-        if (!cancelled) timer = setTimeout(() => void refresh(), 5000);
+        refreshing = false;
+        if (!cancelled && !isHidden()) {
+          if (refreshAfterFlight) {
+            refreshAfterFlight = false;
+            void refresh();
+          } else {
+            timer = setTimeout(() => void refresh(), 5000);
+          }
+        }
       }
     };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (refreshing) {
+        refreshAfterFlight = true;
+      } else {
+        void refresh();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void refresh();
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled]);
-  const activities = new Map(enabled ? roster : []);
-  if (enabled && active?.activity) activities.set(active.id, active.activity);
-  else if (active && active.activity !== undefined) activities.delete(active.id);
+  const activeId = active?.id;
+  const activeState = active?.activity;
+  const previousActivities = useRef<ReadonlyMap<string, SessionActivityState>>(new Map());
+  const activities = useMemo(() => {
+    const next = new Map(enabled ? roster : []);
+    if (enabled && activeId && activeState) next.set(activeId, activeState);
+    else if (activeId && activeState !== undefined) next.delete(activeId);
+    if (sameActivityMap(previousActivities.current, next)) return previousActivities.current;
+    return next;
+  }, [enabled, roster, activeId, activeState]);
+  useLayoutEffect(() => {
+    previousActivities.current = activities;
+  }, [activities]);
   return <ActivityContext.Provider value={activities}>{children}</ActivityContext.Provider>;
 }
 

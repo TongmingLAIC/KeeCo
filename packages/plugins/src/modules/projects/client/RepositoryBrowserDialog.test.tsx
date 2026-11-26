@@ -1,3 +1,4 @@
+import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -32,7 +33,58 @@ const repo = {
   cloneUrl: 'https://github.com/owner/app.git',
   updatedAt: null
 };
-function show(node: React.ReactNode) {
+function show(node: React.ReactNode, defaults = true) {
+  if (defaults) {
+    const original = vi.mocked(apiGet).getMockImplementation()!;
+    vi.mocked(apiGet).mockImplementation(async (path, options) => {
+      if (path === '/api/v1/connectors') {
+        try {
+          const supplied = await original(path, options);
+          if (
+            supplied &&
+            typeof supplied === 'object' &&
+            'connectors' in supplied &&
+            Array.isArray(supplied.connectors) &&
+            supplied.connectors.some((entry: { operations?: unknown }) =>
+              Array.isArray(entry.operations)
+            )
+          )
+            return supplied;
+        } catch {
+          /* Use the standard catalog fixture when this case exercises another endpoint. */
+        }
+        return {
+          connectors: [
+            {
+              connectorId: 'github',
+              title: 'GitHub',
+              kind: 'service',
+              operations: [{ id: 'repositories' }]
+            },
+            {
+              connectorId: 'gitee',
+              title: 'Gitee',
+              kind: 'service',
+              operations: [{ id: 'repositories' }]
+            }
+          ]
+        };
+      }
+      const result = await original(path, options);
+      if (path.endsWith('/authorization')) {
+        const gitee = path.includes('/gitee/');
+        return {
+          title: gitee ? 'Gitee' : 'GitHub',
+          authorizationEndpoint: gitee
+            ? 'https://gitee.com/oauth/authorize'
+            : 'https://github.com/login/oauth/authorize',
+          ...(result as object)
+        };
+      }
+      return result;
+    });
+  }
+
   return render(
     <QueryClientProvider
       client={
@@ -156,7 +208,13 @@ it.each(['github', 'gitee'] as const)(
       return { connection: { ...connection, connectorId: provider } };
     });
     const completed = vi.fn();
-    show(<ConnectServiceForm initialProvider={provider} onConnected={completed} />);
+    show(
+      <ConnectServiceForm
+        authorization={RepositoryAuthorization}
+        initialProvider={provider}
+        onConnected={completed}
+      />
+    );
     const button = await screen.findByRole('button', {
       name: provider === 'github' ? '连接 GitHub' : '连接 Gitee'
     });
@@ -181,6 +239,7 @@ it('reauthorizes the existing connection through its provider and keeps credenti
   });
   show(
     <ConnectServiceForm
+      authorization={RepositoryAuthorization}
       connection={{
         connectionId: connection.connectionId,
         provider: 'github',
@@ -328,28 +387,18 @@ it('does not let a delayed automatic restore replace a manual repository selecti
   expect(apiCommand).not.toHaveBeenCalled();
 });
 
-it('retries the service catalog in place without losing HTTP credentials or submitting them automatically', async () => {
+it('retries an unavailable provider catalog without submitting authorization automatically', async () => {
   vi.mocked(apiGet)
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValue({ connectors: [{ connectorId: 'http-request', title: 'HTTPS' }] });
-  vi.mocked(apiCommand).mockResolvedValue({ connection });
-  const completed = vi.fn();
-  show(<ConnectServiceForm initialProvider="http-request" onConnected={completed} />);
-  await screen.findByRole('alert');
-  fireEvent.change(screen.getByLabelText('账号名称'), { target: { value: '资料服务' } });
-  fireEvent.change(screen.getByLabelText('服务地址'), {
-    target: { value: 'https://api.example.test' }
-  });
-  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: 'isolated-token' } });
+    .mockResolvedValue({ providers: [] });
+  show(<ConnectServiceForm initialProvider="unregistered" onConnected={vi.fn()} />, false);
+  await screen.findByText('无法读取可连接的服务。');
+  expect(screen.queryByLabelText('访问令牌')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  expect(screen.getByLabelText('账号名称')).toHaveProperty('value', '资料服务');
-  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', 'isolated-token');
+  await screen.findByText('此应用当前没有可用的连接入口。');
   expect(apiCommand).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
-  await waitFor(() => expect(completed).toHaveBeenCalledOnce());
-  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', '');
 });
+
 it('retains earlier repository pages when loading more fails and retries the same page', async () => {
   let attempt = 0;
   vi.mocked(apiGet).mockImplementation(async (path, options) => {
@@ -426,41 +475,13 @@ it('selects the newly authorized account instead of returning to the old account
   expect(screen.queryByText('owner/app')).toBeNull();
 });
 
-it('requires an explicit HTTPS origin and preserves the HTTP token after a failed save', async () => {
-  vi.mocked(apiGet).mockResolvedValue({
-    connectors: [{ connectorId: 'http-request', title: 'HTTPS' }]
-  });
-  vi.mocked(apiCommand)
-    .mockRejectedValueOnce(Error('连接未保存'))
-    .mockResolvedValue({ connection });
-  show(<ConnectServiceForm initialProvider="http-request" onConnected={vi.fn()} />);
-  fireEvent.change(await screen.findByLabelText('账号名称'), { target: { value: '资料服务' } });
-  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: '  isolated-token  ' } });
-  fireEvent.change(screen.getByLabelText('服务地址'), {
-    target: { value: 'https://example.test/private' }
-  });
-  expect(screen.getByRole('button', { name: '保存连接' })).toHaveProperty('disabled', true);
-  fireEvent.change(screen.getByLabelText('服务地址'), {
-    target: { value: 'https://example.test' }
-  });
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: '保存连接' })).toHaveProperty('disabled', false)
-  );
-  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
-  await screen.findByText('连接未保存');
-  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', '  isolated-token  ');
-  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
-  await waitFor(() => expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', ''));
-  expect(apiCommand).toHaveBeenLastCalledWith('/api/v1/connections', {
-    connectorId: 'http-request',
-    visibility: 'personal',
-    account: {
-      accountLabel: '资料服务',
-      audience: 'https://example.test',
-      accessToken: 'isolated-token',
-      operations: ['get']
-    }
-  });
+it('requires a registered application before presenting credential entry', async () => {
+  vi.mocked(apiGet).mockResolvedValue({ providers: [] });
+  show(<ConnectServiceForm initialProvider="http-request" onConnected={vi.fn()} />, false);
+  await screen.findByText('此应用当前没有可用的连接入口。');
+  expect(screen.queryByLabelText('访问令牌')).toBeNull();
+  expect(screen.queryByLabelText('服务地址')).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
 });
 
 it('opens the account selected by the plugin even when another provider is listed first', async () => {

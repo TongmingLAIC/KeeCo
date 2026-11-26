@@ -12,7 +12,12 @@ import {
 
 export interface OrgSnapshot {
   externalOrgId: string;
-  departments: { id: string; name: string; parentId: string | null }[];
+  departments: {
+    id: string;
+    name: string;
+    parentId: string | null;
+    representsOrganization?: boolean;
+  }[];
   users: { id: string; email: string; name: string; departmentIds: string[] }[];
   sourceProof?: OrgSyncSourceProof;
 }
@@ -25,7 +30,7 @@ interface ReplacementPlan {
 export interface OrgSyncInput {
   tenantId: string;
   actorId: string;
-  provider: 'feishu' | 'dingtalk';
+  provider: string;
   strategy: 'merge' | 'replace';
   targetTeamId: string;
   idempotencyKey: string;
@@ -192,8 +197,7 @@ export class OrgSyncService {
             ? input.targetTeamId || null
             : resolvedTeams.get(department.parentId)!;
         const destinationRoot =
-          input.provider === 'feishu' &&
-          department.id === '0' &&
+          department.representsOrganization === true &&
           department.parentId === null &&
           input.targetTeamId;
         const mapping = existingTeams.rows.find((row) => row.external_id === department.id);
@@ -437,10 +441,9 @@ export class OrgSyncService {
         const parentId = department.parentId
           ? teams.get(department.parentId)!
           : input.targetTeamId || null;
-        // The Feishu synthetic root represents the selected destination itself.
+        // An application may declare its synthetic organization root.
         const destinationRoot =
-          input.provider === 'feishu' &&
-          department.id === '0' &&
+          department.representsOrganization === true &&
           department.parentId === null &&
           input.targetTeamId;
         const mapping = await client.query<{ team_id: string }>(
@@ -942,6 +945,13 @@ export class OrgSyncService {
       snapshot.users.length > 10000
     )
       throw new OrgSyncError('invalid_snapshot', 'Organization snapshot is invalid or too large');
+    if (
+      snapshot.departments.filter((department) => department.representsOrganization).length > 1 ||
+      snapshot.departments.some(
+        (department) => department.representsOrganization && department.parentId !== null
+      )
+    )
+      throw new OrgSyncError('invalid_snapshot', 'Invalid organization root');
     const ids = new Set(snapshot.departments.map((item) => item.id));
     const users = new Set<string>();
     const emails = new Set<string>();

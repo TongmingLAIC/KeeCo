@@ -38,6 +38,7 @@ import {
   type ClaimQueuedInput,
   type DraftCredential,
   type InputEvidenceStep,
+  type ListInputsOptions,
   type SessionAdmissionStore,
   type SessionControlIntent,
   type SessionControlReceipt,
@@ -127,8 +128,61 @@ const json = (value: SessionSqlValue | undefined): unknown => {
 };
 
 const PENDING_STATUSES = ['queued', 'accepted', 'attached', 'blocked'] as const;
+/** Controls that decide about one queued message. */
+const QUEUED_INPUT_ACTIONS: readonly SessionControlIntent['action'][] = [
+  'cancel_queued',
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
+];
 
-function mapInput(row: Row): SessionInputRecord {
+const INPUT_COLUMNS = `id,session_id,tenant_id,input_seq,actor_type,actor_id,kind,
+  target_run_id,expected_control_revision,content,attachment_version_ids,status,
+  claim,blocked_reason,created_at,updated_at`;
+
+type InputCeilingMode = 'full' | 'continuation' | 'detail' | 'none';
+
+const continuationCeiling = (value: SessionSqlValue | undefined): unknown =>
+  value === null || value === undefined || value === ''
+    ? null
+    : { continuationRunId: String(value) };
+
+function detailCeiling(row: Row): unknown {
+  const present = (value: SessionSqlValue | undefined): value is SessionSqlValue =>
+    value !== null && value !== undefined;
+  const taskMode = row['authority_task_mode'];
+  const continuationRunId = row['authority_continuation_run_id'];
+  const questionResponseMode = row['authority_question_response_mode'];
+  const trigger = row['authority_trigger'];
+  if (
+    !present(taskMode) &&
+    !present(continuationRunId) &&
+    !present(questionResponseMode) &&
+    !present(trigger)
+  )
+    return null;
+  const ceiling: Record<string, unknown> = {};
+  if (present(taskMode)) ceiling['executionOptions'] = { taskMode: String(taskMode) };
+  if (present(continuationRunId)) ceiling['continuationRunId'] = String(continuationRunId);
+  if (present(questionResponseMode)) ceiling['questionResponseMode'] = String(questionResponseMode);
+  if (present(trigger)) ceiling['trigger'] = String(trigger);
+  return ceiling;
+}
+
+function inputCeilingColumns(mode: InputCeilingMode): string {
+  if (mode === 'full') return 'authority_ceiling';
+  if (mode === 'continuation')
+    return `json_extract(authority_ceiling,'$.continuationRunId') AS authority_continuation_run_id`;
+  if (mode === 'detail')
+    return `json_extract(authority_ceiling,'$.executionOptions.taskMode') AS authority_task_mode,
+    json_extract(authority_ceiling,'$.continuationRunId') AS authority_continuation_run_id,
+    json_extract(authority_ceiling,'$.questionResponseMode') AS authority_question_response_mode,
+    json_extract(authority_ceiling,'$.trigger') AS authority_trigger`;
+  return 'NULL AS authority_ceiling';
+}
+
+function mapInput(row: Row, ceiling: InputCeilingMode = 'full'): SessionInputRecord {
   return {
     id: text(row['id']),
     sessionId: text(row['session_id']),
@@ -136,7 +190,14 @@ function mapInput(row: Row): SessionInputRecord {
     inputSeq: num(row['input_seq']),
     actorType: text(row['actor_type']) as PrincipalType,
     actorId: text(row['actor_id']),
-    authorityCeiling: json(row['authority_ceiling']),
+    authorityCeiling:
+      ceiling === 'full'
+        ? json(row['authority_ceiling'])
+        : ceiling === 'continuation'
+          ? continuationCeiling(row['authority_continuation_run_id'])
+          : ceiling === 'detail'
+            ? detailCeiling(row)
+            : null,
     kind: text(row['kind']) as SessionInputKind,
     targetRunId: (row['target_run_id'] as string | null) ?? null,
     expectedControlRevision:
@@ -144,6 +205,7 @@ function mapInput(row: Row): SessionInputRecord {
     content: json(row['content']),
     attachmentVersionIds: (json(row['attachment_version_ids']) as string[] | null) ?? [],
     status: text(row['status']) as SessionInputStatus,
+    queuePosition: row['queue_position'] == null ? null : num(row['queue_position']),
     claim: json(row['claim']),
     blockedReason: (row['blocked_reason'] as string | null) ?? null,
     createdAt: time(row['created_at']),
@@ -288,11 +350,11 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       receipt.outcome = 'permission_denied';
     } else if (receipt.controlRevision !== input.expectedControlRevision) {
       receipt.outcome = 'control_revision_conflict';
-    } else if (input.action === 'cancel_queued' || input.action === 'edit_queued') {
+    } else if (QUEUED_INPUT_ACTIONS.includes(input.action)) {
       const row = input.inputId
         ? (
             await this.database.query(
-              'SELECT status,input_seq,actor_type,actor_id FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?',
+              'SELECT status,input_seq,actor_type,actor_id,claim,queue_position FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?',
               [input.inputId, input.sessionId, input.tenantId]
             )
           ).rows[0]
@@ -343,6 +405,127 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           receipt.outcome = 'edited';
         }
       }
+      if (receipt.outcome === 'withdrawn' && input.action === 'steer_queued') {
+        const live = await this.runs.liveRootRun(input.tenantId, input.sessionId);
+        if (
+          text(row!['actor_type']) !== input.actorType ||
+          text(row!['actor_id']) !== input.actorId
+        )
+          receipt.outcome = 'permission_denied';
+        else if (
+          row!['claim'] != null ||
+          (await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))
+        )
+          receipt.outcome = 'not_queued';
+        else if (
+          receipt.dispatchPaused ||
+          !live ||
+          live.runId !== input.targetRunId ||
+          !['pending', 'running'].includes(live.status)
+        )
+          receipt.outcome = 'steer_target_settled';
+        else if (input.steerAuthorityCeiling === undefined) receipt.outcome = 'invalid_request';
+        else {
+          await transact([
+            {
+              sql: `UPDATE session_inputs SET kind='steer',status='accepted',target_run_id=?,
+              authority_ceiling=?,blocked_reason=NULL,updated_at=? WHERE id=? AND session_id=? AND tenant_id=?`,
+              params: [
+                input.targetRunId!,
+                JSON.stringify(input.steerAuthorityCeiling),
+                input.now.getTime(),
+                input.inputId,
+                input.sessionId,
+                input.tenantId
+              ]
+            }
+          ]);
+          receipt.outcome = 'steered';
+          receipt.runId = input.targetRunId!;
+        }
+      }
+      if (receipt.outcome === 'withdrawn' && input.action === 'send_queued') {
+        const live = await this.runs.liveRootRun(input.tenantId, input.sessionId);
+        if (
+          text(row!['actor_type']) !== input.actorType ||
+          text(row!['actor_id']) !== input.actorId
+        )
+          receipt.outcome = 'permission_denied';
+        else if (
+          row!['claim'] != null ||
+          (await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))
+        )
+          receipt.outcome = 'not_queued';
+        // The task the user saw may be yielding already; another one may not be interrupted.
+        else if (input.targetRunId !== undefined && (!live || live.runId !== input.targetRunId))
+          receipt.outcome = 'send_target_settled';
+        else {
+          // Ahead of everything queued, including an earlier "sent now".
+          const lowest = (
+            await this.database.query(
+              `SELECT MIN(COALESCE(queue_position,0)) AS lowest FROM session_inputs
+               WHERE session_id=? AND tenant_id=? AND status='queued'`,
+              [input.sessionId, input.tenantId]
+            )
+          ).rows[0];
+          await transact([
+            {
+              sql: `UPDATE session_inputs SET queue_position=?
+                WHERE id=? AND session_id=? AND tenant_id=?`,
+              params: [
+                Math.min(num(lowest?.['lowest']), 0) - 1,
+                input.inputId,
+                input.sessionId,
+                input.tenantId
+              ]
+            }
+          ]);
+          if (live && ['pending', 'running'].includes(live.status)) {
+            // The running task yields now; a held queue stays held for the rest.
+            receipt.stopEpoch += 1;
+            receipt.runIds = await this.runs.liveRunIds(
+              input.tenantId,
+              input.sessionId,
+              input.scope
+            );
+            const liveMainline = await this.runs.liveRunIds(input.tenantId, input.sessionId, 'run');
+            receipt.runId = liveMainline[0] ?? null;
+          }
+          receipt.outcome = 'promoted';
+        }
+      }
+      if (receipt.outcome === 'withdrawn' && input.action === 'reorder_queued') {
+        if (
+          text(row!['actor_type']) !== input.actorType ||
+          text(row!['actor_id']) !== input.actorId
+        )
+          receipt.outcome = 'permission_denied';
+        else if (
+          num(row!['queue_position']) < 0 ||
+          row!['claim'] != null ||
+          (await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))
+        )
+          receipt.outcome = 'not_queued';
+        else {
+          const order = (await this.reorderableQueued(input.tenantId, input.sessionId)).filter(
+            (id) => id !== input.inputId
+          );
+          const at = input.beforeInputId ? order.indexOf(input.beforeInputId) : -1;
+          if (input.beforeInputId && at < 0) receipt.outcome = 'not_queued';
+          else {
+            order.splice(at < 0 ? order.length : at, 0, input.inputId!);
+            // Positions only order the queue; delivery timing keeps its own clock.
+            await transact(
+              order.map((id, index) => ({
+                sql: `UPDATE session_inputs SET queue_position=?
+                  WHERE id=? AND session_id=? AND tenant_id=? AND status='queued'`,
+                params: [index + 1, id, input.sessionId, input.tenantId]
+              }))
+            );
+            receipt.outcome = 'reordered';
+          }
+        }
+      }
       if (receipt.outcome === 'withdrawn')
         await transact([
           {
@@ -372,9 +555,17 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       } else receipt.outcome = 'continued';
     }
     if (
-      ['withdrawn', 'edited', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
-        receipt.outcome
-      )
+      [
+        'withdrawn',
+        'edited',
+        'steered',
+        'promoted',
+        'reordered',
+        'stopped',
+        'stopping',
+        'target_settled',
+        'continued'
+      ].includes(receipt.outcome)
     ) {
       receipt.controlRevision += 1;
       await transact([
@@ -406,7 +597,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           )
         ]
       : [];
-    if (input.peerAccess && ['cancel_queued', 'edit_queued'].includes(input.action))
+    if (input.peerAccess && QUEUED_INPUT_ACTIONS.includes(input.action))
       guard.push({
         sql: `SELECT 1 FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?
         AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
@@ -424,11 +615,26 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       });
     await this.database.transaction([...guard, ...writes]);
     if (
-      input.action === 'stop' &&
-      ['stopped', 'stopping', 'target_settled'].includes(receipt.outcome)
+      (input.action === 'stop' &&
+        ['stopped', 'stopping', 'target_settled'].includes(receipt.outcome)) ||
+      (input.action === 'send_queued' && receipt.outcome === 'promoted')
     )
       await this.runs.clearAnswerEffects?.(input.tenantId, input.sessionId, receipt.runIds);
     return receipt;
+  }
+
+  /** Queued messages in dispatch order; those sent now keep the lead. */
+  private async reorderableQueued(tenantId: string, sessionId: string): Promise<string[]> {
+    const rows = (
+      await this.database.query(
+        `SELECT id,queue_position FROM session_inputs
+         WHERE session_id=? AND tenant_id=? AND status='queued'
+         ORDER BY (COALESCE(queue_position,0) < 0) DESC, queue_position IS NULL,
+           queue_position ASC, input_seq ASC`,
+        [sessionId, tenantId]
+      )
+    ).rows;
+    return rows.filter((row) => num(row['queue_position']) >= 0).map((row) => text(row['id']));
   }
 
   async getControl(
@@ -594,7 +800,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         text(submission['payload_digest']) !== input.payloadDigest &&
         !(
           submission['receipt'] &&
-          text(submission['payload_digest']) === input.legacyEmptyApplicationsDigest
+          input.legacyAcceptedDigests?.includes(text(submission['payload_digest']))
         )
       )
         return { outcome: 'submission_conflict' };
@@ -1188,18 +1394,20 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const ceiling: InputCeilingMode =
+      options?.withAuthorityCeiling === false
+        ? 'none'
+        : options?.withContinuationRunId
+          ? 'continuation'
+          : options?.withDetailCeiling
+            ? 'detail'
+            : 'full';
     const rows = (
       await this.database.query(
-        `SELECT * FROM session_inputs
+        `SELECT ${INPUT_COLUMNS},${inputCeilingColumns(ceiling)} FROM session_inputs
          WHERE session_id=? AND tenant_id=? AND input_seq>?
            AND NOT EXISTS (
              SELECT 1 FROM json_each(COALESCE((SELECT e.payload FROM session_events e
@@ -1227,7 +1435,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         ]
       )
     ).rows;
-    return rows.map(mapInput);
+    return rows.map((row) => mapInput(row, ceiling));
   }
 
   async withdrawQueuedInput(
@@ -1250,6 +1458,45 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         )
       ).rows[0];
       return exists ? ('not_queued' as const) : ('not_found' as const);
+    });
+  }
+
+  async releaseQueuedInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean> {
+    return this.database.coordinate(this.lockKey(scope.tenantId, sessionId), async () => {
+      const row = (
+        await this.database.query(
+          `SELECT queue_position,claim FROM session_inputs
+           WHERE id=? AND session_id=? AND tenant_id=? AND status='queued'`,
+          [inputId, sessionId, scope.tenantId]
+        )
+      ).rows[0];
+      if (!row || row['claim'] != null) return false;
+      // Ahead of everything queued, including an earlier release.
+      if (num(row['queue_position']) < 0) return true;
+      const lowest = (
+        await this.database.query(
+          `SELECT MIN(COALESCE(queue_position,0)) AS lowest FROM session_inputs
+           WHERE session_id=? AND tenant_id=? AND status='queued'`,
+          [sessionId, scope.tenantId]
+        )
+      ).rows[0];
+      const changed = await this.database.query(
+        `UPDATE session_inputs SET queue_position=?,updated_at=?
+         WHERE id=? AND session_id=? AND tenant_id=? AND status='queued' RETURNING id`,
+        [
+          Math.min(num(lowest?.['lowest']), 0) - 1,
+          now.getTime(),
+          inputId,
+          sessionId,
+          scope.tenantId
+        ]
+      );
+      return changed.rows.length === 1;
     });
   }
 
@@ -1312,12 +1559,18 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           [sessionId, scope.tenantId]
         )
       ).rows[0];
-      if (
-        !session ||
-        text(session['lifecycle']) !== 'open' ||
-        num(session['dispatch_paused']) === 1
-      )
-        return null;
+      if (!session || text(session['lifecycle']) !== 'open') return null;
+      if (num(session['dispatch_paused']) === 1) {
+        // A held queue releases a message the user sent now, and only that one.
+        const promoted = (
+          await this.database.query(
+            `SELECT 1 FROM session_inputs WHERE session_id=? AND tenant_id=?
+              AND status='queued' AND queue_position < 0 LIMIT 1`,
+            [sessionId, scope.tenantId]
+          )
+        ).rows[0];
+        if (!promoted) return null;
+      }
       if (!(await this.runs.ownsExecution(scope.tenantId, sessionId))) return null;
       const questions = await this.hasQuestionsTable();
       if (questions && (await this.blockingQuestion(sessionId, scope.tenantId))) return null;
@@ -1352,8 +1605,9 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         await this.database.query(
           `SELECT i.* FROM session_inputs i
            WHERE i.session_id=? AND i.tenant_id=? AND i.status='queued'
-             AND (${answerSql} OR NOT ?)
-           ORDER BY (${answerSql}) DESC, i.input_seq ASC LIMIT 1`,
+             AND (i.queue_position < 0 OR ${answerSql} OR NOT ?)
+           ORDER BY (${answerSql}) DESC, (i.queue_position < 0) DESC,
+             i.queue_position IS NULL, i.queue_position ASC, i.input_seq ASC LIMIT 1`,
           [sessionId, scope.tenantId, pendingAnswered ? 1 : 0]
         )
       ).rows;
@@ -1449,7 +1703,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
            EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
              AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL) AS pending_control,
            EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
-             AND (i.status IN ('runtime_received','applied') OR (s.dispatch_paused=0 AND i.status IN ('queued','accepted','attached')))) AS pending_input
+             AND (i.status IN ('runtime_received','applied') OR ((s.dispatch_paused=0 OR i.queue_position < 0) AND i.status IN ('queued','accepted','attached')))) AS pending_input
          FROM sessions s
          WHERE s.id > ? AND (
            (s.lifecycle='open' AND s.main_run_id IS NOT NULL
@@ -1458,7 +1712,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
            EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
              AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL)
            OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
-             AND (i.status IN ('runtime_received','applied') OR (s.dispatch_paused=0 AND i.status IN ('queued','accepted','attached'))))
+             AND (i.status IN ('runtime_received','applied') OR ((s.dispatch_paused=0 OR i.queue_position < 0) AND i.status IN ('queued','accepted','attached'))))
            OR s.id IN (SELECT value FROM json_each(?))
          )
          ORDER BY s.id LIMIT ?`,
@@ -1490,7 +1744,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+    action: SessionControlIntent['action'];
     expectedControlRevision: number;
     now: Date;
   }): Promise<

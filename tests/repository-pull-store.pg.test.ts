@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { RepositorySubmissions } from '@keeco/connections';
+import { RepositorySubmissions } from '@keeco/repository-hosting';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 const endpoint = (connection: string) => {
   const url = new URL(connection);

@@ -41,10 +41,14 @@ export function PendingFirstMessage({ text }: { text: string }) {
         <SessionUserMessage>
           <SessionUserBubble>{text}</SessionUserBubble>
         </SessionUserMessage>
-        <StatusNotice as="p" tone="info" className="sess-live" role="status">
+        {/* Same row as TurnLiveStatus: .sess-live spaces its flex children, so the dot
+            must stay beside the notice instead of inside .status-notice-content. */}
+        <div className="sess-live">
           <span className="sess-live-dot" aria-hidden />
-          {interfaceCopy('发送中')}
-        </StatusNotice>
+          <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
+            <span className="sess-live-label">{interfaceCopy('发送中')}</span>
+          </StatusNotice>
+        </div>
       </div>
     </div>
   );

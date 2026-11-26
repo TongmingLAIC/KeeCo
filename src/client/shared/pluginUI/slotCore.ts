@@ -1,9 +1,11 @@
-import type { Dispose, SlotKind, SlotScope, SlotSource } from '@keeco/client-ui';
+import type { Dispose, SlotKind, SlotPresentation, SlotScope, SlotSource } from '@keeco/client-ui';
 
 export interface SlotDeclaration {
   name: string;
   kind: SlotKind;
   scope: SlotScope;
+  /** The host offers this position as a choice, so every contribution must say how it is named. */
+  presentation?: boolean;
 }
 
 /** Identity, not the public name, authorizes rendering this declaration lifetime. */
@@ -20,6 +22,7 @@ export interface SlotEntry<T> {
   readonly order: number;
   readonly legacy: boolean;
   readonly source?: SlotSource;
+  readonly presentation?: SlotPresentation;
   readonly value: T;
   readonly onRemove?: Dispose;
   readonly declaration?: symbol;
@@ -171,6 +174,12 @@ export class SlotCore<T> {
         (declaration.kind === 'keyed' && !entry.key)
       )
         throw new Error('Slot registration requires a candidate identity');
+      if (declaration.presentation ? !entry.presentation : entry.presentation !== undefined)
+        throw new Error(
+          declaration.presentation
+            ? 'Slot registration requires presentation'
+            : 'Slot registration does not accept presentation'
+        );
       const cell = (value: SlotEntry<T>) =>
         declaration.kind === 'single' ? '' : declaration.kind === 'keyed' ? value.key : value.id;
       // Different installations are selected by the host before priority is compared.

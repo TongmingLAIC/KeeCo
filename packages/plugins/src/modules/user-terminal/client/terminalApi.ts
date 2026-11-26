@@ -2,14 +2,24 @@ import type { UserTerminalFrame, UserTerminalInfo, TerminalOperation } from '@ke
 import { apiCommand } from '@keeco/shared/api/client';
 export const terminalCommand = <T = { info: UserTerminalInfo }>(
   id: string,
-  operation: TerminalOperation
-) => apiCommand<T>(`/api/v1/user-terminals/${encodeURIComponent(id)}`, operation);
-export const readTerminal = (id: string, after?: number, lease?: string) =>
-  terminalCommand<UserTerminalFrame>(id, {
-    action: 'read',
-    ...(after === undefined ? {} : { after }),
-    ...(lease ? { lease } : {})
-  });
+  operation: TerminalOperation,
+  signal?: AbortSignal
+) =>
+  apiCommand<T>(
+    `/api/v1/user-terminals/${encodeURIComponent(id)}`,
+    operation,
+    signal ? { signal } : undefined
+  );
+export const readTerminal = (id: string, after?: number, lease?: string, signal?: AbortSignal) =>
+  terminalCommand<UserTerminalFrame>(
+    id,
+    {
+      action: 'read',
+      ...(after === undefined ? {} : { after }),
+      ...(lease ? { lease } : {})
+    },
+    signal
+  );
 export const terminalResourcePolicy = {
   id: 'terminal',
   rename: async (id: string, title: string) => {

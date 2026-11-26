@@ -1,0 +1,70 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: telegram
+  version: 1.0.0
+  icon: icon.svg
+  title: Telegram
+  references:
+    - label: Telegram Bot API · GitHub
+      url: https://github.com/tdlib/telegram-bot-api
+    - label: Telegram Bot API · Documentation
+      url: https://core.telegram.org/bots/api
+  description: 管理Telegram应用配置，接收已验证的消息并通过已授权会话回复。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      title: Telegram
+      description: Configure the application, receive verified messages and reply through authorized sessions.
+  tags:
+    zh-CN: [消息, 协作]
+    en: [Messaging, Collaboration]
+spec:
+  patches:
+    insert:
+      - id: keeco-channel-telegram
+        name: '@keeco/plugins/telegram'
+  platforms: [web]
+  publicActions:
+    messages.sendTelegramMessage:
+      order: 1
+      requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+    message-ingress.decodeTelegramEvent:
+      order: 2
+      requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+  operationGroups:
+    messages:
+      order: 1
+      title: 会话消息
+      description: 通过应用连接已授权会话
+      operations:
+        - messages.sendTelegramMessage
+        - message-ingress.decodeTelegramEvent
+  operations:
+    messages.sendTelegramMessage:
+      kind: application
+      entry: keeco-channel-telegram
+      version: 1.0.0
+      title: 发送会话消息
+      description: 通过Telegram向已授权会话发送消息。
+      operation: sendTelegramMessage
+      effect: external-unknown
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sendTelegramMessage
+    message-ingress.decodeTelegramEvent:
+      kind: application
+      entry: keeco-channel-telegram
+      version: 1.0.0
+      title: 接收会话消息
+      description: 验证Telegram回调并接入已绑定的 KeeCo 会话。
+      operation: decodeTelegramEvent
+      effect: none
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: decodeTelegramEvent

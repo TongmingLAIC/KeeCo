@@ -39,6 +39,10 @@ const modes = [
   }
 ] as const;
 
+export function taskModeName(mode: SessionTaskMode): string {
+  return interfaceCopy(mode === 'ask' ? '问答' : mode === 'plan' ? '计划' : '执行');
+}
+
 export interface TaskModeSelection {
   value: SessionTaskMode;
   disabledReason?: string;
@@ -139,7 +143,8 @@ export function TaskModeMenu({
             <span>
               <b>{interfaceCopy('目标')}</b>
               <small>
-                {control.goal.disabledReason ?? interfaceCopy('设置预算，持续实施并验证结果')}
+                {control.goal.disabledReason ??
+                  interfaceCopy('写下目标，持续推进直到达成并验证结果')}
               </small>
             </span>
             {control.goal.active ? <Check size={16} aria-hidden /> : null}
@@ -181,7 +186,7 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
         title={
           control.disabledReason ??
           (control.goal?.active
-            ? interfaceCopy('持续处理目标，可在任务方式中调整预算')
+            ? interfaceCopy('持续推进直到目标达成，可在目标面板暂停或停止')
             : selected.description)
         }
         disabled={Boolean(control.disabledReason)}

@@ -1,3 +1,4 @@
+import './OfficeReferenceSettings.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps, SplitHandle } from '@keeco/components/basic';
@@ -312,7 +313,7 @@ export function OfficeSlideThumbnails({
         {actions?.onReference ? (
           <ControlButton
             htmlType="button"
-            className="office-slide-reference-action"
+            className="office-slide-reference-action office-reference-page-action"
             disabled={
               actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
             }

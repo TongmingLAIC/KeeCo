@@ -12,6 +12,7 @@ import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { createHttpRequestProviderPlugin } from '../../tests/helpers/http-request-connector.js';
 
 const evidence = resolve(process.argv[2] ?? '.local/session-connection-required');
 const home = process.argv.includes('--home');
@@ -59,6 +60,8 @@ try {
       close: async () => {}
     }
   });
+  // Explicit isolated protocol fixture; the normal host does not expose a generic HTTP plugin.
+  await host.runtime.context.plugin(createHttpRequestProviderPlugin());
   if (authorizationScopes) {
     // Trusted test declaration only; no model or external provider is called.
     const provider = host.runtime.context.connections.registry.providerOf('http-request');

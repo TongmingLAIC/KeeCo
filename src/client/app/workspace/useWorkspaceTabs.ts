@@ -24,7 +24,8 @@ export interface WorkspaceTabOpenOptions {
   replaceTab?: WorkspaceTabTarget;
 }
 
-export type SessionTool = 'changes' | 'goals' | 'participants' | 'fork' | 'browser' | 'computer';
+export type SessionTool =
+  'changes' | 'goals' | 'participants' | 'collaboration' | 'fork' | 'browser' | 'computer';
 export interface PersonalFilesView {
   folderId: string;
   layout: 'grid' | 'list';
@@ -77,6 +78,9 @@ export const sessionToolNames: Record<SessionTool, string> = {
   },
   get participants() {
     return interfaceCopy('参与与权限');
+  },
+  get collaboration() {
+    return interfaceCopy('协作任务');
   },
   get fork() {
     return interfaceCopy('会话分支');

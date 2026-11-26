@@ -3,14 +3,13 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { copyTextToClipboard } from '@keeco/components/basic';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useRef, useState } from 'react';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
 import {
   ArrowUpRight,
-  Check,
   Copy,
   Laptop,
   Monitor,
@@ -25,7 +24,6 @@ import { apiRequest } from '@keeco/shared/api/client';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import './ProfileDevicesSection.css';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
 
 type Device = {
   id: string;
@@ -55,8 +53,6 @@ function date(value: string) {
   }).format(new Date(value));
 }
 function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   const Icon =
     kind === 'phone'
       ? Smartphone
@@ -67,22 +63,12 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
           : Monitor;
   return <Icon size={size} strokeWidth={1.5} aria-hidden />;
 }
-export default function ProfileDevicesSection({ collapsible = false }: { collapsible?: boolean }) {
-  useInterfaceLanguage();
-  const [params] = useSearchParams();
-  // Login sessions belong to the Web account service, not native peer pairing.
-  // Do not mount its query or mutation controls on a host without that service.
+export default function ProfileDevicesSection() {
   if (hasMobileNativeCarrier()) return null;
-  if (!collapsible) return <AccountLoginDevices />;
-  return (
-    <Disclosure open={params.get('deviceStatus') === 'blocked' ? true : undefined}>
-      <Disclosure.Summary>{interfaceCopy('登录设备管理')}</Disclosure.Summary>
-      <AccountLoginDevices hideHeading />
-    </Disclosure>
-  );
+  return <AccountLoginDevices />;
 }
 
-function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean }) {
+function AccountLoginDevices() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   useTranslation();
@@ -91,6 +77,7 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
   const presenceAvailable = useHostFeature('loginPresence');
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const filterId = useId();
   const filter = params.get('deviceStatus') === 'blocked' ? 'blocked' : 'allowed';
   function setFilter(value: 'allowed' | 'blocked') {
     setParams(
@@ -150,13 +137,14 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
   const primary = devices.find((d) => d.primary);
   const allowed = devices.filter((d) => !d.blocked);
   const blocked = devices.filter((d) => d.blocked);
-  const visible = filter === 'allowed' ? allowed.filter((d) => !d.primary) : blocked;
+  const otherDevices = allowed.filter((d) => !d.primary);
+  const visible = filter === 'allowed' ? otherDevices : blocked;
   const online = allowed.filter((d) => d.online).length;
   const status = (device: Device) => (
     <span
       className={`device-status${presenceAvailable && device.online ? ' is-online' : ''}${device.blocked ? ' is-blocked' : ''}`}
     >
-      <i />
+      <i aria-hidden />
       {device.blocked
         ? interfaceCopy('已禁止访问')
         : !presenceAvailable
@@ -192,18 +180,92 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
       </div>
       <div>
         <dt>{interfaceCopy('最近登录')}</dt>
-        <dd>{date(device.lastLoginAt)}</dd>
+        <dd>
+          <time dateTime={device.lastLoginAt}>{date(device.lastLoginAt)}</time>
+        </dd>
       </div>
       <div>
         <dt>{interfaceCopy('最近活动')}</dt>
-        <dd>{date(device.lastSeenAt)}</dd>
+        <dd>
+          <time dateTime={device.lastSeenAt}>{date(device.lastSeenAt)}</time>
+        </dd>
       </div>
     </dl>
   );
+  function deviceCard(device: Device) {
+    return (
+      <article
+        key={device.id}
+        className={`device-card${device.primary ? ' device-primary' : ''}`}
+        aria-label={
+          device.primary ? interfaceCopy('主设备 {{v0}}', { v0: device.name }) : device.name
+        }
+      >
+        <div className="device-card-heading">
+          <span className="device-row-icon">
+            <DeviceIcon kind={device.kind} />
+          </span>
+          <div className="device-row-identity">
+            <div className="device-title">
+              <h3>{device.name}</h3>
+              {device.primary && (
+                <span className="device-primary-label">
+                  <ShieldCheck size={14} aria-hidden />
+                  {interfaceCopy('主设备')}
+                </span>
+              )}
+              {device.current && (
+                <span className="device-current">{interfaceCopy('当前设备')}</span>
+              )}
+            </div>
+          </div>
+          {status(device)}
+          {deviceCode(device)}
+        </div>
+        <div className="device-card-footer">
+          {details(device)}
+          {!device.primary && (
+            <div className="device-row-actions">
+              {device.blocked ? (
+                <Button
+                  variant="outlined"
+                  icon={<ShieldCheck size={15} />}
+                  disabled={mutation.isPending}
+                  onClick={() => openAction(device, 'allow')}
+                >
+                  {interfaceCopy('恢复访问')}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="outlined"
+                    icon={<ArrowUpRight size={15} />}
+                    disabled={mutation.isPending}
+                    onClick={() => openAction(device, 'primary')}
+                  >
+                    {interfaceCopy('设为主设备')}
+                  </Button>
+                  <Button
+                    type="text"
+                    danger
+                    icon={<ShieldOff size={15} />}
+                    disabled={mutation.isPending}
+                    onClick={() => openAction(device, 'block')}
+                  >
+                    {interfaceCopy('禁止访问')}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
     <section className="login-devices" aria-label={interfaceCopy('登录设备管理')}>
       <header className="devices-heading">
-        {!hideHeading && <h2>{interfaceCopy('登录设备')}</h2>}
+        <h2>{interfaceCopy('登录设备')}</h2>
         <Button
           variant="outlined"
           icon={<RefreshCw size={16} />}
@@ -274,130 +336,54 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
                 }
               />
             )}
-            {primary && (
-              <article
-                className="device-primary"
-                aria-label={interfaceCopy('主设备 {{v0}}', { v0: primary.name })}
-              >
-                <div className="device-primary-top">
-                  <span className="device-primary-label">
-                    <ShieldCheck size={16} />
-                    {interfaceCopy('主设备')}
-                  </span>
-                  {status(primary)}
-                </div>
-                <div className="device-primary-body">
-                  <div className="device-illustration">
-                    <DeviceIcon kind={primary.kind} size={62} />
-                    <span>
-                      <Check size={13} />
-                    </span>
-                  </div>
-                  <div className="device-row-identity">
-                    <div className="device-title">
-                      <h2>{primary.name}</h2>
-                      {primary.current && (
-                        <span className="device-current">{interfaceCopy('当前设备')}</span>
-                      )}
-                    </div>
-                    {deviceCode(primary)}
-                  </div>
-                </div>
-                {details(primary)}
-              </article>
-            )}
+            {primary && deviceCard(primary)}
             <section className="devices-list-section" aria-label={interfaceCopy('其他登录设备')}>
-              <div className="devices-list-toolbar">
-                <div
-                  className="devices-tabs tm-option-tags"
-                  role="tablist"
-                  aria-label={interfaceCopy('设备访问状态')}
-                >
-                  <ControlButton
-                    role="tab"
-                    aria-selected={filter === 'allowed'}
-                    onClick={() => setFilter('allowed')}
-                  >
-                    {interfaceCopy('其他设备 ')}
-                    <span>{allowed.filter((d) => !d.primary).length}</span>
-                  </ControlButton>
-                  <ControlButton
-                    role="tab"
-                    aria-selected={filter === 'blocked'}
-                    onClick={() => setFilter('blocked')}
-                  >
-                    {interfaceCopy('已禁止 ')}
-                    <span>{blocked.length}</span>
-                  </ControlButton>
-                </div>
+              <ViewTabs
+                id={filterId}
+                panelId={`${filterId}-panel`}
+                appearance="segmented"
+                value={filter}
+                onChange={setFilter}
+                label={interfaceCopy('设备访问状态')}
+                items={[
+                  {
+                    key: 'allowed',
+                    label: (
+                      <>
+                        {interfaceCopy('其他设备 ')}
+                        <span className="device-filter-count">{otherDevices.length}</span>
+                      </>
+                    )
+                  },
+                  {
+                    key: 'blocked',
+                    label: (
+                      <>
+                        {interfaceCopy('已禁止 ')}
+                        <span className="device-filter-count">{blocked.length}</span>
+                      </>
+                    )
+                  }
+                ]}
+              />
+              <div
+                className="devices-list"
+                role="tabpanel"
+                tabIndex={visible.length ? undefined : 0}
+                id={`${filterId}-panel`}
+                aria-labelledby={`${filterId}-${filter}-tab`}
+              >
+                {visible.length ? (
+                  visible.map(deviceCard)
+                ) : (
+                  <div className="devices-empty">
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description={filter === 'blocked' ? '暂无被禁止的设备' : '暂无其他设备'}
+                    />
+                  </div>
+                )}
               </div>
-              {visible.length === 0 ? (
-                <div className="devices-empty">
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={filter === 'blocked' ? '暂无被禁止的设备' : '暂无其他设备'}
-                  />
-                </div>
-              ) : (
-                <div className="devices-list">
-                  {visible.map((device) => (
-                    <article
-                      key={device.id}
-                      className={`device-row${device.blocked ? ' device-row-blocked' : ''}`}
-                      aria-label={device.name}
-                    >
-                      <div className="device-row-heading">
-                        <div className="device-row-icon">
-                          <DeviceIcon kind={device.kind} />
-                        </div>
-                        <div className="device-row-identity">
-                          <div className="device-title">
-                            <h3>{device.name}</h3>
-                            {device.current && (
-                              <span className="device-current">{interfaceCopy('当前设备')}</span>
-                            )}
-                          </div>
-                          {deviceCode(device)}
-                        </div>
-                        {status(device)}
-                      </div>
-                      {details(device)}
-                      <div className="device-row-actions">
-                        {device.blocked ? (
-                          <Button
-                            type="text"
-                            icon={<ShieldCheck size={15} />}
-                            disabled={mutation.isPending}
-                            onClick={() => openAction(device, 'allow')}
-                          >
-                            {interfaceCopy('恢复访问')}
-                          </Button>
-                        ) : (
-                          <>
-                            <Button
-                              type="text"
-                              icon={<ArrowUpRight size={15} />}
-                              disabled={mutation.isPending}
-                              onClick={() => openAction(device, 'primary')}
-                            >
-                              {interfaceCopy('设为主设备')}
-                            </Button>
-                            <Button
-                              type="text"
-                              danger
-                              icon={<ShieldOff size={15} />}
-                              disabled={mutation.isPending}
-                              onClick={() => openAction(device, 'block')}
-                            >
-                              {interfaceCopy('禁止访问')}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
             </section>
           </>
         )

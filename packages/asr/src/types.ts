@@ -43,7 +43,7 @@ export type AsrMode = (typeof ASR_MODES)[number];
 export const ASR_DEFAULT_MODE: AsrMode = 'browser';
 
 export function validAsrMode(mode: string): mode is AsrMode {
-  return (ASR_MODES as readonly string[]).includes(mode.trim());
+  return (ASR_MODES as readonly string[]).includes(mode);
 }
 
 /** Legacy SensitiveFields: credential config keys (sealed + masked). */

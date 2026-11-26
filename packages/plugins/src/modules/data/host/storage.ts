@@ -7,7 +7,7 @@ import {
   syncDataDirectory,
   DataSemanticIndex,
   DataPublications
-} from '../index.js';
+} from '@keeco/plugins/data';
 import type { localDataResources } from './resources.js';
 
 /** Repository operations supplied to the dispatcher, without a database connection or SQL API. */

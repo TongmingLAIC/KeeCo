@@ -4,10 +4,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import Fastify from 'fastify';
 import { configSchema } from '@keeco/config';
 
 import {
   ChannelError,
+  InboundService,
   ChannelHostTokenSigner,
   ChannelRateLimitError,
   type ChannelAdapter,
@@ -19,6 +21,7 @@ import {
 } from '@keeco/channels';
 
 import { buildApp } from '../apps/api/src/app.js';
+import { registerChannelHostRoutes } from '../apps/api/src/channel-host.js';
 
 /**
  * P15 batch 3 wiring: provider webhooks, the admin bot-link and the channel
@@ -60,6 +63,37 @@ function inboundMessage(overrides: Partial<InboundMessage> = {}): InboundMessage
 type BuildOptions = NonNullable<Parameters<typeof buildApp>[1]>;
 
 async function appWith(options: BuildOptions = {}, channels = false): Promise<FastifyInstance> {
+  // Transport contract tests use explicit ports. The production composition is
+  // tested separately below and always requires an installed application.
+  if (channels) {
+    const app = Fastify();
+    const inbound = new InboundService({
+      identities: options.channelIdentities ?? {
+        resolveActor: async () => {
+          throw new ChannelError('channel_unavailable', 'unavailable');
+        }
+      },
+      conversations: options.channelConversations ?? {
+        startConversation: async () => {
+          throw new ChannelError('channel_unavailable', 'unavailable');
+        }
+      },
+      launcher: null,
+      completion: null,
+      routes: null,
+      outbound: null,
+      statusNotice: false,
+      admissionLimiter: options.channelAdmissionLimiter ?? null
+    });
+    registerChannelHostRoutes(app, {
+      tokens: signer,
+      inbound,
+      binder: options.channelBinder ?? null,
+      limiter: options.channelAdmissionLimiter ?? null
+    });
+    cleanup.push(() => app.close());
+    return app;
+  }
   const built = await buildApp(
     configSchema.parse({
       logging: { level: 'silent' },
@@ -340,7 +374,7 @@ describePg('bot-link route admin guard (PostgreSQL directory)', () => {
     const wired = await appWithPgIdentity(
       {
         channelBotLink: {
-          feishuBotLink: (hostname) =>
+          botLink: (_provider, hostname) =>
             Promise.resolve({
               appId: 'cli_1',
               botOpenId: '',
@@ -400,6 +434,22 @@ describe('channel host callback', () => {
   it('stays unmounted without channels config', async () => {
     const server = await appWith();
     expect((await hostPost(server)).statusCode).toBe(404);
+  });
+
+  it('production composition rejects a signed host token without an active installation', async () => {
+    const built = await buildApp(
+      configSchema.parse({
+        logging: { level: 'silent' },
+        channels: { hostTokenKey: hostKey.toString('base64') }
+      }),
+      admittedSeams
+    );
+    cleanup.push(() => built.app.close());
+    const response = await hostPost(built.app, {
+      token: signer.issue(claims({ tenantId: 't1', authorizationKey: 'ins-1:1:host' })).token
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ code: 'denied' });
   });
 
   it('enforces bearer token, installation match and the idempotency key', async () => {
@@ -538,7 +588,7 @@ describe('channel host callback', () => {
       },
       true
     );
-    // Tenant-scoped host tokens cannot claim bindings (platform apps only).
+    // Scoped host capabilities preserve their tenant restriction when binding.
     expect(
       (
         await hostPost(server, {
@@ -546,7 +596,7 @@ describe('channel host callback', () => {
           token: signer.issue(claims({ tenantId: 't1' })).token
         })
       ).statusCode
-    ).toBe(400);
+    ).toBe(200);
     // Code shape bounds: 4..16 chars.
     expect(
       (await hostPost(server, { body: { binding: { providerUserId: 'pu-1', code: 'abc' } } }))
@@ -564,6 +614,7 @@ describe('channel host callback', () => {
     // Legacy passes the provider user id as the display name too (the
     // rejected attempt above also reached the binder).
     expect(state.calls).toEqual([
+      ['feishu', 'pu-1', 'pu-1', 'ABC123'],
       ['feishu', 'pu-1', 'pu-1', 'ABC123'],
       ['feishu', 'pu-1', 'pu-1', 'ABC123']
     ]);

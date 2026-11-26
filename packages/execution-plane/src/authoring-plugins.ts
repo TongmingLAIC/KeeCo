@@ -1,6 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import { type CreatorActor } from '@keeco/creator-runtime';
 import {
+  effectiveApprovalMode,
   prepareToolInput,
   capabilitySideEffect,
   modelFacingToolSchema,
@@ -136,10 +137,13 @@ export function createAuthoringPluginExecution(options: {
               .find(Boolean);
             if (!declaration) throw new Error('authoring_plugin_executor_unavailable');
             const callId = newEntityId();
+            const run = await options.store.getRun(id);
+            if (!run || run.status !== 'running' || run.barrier.active)
+              throw new Error('authoring_run_unavailable');
             const waiver = await options.approval.waiver({
               runId: id,
               tenantId: actor.tenantId,
-              mode: 'on_demand',
+              mode: effectiveApprovalMode(run) ?? 'on_demand',
               capabilityId: tool,
               arguments: args
             });

@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { ToolApprovalMode } from '@keeco/contracts';
+import { toolReviewApprovalPrefix } from '@keeco/contracts';
+import { LlmAdapter } from '@keeco/harness/runtime/models';
+import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
 import type { BridgedToolApprovalRecord, RunToolApprovalPort } from '@keeco/harness';
 import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
@@ -14,6 +17,7 @@ import {
   createSessionApprovalPolicy,
   defineNativeToolDefinitions,
   defineOperationTool,
+  readSessionModelMessage,
   startMcpDshToolSync
 } from '@keeco/execution-plane';
 import {
@@ -45,11 +49,14 @@ class Approvals implements RunToolApprovalPort {
     }
     const record: BridgedToolApprovalRecord = {
       ...input,
-      status: 'pending',
+      status: input.reviewedDecision ? 'approved' : 'pending',
       expiresAt: input.expiresAt.toISOString(),
       requestedAt: new Date().toISOString(),
       decidedAt: null,
-      decidedBy: null
+      decidedBy: input.reviewedDecision
+        ? toolReviewApprovalPrefix(input.policyRevision!, input.reviewedDecision.authorityDigest) +
+          input.reviewedDecision.id
+        : null
     };
     this.rows.set(input.callId, record);
     return { outcome: 'recorded' as const, record };
@@ -136,10 +143,23 @@ async function fixture(
       new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
     )
   });
-  const bridge = new AgentRunBridge(generation, ledger, {
-    port,
-    ...(policyAvailable ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) } : {})
-  });
+  const preview = vi.fn();
+  const committedModel = vi.fn(async () => {});
+  const bridge = new AgentRunBridge(
+    generation,
+    ledger,
+    {
+      port,
+      ...(policyAvailable
+        ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) }
+        : {})
+    },
+    { publish: preview },
+    undefined,
+    undefined,
+    undefined,
+    committedModel
+  );
   const run = await bridge.start({
     ownership: {
       tenantId,
@@ -160,6 +180,8 @@ async function fixture(
     waivers,
     port,
     ledger,
+    preview,
+    committedModel,
     generation,
     run,
     tools,
@@ -176,13 +198,12 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 function native(
   h: Fixture,
   effect: ToolDefinition['sideEffect'] = 'idempotent',
-  id = 'files.write'
+  id = 'files.write',
+  properties: Record<string, unknown> = {}
 ) {
   const body = vi.fn(async () => ({ done: true }));
   const [tool] = defineNativeToolDefinitions({
-    specs: [
-      { id, description: id, schema: { type: 'object', properties: {} }, sideEffect: effect! }
-    ],
+    specs: [{ id, description: id, schema: { type: 'object', properties }, sideEffect: effect! }],
     runFor: async () => h.record,
     invoke: body
   });
@@ -295,6 +316,100 @@ function mcp(h: Fixture, readOnly = false) {
 }
 
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
+  it('runs the default contextual reviewer through the live bridge and persists its exact-call approval', async () => {
+    const h = await fixture('on_risk');
+    const requests: GenerateOptions[] = [];
+    class Reviewer extends LlmAdapter {
+      async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        requests.push(options);
+        const text = '{"choice":"allow","reason":"The task requests this exact change."}';
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'text-delta', index: 0, text };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text } };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      }
+    }
+    h.generation.internalContext().llm.registerAdapter(['unused'], new Reviewer());
+    try {
+      const tool = native(h, 'idempotent', 'files.delete');
+      const result = await h.execute(tool.name);
+      expect(result.isError, JSON.stringify(result)).toBe(false);
+      expect(tool.body).toHaveBeenCalledOnce();
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.tools).toEqual([]);
+      expect(requests[0]?.purpose).toBe('tool-review');
+      expect(h.preview).not.toHaveBeenCalled();
+      expect(h.committedModel).not.toHaveBeenCalled();
+      const reviewCall = (await h.ledger.loadCorrelations(h.record.id)).find(
+        (call) => call.kind === 'model'
+      );
+      expect(reviewCall?.modelInput?.request.purpose).toBe('tool-review');
+      expect(readSessionModelMessage(reviewCall!)).toBeNull();
+      expect([...h.port.rows.values()][0]).toMatchObject({
+        status: 'approved',
+        decidedBy: expect.stringMatching(/^policy:tool-review:/)
+      });
+    } finally {
+      await h.close();
+    }
+  });
+  it.each([
+    ['files.write', 'idempotent', true],
+    ['files.delete', 'idempotent', true],
+    ['mail.send', 'idempotent', true],
+    ['unknown.action', 'external-unknown', true]
+  ] as const)(
+    'requires actual review or confirmation for %s before dispatch when no review model is available',
+    async (id, effect, asks) => {
+      const h = await fixture('on_risk');
+      try {
+        const tool = native(h, effect, id);
+        const result = h.execute(tool.name);
+        if (asks) {
+          await until(() => h.port.rows.size === 1);
+          expect(tool.body).not.toHaveBeenCalled();
+          h.port.decide('approved');
+        }
+        expect((await result).isError).toBe(false);
+        expect(tool.body).toHaveBeenCalledTimes(1);
+        expect(h.port.rows.size).toBe(asks ? 1 : 0);
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it('executes ten authorized project reads without review and stops as soon as the project is revoked', async () => {
+    const h = await fixture('on_risk');
+    try {
+      h.record.input.sessionContext = {
+        sessionId: 'project-session',
+        sourceInputSeq: 1,
+        answeringInputSeq: 1
+      } as NonNullable<RunRecord['input']['sessionContext']>;
+      const tool = native(h, 'none', 'project.files.read', { path: { type: 'string' } });
+      for (let index = 0; index < 10; index++) {
+        const read = await h.execute(
+          tool.name,
+          { path: `file-${index}.txt` },
+          undefined,
+          `read-${index}`
+        );
+        expect(read.isError, JSON.stringify(read)).toBe(false);
+      }
+      h.store.revalidateSessionRun.mockResolvedValue({ ok: false } as never);
+      expect(
+        (await h.execute(tool.name, { path: 'another.txt' }, undefined, 'revoked')).isError
+      ).toBe(true);
+      expect(tool.body).toHaveBeenCalledTimes(10);
+      expect(h.port.rows.size).toBe(0);
+      expect(
+        (await h.ledger.loadCorrelations(h.record.id)).some((call) => call.kind === 'model')
+      ).toBe(false);
+    } finally {
+      await h.close();
+    }
+  });
   it('reports expiry with a distinct code and recovery guidance without executing the tool', async () => {
     const h = await fixture('always_ask');
     try {
@@ -339,6 +454,65 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
       h.port.decide('approved');
       expect((await third).isError).toBe(false);
       expect(tool.body).toHaveBeenCalledTimes(3);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('requires a human answer if a policy release is followed by a mandatory ask in the same revision', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h);
+      const records = vi.spyOn(h.port, 'recordPendingApproval');
+      vi.spyOn(h.port, 'awaitApproval').mockImplementationOnce(async () => {
+        vi.spyOn(h.waivers, 'waiver').mockResolvedValue('confirmation-required');
+        return 'approved-by-policy';
+      });
+      const result = h.execute(tool.name);
+      await until(() => records.mock.calls.length === 2);
+      expect(records.mock.calls[1]?.[0]).toMatchObject({ reason: 'mandatory-confirmation' });
+      expect(tool.body).not.toHaveBeenCalled();
+      h.port.decide('approved');
+      expect((await result).isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('keeps a human answer on the exact call when only the mode revision changes', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h);
+      const recorded = vi.spyOn(h.port, 'recordPendingApproval');
+      const result = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      h.record.approvalPolicy = {
+        mode: 'on_demand',
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'owner'
+      };
+      h.port.decide('approved');
+      expect((await result).isError).toBe(false);
+      expect(recorded).toHaveBeenCalledTimes(1);
+      expect(tool.body).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('stops before dispatch when the resource is withdrawn while a person answers', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const tool = native(h);
+      const result = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      vi.spyOn(h.waivers, 'waiver').mockResolvedValue('authorization-denied');
+      h.port.decide('approved');
+      expect((await result).isError).toBe(true);
+      expect(tool.body).not.toHaveBeenCalled();
+      expect(h.port.rows.size).toBe(1);
     } finally {
       await h.close();
     }
@@ -585,7 +759,7 @@ describe('unified permission delegation boundary', () => {
   });
 });
 
-it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'respects the session confirmation policy after account authorization in %s',
   async (mode) => {
     const h = await fixture(mode, true, {
@@ -612,7 +786,7 @@ it.each(['always_ask', 'on_demand', 'full_access'] as const)(
   }
 );
 
-it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'asks for an unconfigured capability in %s and never executes before its exact approval',
   async (mode) => {
     const h = await fixture(mode, true, {

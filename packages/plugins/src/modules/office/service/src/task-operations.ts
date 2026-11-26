@@ -11,6 +11,7 @@ export const DOCUMENT_TASK_OPERATIONS = [
   'transact',
   'compose',
   'undo',
+  'redo',
   'listproposals',
   'propose',
   'reject',
@@ -26,7 +27,8 @@ export function documentTaskOperations(format: OfficeFormat): readonly DocumentT
   return DOCUMENT_TASK_OPERATIONS.filter((operation) => {
     if (operation === 'create') return descriptor.creatable;
     if (operation === 'compose') return descriptor.composable;
-    if (['transact', 'undo', 'propose', 'reject'].includes(operation)) return descriptor.editable;
+    if (['transact', 'undo', 'redo', 'propose', 'reject'].includes(operation))
+      return descriptor.editable;
     if (['startgeneration', 'updateoutline', 'generatepage'].includes(operation))
       return descriptor.generation === true;
     return true;

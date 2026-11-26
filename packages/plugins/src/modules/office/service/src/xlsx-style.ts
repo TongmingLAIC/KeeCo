@@ -34,6 +34,8 @@ export interface XlsxStylePatch {
   fillColor?: string;
   align?: string;
   vertical?: string;
+  /** Excel textRotation: 0–90 counter-clockwise, 91–180 clockwise, 255 stacked. */
+  textRotation?: number;
   border?: string;
   numberFormat?: string;
   /** Named cell style already stored in the workbook, such as Header or Total. */
@@ -78,6 +80,10 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     align: (item) =>
       typeof item === 'string' && ['left', 'center', 'right', 'justify', 'general'].includes(item),
     vertical: (item) => typeof item === 'string' && ['top', 'center', 'bottom'].includes(item),
+    textRotation: (item) =>
+      typeof item === 'number' &&
+      Number.isInteger(item) &&
+      ((item >= 0 && item <= 180) || item === 255),
     border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
@@ -239,7 +245,7 @@ const GROUPS = [
   'colors',
   'extLst'
 ];
-const DEFAULTS: Record<string, string[]> = {
+const DEFAULTS: Record<string, readonly string[]> = {
   fonts: [`<font xmlns="${NS}"><sz val="11"/><name val="Calibri"/></font>`],
   fills: [
     `<fill xmlns="${NS}"><patternFill patternType="none"/></fill>`,
@@ -295,7 +301,7 @@ export class XlsxStyleRegistry {
       this.records.set(group, records);
       this.appended.set(group, []);
       if (!records.length && DEFAULTS[group]) {
-        this.appended.set(group, DEFAULTS[group]!);
+        this.appended.set(group, [...DEFAULTS[group]!]);
         this.records.set(group, DEFAULTS[group]!.map(standalone));
       }
       this.indexes.set(
@@ -401,7 +407,12 @@ export class XlsxStyleRegistry {
       attributes['borderId'] = String(this.add('borders', edited(border, {}, changes)));
       attributes['applyBorder'] = '1';
     }
-    if (patch.align !== undefined || patch.vertical !== undefined || patch.wrapText !== undefined) {
+    if (
+      patch.align !== undefined ||
+      patch.vertical !== undefined ||
+      patch.textRotation !== undefined ||
+      patch.wrapText !== undefined
+    ) {
       const owner =
         ['0', 'false'].includes(attr(base.node, 'applyAlignment') ?? '') && parent ? parent : base;
       const alignment = child(owner.node, 'alignment');
@@ -421,6 +432,7 @@ export class XlsxStyleRegistry {
       }
       if (patch.align !== undefined) values['horizontal'] = patch.align;
       if (patch.vertical !== undefined) values['vertical'] = patch.vertical;
+      if (patch.textRotation !== undefined) values['textRotation'] = String(patch.textRotation);
       if (patch.wrapText !== undefined) values['wrapText'] = patch.wrapText ? '1' : '0';
       replacements['alignment'] = alignment
         ? edited(definition(owner.source, alignment), values, {})

@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { Button, Checkbox, PickerPopover, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ProjectIcon, type ProjectIconState } from '@keeco/shared/icons/ProjectIcon';
 import './ProjectAppearance.css';
 
 const icons: Record<(typeof projectIconNames)[number], { icon: LucideIcon; label: string }> = {
@@ -104,10 +105,12 @@ const colorLabels = {
 /** One persisted project mark across navigation, selectors and project details. */
 export function ProjectMark({
   appearance = defaultProjectAppearance,
-  size = 16
+  size = 16,
+  state
 }: {
   appearance?: ProjectAppearance;
   size?: number;
+  state?: ProjectIconState;
 }) {
   const filled = appearance.kind === 'icon' && appearance.filled === true;
   const Icon = appearance.kind === 'icon' ? icons[appearance.value].icon : null;
@@ -120,7 +123,9 @@ export function ProjectMark({
       aria-hidden="true"
       style={{ fontSize: size }}
     >
-      {Icon ? (
+      {Icon === Folder ? (
+        <ProjectIcon size={size} state={state} filled={filled} />
+      ) : Icon ? (
         <Icon size={size} fill={filled ? 'currentColor' : 'none'} strokeWidth={filled ? 1.5 : 2} />
       ) : (
         appearance.value

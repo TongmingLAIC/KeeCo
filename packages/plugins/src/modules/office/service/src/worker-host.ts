@@ -51,6 +51,7 @@ export interface ComputeJob {
   plan?: string;
   /** Generation owns one outline page; bulk composition may paginate. */
   singleSlide?: boolean;
+  generationSlides?: boolean;
   title?: string;
   theme?: string;
   variant?: string;
@@ -373,6 +374,7 @@ export class ComputeHost {
       commands: job.commands,
       plan: job.plan,
       singleSlide: job.singleSlide,
+      generationSlides: job.generationSlides,
       title: job.title,
       theme: job.theme,
       variant: job.variant,

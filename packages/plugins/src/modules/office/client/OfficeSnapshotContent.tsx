@@ -51,7 +51,8 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
   const tables = new Set<string>();
   const layout = inspect.pageLayout;
   const readImage = useCallback(
-    (target: { blockId: string; imageId: string }) => read('render', { target }),
+    (target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
+      read('render', { target }, signal),
     [read]
   );
   const paragraph = (block: DocxBlock) => (
@@ -283,7 +284,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               <tr>
                 <th />
                 {Array.from({ length: columns }, (_, column) => (
-                  <th key={column}>{sheetColumnName(position.columnStart + column - 1)}</th>
+                  <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
                 ))}
               </tr>
             </thead>
@@ -293,8 +294,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                   <th>{position.rowStart + row}</th>
                   {Array.from({ length: columns }, (_, column) => {
                     const cell =
-                      sheetColumnName(position.columnStart + column - 1) +
-                      (position.rowStart + row);
+                      sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
                     const format = value?.format;
                     return (

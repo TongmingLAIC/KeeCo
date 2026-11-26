@@ -74,12 +74,18 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
       (row: { revision: { packageKey: string } }) =>
         row.revision.packageKey === '@keeco/plugins/calendar'
     );
-    expect(calendar.installation.observedState).toBe('active');
     const id = calendar.installation.id;
     const base = `/api/v1/standard-plugins/installations/${id}`;
     expect(prompts).toBe(0);
     const invoke = (payload: object) =>
       post(`/api/v1/plugins/installations/${id}/system-calendar`, payload);
+    if (process.platform !== 'darwin') {
+      expect(calendar.installation.observedState).toBe('installed_disabled');
+      expect((await invoke({ action: 'authorize' })).statusCode).toBe(503);
+      expect(prompts).toBe(0);
+      return;
+    }
+    expect(calendar.installation.observedState).toBe('active');
     expect((await invoke({ action: 'status' })).json()).toEqual({ permission: 'unavailable' });
     expect((await invoke({ action: 'list' })).json()).toEqual({
       error: { code: 'system_calendar_unavailable' }

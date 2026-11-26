@@ -20,7 +20,6 @@
     "keeco.yaml",
     "icon.svg",
     "schemas/operations.json",
-    "cordis.patch.yml",
     "dist/plugin.mjs",
     "dist/mobile.mjs"
   ],
@@ -29,7 +28,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["mobile"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./sms"
       }
     }

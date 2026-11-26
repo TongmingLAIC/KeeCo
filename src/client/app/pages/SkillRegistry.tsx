@@ -1,7 +1,8 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isLocalSkillPackage, localizedAssetField } from '@keeco/contracts';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import { pluginInstallActive } from './pluginEnablement';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
@@ -302,11 +303,7 @@ export function CreatedSkills({
   const { created: query, createdRows: rows } = registry;
   if (query.isError)
     return (
-      <ContentState
-        tone="error"
-        title={copy('无法读取 KeeCo 创建的技能')}
-        actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('无法读取 KeeCo 创建的技能')} onRetry={query.refetch} />
     );
   if (!rows.length) return null;
   return (
@@ -359,11 +356,7 @@ export function SkillLinksList({
   });
   if (links.isError)
     return (
-      <ContentState
-        title={copy('无法读取技能链接')}
-        tone="error"
-        actions={<Button onClick={() => void links.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('无法读取技能链接')} onRetry={links.refetch} />
     );
   if (!rows.length && !remove.isError) return null;
   return (

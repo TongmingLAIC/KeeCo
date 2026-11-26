@@ -1,11 +1,41 @@
-import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '../../shared/i18n';
 import SessionMessageText from './SessionMessageText';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+function expectStreamingParity(
+  full: string,
+  steps: readonly number[] = [1, 7, 64],
+  initialOffset?: number
+) {
+  const streamed = render(<SessionMessageText text="" streaming />);
+  const baseline = render(<SessionMessageText text="" />);
+  try {
+    for (const step of steps) {
+      for (let len = initialOffset ?? step; len <= full.length; len += step) {
+        const slice = full.slice(0, len);
+        streamed.rerender(<SessionMessageText text={slice} streaming />);
+        baseline.rerender(<SessionMessageText text={slice} />);
+        expect(streamed.container.querySelector('.sess-message-markdown')!.innerHTML).toBe(
+          baseline.container.querySelector('.sess-message-markdown')!.innerHTML
+        );
+      }
+      streamed.rerender(<SessionMessageText text={full} streaming />);
+      baseline.rerender(<SessionMessageText text={full} />);
+      expect(streamed.container.querySelector('.sess-message-markdown')!.innerHTML).toBe(
+        baseline.container.querySelector('.sess-message-markdown')!.innerHTML
+      );
+    }
+  } finally {
+    streamed.unmount();
+    baseline.unmount();
+  }
+}
+
 describe('session answer formatting', () => {
   it('waits for a completed Mermaid fence and preserves access to its source', () => {
     const text = '```mermaid\nflowchart LR\nA-->B\n```';
@@ -197,5 +227,182 @@ describe('session answer formatting', () => {
     await screen.findByText('复制失败，请手动选择');
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('pre button')).toBeNull();
+  });
+
+  it('produces identical DOM to an unsplit SessionMessageText pass across streaming chunks and preserves global refs', async () => {
+    const samples = [
+      [
+        '# Heading 1',
+        '',
+        'Intro paragraph with **bold**, *italic*, and `inline` code.',
+        '',
+        '```ts',
+        'function add(a: number, b: number) {',
+        '',
+        '  return a + b;',
+        '}',
+        '```',
+        '',
+        '| Col A | Col B |',
+        '| --- | --- |',
+        '| 1 | 2 |',
+        '',
+        '- first item',
+        '',
+        '- second item',
+        '',
+        '> quoted line',
+        'lazy line',
+        '',
+        'Closing paragraph.'
+      ].join('\n'),
+      [
+        'Paragraph referencing [ref-link][r1] and ![img](https://example.org/a.png).',
+        '',
+        '![img2](https://example.org/b.png)',
+        '',
+        '![img3](https://example.org/c.png)',
+        '',
+        'More text before reference definition arrives.',
+        '',
+        '[r1]: https://example.org/target'
+      ].join('\n'),
+      [
+        'Check citation [S1](https://example.org/source) inline.',
+        '',
+        'Second paragraph before sources.',
+        '',
+        '- S1 · 2026-11-21 · 馆刊 · [开放时间](https://example.org/source)'
+      ].join('\n')
+    ];
+
+    for (const full of samples) {
+      expectStreamingParity(full, [5], 4);
+    }
+  });
+
+  it('freezes settled blocks during streaming without splitting inside fenced code blocks', async () => {
+    const { createStreamingMarkdownSplitState, splitStreamingMarkdown } =
+      await import('./streamingMarkdownBlocks');
+    const state = createStreamingMarkdownSplitState();
+    const part1 = '# Title\n\nParagraph one.\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n\nPart';
+    const first = splitStreamingMarkdown(part1, state);
+    expect(first.chunks).toEqual([
+      '# Title\n\n',
+      'Paragraph one.\n\n',
+      '```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n'
+    ]);
+    expect(first.tail).toBe('Part');
+    const prevChunksRef = first.chunks;
+    const part2 = part1 + 'ial trailing text';
+    const second = splitStreamingMarkdown(part2, state);
+    expect(second.chunks).toBe(prevChunksRef);
+    expect(second.tail).toBe('Partial trailing text');
+  });
+
+  it('preserves multi-blank HTML blocks and loose lists with 3-space continuations, fences, and digit tokens across streaming steps', () => {
+    const filler12Paras = Array.from({ length: 12 }, (_, i) => `Filler paragraph ${i + 1}.`).join(
+      '\n\n'
+    );
+    const edgeCases = [
+      `${filler12Paras}\n\n<!-- open\n\nstill inside\n\nmore comment\n-->\n\nAfter comment.\n\nTail.`,
+      `${filler12Paras}\n\n<pre>\n\nline a\n\nline b\n</pre>\n\nAfter pre.`,
+      `${filler12Paras}\n\n<style>\n\n.a { color: red; }\n\n.b { color: blue; }\n</style>\n\nAfter style.`,
+      `${filler12Paras}\n\n1. First item\n\n   Nested paragraph\n\n2. Second item`,
+      `${filler12Paras}\n\n1. First item\n\n   \`\`\`js\n   const a = 1;\n   \`\`\`\n\n2. Second item`,
+      `${filler12Paras}\n\n- Outer bullet\n\n  1. Inner one\n\n     \`\`\`ts\n     const x = 1;\n     \`\`\`\n\n  2. Inner two\n\n- Second outer\n\nAfter list.\n\nNext.`,
+      `- item\n\n  ~~~lang\n\noutside\n~~~\n\nfirst\n\nsecond`,
+      `1. item\n\n   \`\`\`ts\n\noutside\n\`\`\`\n\nfirst\n\nsecond`,
+      `> \`\`\`ts\n>\n> inner\n\noutside\n\`\`\`\n\nfirst\n\nsecond`,
+      `1. item\n\n   <!-- comment\n\nstill\n-->\n\nAfter`,
+      `> <!-- comment\n\n<script>\n\n</script>\n\nAfter`,
+      `[ref-link][r]\n\nFiller paragraph.\n\n> [r]: https://example.org/target`,
+      `[ref-link][r]\n\nFiller paragraph.\n\n- [r]: https://example.org/target`,
+      `Check [S1](https://example.org/source) inline.\n\nSecond paragraph.\n\n- S1 &middot; 2026-11-21 &middot; 馆刊 &middot; [开放时间](https://example.org/source)`,
+      `Check [S1](https://example.org/source) inline.\n\nSecond paragraph.\n\n- S1 &#183; 2026-11-21 &#xb7; 馆刊 &#183; [开放时间](https://example.org/source)`,
+      `One\n\u00a0\nTwo\n\nThree`,
+      `~~~\ninside\n~~~\u00a0\n\nAfter`,
+      `First\r\rSecond\r\rThird`,
+      `First\r\n\r\nSecond\r\n\r\nThird`,
+      `Intro.\n\n<https://example.org>\n\nTail paragraph.`
+    ];
+
+    for (const full of edgeCases) {
+      expectStreamingParity(full, [1, 7, 64]);
+    }
+    expectStreamingParity(
+      '<https://example.org>\n\nSecond paragraph.\n\nTail paragraph.',
+      [1, 7, 64],
+      2
+    );
+  });
+
+  it('settles leading autolinks and resets cleanly on non-monotonic same-length tail rewrites', async () => {
+    const { createStreamingMarkdownSplitState, splitStreamingMarkdown } =
+      await import('./streamingMarkdownBlocks');
+    const autolinkState = createStreamingMarkdownSplitState();
+    const autolinkSplit = splitStreamingMarkdown(
+      '<https://example.org>\n\nSecond paragraph.\n\nTail',
+      autolinkState
+    );
+    expect(autolinkSplit.chunks).toEqual(['<https://example.org>\n\n', 'Second paragraph.\n\n']);
+    expect(autolinkSplit.tail).toBe('Tail');
+
+    const rewriteState = createStreamingMarkdownSplitState();
+    const initial = 'See [ref][r]\n\nBody paragraph.\n\nFiller text abcdefghijkl';
+    const rewritten = 'See [ref][r]\n\nBody paragraph.\n\n[r]: https://example.org';
+    expect(rewritten.length).toBe(initial.length);
+    const first = splitStreamingMarkdown(initial, rewriteState);
+    expect(first.chunks).toEqual(['See [ref][r]\n\n', 'Body paragraph.\n\n']);
+    const second = splitStreamingMarkdown(rewritten, rewriteState);
+    expect(second.chunks).toEqual([]);
+    expect(second.tail).toBe(rewritten);
+
+    const view = render(<SessionMessageText text={initial} streaming />);
+    view.rerender(<SessionMessageText text={rewritten} streaming />);
+    expect(screen.getByRole('link', { name: 'ref' }).getAttribute('href')).toBe(
+      'https://example.org'
+    );
+  });
+
+  it('updates memoized image captions and citation copy when switching interface language during streaming', async () => {
+    try {
+      const settledImageText = [
+        '![](https://example.org/photo.png)',
+        '',
+        'Settled middle paragraph.',
+        '',
+        'Trailing tail'
+      ].join('\n');
+      const view = render(<SessionMessageText text={settledImageText} streaming />);
+      expect(view.container.querySelector('.sess-media-info strong')?.textContent).toBe('图片');
+
+      await act(async () => {
+        await i18n.changeLanguage('en-US');
+      });
+      expect(view.container.querySelector('.sess-media-info strong')?.textContent).toBe('Image');
+
+      await act(async () => {
+        await i18n.changeLanguage('zh-CN');
+      });
+      const citationText = [
+        'Check citation [S1](https://example.org/source).',
+        '',
+        '- S1 · 2026-11-21 · 馆刊 · [原文](https://example.org/source)'
+      ].join('\n');
+      view.rerender(<SessionMessageText text={citationText} streaming />);
+      fireEvent.click(screen.getByRole('button', { name: 'S1' }));
+      expect(await screen.findByRole('link', { name: '打开原文' })).toBeTruthy();
+
+      await act(async () => {
+        await i18n.changeLanguage('en-US');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'S1' }));
+      expect(await screen.findByRole('link', { name: 'Open original source' })).toBeTruthy();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('zh-CN');
+      });
+    }
   });
 });

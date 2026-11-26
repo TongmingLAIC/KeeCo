@@ -3,10 +3,11 @@ name: klein-compile
 description: 用 MCPWorkflow 将已授权的网站项目和用户任务编译为可在会话标签运行、人工接管与交还的插件。
 ---
 
-用户提供网站项目和业务目标后，用 klein.inspect 的 discover=true 提取源码接口。大型项目用 sourceRoots 选择前端目录，nextOffset 可继续读取工具目录。用项目文件工具审查相关源码、业务步骤、写入回执与官方读回接口。
+需要会话已选择网站项目作为工作目录。先发现可用的 project.files.* 工具；没有文件工具时说明需要先选择工作目录，再改用内联参数。完整的编写方法、协议速查和示例见 klein-author 技能。
 
-编写 mcp.workflow/2 任务图及 catalog，声明节点依赖、参数来源、字段策略和读回条件。以用户授权的已登录标签为准，调用 klein.observe 取得对应节点的页面结构。结合已观察的读取响应形状和源码片段，形成 mcp.graph-evidence/2；只提供完成任务必需的脱敏证据。缺少现场证据时说明需打开的页面或执行的读取。不能把推测的回读字段或选择器作为观察结果。
-
-调用 klein.compile，传 workflow、catalog、evidence。可传已审阅的 proposal（bindings 和 evidence_refs）；省略时由 KeeCo 已配置的模型提出绑定。已有上游工作目录时可只传项目相对路径 workflowDirectory，读取 workflow.json、catalog.json、evidence/evidence.json 和可选的 evidence/proposal.json。需要用户决定的业务数据留给运行时，不要求用户填写技术 JSON。上游定义和示例见 [MCPWorkflow](https://github.com/TongmingLAIC/MCPWorkflow)。
-
-编译器验证绑定、输出 bundle.json、build.json 和可分发插件。requires_live_acceptance 表示还需现场执行验证。用户确认安装后，对同一 compiledPluginId 调用 klein.install。用户要求绑定当前网站时传 bindCurrentWebsite=true 或 resourceId。随后在该会话或新会话选中业务插件，调用 run_workflow 执行与验收。
+1. 用 klein.inspect 的 discover=true 提取源码接口，用 query 按 method、pathContains 定位与任务相关的接口，未解析的请求点也按参数原文参与匹配。tools 是编译器提取出的接口，带有运行时契约下的 runtime.entry，runtime.blocking 为空才能直接使用。interfaces 是编译器没能变成工具的请求点：draft 是可直接使用的草稿条目，没有 draft 的按 call、request.urlParts 和 evidence 中的文件与行号读源码补齐。站点依赖命名路由时传 compiler.routeMap。
+2. 在项目内创建 klein/<任务>/，写入 workflow.json、catalog.json 和 evidence/evidence.json。目录条目取自 runtime.entry 或 draft.entry，不要原样复制提取出的工具；对照源码确认草稿，并给条目起任务导向的名字。
+3. 用 klein.validate 校验，按 errors（stage 为 catalog、graph、bindings 或 evidence）和 missing 逐项修正，直到 status 为 valid 或 awaiting_proposal。
+4. 在用户授权的已登录标签用 klein.observe 取证（会话里只有一个网站标签时可以不传 resourceId），把返回的页面条目和 network 条目追加进 evidence/evidence.json，source 条目取自 klein.inspect 的 sourceEvidence.items。
+5. 调用 klein.compile 并传 workflowDirectory。省略 proposal 时由 KeeCo 已配置的模型提出绑定；把返回的 proposal 保存为 evidence/proposal.json，之后重放不再调用模型。返回 needs_evidence 或 unsupported 时按 details 修正后重编。
+6. 用户确认安装后，对同一 compiledPluginId 调用 klein.install。用户要求绑定当前网站时传 bindCurrentWebsite=true 或 resourceId。随后在会话中选中业务插件，调用 run_workflow 执行与验收；运行失败按 klein-repair 处理。上游定义和示例见 [MCPWorkflow](https://github.com/TongmingLAIC/MCPWorkflow)。

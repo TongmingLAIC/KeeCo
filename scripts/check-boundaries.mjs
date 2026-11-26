@@ -267,12 +267,16 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       browserEntries.push(resolved.browserTarget);
     }
   }
-  const browserOwned = (file) =>
-    browserEntries.some(
-      (entry) =>
-        file === entry ||
-        (/\/index\.[cm]?[jt]sx?$/.test(entry) && file.startsWith(dirname(entry) + '/'))
+  const browserOwnedEntries = new Set(browserEntries.map((file) => relPath(rootDir, file)));
+  const browserOwnedDirectories = [...browserOwnedEntries]
+    .filter((file) => /\/index\.[cm]?[jt]sx?$/.test(file))
+    .map((file) => file.slice(0, file.lastIndexOf('/') + 1));
+  const browserOwned = (file) => {
+    const path = relPath(rootDir, file);
+    return (
+      browserOwnedEntries.has(path) || browserOwnedDirectories.some((dir) => path.startsWith(dir))
     );
+  };
   const clientAliasConfigs = aliasConfigs.filter(
     (config) => relPath(rootDir, config.directory) === 'src/client'
   );

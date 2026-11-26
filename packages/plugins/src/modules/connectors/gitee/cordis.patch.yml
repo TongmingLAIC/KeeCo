@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-connectors-gitee
-      name: '@keeco/plugins/gitee'

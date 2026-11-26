@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { IsolatedStdioHost } from '@keeco/agent-runtime';
+import { IsolatedStdioHost, stdioProfileId } from '@keeco/agent-runtime';
 import { createMcpInputValidator } from '@keeco/protocol-mcp/sdk';
 import { runtimeTools } from './contract.mjs';
 
@@ -72,14 +72,21 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
         { mode: 0o600 }
       );
       await check();
+      // The profile belongs to the OS adapter this host verified. Only limits that
+      // adapter can prove are requested; the others stay unset rather than faked.
+      const proven = host.capabilities.resourceLimits;
       child = await host.spawn({
         executable: process.execPath,
         args: ['--max-old-space-size=128', join(directory, 'worker.mjs')],
         profile: {
-          id: 'macos-seatbelt-stdio-v1',
+          id: stdioProfileId(host.capabilities),
           version: '1',
           network: 'none',
-          limits: { cpuSeconds: 15, wallClockMs: 60000, maxProcesses: 1 }
+          limits: {
+            ...(proven?.cpuTime ? { cpuSeconds: 15 } : {}),
+            wallClockMs: 60000,
+            ...(proven?.processCount ? { maxProcesses: 1 } : {})
+          }
         },
         principal: {
           tenantId: 'appweave',

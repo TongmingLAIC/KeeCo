@@ -699,9 +699,12 @@ export class HostTokenSigner {
     pinned.baseVersion = document.version;
     pinned.baseDigest = document.digest;
     let readVersion = 0;
-    if (request.operation === 'undo') {
+    if (request.operation === 'undo' || request.operation === 'redo') {
       if (document.version < 2) {
         throw new DocumentError('document_version_conflict', 'document: version conflict');
+      }
+      if (request.operation === 'redo' && targetVersion === undefined) {
+        throw invalid('host token: invalid or expired token');
       }
       readVersion = targetVersion ?? document.version - 1;
       if (readVersion < 1 || readVersion >= document.version) {

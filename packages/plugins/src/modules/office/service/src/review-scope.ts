@@ -118,6 +118,7 @@ export function scopeCoversRevision(scope: ReviewScope, document: DocumentRevisi
   return scopeMatchesRevision(scope, document);
 }
 
+// Commands on a selected element must not create a sibling outside that selection.
 const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
@@ -127,6 +128,8 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setParagraphProps',
   'setTransform',
   'deleteElement',
+  'insertTableRow',
+  'deleteTableRow',
   'setTableCell',
   'setChartData'
 ]);
@@ -285,6 +288,8 @@ export function scopeAuthorizeCommand(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;
@@ -425,6 +430,8 @@ export function scopesAuthorize(
       'revoketemplate',
       'listbrands',
       'savebrand',
+      'confirmbrand',
+      'revokebrand',
       'getdefaults',
       'setdefaults'
     ].includes(operation);
@@ -494,6 +501,8 @@ export function scopesAuthorize(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;

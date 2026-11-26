@@ -1,4 +1,4 @@
-import { CommunityError } from '@keeco/plugins/lingji-community';
+import { CommunityError } from '@keeco/plugins/linkee-community';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {

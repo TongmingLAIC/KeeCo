@@ -23,7 +23,7 @@ import type {
 } from '@keeco/plugins/composition/producer-contracts';
 
 export function producerToolContext(
-  name: 'klein' | 'knowledge-subscription',
+  name: 'appweave' | 'klein' | 'knowledge-subscription',
   options: ProducerToolOptions
 ): ProducerToolContext {
   return {
@@ -35,7 +35,7 @@ export function producerToolContext(
 
 /** The selected session operation, live installation and exact Bundle bytes authorize each call. */
 export function producerTools(
-  name: 'klein' | 'knowledge-subscription',
+  name: 'appweave' | 'klein' | 'knowledge-subscription',
   options: ProducerToolOptions,
   adapterPath: string,
   tools: ProducerTool[]
@@ -51,13 +51,17 @@ export function producerTools(
   const executableId = 'bundle.' + name;
   return tools.map((tool) => {
     const { id, description, schema, sideEffect, display } = tool;
+    // The runtime accepts at most one hour per call. The same budget bounds execution and lease renewal.
+    const timeoutMs = tool.executionTimeoutMs ?? 600000;
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60 * 60_000)
+      throw Error(`${name}_execution_timeout_invalid`);
     return {
       id,
       description,
       schema,
       ...(sideEffect ? { sideEffect } : {}),
       ...(display ? { display } : {}),
-      executionTimeoutMs: 600000,
+      executionTimeoutMs: timeoutMs,
       async run(input, run, signal, dispatch) {
         const lifetime = options.lifetime();
         const bridge = options.bridge();
@@ -83,7 +87,7 @@ export function producerTools(
         const active = AbortSignal.any([
           lifetime,
           ...(signal ? [signal] : []),
-          AbortSignal.timeout(600000)
+          AbortSignal.timeout(timeoutMs)
         ]);
         const declared = dispatch.declaredArguments ?? input;
         const args = schema.parse(declared);
@@ -116,7 +120,9 @@ export function producerTools(
             arguments: prepared?.arguments ?? args,
             signal: active,
             assertCurrent,
+            revoked: () => lifetime.aborted,
             readOnlyBrowser: tool.readOnlyBrowser(args),
+            allowSameOriginPopups: tool.allowSameOriginPopups === true,
             useUniqueBrowser: tool.useUniqueBrowser === true,
             bundleGuard: async (task) => (await access()).invocation.withCommitGuard(task)
           },

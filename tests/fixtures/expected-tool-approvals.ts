@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 
 type Call = (method: 'GET' | 'POST', url: string, payload?: object) => Promise<unknown>;
 

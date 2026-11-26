@@ -9,6 +9,7 @@ import {
   type InboundReceipt,
   type InboundService
 } from '@keeco/channels';
+import type { CaptureMessagingInstallation } from '@keeco/channels';
 
 /**
  * Channel Host callback surface (P15 batch 3), ported from the legacy Go
@@ -35,11 +36,15 @@ export interface ChannelHostBinder {
     provider: ChannelProvider,
     providerUserId: string,
     displayName: string,
-    code: string
+    code: string,
+    expectedTenantId?: string,
+    assertActive?: () => Promise<void>
   ): Promise<void>;
 }
 
 export interface ChannelHostRouteOptions {
+  /** Production composition requires a live, pinned standard installation. */
+  captureInstallation?: CaptureMessagingInstallation;
   tokens: ChannelHostTokenResolver;
   inbound: InboundService;
   /** Resolve active Cordis admission on each callback after plugin changes. */
@@ -161,6 +166,17 @@ export function registerChannelHostRoutes(
       const hasBinding = wire.binding !== undefined;
       if (hasMessage === hasBinding) return writeChannelHost(reply, 400, 'code', 'invalid_request');
 
+      const authorize = async () => {
+        if (!options.captureInstallation) return undefined;
+        if (!claims.tenantId || !claims.authorizationKey)
+          throw new Error('Unscoped host capability');
+        const check = await options.captureInstallation(claims.provider, claims.tenantId);
+        if (claims.installationId !== check.installationId || claims.authorizationKey !== check.key)
+          throw new Error('Host installation changed');
+        await check();
+        return check;
+      };
+
       if (hasBinding) {
         const binding = strictSubObject(wire.binding, BINDING_FIELDS);
         if (binding === 'invalid' || binding === null)
@@ -170,13 +186,18 @@ export function registerChannelHostRoutes(
         const providerUserId = strictString(binding, 'providerUserId') ?? '';
         const code = strictString(binding, 'code') ?? '';
         if (
-          claims.tenantId !== '' ||
           providerUserId === '' ||
           providerUserId.length > 256 ||
           code.length < 4 ||
           code.length > 16
         )
           return writeChannelHost(reply, 400, 'code', 'invalid_request');
+        let check;
+        try {
+          check = await authorize();
+        } catch {
+          return writeChannelHost(reply, 403, 'code', 'denied');
+        }
         try {
           await limiter.allowChannelInbound(claims.provider, providerUserId);
         } catch {
@@ -184,7 +205,15 @@ export function registerChannelHostRoutes(
         }
         try {
           // Legacy passes the provider user id as the display name too.
-          await binder.bindChannelIdentity(claims.provider, providerUserId, providerUserId, code);
+          await check?.();
+          await binder.bindChannelIdentity(
+            claims.provider,
+            providerUserId,
+            providerUserId,
+            code,
+            claims.tenantId || undefined,
+            check
+          );
         } catch {
           return writeChannelHost(reply, 400, 'code', 'binding_rejected');
         }
@@ -199,6 +228,7 @@ export function registerChannelHostRoutes(
       const rawMessage = {
         provider: claims.provider,
         accountId: claims.accountId,
+        ...(claims.authorizationKey ? { authorizationKey: claims.authorizationKey } : {}),
         providerTenantId: strictString(message, 'providerTenantId') ?? '',
         providerEventId: strictString(message, 'providerEventId') ?? '',
         providerConversation: strictString(message, 'providerConversation') ?? '',
@@ -212,10 +242,16 @@ export function registerChannelHostRoutes(
       )
         return writeChannelHost(reply, 400, 'code', 'invalid_request');
       let receipt: InboundReceipt;
+      let check;
+      try {
+        check = await authorize();
+      } catch {
+        return writeChannelHost(reply, 403, 'code', 'denied');
+      }
       try {
         const inbound = options.resolveInbound ? options.resolveInbound() : options.inbound;
         if (inbound === null) return writeChannelHost(reply, 503, 'code', 'unavailable');
-        receipt = await inbound.admitChannel(claims.tenantId, rawMessage);
+        receipt = await inbound.admitChannel(claims.tenantId, rawMessage, check);
       } catch (error) {
         if (error instanceof ChannelError && error.code === 'channel_identity_unbound')
           return writeChannelHost(reply, 200, 'status', 'ignored');

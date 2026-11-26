@@ -17,6 +17,7 @@ import {
   Select,
   Space,
   Tag,
+  UnitInputNumber,
   Tooltip,
   Typography,
   useHighImpactConfirm
@@ -234,6 +235,26 @@ export default function ModelDetailPage({
     !routeVerifyDenied &&
     !verifyUnavailable &&
     !verifyProtocolRouteGraph.isPending;
+  const patchProtocolRouting = (
+    graph: ProtocolRouteGraph,
+    patch: Partial<NonNullable<ProtocolRouteGraph['routing']>>
+  ) => {
+    verifyGenerationRef.current += 1;
+    setDraftGraph({
+      ...graph,
+      routing: {
+        version: 1,
+        strategy: 'priority',
+        maxAttempts: 1,
+        retryStatuses: [429, 503],
+        requiredTags: [],
+        cooldownMs: 30_000,
+        ...graph.routing,
+        ...patch
+      }
+    });
+    setRouteVerifyResult(null);
+  };
 
   const providers = (canManage && providersQuery.data) || [];
   const providersById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
@@ -784,163 +805,193 @@ export default function ModelDetailPage({
                       onRetry={() => void protocolRouteGraphQuery.refetch()}
                       errorMessage="协议路由加载失败"
                     >
-                      {(graph) => (
-                        <>
-                          {/* 筛选与设置两行共用同一行样式：标签 + 控件，节奏一致。 */}
-                          <div className="model-detail-route-row">
-                            <Tooltip title="只影响下方表格显示哪些协议组合，不修改路由数据">
-                              <Text type="secondary" className="model-detail-row-tag">
-                                筛选
-                              </Text>
-                            </Tooltip>
-                            {(['ingressProtocol', 'upstreamProtocol'] as const).map((key) => (
+                      {(graph) => {
+                        const requiredTagOptions = [
+                          ...new Set([
+                            ...(graph.routing?.requiredTags ?? []),
+                            ...(routesQuery.data ?? []).flatMap(
+                              (route) => route.complianceTags ?? []
+                            )
+                          ])
+                        ].map((tag) => ({ value: tag, label: tag }));
+                        const routing = graph.routing;
+                        const retryStatuses = routing?.retryStatuses ?? [429, 503];
+                        const cooldownMs = routing?.cooldownMs ?? 30_000;
+                        const maxAttempts = routing?.maxAttempts ?? 1;
+                        return (
+                          <>
+                            {/* 筛选与设置两行共用同一行样式：标签 + 控件，节奏一致。 */}
+                            <div className="model-detail-route-row">
+                              <Tooltip title="只影响下方表格显示哪些协议组合，不修改路由数据">
+                                <Text type="secondary" className="model-detail-row-tag">
+                                  筛选
+                                </Text>
+                              </Tooltip>
+                              {(['ingressProtocol', 'upstreamProtocol'] as const).map((key) => (
+                                <Select
+                                  key={key}
+                                  className="model-detail-route-filter"
+                                  aria-label={key === 'ingressProtocol' ? '入口协议' : '上游协议'}
+                                  value={routeFilters[key] ?? 'all'}
+                                  options={[
+                                    {
+                                      value: 'all',
+                                      label:
+                                        key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
+                                    },
+                                    ...routeFilterOptions(graph.edges, key)
+                                  ]}
+                                  onChange={(value: string) =>
+                                    setRouteFilters((current) => ({
+                                      ...current,
+                                      [key]: value === 'all' ? undefined : value
+                                    }))
+                                  }
+                                />
+                              ))}
                               <Select
-                                key={key}
                                 className="model-detail-route-filter"
-                                aria-label={key === 'ingressProtocol' ? '入口协议' : '上游协议'}
-                                value={routeFilters[key] ?? 'all'}
+                                aria-label="策略"
+                                value={routeFilters.strategy ?? 'all'}
                                 options={[
-                                  {
-                                    value: 'all',
-                                    label:
-                                      key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
-                                  },
-                                  ...routeFilterOptions(graph.edges, key)
+                                  { value: 'all', label: '全部策略' },
+                                  ...(['native', 'pass', 'reject'] as const).map((value) => ({
+                                    value,
+                                    label: protocolRouteStrategyLabel(value)
+                                  }))
                                 ]}
-                                onChange={(value: string) =>
+                                onChange={(value: ProtocolRouteStrategy | 'all') =>
                                   setRouteFilters((current) => ({
                                     ...current,
-                                    [key]: value === 'all' ? undefined : value
+                                    strategy: value === 'all' ? undefined : value
                                   }))
                                 }
                               />
-                            ))}
-                            <Select
-                              className="model-detail-route-filter"
-                              aria-label="策略"
-                              value={routeFilters.strategy ?? 'all'}
-                              options={[
-                                { value: 'all', label: '全部策略' },
-                                ...(['native', 'pass', 'reject'] as const).map((value) => ({
-                                  value,
-                                  label: protocolRouteStrategyLabel(value)
-                                }))
-                              ]}
-                              onChange={(value: ProtocolRouteStrategy | 'all') =>
-                                setRouteFilters((current) => ({
-                                  ...current,
-                                  strategy: value === 'all' ? undefined : value
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="model-detail-route-row">
-                            <Tooltip title="路由策略决定多通道候选的排序；最大尝试次数是通道返回 429/503 时最多依次尝试几个通道，详见右侧说明">
-                              <Text type="secondary" className="model-detail-row-tag">
-                                路由设置
-                              </Text>
-                            </Tooltip>
-                            <Select
-                              aria-label="路由策略"
-                              value={graph.routing?.strategy ?? 'priority'}
-                              disabled={updateProtocolRouteGraph.isPending}
-                              options={[
-                                { value: 'priority', label: '优先级' },
-                                { value: 'weighted', label: '同优先级按权重分配' }
-                              ]}
-                              onChange={(strategy: 'priority' | 'weighted') => {
-                                verifyGenerationRef.current += 1;
-                                setDraftGraph({
-                                  ...graph,
-                                  routing: {
-                                    version: 1,
-                                    maxAttempts: 1,
-                                    retryStatuses: [429, 503],
-                                    requiredTags: [],
-                                    cooldownMs: 30_000,
-                                    ...graph.routing,
-                                    strategy
-                                  }
-                                });
-                                setRouteVerifyResult(null);
-                              }}
-                            />
-                            <Select
-                              aria-label="最大尝试次数"
-                              value={graph.routing?.maxAttempts ?? 1}
-                              disabled={updateProtocolRouteGraph.isPending}
-                              options={Array.from({ length: 8 }, (_, i) => ({
-                                value: i + 1,
-                                label: String(i + 1)
-                              }))}
-                              onChange={(maxAttempts: number) => {
-                                verifyGenerationRef.current += 1;
-                                setDraftGraph({
-                                  ...graph,
-                                  routing: {
-                                    version: 1,
-                                    strategy: 'priority',
-                                    retryStatuses: [429, 503],
-                                    requiredTags: [],
-                                    cooldownMs: 30_000,
-                                    ...graph.routing,
-                                    maxAttempts
-                                  }
-                                });
-                                setRouteVerifyResult(null);
-                              }}
-                            />
-                            {(graph.routing?.maxAttempts ?? 1) > 1 ? (
-                              <Alert
-                                className="model-detail-route-note"
-                                type="info"
-                                showIcon
-                                title="仅在供应商返回 429 或 503 且尚未输出内容时切换通道；每次调用分别计量。"
+                            </div>
+                            <div className="model-detail-route-row">
+                              <Tooltip title="路由策略决定多通道候选的排序；最大尝试次数与重试状态码决定何时切换通道；冷却时间控制故障通道的暂停时长；必需标签限制可用的下游通道">
+                                <Text type="secondary" className="model-detail-row-tag">
+                                  路由设置
+                                </Text>
+                              </Tooltip>
+                              <Select
+                                aria-label="路由策略"
+                                value={routing?.strategy ?? 'priority'}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={[
+                                  { value: 'priority', label: '优先级' },
+                                  { value: 'weighted', label: '同优先级按权重分配' }
+                                ]}
+                                onChange={(strategy: 'priority' | 'weighted') =>
+                                  patchProtocolRouting(graph, { strategy })
+                                }
                               />
-                            ) : null}
-                          </div>
-                          <ProtocolRouteTableEditor
-                            edges={graph.edges}
-                            disabled={
-                              updateProtocolRouteGraph.isPending ||
-                              verifyProtocolRouteGraph.isPending
-                            }
-                            filters={routeFilters}
-                            verification={routeVerifyResult?.edges ?? null}
-                            onChange={handleProtocolRouteGraphChange}
-                          />
-                          <div className="model-detail-route-actions">
-                            {routeGraphDirty && (
-                              <Text className="model-detail-route-draft">有未保存修改</Text>
-                            )}
-                            <Button
-                              variant="outlined"
-                              disabled={!routeGraphDirty || updateProtocolRouteGraph.isPending}
-                              onClick={discardProtocolRouteDraft}
-                            >
-                              放弃修改
-                            </Button>
-                            <Button
-                              variant="outlined"
-                              loading={verifyProtocolRouteGraph.isPending}
+                              <Select
+                                aria-label="最大尝试次数"
+                                value={maxAttempts}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={Array.from({ length: 8 }, (_, i) => ({
+                                  value: i + 1,
+                                  label: String(i + 1)
+                                }))}
+                                onChange={(value: number) =>
+                                  patchProtocolRouting(graph, { maxAttempts: value })
+                                }
+                              />
+                              <Select
+                                aria-label="重试状态码"
+                                mode="multiple"
+                                allowClear
+                                maxTagCount="responsive"
+                                value={retryStatuses}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={[
+                                  { value: 429, label: '429' },
+                                  { value: 503, label: '503' }
+                                ]}
+                                onChange={(values: (429 | 503)[]) =>
+                                  patchProtocolRouting(graph, { retryStatuses: values })
+                                }
+                              />
+                              <Select
+                                aria-label="必需标签"
+                                mode="multiple"
+                                allowClear
+                                showSearch
+                                tokenSeparators={[',', '，']}
+                                maxTagCount="responsive"
+                                value={routing?.requiredTags ?? []}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                options={requiredTagOptions}
+                                onChange={(values: string[]) =>
+                                  patchProtocolRouting(graph, { requiredTags: values.slice(0, 32) })
+                                }
+                              />
+                              <UnitInputNumber
+                                aria-label="冷却时间"
+                                unit="ms"
+                                min={0}
+                                max={300_000}
+                                step={1_000}
+                                precision={0}
+                                value={cooldownMs}
+                                disabled={updateProtocolRouteGraph.isPending}
+                                onChange={(value) =>
+                                  patchProtocolRouting(graph, { cooldownMs: Number(value ?? 0) })
+                                }
+                              />
+                              {maxAttempts > 1 ? (
+                                <Alert
+                                  className="model-detail-route-note"
+                                  type="info"
+                                  showIcon
+                                  title={`仅在供应商返回${retryStatuses.length ? retryStatuses.join(' 或 ') : '已配置状态码之外不再重试'}且尚未输出内容时切换通道；失败通道冷却 ${cooldownMs} ms 后再次参与候选。`}
+                                />
+                              ) : null}
+                            </div>
+                            <ProtocolRouteTableEditor
+                              edges={graph.edges}
                               disabled={
-                                !draftRouteEdges.length || updateProtocolRouteGraph.isPending
+                                updateProtocolRouteGraph.isPending ||
+                                verifyProtocolRouteGraph.isPending
                               }
-                              onClick={() => void handleVerifyProtocolRouteGraph()}
-                            >
-                              检查配置
-                            </Button>
-                            <Button
-                              type="primary"
-                              disabled={!canSaveProtocolRouteGraph}
-                              loading={updateProtocolRouteGraph.isPending}
-                              onClick={() => void handleSaveProtocolRouteGraph()}
-                            >
-                              保存路由
-                            </Button>
-                          </div>
-                        </>
-                      )}
+                              filters={routeFilters}
+                              verification={routeVerifyResult?.edges ?? null}
+                              onChange={handleProtocolRouteGraphChange}
+                            />
+                            <div className="model-detail-route-actions">
+                              {routeGraphDirty && (
+                                <Text className="model-detail-route-draft">有未保存修改</Text>
+                              )}
+                              <Button
+                                variant="outlined"
+                                disabled={!routeGraphDirty || updateProtocolRouteGraph.isPending}
+                                onClick={discardProtocolRouteDraft}
+                              >
+                                放弃修改
+                              </Button>
+                              <Button
+                                variant="outlined"
+                                loading={verifyProtocolRouteGraph.isPending}
+                                disabled={
+                                  !draftRouteEdges.length || updateProtocolRouteGraph.isPending
+                                }
+                                onClick={() => void handleVerifyProtocolRouteGraph()}
+                              >
+                                检查配置
+                              </Button>
+                              <Button
+                                type="primary"
+                                disabled={!canSaveProtocolRouteGraph}
+                                loading={updateProtocolRouteGraph.isPending}
+                                onClick={() => void handleSaveProtocolRouteGraph()}
+                              >
+                                保存路由
+                              </Button>
+                            </div>
+                          </>
+                        );
+                      }}
                     </QueryState>
                   ) : (
                     <Text type="secondary">查看协议路由需要模型管理权限</Text>

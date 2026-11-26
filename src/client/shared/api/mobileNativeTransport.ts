@@ -1677,11 +1677,11 @@ async function dispatchMobileNativeRequest(
           error: { code: 'provider_invalid', message: '缺少服务商配置' }
         });
       }
-      // Frozen bridge vocabulary: forward only the six provider fields the
+      // Frozen bridge vocabulary: forward only the provider fields the
       // native protocol defines (the desktop create schema's extra knobs
       // have no trusted-op equivalent and must not be silently dropped).
       const payload: Record<string, unknown> = {};
-      for (const field of ['providerKey', 'name', 'baseUrl', 'apiKey', 'status']) {
+      for (const field of ['providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status']) {
         const value = body[field];
         if (value !== undefined && value !== null) payload[field] = value;
       }
@@ -1706,7 +1706,7 @@ async function dispatchMobileNativeRequest(
       // The update is addressed by the query id, not the body; forward only
       // the frozen bridge vocabulary (same rule as create).
       const payload: Record<string, unknown> = { providerId: id };
-      for (const field of ['name', 'baseUrl', 'apiKey', 'status']) {
+      for (const field of ['name', 'alias', 'baseUrl', 'apiKey', 'status']) {
         const value = body[field];
         if (value !== undefined && value !== null) payload[field] = value;
       }

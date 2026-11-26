@@ -1,4 +1,4 @@
-import { assetLocalization } from '@keeco/contracts';
+import { assetLocalization, pluginReferencesSchema } from '@keeco/contracts';
 /** Server-side release projection shared by admitted and standard packages. */
 export function projectPluginDisplay(
   sourceNamespace: string,
@@ -9,10 +9,12 @@ export function projectPluginDisplay(
   publishedAt = new Date().toISOString()
 ): Record<string, unknown> {
   const product = (release['product'] as Record<string, unknown>) ?? {};
+  const references = pluginReferencesSchema.safeParse(product.references).data;
   return {
     schemaVersion: 'keeco.plugin.display/v4',
     product: {
       ...assetLocalization(product),
+      ...(references ? { references } : {}),
       sourceNamespace,
       packageKey,
       name:

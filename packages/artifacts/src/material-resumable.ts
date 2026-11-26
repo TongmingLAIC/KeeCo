@@ -4,6 +4,7 @@ import { mkdir, open, readFile, rename, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import {
   MaterialError,
   type MaterialDescriptor,
@@ -69,30 +70,54 @@ export class ResumableMaterialTransfer {
     return (this.options.now?.() ?? new Date()).toISOString();
   }
   async initialize() {
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await this.db.migrate('material-resumable', 1, [
-      {
-        script: true,
-        sql: `
+    await this.db.coordinate('material-resumable:initialize', async () => {
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      const version = Number(
+        (
+          await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+            'material-resumable'
+          ])
+        ).rows[0]?.version ?? 0
+      );
+      if (version <= 1) {
+        await applyDomainMigrations(this.db, 'material-resumable', [
+          {
+            version: 1,
+            statements: [
+              {
+                script: true,
+                sql: `
       CREATE TABLE material_transfers(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,pairing_id TEXT NOT NULL,direction TEXT NOT NULL,
         request_key TEXT NOT NULL,state TEXT NOT NULL,record TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,
         UNIQUE(account_id,pairing_id,direction,request_key));
       CREATE TABLE material_transfer_chunks(transfer_id TEXT NOT NULL REFERENCES material_transfers(id),position INTEGER NOT NULL,
         digest TEXT NOT NULL,size_bytes INTEGER NOT NULL,PRIMARY KEY(transfer_id,position));
     `
+              }
+            ]
+          }
+        ]);
       }
-    ]);
-    await migrateLocalOwnerTables(this.db, 'material_transfers', [
-      { table: 'material_transfers', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
-    await this.db.migrate('material-transfer-owner-record', 1, [
-      {
-        sql: "UPDATE material_transfers SET record=json_remove(json_set(record,'$.ownerId',owner_id),'$.accountId')"
-      }
-    ]);
-    // Interrupted I/O has no live owner after a process restart. Confirmed blocks remain authoritative.
-    await this.db.query("UPDATE material_transfers SET state='paused' WHERE state='transferring'");
-    await this.sweep();
+      await migrateLocalOwnerTables(this.db, 'material_transfers', [
+        { table: 'material_transfers', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+      ]);
+      await this.db.migrate('material-transfer-owner-record', 1, [
+        {
+          sql: "UPDATE material_transfers SET record=json_remove(json_set(record,'$.ownerId',owner_id),'$.accountId')"
+        }
+      ]);
+      // The owner cutover records existing indexes in its immutable v1 receipt.
+      await this.db.migrate('material-resumable', 2, [
+        {
+          sql: "CREATE INDEX IF NOT EXISTS material_transfers_active_expires_idx ON material_transfers(expires_at, id) WHERE state NOT IN ('committed','aborted')"
+        }
+      ]);
+      // Interrupted I/O has no live owner after a process restart. Confirmed blocks remain authoritative.
+      await this.db.query(
+        "UPDATE material_transfers SET state='paused' WHERE state='transferring'"
+      );
+      await this.sweep();
+    });
   }
   static manifest(
     input: Omit<MaterialManifest, 'sizeBytes' | 'digest' | 'chunkBytes' | 'chunks'>,

@@ -199,6 +199,23 @@ export interface SetTransformCommand {
   cyEmu: number;
 }
 
+export interface DuplicateElementCommand {
+  type: 'duplicateElement';
+  elementId: string;
+  clientRef: string;
+  name?: string;
+  xEmu?: number;
+  yEmu?: number;
+  cxEmu?: number;
+  cyEmu?: number;
+}
+
+export type TableRowCommand = {
+  elementId: string;
+  /** Zero-based row after which to insert, or which to remove. */
+  row: number;
+} & ({ type: 'insertTableRow'; sourceRow?: number } | { type: 'deleteTableRow' });
+
 export interface SetTableCellCommand {
   type: 'setTableCell';
   elementId: string;
@@ -338,6 +355,12 @@ export interface SetMasterBackgroundCommand {
   color: string;
 }
 
+export interface SetSlideSizeCommand {
+  type: 'setSlideSize';
+  /** "standard" is 4:3 (9144000×6858000 EMU); "widescreen" is 16:9 (12192000×6858000). */
+  size: 'standard' | 'widescreen';
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -382,6 +405,15 @@ export interface DeleteElementCommand {
   elementId: string;
 }
 
+/** Restack one ungrouped shape, picture, table or chart inside its slide's
+ * shape tree. "forward"/"backward" move one z-order step; "front"/"back" jump
+ * to the top or bottom. */
+export interface SetElementOrderCommand {
+  type: 'setElementOrder';
+  elementId: string;
+  order: 'forward' | 'backward' | 'front' | 'back';
+}
+
 export type DocumentCommand =
   | ReplaceTextCommand
   | ReplaceAllTextCommand
@@ -396,6 +428,8 @@ export type DocumentCommand =
   | InsertChartCommand
   | SetChartDataCommand
   | SetTransformCommand
+  | DuplicateElementCommand
+  | TableRowCommand
   | SetTableCellCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
@@ -405,13 +439,15 @@ export type DocumentCommand =
   | SetThemeColorsCommand
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
+  | SetSlideSizeCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
   | ConvertLegacyCommand
   | InsertDrawingCommand
   | InsertTextBoxCommand
-  | DeleteElementCommand;
+  | DeleteElementCommand
+  | SetElementOrderCommand;
 
 export const COMMAND_REGISTRY: Record<
   DocumentCommand['type'],
@@ -468,6 +504,20 @@ export const COMMAND_REGISTRY: Record<
       'Update the selected native chart type, title, categories and series while preserving its slide geometry.'
   },
   setTransform: { edit: true, description: 'Set element geometry in EMU.' },
+  duplicateElement: {
+    edit: true,
+    description:
+      'Clone one ungrouped shape, table or picture immediately above its source in z-order. Supply elementId, clientRef, optional name and optional complete EMU frame. Use clientRef for subsequent commands in the same batch.'
+  },
+  insertTableRow: {
+    edit: true,
+    description:
+      'Insert an empty row after zero-based row on a native table, inheriting cell styles and height from sourceRow (defaults to row).'
+  },
+  deleteTableRow: {
+    edit: true,
+    description: 'Delete zero-based row from a native table that has at least two rows.'
+  },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
   setElementStyle: {
     edit: true,
@@ -509,6 +559,11 @@ export const COMMAND_REGISTRY: Record<
     description:
       "Set the slide master background: '#rrggbb', 'transparent', or 'inherit' to restore the theme default. Slides without their own background follow the master."
   },
+  setSlideSize: {
+    edit: true,
+    description:
+      "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
+  },
   setBrandMark: {
     edit: true,
     description:
@@ -542,6 +597,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Remove one ungrouped shape, picture, table or chart; reject linked/animated targets.'
+  },
+  setElementOrder: {
+    edit: true,
+    description:
+      'Restack one ungrouped shape, picture, table or chart in its slide z-order: forward/backward move one step, front/back jump to the top or bottom.'
   }
 };
 

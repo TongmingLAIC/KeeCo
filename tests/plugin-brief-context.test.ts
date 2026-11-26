@@ -56,7 +56,7 @@ it.each([
         id === evidenceId
           ? JSON.stringify({
               report: { title: '新闻', items: [{ text: '文章', sources: ['S1'] }] },
-              articles: [{ images: [{ artifact_id: imageId }] }]
+              articles: [{ id: 'S1', source: '量子位', images: [{ artifact_id: imageId }] }]
             })
           : 'bytes'
       )
@@ -73,7 +73,12 @@ it.each([
       payload: { lastEventType: events[0]!.type }
     });
     await expect(context.read(imageId)).rejects.toThrow('app_host_artifact_scope_denied');
-    expect(await context.context()).toMatchObject({ briefId, evidenceId, imageIds: [imageId] });
+    expect(await context.context()).toMatchObject({
+      briefId,
+      evidenceId,
+      imageIds: [imageId],
+      sourceNames: { S1: '量子位' }
+    });
     expect(verified).toHaveBeenCalledTimes(legacy ? 1 : 0);
     await expect(context.read(newEntityId())).rejects.toThrow('app_host_artifact_scope_denied');
     expect(await context.read(imageId)).toMatchObject({ id: imageId, mime: 'image/jpeg' });

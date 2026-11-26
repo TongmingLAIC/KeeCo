@@ -267,13 +267,40 @@ it('uses verified native image bytes and releases the object URL when leaving th
   vi.mocked(invokeOffice).mockResolvedValue(preview());
   const mounted = render(<OfficeWordImage document={identity} blockId="p2" image={image} />);
   await screen.findByAltText('书本原件');
-  expect(invokeOffice).toHaveBeenCalledWith('render', {
-    documentId: 'word',
-    targetVersion: 1,
-    target: { blockId: 'p2', imageId: 'rIdBook' }
-  });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'render',
+    {
+      documentId: 'word',
+      targetVersion: 1,
+      target: { blockId: 'p2', imageId: 'rIdBook' }
+    },
+    undefined,
+    expect.any(AbortSignal)
+  );
   mounted.unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:verified-image');
+});
+
+it('aborts in-flight embedded image requests on unmount and ignores late responses', async () => {
+  let finish!: (view: OfficeDocument) => void;
+  let passedSignal: AbortSignal | undefined;
+  const read = vi.fn(
+    (_target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
+      new Promise<OfficeDocument>((resolve) => {
+        passedSignal = signal;
+        finish = resolve;
+      })
+  );
+  const mounted = render(
+    <OfficeWordImage document={identity} blockId="p2" image={image} read={read} />
+  );
+  await waitFor(() => expect(passedSignal).toBeDefined());
+  expect(passedSignal?.aborted).toBe(false);
+  mounted.unmount();
+  expect(passedSignal?.aborted).toBe(true);
+  finish(preview());
+  await Promise.resolve();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
 it('pins snapshot image reads to the supplied reader and refuses a newer revision image', async () => {

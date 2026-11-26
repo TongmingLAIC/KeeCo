@@ -1,7 +1,6 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import type { ComponentType } from 'react';
-import { KeeAvatar } from '../kee/KeeAvatar';
+import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 
 /**
@@ -15,7 +14,7 @@ export interface WorkspaceNavEntry {
   label: string;
   title: string;
   href: string;
-  Icon: ComponentType<{ size: number }>;
+  icon: NavigationIconName;
   matches: (path: string, search: string) => boolean;
 }
 
@@ -23,27 +22,29 @@ const homeMatches = (path: string, search: string) =>
   ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
   /^\/session(\/|$)/.test(path);
 
+export const workspaceHomeEntry: WorkspaceNavEntry = {
+  key: 'home',
+  get label() {
+    return interfaceCopy('主页');
+  },
+  get title() {
+    return interfaceCopy('主页');
+  },
+  href: '/',
+  icon: 'home',
+  matches: homeMatches
+};
+
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   {
     key: 'kee',
     label: 'Kee',
     title: 'Kee',
     href: '/kee',
-    Icon: KeeAvatar,
+    icon: 'kee',
     matches: (path) => path === '/kee'
   },
-  {
-    key: 'home',
-    get label() {
-      return interfaceCopy('会话');
-    },
-    get title() {
-      return interfaceCopy('会话');
-    },
-    href: '/',
-    Icon: spectrumIcons.chat,
-    matches: homeMatches
-  },
+  workspaceHomeEntry,
   {
     key: 'projects',
     get label() {
@@ -53,7 +54,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('项目');
     },
     href: '/projects',
-    Icon: spectrumIcons.project,
+    icon: 'projects',
     matches: (path: string) => path === '/projects'
   },
   {
@@ -65,7 +66,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('资料');
     },
     href: '/files',
-    Icon: spectrumIcons.folder,
+    icon: 'resources',
     matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
   },
   {
@@ -77,7 +78,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('能力');
     },
     href: marketPluginsPath,
-    Icon: spectrumIcons.application,
+    icon: 'capabilities',
     matches: (path: string) =>
       /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
   },
@@ -90,7 +91,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('自动化任务');
     },
     href: '/automations',
-    Icon: spectrumIcons.calendar,
+    icon: 'automation',
     matches: (path: string) => path.startsWith('/automations')
   }
 ];

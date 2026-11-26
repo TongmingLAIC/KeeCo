@@ -1,5 +1,52 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseManifest } from '@keeco/imports/manifest';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+
+it('keeps an independent empty input contract for listing subscription plans', async () => {
+  const root = new URL('../packages/plugins/src/modules/knowledge-subscription/', import.meta.url);
+  const { resources, root: key } = parseManifest(
+    await readFile(new URL('keeco.yaml', root), 'utf8')
+  );
+  const schemas = JSON.parse(await readFile(new URL('schemas/operations.json', root), 'utf8'));
+  expect(resources.get(key)?.spec.operations?.['knowledge.plans.list']?.input).toEqual({
+    $ref: 'schemas/operations.json#/$defs/knowledge.plans.list'
+  });
+  expect(schemas.$defs['knowledge.plans.list']).toEqual({
+    type: 'object',
+    additionalProperties: false,
+    properties: {},
+    required: []
+  });
+});
+
+it('pins the custom-source worker in native crawler registrations', async () => {
+  const crawlerRoot = await mkdtemp(join(tmpdir(), 'keeco-knowledge-crawler-'));
+  try {
+    const sourceWorker = new URL(
+      '../packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/source_worker.py',
+      import.meta.url
+    );
+    const { knowledgeRegistration } = await import(
+      new URL('../integrations/knowledge-subscription/engine/registration.mjs', import.meta.url)
+        .href
+    );
+    const registration = await knowledgeRegistration({
+      python: process.execPath,
+      crawlerRoot,
+      networkHosts: []
+    });
+    const expected = createHash('sha256')
+      .update(await readFile(sourceWorker))
+      .digest('hex');
+    expect(registration.configuration.sourceWorkerSha256).toBe(expected);
+  } finally {
+    await rm(crawlerRoot, { recursive: true, force: true });
+  }
+});
 
 it('runs the shipped crawler over the host protocol without a system Python or operator files', async () => {
   const adapter = new URL(
@@ -19,7 +66,7 @@ it('runs the shipped crawler over the host protocol without a system Python or o
     '</p></div>';
   const accessed: string[] = [];
   const artifacts = new Map<string, string>();
-  let reads = 0;
+  let modelCalls = 0;
   const result = await engine.call({
     toolName: 'knowledge.brief',
     arguments: { request: '生成简报', sources: ['量子位'] },
@@ -32,16 +79,9 @@ it('runs the shipped crawler over the host protocol without a system Python or o
           case 'capabilities':
             return ['model.chat', 'network.request', 'artifacts.write'];
           case 'model.chat':
-            if (!reads++)
-              return {
-                tool_calls: [
-                  {
-                    id: 'fetch-1',
-                    type: 'function',
-                    function: { name: 'web_fetch', arguments: JSON.stringify({ url }) }
-                  }
-                ]
-              };
+            modelCalls++;
+            expect(input.tools).toBeUndefined();
+            expect(input.tool_choice).toBeUndefined();
             return {
               content: JSON.stringify({
                 title: '协议验证简报',
@@ -50,12 +90,14 @@ it('runs the shipped crawler over the host protocol without a system Python or o
             };
           case 'network.request': {
             accessed.push(input.url!);
-            const robots = input.url === 'https://www.qbitai.com/robots.txt';
-            if (!robots && input.url !== url) throw Error('Unexpected source');
+            const listing = input.url === 'https://www.qbitai.com/';
+            if (!listing && input.url !== url) throw Error('Unexpected source');
             return {
               status: 200,
-              contentType: robots ? 'text/plain' : 'text/html;charset=utf-8',
-              body: Buffer.from(robots ? 'User-agent: *\nAllow: /' : article).toString('base64')
+              contentType: 'text/html;charset=utf-8',
+              body: Buffer.from(listing ? `<a href="${url}">测试文章</a>` : article).toString(
+                'base64'
+              )
             };
           }
           case 'artifacts.write': {
@@ -74,7 +116,8 @@ it('runs the shipped crawler over the host protocol without a system Python or o
       }
     }
   });
-  expect(accessed).toEqual(['https://www.qbitai.com/robots.txt', url]);
+  expect(accessed).toEqual(['https://www.qbitai.com/', url]);
+  expect(modelCalls).toBe(1);
   expect(result.isError).toBe(false);
   expect(result.structuredContent.content).toContain('协议验证简报');
 }, 30000);
@@ -90,7 +133,6 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
   const a = origin + '/story-a',
     b = origin + '/story-b';
   const pages: Record<string, string> = {
-    '/robots.txt': 'User-agent: *\nAllow: /',
     '/a.xml': `<rss><channel><item><title>A</title><link>${a}</link></item></channel></rss>`,
     '/b.xml': `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>B</title><link href="${b}"/></entry></feed>`,
     '/news': `<article><h2><a href="/story-a">A</a></h2></article><a href="https://elsewhere.example.com/x">outside</a>`
@@ -112,11 +154,7 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
     expect(pages[path]).toBeDefined();
     return {
       status: 200,
-      contentType: path.endsWith('.xml')
-        ? 'application/xml'
-        : path === '/robots.txt'
-          ? 'text/plain'
-          : 'text/html',
+      contentType: path.endsWith('.xml') ? 'application/xml' : 'text/html',
       body: Buffer.from(pages[path]!).toString('base64')
     };
   };
@@ -134,7 +172,6 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
     });
     expect(result.articles).toEqual([{ url: article, title: new URL(article!).pathname }]);
   }
-  let turn = 0;
   const engine = await createPluginEngine({ configuration: { bundledInterpreter: interpreter } });
   const result = await engine.call({
     toolName: 'knowledge.brief',
@@ -153,30 +190,13 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
       async call(op: string, input: Record<string, string>) {
         if (op === 'capabilities') return ['model.chat', 'network.request', 'artifacts.write'];
         if (op === 'network.request') return network(op, { url: input.url! });
-        if (op === 'model.chat') {
-          const n = turn++;
-          if (n < 3)
-            return {
-              tool_calls: [
-                {
-                  id: 'op' + n,
-                  type: 'function',
-                  function: {
-                    name: n === 0 ? 'web_search' : 'web_fetch',
-                    arguments: JSON.stringify(
-                      n === 0 ? { query: 'news' } : { url: n === 1 ? a : b }
-                    )
-                  }
-                }
-              ]
-            };
+        if (op === 'model.chat')
           return {
             content: JSON.stringify({
               title: '两份订阅',
               items: [{ title: '两篇文章', text: '摘要', sources: ['S1', 'S2'] }]
             })
           };
-        }
         if (op === 'artifacts.write') return { id: newEntityId(), mime: input.mime };
         return {};
       }

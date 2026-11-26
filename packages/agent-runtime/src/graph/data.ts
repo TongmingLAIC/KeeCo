@@ -9,6 +9,7 @@ import {
 import {
   GraphEvaluationBudget,
   GraphEvaluationError,
+  chargeGraphContainer,
   chargeGraphValue,
   graphNumberIsInteger,
   graphObject,
@@ -35,14 +36,14 @@ export function graphSchemaRegistry(
   return registry;
 }
 
-export function validateGraphValue(
+/** Schema conformance of a value the caller has already charged against `budget`. */
+function checkGraphValue(
   value: GraphValue,
   schema: ValueSchema,
-  budget = new GraphEvaluationBudget(),
-  path = '$',
-  depth = 0
+  budget: GraphEvaluationBudget,
+  path: string,
+  depth: number
 ): void {
-  if (depth === 0) chargeGraphValue(value, budget);
   budget.visit(depth);
   if (value.kind === 'null' && (schema.nullable || schema.type === 'null')) {
     // Still apply enum below: nullable is not a bypass of declared allowed values.
@@ -68,7 +69,7 @@ export function validateGraphValue(
   if (value.kind === 'array') {
     if (!schema.items) return mismatch(path);
     value.items.forEach((item, index) =>
-      validateGraphValue(item, schema.items!, budget, `${path}/${index}`, depth + 1)
+      checkGraphValue(item, schema.items!, budget, `${path}/${index}`, depth + 1)
     );
   }
   if (value.kind === 'object') {
@@ -79,11 +80,22 @@ export function validateGraphValue(
     for (const [name, item] of Object.entries(value.fields)) {
       const property = properties.get(name);
       if (!property) return mismatch(`${path}/${name}`);
-      validateGraphValue(item, property, budget, `${path}/${name}`, depth + 1);
+      checkGraphValue(item, property, budget, `${path}/${name}`, depth + 1);
     }
   }
 }
 
+export function validateGraphValue(
+  value: GraphValue,
+  schema: ValueSchema,
+  budget = new GraphEvaluationBudget(),
+  path = '$'
+): void {
+  chargeGraphValue(value, budget);
+  checkGraphValue(value, schema, budget, path, 0);
+}
+
+/** `value` was already charged against `budget` by evaluation or by its enclosing envelope. */
 function validatePort(
   value: GraphValue,
   reference: string,
@@ -93,7 +105,7 @@ function validatePort(
 ): void {
   const schema = schemas.get(reference);
   if (!schema) return mismatch(reference);
-  validateGraphValue(value, schema, budget, path);
+  checkGraphValue(value, schema, budget, path, 0);
 }
 
 export function evaluateGraphInputs(
@@ -118,6 +130,7 @@ export function validateGraphOutputs(
   schemas: ReadonlyMap<string, ValueSchema>,
   budget = new GraphEvaluationBudget()
 ): void {
+  // The envelope's charge already contains every port at its true size.
   chargeGraphValue(value, budget);
   if (value.kind !== 'object' || Object.keys(value.fields).length !== node.outputs.length)
     return mismatch(`${node.id}/outputs`);
@@ -178,11 +191,18 @@ export function executeGraphDataNode(
   schemas: ReadonlyMap<string, ValueSchema>,
   budget = new GraphEvaluationBudget()
 ): GraphDataNodeResult {
-  const input = materializeGraphInput(node, incoming, scope, schemas, budget);
+  // A Transform reads only its expression, so the envelope that reached it is not an input.
+  const input =
+    node.kind === 'Transform' && !node.inputs.length
+      ? incoming
+      : materializeGraphInput(node, incoming, scope, schemas, budget);
   const singleOutput = (value: GraphValue): GraphDataNodeResult => {
     if (node.outputs.length !== 1) return mismatch(`${node.id}/outputs`);
-    const outputs = graphObject([[node.outputs[0]!.name, value]]);
-    validateGraphOutputs(node, outputs, schemas, budget);
+    const port = node.outputs[0]!;
+    const outputs = graphObject([[port.name, value]]);
+    // `value` was charged as passthrough input or expression result; the envelope owes only itself.
+    chargeGraphContainer(outputs, budget);
+    validatePort(value, port.schemaRef, schemas, budget, `${node.id}/outputs/${port.name}`);
     return { outputs, controlPorts: ['success'] };
   };
   switch (node.kind) {

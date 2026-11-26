@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
@@ -10,7 +10,9 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { DEFAULT_GATEWAY_MAX_BODY_BYTES, GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { readCheckoutRelease } from '../lib/release-receipt.mjs';
 
+const release = readCheckoutRelease();
 const loaded = await loadConfig('.local/test-database.yaml');
 const proxyUrl = process.env['GATEWAY_ACCEPTANCE_PROXY'];
 assert.ok(loaded.database, 'Independent TEST database required');
@@ -148,7 +150,7 @@ try {
     overLimitRejected: true,
     upstreamCalls: calls,
     throughProxy: !!proxyUrl,
-    release: JSON.parse(await readFile('release-manifest.json', 'utf8')).release
+    release
   });
 } finally {
   try {

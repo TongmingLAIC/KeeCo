@@ -1,11 +1,14 @@
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Disclosure, GlobalTagList } from '@keeco/components/basic';
+import { Alert, Button, Disclosure, GlobalTagList } from '@keeco/components/basic';
 import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { apiCommand } from '../../shared/api/client';
+import { createClientIdempotencyKey } from '../../shared/api/idempotency';
+import { ApiError } from '../../shared/api/errors';
 import type { LocalPluginPreview } from './localPluginPreview';
 import { catalogTagLabels } from './pluginLibraryPresentation';
 import './LocalPluginPreviewPanel.css';
@@ -23,6 +26,65 @@ function PreviewDocument({ title, markdown }: { title: string; markdown: string 
         />
       )}
     </Disclosure>
+  );
+}
+
+function InstallDependency({
+  dependency,
+  preview
+}: {
+  dependency: { alias: string; source: string };
+  preview: LocalPluginPreview;
+}) {
+  const [state, setState] = useState<'ready' | 'loading' | 'installed'>('ready');
+  const [failure, setFailure] = useState('');
+  const key = useRef(createClientIdempotencyKey('manifest-dependency'));
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function install() {
+    const file = preview.files.find((file) => file.path === 'keeco.yaml');
+    if (!file || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setState('loading');
+    setFailure('');
+    try {
+      await apiCommand(
+        '/api/v1/standard-plugins/manifest-dependencies/installations',
+        {
+          ...dependency,
+          parentManifest: new TextDecoder().decode(file.content),
+          idempotencyKey: key.current
+        },
+        { signal: request.signal }
+      );
+      if (!request.signal.aborted) setState('installed');
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        setState('ready');
+        setFailure(
+          cause instanceof ApiError && cause.status === 403
+            ? '当前账号没有安装权限。'
+            : cause instanceof ApiError && cause.status === 409
+              ? '当前安装使用其他修订，请在安装管理中核对版本。'
+              : '无法安装依赖，请核对清单地址、成员和版本。'
+        );
+      }
+    } finally {
+      pending.current = null;
+    }
+  }
+  return (
+    <>
+      <Button
+        disabled={state !== 'ready'}
+        loading={state === 'loading'}
+        onClick={() => void install()}
+      >
+        {copy(state === 'installed' ? '已安装' : '安装依赖')}
+      </Button>
+      {failure && <Alert type="error" title={copy(failure)} />}
+    </>
   );
 }
 
@@ -86,6 +148,9 @@ export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPrevi
                   <strong>{text.name}</strong>
                   {description && <p>{description}</p>}
                   {labels.length > 0 && <GlobalTagList labels={labels} size="small" />}
+                  {member.dependency && (
+                    <InstallDependency dependency={member.dependency} preview={preview} />
+                  )}
                   {member.markdown && (
                     <PreviewDocument title={copy('查看技能说明')} markdown={member.markdown} />
                   )}

@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   isError: false,
   isPending: false,
   isFetching: false,
+  refetchDirectory: vi.fn(),
   refetch: vi.fn(),
   refreshDevice: vi.fn(),
   refreshingDevices: new Set<string>(),
@@ -79,7 +80,7 @@ it('announces directory failure without dropping already visible device groups',
   const warning = screen.getByRole('alert');
   expect(within(warning).getByText('设备会话读取失败')).toBeTruthy();
   fireEvent.click(within(warning).getByRole('button', { name: '重试' }));
-  expect(state.refetch).toHaveBeenCalledOnce();
+  expect(state.refetchDirectory).toHaveBeenCalledOnce();
   expect(screen.getByRole('region', { name: '我的电脑的会话' })).toBeTruthy();
 });
 

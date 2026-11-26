@@ -4,10 +4,25 @@ export const catalogAssetKind = z.enum(['plugin', 'skill', 'mcp', 'agent']);
 export type CatalogAssetKind = z.infer<typeof catalogAssetKind>;
 
 export const sessionCatalogQuery = z.strictObject({
-  kind: catalogAssetKind.optional(),
-  query: z.string().trim().min(1).max(500).optional(),
-  source: z.enum(['host', 'market']).default('host'),
-  limit: z.number().int().min(1).max(20).default(8)
+  kind: catalogAssetKind.describe('Restrict results to one asset kind.').optional(),
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe('Name or purpose text; matches catalog titles and descriptions.')
+    .optional(),
+  source: z
+    .enum(['host', 'market'])
+    .describe('host searches installed products; market searches what can be installed.')
+    .default('host'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .describe('Maximum catalog entries to return (1-50; default 8).')
+    .default(8)
 });
 export type SessionCatalogQuery = z.infer<typeof sessionCatalogQuery>;
 

@@ -24,8 +24,6 @@
 
 平台管理员可通过企业后台本插件详情的“在线配置”验证并保存部署参数；重启相关服务生效。字段、权限与部署要求见下方配置说明。
 
-平台启动 runtime.context 配置：strategy 默认 full；maxCharacters 默认 65536（256–2000000）；summaryCharacters 默认 4096（64–32768），必须小于 maxCharacters；maxInputTokens 可选（256–2000000）；reservedOutputTokens 默认 0，必须小于已设置的 maxInputTokens；contributorTimeoutMs 默认 10000（1–60000 毫秒）。没有会话级编辑表单；平台管理员通过插件详情的在线配置表单保存，重启相关服务生效。
-
 [配置逻辑与表单说明](configuration.md)
 
 ## 遇到问题

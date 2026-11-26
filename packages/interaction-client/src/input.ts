@@ -117,6 +117,8 @@ function toLogical(
   const logicalX = transform.origin.x + x / transform.scale;
   const logicalY = transform.origin.y + y / transform.scale;
   if (
+    !Number.isFinite(logicalX) ||
+    !Number.isFinite(logicalY) ||
     logicalX < 0 ||
     logicalY < 0 ||
     logicalX > transform.logicalWidth ||

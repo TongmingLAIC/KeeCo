@@ -2,6 +2,9 @@ import { expect, it, vi } from 'vitest';
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetRangeHidden,
+  officeSheetInsertItems,
+  officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -70,10 +73,20 @@ it('runs real setRowHeight / setColumnWidth commands when a resize runner is sup
   const restore = sizeGroup.children![4]!;
   restore.onClick!();
   expect(resize).toHaveBeenLastCalledWith('defaultWidth');
-  // The automatic fits still need layout measurement, so they stay pending.
-  expect(sizeGroup.children![2]!.disabled).toBe(true);
-  expect(sizeGroup.children![5]!.disabled).toBe(true);
-  expect(sizeGroup.children![6]!.disabled).toBe(true);
+  // Every automatic fit measures the loaded text, so all of them run real
+  // commands instead of staying pending.
+  const autoRow = sizeGroup.children![2]!;
+  expect(autoRow.disabled).toBe(false);
+  autoRow.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoHeight');
+  const autoColumn = sizeGroup.children![5]!;
+  expect(autoColumn.disabled).toBe(false);
+  autoColumn.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoWidth');
+  const autoBoth = sizeGroup.children![6]!;
+  expect(autoBoth.disabled).toBe(false);
+  autoBoth.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoBoth');
 });
 
 it('disables each resize item according to its command capability and lock state', () => {
@@ -112,6 +125,9 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('row', true, false, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', true, false, ['setRowHeight'])).toBe(true);
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
+  expect(sheetResizeDisabled('autoHeight', true, false, ['setRowHeight'])).toBe(false);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth'])).toBe(true);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(false);
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
 });
@@ -153,4 +169,200 @@ it('runs the zoom entries when a zoom handler is supplied', () => {
   expect(onZoom).toHaveBeenLastCalledWith(25);
   zoomGroup.children![6]!.onClick!();
   expect(onZoom).toHaveBeenLastCalledWith(200);
+});
+
+it('toggles gridlines through the view submenu when a handler is supplied', () => {
+  const onToggleGridlines = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: true,
+      onToggleGridlines
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).not.toBe(true);
+  expect(String(grid.label)).toBe('隐藏网格线');
+  grid.onClick!();
+  expect(onToggleGridlines).toHaveBeenCalled();
+});
+
+it('labels the gridline entry as 显示网格线 once gridlines are hidden', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: false,
+      onToggleGridlines: vi.fn()
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(String(grid.label)).toBe('显示网格线');
+});
+
+it('keeps the gridline entry disabled without a handler', () => {
+  const view = officeSheetViewItems('B2') as Array<Item & { key?: string }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).toBe(true);
+  expect(grid.onClick).toBeUndefined();
+});
+
+it('adds a hide-columns entry that flips between hide and show', () => {
+  const onToggle = vi.fn();
+  const view = (hidden: boolean) =>
+    officeSheetViewItems(
+      'A1',
+      vi.fn(),
+      false,
+      undefined,
+      true,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { hidden, onToggle }
+    ) as Array<{ key?: string; label?: string; disabled?: boolean; onClick?: () => void }>;
+  const hide = view(false).find((item) => item.key === 'view-hide-columns')!;
+  expect(hide.label).toBe('隐藏列');
+  expect(hide.disabled).toBe(false);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  const show = view(true).find((item) => item.key === 'view-hide-columns')!;
+  expect(show.label).toBe('显示列');
+});
+
+it('detects a fully hidden selected column range', () => {
+  expect(officeSheetRangeHidden('A1:B3', ['A', 'B'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:B3', ['A'])).toBe(false);
+  expect(officeSheetRangeHidden('A1', ['A'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:C2', [])).toBe(false);
+});
+
+it('offers the chart types through the insert menu when a handler is supplied', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertChart) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.children!.map((item) => String(item.label))).toEqual([
+    '柱形图',
+    '条形图',
+    '折线图',
+    '饼图'
+  ]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('pie');
+});
+
+it('keeps the chart entry as a pending leaf without a handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.children).toBeUndefined();
+});
+
+it.each(['A1:A3', 'A1:C1', 'invalid'])(
+  'disables all chart types for an incompatible range %s',
+  (range) => {
+    const insertChart = vi.fn();
+    const items = officeSheetInsertItems(range, false, insertChart) as Array<
+      Item & { key?: string; children?: Item[] }
+    >;
+    const chart = items.find((item) => item.key === 'insert-chart')!;
+    expect(chart.disabled).toBe(true);
+    for (const item of chart.children!) {
+      expect(item.disabled).toBe(true);
+      item.onClick!();
+    }
+    expect(insertChart).not.toHaveBeenCalled();
+  }
+);
+
+it.each([false, true])('disables only pie for multiple value columns (quick=%s)', (quick) => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
+    Item & { key?: string; children?: Item[] }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(false);
+  expect(chart.children!.map((item) => item.disabled)).toEqual([false, false, false, true]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).not.toHaveBeenCalled();
+  for (const item of chart.children!.slice(0, 3)) item.onClick!();
+  expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
+});
+
+it('toggles the selected rows through the view submenu', () => {
+  const onToggle = vi.fn();
+  const onShowAll = vi.fn();
+  const view = officeSheetViewItems(
+    'A2:C4',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    {
+      hidden: false,
+      onToggle,
+      onShowAll
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const hide = view.find((item) => item.key === 'view-hide-rows')!;
+  expect(String(hide.label)).toBe('隐藏行');
+  expect(hide.disabled).not.toBe(true);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalled();
+  const show = view.find((item) => item.key === 'view-show-rows')!;
+  show.onClick!();
+  expect(onShowAll).toHaveBeenCalled();
+});
+
+it('labels the row entry as 显示行 once every selected row is hidden', () => {
+  const view = officeSheetViewItems(
+    'A2:C4',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    {
+      hidden: true,
+      onToggle: vi.fn()
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  expect(String(view.find((item) => item.key === 'view-hide-rows')!.label)).toBe('显示行');
+});
+
+it('detects when every row of a range is hidden', () => {
+  expect(officeSheetRowsHidden('A2:C4', [2, 3, 4])).toBe(true);
+  expect(officeSheetRowsHidden('A2:C4', [2, 3])).toBe(false);
+  expect(officeSheetRowsHidden('A2:C4', [])).toBe(false);
+  expect(officeSheetRowsHidden('A2:A2', [2])).toBe(true);
 });

@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "钉钉",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./dingtalk": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./dingtalk/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./dingtalk"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/channels": "0.1.0",
+    "@keeco/credentials": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

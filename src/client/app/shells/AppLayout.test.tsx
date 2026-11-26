@@ -741,7 +741,7 @@ describe('AppLayout', () => {
         await screen.findByText(label, { selector: '.ant-select-item-option-content' })
       );
     };
-    await choose('执行权限', '请求批准');
+    await choose('执行权限', '始终询问');
     await choose('推理强度', '高');
     await choose('速度', '稳定');
     expect(

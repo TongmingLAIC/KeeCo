@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./telegram": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./telegram/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./telegram"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/channels": "0.1.0",
+    "@keeco/credentials": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

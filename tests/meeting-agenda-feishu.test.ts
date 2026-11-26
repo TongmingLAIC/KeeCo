@@ -364,7 +364,11 @@ it('keeps instance IDs stable, distinguishes all-day/cancelled events, and stops
   ]);
   await w.agenda.syncCalendar(w.actor.ownerId, source.id);
   const events = (await w.agenda.snapshot(w.actor.ownerId)).events;
-  expect(events.find((item) => item.externalId === 'series_1')?.allDay).toBe(true);
+  expect(events.find((item) => item.externalId === 'series_1')).toMatchObject({
+    allDay: true,
+    // Date-only boundaries keep the event on its calendar day in any timezone.
+    calendarDates: { start: '2026-10-22', end: '2026-10-23' }
+  });
   expect(events.find((item) => item.id === first.id)?.status).toBe('cancelled');
   expect(await w.agenda.due(w.actor.ownerId)).toEqual([]);
   await w.auth().disconnect(w.actor.ownerId, connection);

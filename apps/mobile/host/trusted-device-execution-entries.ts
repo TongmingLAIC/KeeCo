@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DeviceQueryClient } from './device-query-client.js';
 import { DeviceWindowRenewal } from './device-window-renewal.js';
 import { mobileDeviceExecutionPayloads } from '@keeco/contracts/mobile-device-execution';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 import { newEntityId } from '@keeco/ids';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import type { Observation } from '@keeco/interaction-contracts';

@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type RefObject, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { Button, IconButton } from '../../basic/Controls';
@@ -79,8 +79,12 @@ export function FileAudioPlayer({
   mediaRef,
   onLoadedMetadata,
   durationHint,
-  mediaContainer
+  mediaContainer,
+  density = 'comfortable',
+  disabled = false
 }: PlaybackProps & {
+  density?: 'comfortable' | 'compact';
+  disabled?: boolean;
   mediaRef?: RefObject<HTMLAudioElement | null>;
   /** Stable host for audio when its visible controls move between views. */
   mediaContainer?: HTMLElement | null;
@@ -103,6 +107,14 @@ export function FileAudioPlayer({
   const [rate, setRate] = useState(1);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+  const [rateOpen, setRateOpen] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  useEffect(() => {
+    if (disabled) {
+      setRateOpen(false);
+      setVolumeOpen(false);
+    }
+  }, [disabled]);
   const silent = muted || volume === 0;
   const position = duration ? Math.min(time, duration) : time;
   const playLabel = playing
@@ -143,12 +155,15 @@ export function FileAudioPlayer({
   return (
     <div
       className="file-audio-player"
+      data-density={density}
+      aria-disabled={disabled || undefined}
       role="group"
       aria-label={copy('音频播放器：{{name}}', { name })}
     >
       {mediaContainer ? createPortal(media, mediaContainer) : media}
       <IconButton
         className="file-audio-start"
+        disabled={disabled}
         label={playLabel}
         icon={
           playing ? (
@@ -170,7 +185,7 @@ export function FileAudioPlayer({
           className="file-audio-seek"
           aria-label={copy('播放进度')}
           aria-valuetext={`${mediaTime(position)} / ${duration ? mediaTime(duration) : '—'}`}
-          disabled={!duration}
+          disabled={disabled || !duration}
           min={0}
           max={duration || 1}
           step="any"
@@ -203,18 +218,23 @@ export function FileAudioPlayer({
         </div>
       </div>
       <Dropdown
+        disabled={disabled}
+        open={!disabled && rateOpen}
+        onOpenChange={setRateOpen}
         trigger={['click']}
         menu={{
           selectable: true,
           selectedKeys: [String(rate)],
           items: playbackRates.map((value) => ({ key: String(value), label: `${value}×` })),
           onClick: ({ key }) => {
+            setRateOpen(false);
             if (audio.current) audio.current.playbackRate = Number(key);
           }
         }}
       >
         <Button
           className="file-audio-rate"
+          disabled={disabled}
           type="text"
           aria-label={copy('播放速度：{{rate}} 倍', { rate })}
           aria-haspopup="menu"
@@ -224,10 +244,13 @@ export function FileAudioPlayer({
       </Dropdown>
       <PickerPopover
         trigger="click"
+        open={!disabled && volumeOpen}
+        onOpenChange={setVolumeOpen}
         placement="topRight"
         content={
           <div className="file-audio-volume">
             <IconButton
+              disabled={disabled}
               label={silent ? copy('取消静音') : copy('静音')}
               icon={silent ? <VolumeX size={17} /> : <Volume2 size={17} />}
               onClick={() => {
@@ -238,6 +261,7 @@ export function FileAudioPlayer({
             />
             <RangeInput
               aria-label={copy('音量')}
+              disabled={disabled}
               min={0}
               max={100}
               value={silent ? 0 : Math.round(volume * 100)}
@@ -252,6 +276,7 @@ export function FileAudioPlayer({
       >
         <IconButton
           className="file-audio-sound"
+          disabled={disabled}
           label={copy('音量')}
           icon={silent ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}
         />

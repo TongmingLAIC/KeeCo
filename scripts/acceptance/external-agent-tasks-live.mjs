@@ -155,14 +155,10 @@ try {
           : s.projectPath?.startsWith(acceptancePath('KEECO_ACCEPTANCE_PROJECT_ROOT') + '/')
       );
       assert.ok(source);
-      await request(`/api/v1/external-agents/${providerId}/catalog/sync`, {});
-      const mapping = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
-      nativeSessionId = mapping
-        .prepare(
-          "SELECT entity_id FROM native_agent_catalog_links WHERE provider=? AND kind='session' AND external_ref=?"
-        )
-        .get(providerId, source.externalRef).entity_id;
-      mapping.close();
+      ({ sessionId: nativeSessionId } = await request(
+        `/api/v1/external-agents/${providerId}/library/continue`,
+        { nativeRef: source.externalRef }
+      ));
       cleanupFile = join(source.projectPath, acceptanceFile);
       await assert.rejects(readFile(cleanupFile), { code: 'ENOENT' });
       prompt += '\n这是 KeeCo 原生续聊验收，只执行以上任务，不继续历史中的其他任务。';

@@ -26,6 +26,9 @@ type Use = {
 /** Plugin content stays in its original store. Admission comes from an exact Bundle installation. */
 export class LocalPluginAuthority {
   private readonly uses = new AsyncLocalStorage<Use>();
+  get packageKey() {
+    return this.options.packageKey;
+  }
   constructor(
     protected readonly options: {
       packageKey: string;
@@ -74,7 +77,8 @@ export class LocalPluginAuthority {
       actor.subjectId,
       this.options.packageKey,
       'host',
-      id
+      id,
+      partition
     );
     if (!current) return null;
     const binding = this.parse(current.binding);
@@ -82,6 +86,27 @@ export class LocalPluginAuthority {
     this.use();
     if (!this.options.host().ready(binding.installationId, binding.resourceId)) return null;
     return { owner, binding };
+  }
+  /** Search metadata, never an invocation authorization. */
+  async context(actor: StandardActor) {
+    const owner = await this.options.currentOwner();
+    if (
+      !owner ||
+      actor.subjectKind !== 'user' ||
+      actor.subjectId !== owner.userId ||
+      actor.tenantId !== owner.tenantId
+    )
+      throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+    const store = this.options.store();
+    const partition = await store.ownerOf(actor.tenantId);
+    if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
+      throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+    const binding = (await store.userComponentContext(actor.tenantId, actor.subjectId)).get(
+      this.packageKey
+    );
+    return binding && this.options.host().ready(binding.installationId, binding.resourceId)
+      ? this.parse(binding)
+      : null;
   }
   async resolve(actor: StandardActor, id?: string) {
     return (await this.current(actor, id))?.binding ?? null;

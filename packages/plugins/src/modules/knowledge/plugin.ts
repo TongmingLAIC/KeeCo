@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { ownBuiltinTools } from '../owned-tools.js';
 import { knowledgeTools } from './tools.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { CapabilityPermissionPort } from '../permissions/index.js';
+import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 
 declare module '@keeco/cordis' {
   interface Context {

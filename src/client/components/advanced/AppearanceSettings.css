@@ -82,9 +82,8 @@
 .keeco-appearance-theme-tone {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--keeco-appearance-muted);
+  width: var(--keeco-space-6);
+  height: var(--keeco-space-6);
 }
 
 .keeco-appearance-theme-card:hover {
@@ -184,10 +183,6 @@
 .keeco-appearance-theme-card-selected {
   border-color: var(--keeco-appearance-accent);
   background: var(--keeco-appearance-accent-soft);
-}
-
-.keeco-appearance-theme-card-selected .keeco-appearance-theme-tone {
-  color: var(--keeco-appearance-accent);
 }
 
 .keeco-appearance-theme-card-selected > span:nth-child(2) {

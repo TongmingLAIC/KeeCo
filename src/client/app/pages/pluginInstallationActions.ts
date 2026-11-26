@@ -42,5 +42,5 @@ export async function refreshPluginInstallations(
   await refreshUIPlugins(client);
   await client.invalidateQueries({ queryKey: ['plugin-installations'] });
   await client.invalidateQueries({ queryKey: installedSkillCatalogKey });
-  await client.invalidateQueries({ queryKey: ['lingji-community'] });
+  await client.invalidateQueries({ queryKey: ['linkee-community'] });
 }

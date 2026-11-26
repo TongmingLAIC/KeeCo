@@ -22,11 +22,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 const CHANNELS = Object.freeze({
   acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
   releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
-  getCompanion: 'keeco-host:get-companion',
-  controlCompanion: 'keeco-host:control-companion',
-  showCompanionMenu: 'keeco-host:show-companion-menu',
-  setCompanionHitRegions: 'keeco-host:set-companion-hit-regions',
-  companionChanged: 'keeco-host:companion-changed',
   getLanguage: 'keeco-host:get-language',
   setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
@@ -89,21 +84,7 @@ const localFiles = {
 };
 
 const api = {
-  ...(['darwin', 'win32'].includes(process.platform) &&
-  !process.argv.includes('--keeco-companion-window')
-    ? { localFiles }
-    : {}),
-  companionWindow: process.argv.includes('--keeco-companion-window'),
-  getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
-  controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),
-  showCompanionMenu: () => ipcRenderer.invoke(CHANNELS.showCompanionMenu),
-  setCompanionHitRegions: (regions) => ipcRenderer.invoke(CHANNELS.setCompanionHitRegions, regions),
-  onCompanion: (listener) => {
-    if (typeof listener !== 'function') return () => {};
-    const wrapped = (_event, state) => listener(state);
-    ipcRenderer.on(CHANNELS.companionChanged, wrapped);
-    return () => ipcRenderer.removeListener(CHANNELS.companionChanged, wrapped);
-  },
+  ...(['darwin', 'win32'].includes(process.platform) ? { localFiles } : {}),
   getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
   setLanguage: (language) => {
     if (language !== 'zh-CN' && language !== 'en-US')

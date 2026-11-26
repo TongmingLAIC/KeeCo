@@ -137,6 +137,7 @@ export function PluginProductDetail({
       icon={<PluginIdentityIcon product={product} />}
       onBack={onBack}
       backLabel={backLabel}
+      references={product.references}
       facts={[
         ...(product.sceneTags.length
           ? [{ label: interfaceCopy('分类'), value: product.sceneTags.join('、') }]

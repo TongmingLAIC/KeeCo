@@ -3,11 +3,14 @@ import './PageSkeletons.css';
 
 export function PageHeader({
   title,
+  leading,
   actions,
   children,
   className = ''
 }: {
   title: ReactNode;
+  /** A control that belongs to the title itself, such as the way back. It sits on the title's left. */
+  leading?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -15,7 +18,14 @@ export function PageHeader({
   return (
     <header className={`keeco-page-header ${className}`}>
       <div className="keeco-page-header-main">
-        {title && <h1>{title}</h1>}
+        {leading ? (
+          <div className="keeco-page-header-heading">
+            {leading}
+            {title && <h1>{title}</h1>}
+          </div>
+        ) : (
+          title && <h1>{title}</h1>
+        )}
         {actions && <div className="keeco-page-actions">{actions}</div>}
       </div>
       {children}

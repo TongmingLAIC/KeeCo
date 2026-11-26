@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { Suspense, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
@@ -46,13 +47,18 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   })
     .map((group) => ({
       label: group.label,
-      items: group.items.map(({ Icon, ...item }) => ({
+      items: group.items.map((item) => ({
         ...item,
         label:
           compact && item.id === activeId
             ? settingsPageTitle(location.pathname, location.search, location.hash)
             : item.label,
-        icon: <Icon size={24} />
+        icon:
+          'navigationIcon' in item ? (
+            <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
+          ) : (
+            <item.Icon size={24} aria-hidden />
+          )
       }))
     }))
     .filter((group) => group.items.length > 0);

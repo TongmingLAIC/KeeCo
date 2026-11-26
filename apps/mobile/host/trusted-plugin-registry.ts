@@ -18,6 +18,7 @@ import {
   documentAssetLocalization,
   pluginCatalogTags,
   pluginReleaseIcons,
+  releasePluginReferences,
   pluginComponentPresentation,
   localizedAssetField,
   pluginDeclarationDisplay
@@ -409,6 +410,7 @@ export async function openTrustedPluginRegistry(input: {
                 ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
                 : pluginReleaseIcons(revision);
               const fields = documentAssetLocalization(revision.originalManifest);
+              const references = releasePluginReferences(revision);
               const description = localizedAssetField(fields, 'description');
               return {
                 packageId: revision.packageId,
@@ -417,6 +419,7 @@ export async function openTrustedPluginRegistry(input: {
                 digest: revision.digest,
                 ...pluginCatalogTags(fields),
                 ...(icons.root ? { icon: icons.root } : {}),
+                ...(references.root ? { references: references.root } : {}),
                 ...(bundled
                   ? {
                       hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
@@ -441,6 +444,7 @@ export async function openTrustedPluginRegistry(input: {
                   name,
                   kind,
                   ...(icons[id] ? { icon: icons[id] } : {}),
+                  ...(references[id] ? { references: references[id] } : {}),
                   ...(kind === 'agent-skill' || kind === 'mcp-server'
                     ? pluginComponentPresentation(name, descriptor)
                     : {})

@@ -1,3 +1,7 @@
+import {
+  repositoryProtocols,
+  repositoryProtocol
+} from '@keeco/plugins/composition/repository-protocols';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -16,7 +20,7 @@ export function repositoryDnsOptions(servers: readonly string[] | undefined) {
   };
 }
 
-const providers = ['github', 'gitee'] as const;
+const providers = repositoryProtocols.map((entry) => entry.id);
 type Provider = (typeof providers)[number];
 type Actor = { tenantId: string; userId: string };
 export type RepositoryOAuthConfig = { clientId: string; clientSecret: string; redirectUri: string };
@@ -44,18 +48,6 @@ type Attempt = {
   connection?: ConnectionView;
   error?: string;
 };
-const protocol = {
-  github: {
-    authorization: 'https://github.com/login/oauth/authorize',
-    token: 'https://github.com/login/oauth/access_token',
-    scope: 'read:user repo'
-  },
-  gitee: {
-    authorization: 'https://gitee.com/oauth/authorize',
-    token: 'https://gitee.com/oauth/token',
-    scope: 'user_info projects'
-  }
-};
 const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 /** Startup-only reference to an OS-managed credential, never bundled into clients. */
@@ -73,14 +65,15 @@ export function loadRepositoryOAuthFile(
       redirectUri: z.string().url()
     });
     const result = z
-      .strictObject({ github: provider.optional(), gitee: provider.optional() })
+      .strictObject(Object.fromEntries(providers.map((id) => [id, provider.optional()])))
       .parse(JSON.parse(readFileSync(filename, 'utf8')));
     for (const key of providers)
       if (result[key] && !validConfig(result[key], key)) throw new Error('configuration');
-    return {
-      ...(result.github ? { github: result.github } : {}),
-      ...(result.gitee ? { gitee: result.gitee } : {})
-    };
+    return Object.fromEntries(
+      Object.entries(result).filter(
+        (entry): entry is [string, RepositoryOAuthConfig] => entry[1] !== undefined
+      )
+    );
   } catch {
     throw new Error(
       'Repository authorization credentials unavailable or invalid; values are not logged.'
@@ -120,8 +113,8 @@ async function exchange(
     code,
     grant_type: 'authorization_code'
   });
-  if (provider === 'github') body.set('code_verifier', verifier);
-  const response = await fetch(protocol[provider].token, {
+  if (repositoryProtocol(provider).authorization.pkce) body.set('code_verifier', verifier);
+  const response = await fetch(repositoryProtocol(provider).authorization.token, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body,
@@ -225,6 +218,9 @@ export function registerRepositoryAuthorization(
         available:
           validConfig(configs[provider], provider) &&
           connections.catalog().some((item) => item.connectorId === provider),
+        title: repositoryProtocol(provider).title,
+        authorizationEndpoint: repositoryProtocol(provider).authorization.authorize,
+        permissionSummary: repositoryProtocol(provider).authorization.summary,
         phase: attempt?.phase ?? 'idle',
         attemptId: attempt?.state,
         connectionId: attempt?.connectionId,
@@ -327,16 +323,16 @@ export function registerRepositoryAuthorization(
       if (attempts.size >= 1000 && !previous) throw failure(503, '授权请求繁忙，请稍后重试。');
       const state = randomBytes(32).toString('base64url'),
         verifier = randomBytes(32).toString('base64url');
-      const url = new URL(protocol[provider].authorization);
+      const url = new URL(repositoryProtocol(provider).authorization.authorize);
       for (const [name, value] of Object.entries({
         client_id: config.clientId,
         redirect_uri: config.redirectUri,
         response_type: 'code',
-        scope: protocol[provider].scope,
+        scope: repositoryProtocol(provider).authorization.scope,
         state
       }))
         url.searchParams.set(name, value);
-      if (provider === 'github') {
+      if (repositoryProtocol(provider).authorization.pkce) {
         url.searchParams.set(
           'code_challenge',
           createHash('sha256').update(verifier).digest('base64url')

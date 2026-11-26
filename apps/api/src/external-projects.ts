@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { externalAgentDirectoryProviderSchema, type NativeAgentSource } from '@keeco/contracts';
 import type {
   ExternalProjectGrants,
   NativeAgentCatalogLinks
@@ -14,83 +15,116 @@ export function registerExternalProjectRoutes(
   projectFolder?: (
     actor: { tenantId: string; userId: string },
     projectId: string
-  ) => Promise<{ path: string; validate(): Promise<void> }>
+  ) => Promise<{ path: string; validate(): Promise<void> } | undefined>,
+  sessionProject?: (
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ) => Promise<string | undefined>
 ) {
   const params = z.object({
-    provider: z.enum([
-      'codex',
-      'zcode',
-      'workbuddy',
-      'deepseek-harness',
-      'hermes-agent',
-      'cursor',
-      'openclaw'
-    ]),
+    provider: externalAgentDirectoryProviderSchema,
     id: z.string().uuid().optional()
   });
+  const reference = z.strictObject({
+    sessionId: z.string().uuid().optional(),
+    projectId: z.string().uuid().optional()
+  });
+  async function projectDirectory(actor: { tenantId: string; userId: string }, projectId: string) {
+    const access = await projectFolder?.(actor, projectId);
+    await access?.validate();
+    return access?.path;
+  }
+  function nativeDirectory(
+    provider: z.infer<typeof externalAgentDirectoryProviderSchema>,
+    source: NativeAgentSource | undefined
+  ) {
+    if (!source?.resumeSupported || source.provider !== provider || !source.projectPath)
+      throw new Error('native_session_directory_unavailable');
+    return source.projectPath;
+  }
   let choosing = false;
-  for (const action of ['choose', 'view', 'approve', 'revoke'] as const) {
+  for (const action of ['active', 'choose', 'view', 'approve', 'revoke'] as const) {
+    const readOnly = action === 'view' || action === 'active';
     app.route({
-      method: action === 'view' ? 'GET' : 'POST',
-      url: `/api/v1/external-agents/:provider/projects${action === 'choose' ? '/choose' : `/:id${action === 'view' ? '' : `/${action}`}`}`,
+      method: readOnly ? 'GET' : 'POST',
+      url: `/api/v1/external-agents/:provider/projects/${
+        action === 'choose' || action === 'active'
+          ? action
+          : action === 'view'
+            ? ':id'
+            : `:id/${action}`
+      }`,
       async handler(request, reply) {
         reply.header('Cache-Control', 'no-store');
-        const accountId = request.localActor?.ownerId;
+        const actor = request.localActor;
+        const accountId = actor?.ownerId;
         if (!accountId) return reply.code(401).send({ error: { code: 'authentication_required' } });
-        if (action !== 'view' && request.headers.origin !== `${request.protocol}://${request.host}`)
+        if (!readOnly && request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send({ error: { code: 'origin_required' } });
         const parsed = params.safeParse(request.params);
+        const scope = reference.safeParse(action === 'active' ? request.query : request.body);
         if (
           !parsed.success ||
-          (action !== 'view' &&
-            !(
-              action === 'choose'
-                ? z.strictObject({
-                    sessionId: z.string().uuid().optional(),
-                    projectId: z.string().uuid().optional()
-                  })
-                : z.strictObject({})
-            ).safeParse(request.body).success)
+          (action === 'active' || action === 'choose'
+            ? !scope.success
+            : !readOnly && !z.strictObject({}).safeParse(request.body).success)
         )
           return reply.code(400).send({ error: { code: 'invalid_project_request' } });
         const { provider, id } = parsed.data;
         try {
-          if (action === 'choose') {
+          if (action === 'active' && scope.success) {
+            const { sessionId, projectId } = scope.data;
+            const source = sessionId
+              ? (await catalog?.sources(actor, 'session', [sessionId]))?.[sessionId]
+              : undefined;
+            const parentId = sessionId ? await sessionProject?.(actor, sessionId) : projectId;
+            const path = source
+              ? nativeDirectory(provider, source)
+              : parentId && (await projectDirectory(actor, parentId));
+            if (!path) return { grant: null };
+            if (sessionId) {
+              const grant = await grants.findActive(accountId, provider, path, { sessionId });
+              if (grant) return { grant };
+            }
+            if (!parentId || (source && (await projectDirectory(actor, parentId)) !== path))
+              return { grant: null };
+            return {
+              grant: await grants.findActive(accountId, provider, path, { projectId: parentId })
+            };
+          }
+          if (action === 'choose' && scope.success) {
             if (choosing) return reply.code(409).send({ error: { code: 'project_picker_busy' } });
             choosing = true;
             try {
-              const { sessionId, projectId } = request.body as {
-                sessionId?: string;
-                projectId?: string;
-              };
-              let path: string | null;
-              // Continuations must use the host-owned original session directory,
-              // even when the UI also supplies its containing project. Never fall
-              // back to another directory if that session cannot be resolved.
-              if (sessionId) {
-                const actor = request.localActor!;
-                const source = (
-                  await catalog?.sources(
-                    { tenantId: actor.tenantId, userId: actor.userId },
-                    'session',
-                    [sessionId]
+              const { sessionId, projectId } = scope.data;
+              const path = sessionId
+                ? nativeDirectory(
+                    provider,
+                    (await catalog?.sources(actor, 'session', [sessionId]))?.[sessionId]
                   )
-                )?.[sessionId];
-                if (!source?.resumeSupported || source.provider !== provider || !source.projectPath)
-                  throw new Error('native_session_directory_unavailable');
-                path = source.projectPath;
-              } else if (projectId) {
-                if (!projectFolder) throw new Error('project_folder_unavailable');
-                const access = await projectFolder(request.localActor!, projectId);
-                await access.validate();
-                path = access.path;
-              } else path = await pick();
+                : projectId
+                  ? await projectDirectory(actor, projectId)
+                  : await pick();
+              if (projectId && !path) throw new Error('project_folder_unavailable');
               return {
-                grant: path ? await grants.propose(accountId, provider, path, sessionId) : null
+                grant: path
+                  ? await grants.propose(
+                      accountId,
+                      provider,
+                      path,
+                      sessionId,
+                      sessionId ? undefined : projectId
+                    )
+                  : null
               };
             } finally {
               choosing = false;
             }
+          }
+          if (action === 'approve') {
+            const grant = await grants.view(accountId, provider, id!);
+            if (grant.projectId && (await projectDirectory(actor, grant.projectId)) !== grant.path)
+              throw new Error('project_directory_changed');
           }
           return {
             grant:

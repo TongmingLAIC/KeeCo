@@ -7,6 +7,12 @@ import type { ExternalAgentLibrary, NativeAgentHistory } from '@keeco/contracts'
 import { record } from './desktop-rpc.js';
 import { NativeHistoryCollector, nativeMessageText } from './native-history.js';
 
+declare module '@keeco/cordis' {
+  interface Context {
+    kimiWorkLibrary: Pick<KimiWorkNativeLibrary, 'read' | 'history'>;
+  }
+}
+
 const execute = promisify(execFile);
 const LIMIT = 500;
 export const kimiWorkShare = (home: string) =>

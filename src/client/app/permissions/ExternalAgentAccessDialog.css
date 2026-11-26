@@ -1,29 +1,4 @@
-.agent-consent-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.agent-consent-title img {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-}
-.agent-consent-section {
-  padding-block: 12px;
-}
-.agent-consent-section h3 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.agent-consent-section p {
-  margin: 6px 0;
-  line-height: 1.65;
-  color: var(--ant-color-text-secondary, #64748b);
-}
-.agent-consent-section .agent-consent-path {
+.agent-consent-path {
   overflow-wrap: anywhere;
-  color: var(--ant-color-text, #1e293b);
   font-family: var(--font-mono, monospace);
-  font-size: 12px;
 }

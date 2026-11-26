@@ -24,7 +24,7 @@ import {
 import {
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
-} from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+} from './helpers/http-request-connector.js';
 import { registerConnectionsV1Routes } from '../apps/api/src/connections-v1.js';
 
 // Real encrypted SQLite, native authentication, legacy inventory and HTTP route.

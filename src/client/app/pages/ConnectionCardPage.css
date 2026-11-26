@@ -2,286 +2,317 @@
   container: profile-overview / inline-size;
   width: 100%;
   min-width: 0;
-  color: var(--app-text);
+  color: var(--keeco-color-text-body);
 }
 .profile-overview-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-  grid-template-rows: auto 1fr;
-  column-gap: 40px;
+  grid-template-columns: minmax(0, 1.75fr) minmax(240px, 1fr);
   align-items: start;
+  gap: var(--keeco-space-4);
 }
-.profile-overview-person {
-  grid-column: 1;
-  grid-row: 1;
-  min-width: 0;
-  padding: 12px 0 28px;
-}
-.profile-card-person {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-.profile-card-person-text {
+.profile-overview-main {
   display: grid;
+  gap: var(--keeco-space-4);
   min-width: 0;
-  gap: 6px;
+}
+.profile-overview-card,
+.connection-card-page .account-work-contexts {
+  min-width: 0;
+  margin: 0;
+  padding: var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
   overflow-wrap: anywhere;
 }
-.profile-card-person-text strong {
-  font-size: 23px;
-  line-height: 1.4;
-  font-weight: 600;
+.profile-overview-person,
+.profile-current-device[data-local] {
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 68%,
+    var(--keeco-color-bg-container)
+  );
 }
-.profile-card-person-text span {
-  font-size: 14px;
-  color: var(--app-muted);
+.profile-overview-person {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--keeco-space-3);
 }
-.profile-card-account {
-  margin: 16px 0 0 84px;
-}
-.profile-card-account > summary {
+.profile-card-person {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  list-style: none;
-  min-height: 40px;
-  width: fit-content;
+  gap: var(--keeco-space-4);
+  padding-bottom: var(--keeco-space-2);
 }
-.profile-card-account > summary::-webkit-details-marker {
-  display: none;
+.profile-card-person-text,
+.profile-current-device-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--keeco-space-1);
 }
-.profile-card-chevron {
-  width: 14px;
-  height: 14px;
+.profile-card-person-text strong,
+.profile-current-device[data-local] strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
 }
-.profile-card-account[open] .profile-card-chevron {
-  transform: rotate(90deg);
+.profile-card-person-text span,
+.profile-card-account-id > span,
+.connection-card-body > p {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+}
+.profile-card-account > .keeco-disclosure-summary,
+.profile-usage-link {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  text-decoration: none;
+}
+.profile-card-account > .keeco-disclosure-summary {
+  padding-inline-end: var(--keeco-space-8);
+}
+.profile-card-account[open],
+.profile-card-account[open] + .profile-usage-link {
+  grid-column: 1 / -1;
+}
+.profile-usage-link > span {
+  flex: 1;
+}
+.profile-usage-link > svg,
+.profile-card-account > summary > svg {
+  flex-shrink: 0;
+  color: var(--keeco-color-primary-on-soft);
+}
+.profile-card-account > summary:hover,
+.profile-usage-link:hover {
+  color: var(--keeco-color-primary-on-soft);
+  border-color: var(--keeco-color-primary-border);
+  background: var(--keeco-color-primary-soft);
+}
+.profile-usage-link:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
 }
 .profile-card-account-content {
-  padding: 16px 0 0;
-  font-size: 14px;
+  padding: var(--keeco-space-4);
+  margin-top: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
 }
 .profile-card-account-content .settings-detail-section {
-  margin-top: 24px;
+  margin-top: var(--keeco-space-4);
+}
+.profile-card-account-content .account-login-method-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
+}
+.profile-card-account-content .account-login-method-row > span {
+  flex: 1 1 140px;
+  min-width: 0;
 }
 .profile-card-account-id {
   display: grid;
-  gap: 8px;
-}
-.profile-card-account-id > span {
-  font-size: 12px;
-  color: var(--app-muted);
+  gap: var(--keeco-space-1);
 }
 .profile-card-account-id > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 .profile-card-account-id code {
-  font-size: 12px;
-  overflow-wrap: anywhere;
   min-width: 0;
-}
-.profile-overview-resources {
-  grid-column: 1;
-  grid-row: 2;
-  min-width: 0;
+  font-size: var(--keeco-font-caption);
 }
 .connection-card-page h2 {
   margin: 0;
-  font-size: 16px;
-  line-height: 1.5;
-  font-weight: 600;
-}
-.profile-current-device {
-  padding: 24px 0;
-  border-top: 1px solid var(--app-border-soft);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-body);
 }
 .profile-current-device-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 20px;
-  min-height: 48px;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
 }
-.profile-current-device-row > svg {
-  color: var(--app-muted);
-  flex-shrink: 0;
+.profile-device-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
 }
-.profile-current-device-row strong {
-  font-size: 15px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
+.profile-current-device[data-local] .profile-device-icon {
+  background: var(--keeco-color-bg-container);
 }
-.profile-current-device-row a {
-  margin-left: auto;
-  flex-shrink: 0;
+.profile-current-device-copy {
+  flex: 1 1 120px;
 }
-.profile-current-device-row a,
-.profile-usage-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--app-primary);
-  text-decoration: none;
-  min-height: 44px;
-  font-size: 13px;
+.profile-current-device-copy strong {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-secondary);
 }
-.profile-card-enterprises,
-.profile-overview-resources > .account-work-contexts {
-  padding-top: 24px;
-  border-top: 1px solid var(--app-border-soft);
+.profile-current-device[data-local] h2 {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-medium);
 }
-.profile-card-enterprises > header,
+.connection-card-heading,
 .connection-card-page .settings-detail-heading {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--keeco-space-2);
+  margin-bottom: var(--keeco-space-3);
+}
+.connection-card-heading h2,
+.connection-card-page .account-work-contexts h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin: 0;
+}
+.connection-card-heading h2 svg,
+.connection-card-page .account-work-contexts h2 svg {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.connection-card-page .account-membership-row {
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+}
+.connection-card-page .account-membership-row:last-child {
+  padding-bottom: 0;
+}
+.connection-card-page .account-membership-row .settings-status[data-state='active'] {
+  color: var(--keeco-color-success-on-soft);
+  background: var(--keeco-color-success-soft);
 }
 .profile-enterprise-summary {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--keeco-space-3);
 }
 .profile-enterprise-summary > svg {
-  flex-shrink: 0;
-  color: var(--app-muted);
+  flex: none;
+  color: var(--keeco-color-text-secondary);
 }
 .profile-enterprise-summary > div {
   flex: 1;
   display: grid;
-  gap: 5px;
+  justify-items: start;
+  gap: var(--keeco-space-1);
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 .profile-enterprise-summary strong {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
-.profile-enterprise-summary span {
-  color: var(--app-muted);
-  font-size: 12px;
+.profile-enterprise-state[data-connected] {
+  color: var(--keeco-color-success-on-soft);
 }
-.profile-usage-link {
-  margin-top: 24px;
-}
-.profile-card-code {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  align-self: stretch;
-  min-width: 0;
-  border-left: 1px solid var(--app-border-soft);
-  padding: 12px 0 24px 32px;
+.profile-card-code > .connection-card-heading {
+  margin-bottom: var(--keeco-space-4);
 }
 .connection-card-body {
   display: flex;
+  align-items: stretch;
   flex-direction: column;
-  align-items: center;
-  gap: 22px;
+  gap: var(--keeco-space-3);
 }
-.connection-card-body h2 {
-  align-self: stretch;
-  font-size: 18px;
-  margin-bottom: 10px;
-}
-.connection-card-body p {
+.connection-card-body > p,
+.profile-card-code > .status-notice,
+.profile-card-enterprises .account-connection > .status-notice {
   margin: 0;
-  color: var(--app-muted);
-  text-align: center;
-  font-size: 13px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
+}
+.connection-card-body > .keeco-qr {
+  align-self: center;
+}
+.connection-card-host {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.connection-card-host svg {
+  flex: none;
 }
 .profile-card-scan-action {
-  display: flex;
-  justify-content: center;
-  border-top: 1px solid var(--app-border-soft);
-  margin-top: 24px;
-  padding-top: 18px;
+  display: grid;
+  border-top: 1px solid var(--keeco-color-border);
+  padding-top: var(--keeco-space-4);
+  margin-top: var(--keeco-space-4);
+}
+.profile-card-code .keeco-button {
+  min-height: 40px;
+  height: auto;
+  white-space: normal;
+}
+.connection-card-request {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3);
+  margin-top: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-primary-border);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+}
+.connection-card-request p {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
 }
 .connection-card-tools {
   display: flex;
   align-items: center;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--keeco-space-2);
 }
-.connection-card-request {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid var(--app-border-soft);
-  font-size: 14px;
-}
-.connection-card-request p {
-  color: var(--app-muted);
-  font-size: 13px;
-}
-.connection-card-request code {
-  overflow-wrap: anywhere;
-}
-.connection-card-request summary {
-  min-height: 44px;
-  cursor: pointer;
-}
-@container profile-overview (max-width: 740px) {
+@container profile-overview (max-width: 680px) {
   .profile-overview-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+@container profile-overview (max-width: 420px) {
+  .profile-overview-card,
+  .connection-card-page .account-work-contexts {
+    padding: var(--keeco-space-4);
+  }
+  .profile-current-device-row .profile-action-link,
+  .connection-card-heading .profile-action-link,
+  .profile-card-code .keeco-button {
+    min-height: 44px;
+  }
+}
+@container profile-overview (max-width: 330px) {
   .profile-overview-person {
-    padding-top: 0;
-    padding-bottom: 20px;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .profile-card-person {
-    gap: 16px;
+  .profile-current-device-row .profile-action-link {
+    flex-basis: 100%;
+    justify-content: center;
   }
-  .profile-card-person-text strong {
-    font-size: 20px;
-  }
-  .profile-card-account {
-    margin-left: 80px;
-  }
-  .profile-overview-resources {
-    grid-column: 1;
-    grid-row: 3;
-  }
-  .profile-card-code {
-    grid-column: 1;
-    grid-row: 2;
-    border-left: 0;
-    border-top: 1px solid var(--app-border-soft);
-    padding: 20px 0 24px;
-  }
-  .connection-card-body {
-    gap: 16px;
-  }
-  .connection-card-body h2 {
-    text-align: center;
-    margin-bottom: 0;
-    font-size: 16px;
-  }
-  .profile-card-scan-action {
-    margin-top: 16px;
-    padding-top: 12px;
-  }
-  .profile-current-device-row {
-    gap: 10px;
-  }
-}
-
-.profile-enterprise-state[data-connected] {
-  color: var(--app-success);
-}
-.profile-enterprise-state[data-connected]::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: middle;
 }

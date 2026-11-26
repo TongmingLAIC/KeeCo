@@ -5,6 +5,8 @@ describe('resolveModelProviderLogo', () => {
   it('keeps provider logos when only provider candidates are present', () => {
     expect(resolveModelProviderLogo('Anthropic')?.key).toBe('anthropic');
     expect(resolveModelProviderLogo('阿里云百炼')?.key).toBe('bailian');
+    expect(resolveModelProviderLogo('glm-cn')?.key).toBe('zhipu');
+    expect(resolveModelProviderLogo('智谱 Coding Plan（中国）')?.key).toBe('zhipu');
   });
 
   it('prefers Qwen and Claude model brand logos for model series candidates', () => {

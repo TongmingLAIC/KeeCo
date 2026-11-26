@@ -62,3 +62,23 @@ it('reports overflow and a restarted transient cursor instead of silently omitti
     poll.close();
   }
 });
+
+it('retains a recently polled session when the capture table is full', async () => {
+  const hub = new SessionPreviewHub(),
+    poll = new SessionPreviewPoll(hub);
+  try {
+    poll.capture('session');
+    hub.publish(frame(0));
+    for (let i = 0; i < 127; i++) poll.capture(`idle-${i}`);
+    const first = await poll.read('session', 0, 4096, async () => true);
+    expect(first.nextPreviewSeq).toBe(1);
+
+    poll.capture('new-session');
+    hub.publish(frame(1));
+    const second = await poll.read('session', first.nextPreviewSeq, 4096, async () => true);
+    expect(second.previews).toEqual([{ seq: 2, frame: frame(1) }]);
+    expect(second.previewsTruncated).toBe(false);
+  } finally {
+    poll.close();
+  }
+});

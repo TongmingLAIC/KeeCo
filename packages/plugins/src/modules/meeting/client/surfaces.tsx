@@ -16,6 +16,7 @@ import {
   Square,
   X,
   CircleDot,
+  Check,
   AudioLines,
   NotebookPen,
   ChevronDown,
@@ -32,7 +33,7 @@ import {
   CircleAlert,
   Settings2
 } from 'lucide-react';
-import { Button } from '@keeco/components/basic/Controls';
+import { Button, IconButton } from '@keeco/components/basic/Controls';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Modal, Select, Switch } from '@keeco/components/basic';
 import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
@@ -54,72 +55,89 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
   const [ending, setEnding] = useState(false);
   if (!m.open && !m.record) return null;
   const choices = speechModelSelections(m.speechModels, m.transcriptionModel);
+  const phase = m.busy
+    ? 'busy'
+    : m.startError
+      ? 'error'
+      : m.recording
+        ? 'recording'
+        : m.record?.status === 'ended'
+          ? 'ended'
+          : m.record?.status === 'paused'
+            ? 'paused'
+            : m.record
+              ? 'interrupted'
+              : 'ready';
+  const StateIcon =
+    phase === 'paused'
+      ? Pause
+      : phase === 'ended'
+        ? Check
+        : phase === 'error'
+          ? CircleAlert
+          : CircleDot;
   return (
-    <section className="sess-meeting-strip" aria-label="会议录音">
+    <section className="sess-meeting-strip" aria-label="会议录音" data-state={phase}>
       <div className="sess-meeting-strip-main">
         <div className="sess-meeting-strip-status">
-          <span className="sess-meeting-indicator" data-recording={m.recording}>
-            <CircleDot size={15} />
-          </span>
-          <StatusNotice
-            as="strong"
-            tone={m.startError ? 'error' : 'info'}
-            role={m.startError ? 'alert' : 'status'}
-          >
-            {m.startError ||
-              (m.busy
-                ? m.awaitingAudioPermission
-                  ? '等待音频授权…'
-                  : m.starting
-                    ? '正在启动录音…'
-                    : '正在保存录音…'
-                : m.recording
-                  ? '录音中'
-                  : m.record?.status === 'ended'
-                    ? '会议已结束'
-                    : m.record?.status === 'recording'
-                      ? '录音待恢复'
-                      : m.record?.status === 'interrupted'
-                        ? '录音已中断'
-                        : m.record
-                          ? '录音已暂停'
-                          : '会议模式')}
-          </StatusNotice>
-          <time role="timer">{formatMeetingClock(m.elapsed)}</time>
+          <strong role={m.startError ? 'alert' : 'status'}>
+            <span className="sess-meeting-indicator" aria-hidden="true">
+              <StateIcon size={18} />
+            </span>
+            <span>
+              {m.startError ||
+                (m.busy
+                  ? m.awaitingAudioPermission
+                    ? '等待音频授权…'
+                    : m.starting
+                      ? '正在启动录音…'
+                      : '正在保存录音…'
+                  : m.recording
+                    ? '录音中'
+                    : m.record?.status === 'ended'
+                      ? '会议已结束'
+                      : m.record?.status === 'recording'
+                        ? '录音待恢复'
+                        : m.record?.status === 'interrupted'
+                          ? '录音已中断'
+                          : m.record
+                            ? '录音已暂停'
+                            : '会议模式')}
+            </span>
+          </strong>
+          <time role="timer" aria-label="录音时长">
+            {formatMeetingClock(m.elapsed)}
+          </time>
         </div>
         <div className="sess-meeting-strip-actions" role="group" aria-label="录音工具">
-          <Button
-            size="small"
-            aria-label="会议设置"
-            title="会议设置"
+          <IconButton
+            label="会议设置"
+            icon={<Settings2 size={16} aria-hidden />}
             onClick={() => setSettingsOpen(true)}
-          >
-            <Settings2 size={15} aria-hidden />
-            设置
-          </Button>
+          />
           {m.awaitingAudioPermission ? (
             <Button size="small" onClick={m.cancelAudioRequest}>
               取消启动
             </Button>
           ) : m.recording ? (
             <Button
-              size="small"
               aria-label="暂停"
               title="暂停录音"
+              variant="filled"
+              icon={<Pause size={16} aria-hidden />}
               disabled={m.busy}
               onClick={() => void m.stop('paused')}
             >
-              <Pause size={14} />
               暂停
             </Button>
           ) : (
             <Button
-              size="small"
-              color="primary"
+              variant="filled"
+              icon={<Play size={16} aria-hidden />}
+              loading={m.busy}
               disabled={m.busy || !!m.pendingAudio || m.pendingState}
               onClick={() => void m.start()}
             >
-              <Play size={14} />
               {m.startError ? '重试录音' : m.record ? '继续录音' : '开始录音并整理'}
             </Button>
           )}
@@ -136,13 +154,12 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
             )}
           {m.record && m.record.status !== 'ended' ? (
             <Button
-              size="small"
               aria-label="结束会议"
               title="结束会议"
+              icon={<Square size={16} aria-hidden />}
               disabled={m.busy}
               onClick={() => setEnding(true)}
             >
-              <Square size={13} />
               结束
             </Button>
           ) : null}
@@ -994,7 +1011,11 @@ function MeetingRecordContent({
         )}
       </div>
       {audioId ? (
-        <div className="sess-meeting-audio" data-selected={locatedAudio === audioId}>
+        <section
+          className="sess-meeting-audio"
+          aria-label="录音回放"
+          data-selected={locatedAudio === audioId}
+        >
           <div className="sess-meeting-audio-tools" role="group" aria-label="录音片段导航">
             <strong>录音回放</strong>
             <Select
@@ -1007,22 +1028,18 @@ function MeetingRecordContent({
               showSearch={{ optionFilterProp: 'label' }}
               options={audioIds.map((id, index) => ({ value: id, label: audioLabel(id, index) }))}
             />
-            <Button
-              aria-label="上一段录音"
-              title="上一段录音"
+            <IconButton
+              label="上一段录音"
+              icon={<ChevronLeft size={16} aria-hidden />}
               disabled={captureActive || audioIndex === 0}
               onClick={() => chooseAudio(audioIds[audioIndex - 1]!)}
-            >
-              <ChevronLeft size={16} aria-hidden />
-            </Button>
-            <Button
-              aria-label="下一段录音"
-              title="下一段录音"
+            />
+            <IconButton
+              label="下一段录音"
+              icon={<ChevronRight size={16} aria-hidden />}
               disabled={captureActive || audioIndex === audioIds.length - 1}
               onClick={() => chooseAudio(audioIds[audioIndex + 1]!)}
-            >
-              <ChevronRight size={16} aria-hidden />
-            </Button>
+            />
           </div>
           {locatedAudio === audioId ? (
             <small role="status">已定位附近录音 · 转写时间与发言时间可能有偏差</small>
@@ -1048,6 +1065,8 @@ function MeetingRecordContent({
           <div inert={captureActive || undefined} aria-disabled={captureActive || undefined}>
             <FileAudioPlayer
               key={audioId}
+              density="compact"
+              disabled={captureActive}
               mediaRef={audioPlayer}
               mediaContainer={mediaContainer}
               durationHint={
@@ -1068,7 +1087,7 @@ function MeetingRecordContent({
               }
             />
           </div>
-        </div>
+        </section>
       ) : null}
       <footer hidden={compact}>
         <span>

@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InMemoryChannelBindingCodeStore, CHANNEL_BINDING_CODE_INVALID } from '@keeco/identity';
 import { RedisNamespace, connectRedis, type RedisConnection } from '@keeco/redis';
 import { RedisChannelBindingCodeStore } from '../apps/api/src/channel-binding-redis.js';
@@ -90,7 +90,48 @@ async function startRedis(): Promise<{ connection: RedisConnection; port: number
   }
 }
 
+it.each([undefined, 'installation:3:host'])(
+  'round-trips the code owner through the Redis wire format with pin %s',
+  async (authorizationKey) => {
+    let stored = '';
+    const evaluate = vi.fn(async (_script: string, request: { arguments: string[] }) => {
+      if (!stored) {
+        stored = request.arguments[0]!;
+        return 1;
+      }
+      return [1, stored, 0, 0];
+    });
+    const connection = {
+      isReady: () => true,
+      client: { eval: evaluate }
+    } as unknown as RedisConnection;
+    const store = new RedisChannelBindingCodeStore(connection, new RedisNamespace('test-wire'));
+    const owner = {
+      tenantId: 'tenant-1',
+      userId: 'user-1',
+      ...(authorizationKey ? { authorizationKey } : {})
+    };
+    await store.put('telegram', owner, 'aaaaaaaaaa', 600_000);
+    await expect(store.claim('telegram', 'tg-1', 'aaaaaaaaaa')).resolves.toEqual(owner);
+  }
+);
+
 describeRedis('Redis channel binding code store — legacy fidelity', () => {
+  it('persists the installation pin with the issuing actor', async () => {
+    const { connection } = await startRedis();
+    const store = new RedisChannelBindingCodeStore(
+      connection,
+      new RedisNamespace('test-installation')
+    );
+    const owner = {
+      tenantId: 'tenant-1',
+      userId: 'user-1',
+      authorizationKey: 'installation:3:host'
+    };
+    await store.put('telegram', owner, 'aaaaaaaaaa', 600_000);
+    await expect(store.claim('telegram', 'tg-1', 'aaaaaaaaaa')).resolves.toEqual(owner);
+  });
+
   it('puts, claims single-use, replaces in-flight codes, and clears the counter on success', async () => {
     const { connection } = await startRedis();
     const store = new RedisChannelBindingCodeStore(connection, new RedisNamespace('test-b41'));

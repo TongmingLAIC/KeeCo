@@ -178,4 +178,29 @@ describe('agent attachment API', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:test-file');
   });
+
+  it('stops a cancelled attachment download before clicking a link', async () => {
+    const controller = new AbortController();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const createObjectURL = vi.fn(() => 'blob:cancelled-file');
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = createObjectURL;
+      }
+    );
+    const response = new Response('bytes');
+    vi.spyOn(response, 'blob').mockImplementation(async () => {
+      controller.abort();
+      return new Blob(['bytes']);
+    });
+    fetchMock.mockResolvedValueOnce(response);
+
+    await expect(
+      downloadAgentAttachment('attachment-1', 'report.pdf', controller.signal)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+  });
 });

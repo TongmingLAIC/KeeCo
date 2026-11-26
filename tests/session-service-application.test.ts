@@ -95,6 +95,15 @@ it('gates direct continue and queued editing but keeps cancellation usable after
       expectedControlRevision: 0
     })
   ).rejects.toThrow('application denied');
+  await expect(
+    f.service.control(f.scope, f.actor, accepted.sessionId, {
+      controlToken: 'append-denied',
+      action: 'steer_queued',
+      inputId: accepted.inputId,
+      targetRunId: 'current-run',
+      expectedControlRevision: 0
+    })
+  ).rejects.toThrow('application denied');
   expect(
     await f.service.control(f.scope, f.actor, accepted.sessionId, {
       controlToken: 'stop-allowed',

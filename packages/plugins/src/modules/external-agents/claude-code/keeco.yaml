@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: claude-code
+  version: 0.1.0
+  title: Claude Code
+  references:
+    - label: Claude Code · GitHub
+      url: https://github.com/anthropics/claude-code
+  description: 理解代码库、开发功能与排查问题
+  icon: icon.svg
+  source: https://code.claude.com/docs/en/setup
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: claude claude-code
+    keeco.dev/catalog-order: '2'
+    keeco.dev/connection-protocol: Claude Code structured print
+  i18n:
+    en:
+      title: Claude Code
+      description: Explore codebases, develop features and diagnose problems.
+spec:
+  patches:
+    insert:
+      - id: keeco-claude-code-connection
+        name: '@keeco/plugins/claude-code'
+  platforms: [macos, linux]
+  operations:
+    external.claude-code.run:
+      kind: session
+      entry: keeco-claude-code-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 Claude Code 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.claude-code
+          action: external.claude-code.run
+    external.claude-code.status:
+      kind: session
+      entry: keeco-claude-code-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 Claude Code 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.claude-code
+          action: external.claude-code.status
+    external.claude-code.reconcile:
+      kind: session
+      entry: keeco-claude-code-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 Claude Code 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.claude-code
+          action: external.claude-code.reconcile

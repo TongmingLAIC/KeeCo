@@ -72,6 +72,8 @@ export interface ProviderManifest {
 export interface OperationManifest {
   readonly id: string;
   readonly title: string;
+  /** Purpose and setup requirements offered during tool discovery. */
+  readonly description?: string;
   readonly version: string;
   readonly effect: 'none' | 'idempotent' | 'external-unknown';
   readonly requiredScopes: readonly string[];

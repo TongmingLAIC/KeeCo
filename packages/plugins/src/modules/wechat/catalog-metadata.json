@@ -1,0 +1,14 @@
+{
+  "wechat": {
+    "name": "微信",
+    "summary": "提供已配置微信公众号的消息适配。",
+    "tags": ["微信", "应用"],
+    "english": ["WeChat", "Adapt messages for configured WeChat official accounts."]
+  },
+  "wechat-channel": {
+    "name": "微信",
+    "summary": "提供已配置微信公众号的消息适配。",
+    "tags": ["微信", "应用"],
+    "english": ["WeChat", "Adapt messages for configured WeChat official accounts."]
+  }
+}

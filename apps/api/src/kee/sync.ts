@@ -24,39 +24,49 @@ export async function registerKeeSync(
     canRead: (actor: LocalActor, sessionId: string) => Promise<boolean>;
   }
 ) {
-  await applyDomainMigrations(db, 'kee-session-sync', [
-    {
-      version: 1,
-      statements: [
-        {
-          sql: `CREATE TABLE kee_sync_subscriptions(
+  await db.coordinate('kee-session-sync:initialize', async () => {
+    await applyDomainMigrations(db, 'kee-session-sync', [
+      {
+        version: 1,
+        statements: [
+          {
+            sql: `CREATE TABLE kee_sync_subscriptions(
     id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),source_session TEXT NOT NULL,
     target TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 0,digest TEXT,last_sent TEXT,status TEXT NOT NULL,
     UNIQUE(owner_id,source_session,target))`
-        }
-      ]
-    },
-    {
-      version: 2,
-      statements: [
-        {
-          sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN control_revision INTEGER NOT NULL DEFAULT 0'
-        }
-      ]
-    },
-    {
-      version: 3,
-      statements: [{ sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN token TEXT' }]
-    }
-  ]);
-  await db.migrate('kee-sync-history', 1, [
-    {
-      sql: `CREATE TABLE kee_sync_history(
+          }
+        ]
+      },
+      {
+        version: 2,
+        statements: [
+          {
+            sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN control_revision INTEGER NOT NULL DEFAULT 0'
+          }
+        ]
+      },
+      {
+        version: 3,
+        statements: [{ sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN token TEXT' }]
+      },
+      {
+        version: 4,
+        statements: [
+          {
+            sql: "CREATE INDEX IF NOT EXISTS kee_sync_subscriptions_owner_status_idx ON kee_sync_subscriptions(owner_id) WHERE status<>'stopped'"
+          }
+        ]
+      }
+    ]);
+    await db.migrate('kee-sync-history', 1, [
+      {
+        sql: `CREATE TABLE kee_sync_history(
     subscription TEXT NOT NULL REFERENCES kee_sync_subscriptions(id),revision INTEGER NOT NULL,
     subject TEXT NOT NULL,withdrawal INTEGER NOT NULL,requested TEXT NOT NULL,confirmed TEXT,
     PRIMARY KEY(subscription,revision))`
-    }
-  ]);
+      }
+    ]);
+  });
   const active = new Set<string>();
   const stop = new AbortController();
   let running: Promise<void> | undefined;

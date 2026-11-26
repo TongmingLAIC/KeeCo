@@ -1,12 +1,14 @@
 import { Dropdown, IconButton, type MenuProps } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import type { PluginDetailMenuLink } from '@keeco/shared/pluginUI/catalogDetail';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Ellipsis, MessageCircle, Settings2, Trash2 } from 'lucide-react';
 import { useState, type Ref } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
 import type { CatalogInstall } from './capabilityInventory';
 import { pluginInstallActive } from './pluginEnablement';
@@ -29,7 +31,8 @@ export function PluginMarketActions({
   onDetail,
   triggerRef,
   onManage,
-  manageLabel
+  manageLabel,
+  menuLinks = []
 }: {
   name: string;
   pkg: PluginPackage;
@@ -39,8 +42,10 @@ export function PluginMarketActions({
   triggerRef?: Ref<HTMLButtonElement | HTMLAnchorElement>;
   onManage?: () => void;
   manageLabel?: string;
+  menuLinks?: readonly PluginDetailMenuLink[] | undefined;
 }) {
   const go = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const client = useQueryClient();
   const [target, setTarget] = useState<CatalogInstall | null>(null);
@@ -85,6 +90,12 @@ export function PluginMarketActions({
       onManage
         ? { key: 'manage', label: manageLabel, icon: <Settings2 size={16} />, onClick: onManage }
         : null,
+      ...menuLinks.map(({ key, label, icon, to }) => ({
+        key,
+        label,
+        icon,
+        onClick: () => go(to, { state: marketDetailOrigin(location) })
+      })),
       removable.length ? { type: 'divider' } : null,
       ...removable.map((row) => ({
         key: row.installation.id,

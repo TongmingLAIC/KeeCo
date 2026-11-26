@@ -1,37 +1,17 @@
 ---
 name: template-pptx
-description: 把内容写进已有演示模板的页面，全程保持模板版式。
+description: 以已有演示文稿的版式组织内容，按大纲生成可编辑的 PPT。
 metadata:
-  version: 1.3.0
+  version: 1.5.0
 ---
 
 # 按模板生成 PPT
 
-用户指定已有演示模板，或要从周例会汇报、方案提案、季度经营复盘等内容模板出稿时使用。模板的版式和页序是版面来源。不换主题，不新增版式。
+用户指定演示模板，或提出适合已有内容模板的任务时使用。模板提供配色、母版和可复用的页面版式。页数、顺序和每页的数据量取决于用户材料。标题、数字、人名及结论都应有材料依据。上传的示例与图表占位数据需要替换；材料确有缺项时标明待补内容。
 
-模板里的现有文字不是用户事实，内置模板也一样：内置模板只有页面标题和方括号提示。事实只取自用户材料。材料没有给出的数字、日期、人名和结论，在对应位置写“待提供××”，不要编造。用户说不要提问，也不能把虚构内容写成事实；交付为待补材料的草稿并指出缺口。
-
-内置模板每份都有封面、目录和结束页，版面装饰随版式固定。目录条目跟着后面各页的标题走；章节页只有标题和一行本章要点。页面的标题栏、配色、卡片和图形不要改动，只替换提示。
-
-只填写 inspect 里名为 `Title` 和 `Body …` 的文本框。卡片上方的小标签、序号、页眉是版面的一部分，不在填写范围，也不要重建。`Body …` 框整框替换，新文字按行序沿用原框各行原来的字号和颜色：原框有几行、每行是什么角色（标题、说明），就照着写几行。
-
-## 何时使用
-
-请求点名了模板，或用户的任务与现有内容模板的用途相符。没有模板、要从主题新建整套版式时，改用汇报型 PPT 或主题与模板引导。
-
-## 流程
-
-1. `listtemplates`，`kind` 为 `template`，`format` 为 `pptx`。开周例会选「周例会汇报」；向客户或决策人提交方案选「方案提案」；按期间复盘经营情况选「季度经营复盘」。用户点名其他模板时用那一条。用户上传的模板可能带有示例内容，同样只取它的版式。列表不存在时说明 Office 插件未启用，不要当成没有模板。
-2. `create` 时传入选中的 `templateId`。不要同时指定另一套主题。
-3. `inspect` 现有页面，按模板的页面职责组织内容，每页标题写该页的结论或事项名。模板原有页面都保留；某页确实没有可写的内容时，把提示换成一句“本期无相关事项”，不留方括号提示。放不下的内容用 `duplicateSlide` 复制同一职责的页，并接在它后面。复制要在 `startgeneration` 之前做完：大纲的每一页对应文档里一个不同的现有页面，启动生成后不能再加页。不要 `insertSlide` 另起一套版式。
-4. 发现并使用原生 `office.startgeneration` / `office.generatepage` 工具的完整参数契约。`startgeneration` 只传 `documentId` 和 `outline`：`outline` 含 `title`、`designMode: preserveTemplate`、`pages`；每页含 `title`、`purpose`、真实 `templateSlideId`，不传 layout。复制出来的页沿用被复制页的版式。不要 `applyTheme`、`rearrangeTheme`，不要改成 `newTheme`。
-5. 按页 `generatepage`，用本次的材料替换页面上的全部提示。表格用 `transact` 的 `setTableCell` 逐格填写，图表用 `setChartData` 换成实际的分类、系列和数值，再把图表下方说明里的“占位数据”改成正式说明。生成后 `inspect`，页数和标题必须与大纲一致。主题、母版、版式和表格样式部件的摘要必须与模板相同。超出 `estimatedMaxLines` 的文本框只缩短该框，再对该页 `render`。仍超出时不得 `export`。
-6. 必须 `export` 后才交付，用文件名说明所用模板名称和页数。
-
-每次 `generatepage` 都携带返回的 `generationId` 和从 1 开始的 `pageIndex`，顺序等待上一页成功。`plan` 只包含当前一页的 `slides`，不重复设置 theme/designMode。从 inspect 的真实元素填写 titleElementId/bodyElementId；封面标题是模板名称，副题写会议主题或方案名称；结束页只有标题和一行署名。正文页的 bullets 只写进实际存在的正文框。失败先核对已保存进度，重试同一个 pageIndex，不重新创建文档。
-
-同一页有多个正文框（如“本周结论”页的结论、问题和协同三张卡片）时，用 `textBodies:[{elementId,paragraphs:[文字]}]` 逐框映射全部正文内容，不再传 bullets/bodyElementId。elementId 必须来自本页 inspect；标题仍用 title/titleElementId。不要把全部内容塞进第一个框而让其余框留着提示。每框的段落数与原框一致；某一行没有内容时写“无”。
-
-最终 inspect 要检查所有正文框、表格单元格和图表：不留方括号提示，也不留模板的占位数值。用户模板里的图片不适用时，换成用户提供的图片或移除。
-
-页面职责见 `references/pages.md`。
+1. 用 `listtemplates`（`kind: template`、`format: pptx`）选择模板及修订，再用 `create` 建稿，传 `format: pptx` 和 `template: {templateId, revisionId}`。内置周例会、提案与季度复盘提供的版式见 `references/pages.md`。
+2. 用 `inspect` 读取页面、版式和内容槽。按需要选择原型并安排大纲，可以多次引用同一原型。未列入大纲的原页会保留。如果新建草稿有明确用不到的原页，在启动前以 `transact` 的 `deleteSlide` 移除。已有文稿中用户保留的页面应继续保留。
+3. 调用 `startgeneration`，传 `documentId` 和 `outline: {title, designMode: "preserveTemplate", pages}`。每页给出标题 `title`、内容目标 `purpose` 和真实的 `templateSlideId`。文档会按大纲安放页面。中途需要增减或重排待生成页时，以 `updateoutline` 提交完整大纲，保留已完成的部分。每次变更后重新 `inspect`，从 `generation.pages` 读取各页实际绑定的 `slideId`。复制页上的对象有自己的标识。
+4. 用 `generatepage` 顺序生成，每次传本轮 `generationId`、从 1 开始的 `pageIndex` 和单页 `plan`。从该页的 `slots` 读取键，再传 `plan: {slots: {...}}`。标题与文本槽可取字符串或逐段文字数组。列表槽接受逐项文字或逐项段落数组，卡片随条数调整。表格槽取不含表头的二维文字数组，图表槽取真实的 `categories` 和 `series`。空数组或 `null` 表示移除该槽。缺省槽保留，因此要核对所有提示和示例均已处理。固定标签、页眉和装饰应沿用原版式。若内容仍放不下，拆分材料并在大纲中再使用一页同样的版式。
+5. 没有合适内容槽的上传模板，可以用单页 `slides` 计划指定 inspect 返回的 `titleElementId` 和 `textBodies: [{elementId, paragraphs}]`。先完成该页 `generatepage`，再按需用 `transact` 的 `setTableCell`、`setChartData` 更新原生对象。已完成页面的回执丢失时，重试同一页的相同请求。出现手动修改冲突时保留当前版本；用户明确要求覆盖该页后才传 `overwrite: true`。
+6. 逐页 `render`，检查目录与成稿页序、文本密度、表格行数、图表数值及所有保留原页。检查标题、署名、说明和表格中是否还有占位提示。所有大纲页完成后 `export` 交付。如果用户决定放弃整轮生成，`undo` 的 `targetVersion` 可取 `generation.baseVersion`，需要告知生成期间的手动修改也会一并撤回。

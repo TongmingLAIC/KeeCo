@@ -26,7 +26,7 @@ export function useSessionExtensions({
 }) {
   const store = useMemo(() => new SessionContributions(), [scopeKey]);
   const entries = useSyncExternalStore(store.subscribe, store.snapshot);
-  const ui = composeSessionUI(enabled ? entries : []);
+  const ui = useMemo(() => composeSessionUI(enabled ? entries : []), [enabled, entries]);
   const latest = useRef({ scopeKey, workspace });
   latest.current = { scopeKey, workspace };
   const active = workspace?.active;

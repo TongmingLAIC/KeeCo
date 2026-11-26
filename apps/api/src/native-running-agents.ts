@@ -15,6 +15,7 @@ type Actor = { tenantId: string; userId: string; ownerId?: string };
 /** Observation is read-only. A click imports just that verified session through existing owners. */
 export class LocalNativeRunningAgents {
   private readonly seen = new Map<string, { expires: number; session: NativeRunningSession }>();
+  private pendingInstallScan: Promise<ExternalAgentProvider[]> | undefined;
   constructor(
     private readonly options: {
       db: SqliteDatabase;
@@ -32,7 +33,11 @@ export class LocalNativeRunningAgents {
   ): Promise<RunningAgentsSnapshot['originalApps']> {
     if (!actor.ownerId) return [];
     for (const [key, value] of this.seen) if (value.expires < Date.now()) this.seen.delete(key);
-    const providers = await this.options.installed();
+    // Installation paths are shared by concurrent readers; each open still checks them afresh.
+    this.pendingInstallScan ??= this.options.installed().finally(() => {
+      this.pendingInstallScan = undefined;
+    });
+    const providers = await this.pendingInstallScan;
     const observations = await Promise.all(
       providers.map((provider) => this.options.observer.read(provider))
     );

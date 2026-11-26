@@ -2,6 +2,7 @@
  * that pushes content aside, or inline within a message. Never an overlay. */
 .office-retained-document {
   display: flex;
+  min-width: 0;
   flex: 1;
   min-height: 0;
   height: 100%;

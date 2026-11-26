@@ -1,8 +1,11 @@
 # 文档目录
 
+项目介绍见 [中文 README](../README.zh-CN.md) 与 [English README](../README.md)。
+项目的[核心探索方向](../README.zh-CN.md#核心探索)包括个人智能体、能力组合、协作与群体智能；协议与商业使用边界见[授权指南](../LICENSING.md)。
+
 公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
 [KeeCo 资源清单标准 v1alpha1](standards/keeco-manifest/v1alpha1/README.md) 定义五类资源、包内与跨包引用、权限声明及一致性检查。
-运行时的[实现契约](runtime/KEECO-CONTRACTS.md)、[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)和[第三方来源声明](runtime/THIRD-PARTY-NOTICES.md)供开发者查阅。
+运行时的设计沿革见 [Runtime 契约设计基线](runtime/KEECO-CONTRACTS.md)。开发插件从[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)进入。迁入代码的来源见[第三方声明](runtime/THIRD-PARTY-NOTICES.md)。
 部署形态、数据库引擎与前端交互的总览见[架构总览](architecture-deployment.md)。
 当前设计入口为 [设计索引](plans/README.md)，实现状态以代码和可复现测试为准。
 
@@ -13,4 +16,5 @@
 
 配置示例使用占位符和示例域名；实例配置、密码、密钥、日志、截图及生成报告不得提交。
 公开设计中的历史本地证据仅作来源标记，不能据此宣称能力已通过验收。
-运行 `npm run check:documentation` 检查文档边界；二进制与截图需额外人工内容审查。
+运行 `npm run check:documentation` 检查公开文档边界和本目录 Markdown 中的相对文件链接。链接目标可打开只说明文件存在，涉及行为的结论仍需核对实际调用和用例。
+二进制与截图需额外人工内容审查。

@@ -36,6 +36,9 @@ describe('MCP runtime boundary', () => {
       const result = await client.call({ ...call, arguments: { value: 9 } });
       expect(result.record.state).toBe('refused');
       expect(result.record.failure).toBe('invalid_arguments');
+      // Field-level violations persist with the refusal so the next model turn
+      // can correct the call instead of retrying identical arguments.
+      expect(result.record.failureDetail).toContain('/value must be string');
       expect(peer.calls).toHaveLength(0);
     } finally {
       await client.close();

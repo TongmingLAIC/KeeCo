@@ -24,10 +24,7 @@ export function harnessAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/modules/work-management/specs.ts'
     ),
-    '@keeco/plugins/permissions': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/permissions/index.ts'
-    ),
+    '@keeco/plugin-permissions': resolve(repoRoot, 'packages/plugin-permissions/src/index.ts'),
     '@keeco/harness': resolve(repoRoot, 'packages/harness/src/core.ts'),
     '@keeco/harness/bundle-patch': resolve(repoRoot, 'packages/harness/src/bundle-patch.ts'),
     '@keeco/harness/core': resolve(repoRoot, 'packages/harness/src/core.ts'),

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { accountWorld } from './helpers/account-world.js';
+import { messagingWorld } from './helpers/messaging-world.js';
 
 import { wecomEncrypt, wecomSignature } from '@keeco/plugins/connections/channels/wecom';
 
@@ -47,7 +47,11 @@ describePg(
   'wecom channel adapter — legacy fidelity over the credentials plane (PostgreSQL)',
   () => {
     it('fails closed unconfigured; verifies; echoes the challenge; admits bounded', async () => {
-      const { built, pool, identity } = await accountWorld(cleanup, 'channel_wecom');
+      const { built, pool, identity, testTenantId } = await messagingWorld(
+        cleanup,
+        'channel_wecom',
+        'wecom'
+      );
       await identity.createUser({
         email: 'member@example.com',
         displayName: 'Member',
@@ -74,7 +78,7 @@ describePg(
       await pool.query(
         `INSERT INTO channel_credentials
          (tenant_id, provider, app_id, app_secret, encrypt_key, verification_token, agent_id)
-       VALUES ('local', 'wecom', $1, 'dev-only-corp-secret', $2, $3, $4)
+       VALUES ('${testTenantId}', 'wecom', $1, 'dev-only-corp-secret', $2, $3, $4)
        ON CONFLICT (tenant_id, provider) DO UPDATE SET
          encrypt_key = EXCLUDED.encrypt_key,
          verification_token = EXCLUDED.verification_token,

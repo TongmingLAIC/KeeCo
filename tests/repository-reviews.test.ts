@@ -1,12 +1,13 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryCredentialStore } from '@keeco/credentials';
+import { ConnectionsService } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
-  ConnectionsService,
   type RepositoryHostingTransport
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
 
 const cleanup: (() => Promise<unknown> | void)[] = [];
@@ -65,7 +66,9 @@ async function fixture(provider: 'github' | 'gitee' = 'github', grants = operati
       };
     return { status: 200, json: path.endsWith('/pulls') ? [pull] : pull };
   });
-  const adapter = createRepositoryHostingConnector(provider, { transport: { get } });
+  const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
+    transport: { get }
+  });
   const owner = newEntityId(),
     other = newEntityId();
   const service = new ConnectionsService({

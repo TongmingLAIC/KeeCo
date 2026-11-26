@@ -4,7 +4,7 @@ Assembles current input, history, attachments and authorized references before a
 
 ## Configuration
 
-Platform runtime.context: strategy defaults to full; maxCharacters 65536 (256–2000000); summaryCharacters 4096 (64–32768), below maxCharacters; optional maxInputTokens 256–2000000; reservedOutputTokens defaults to 0 and must be below maxInputTokens when set; contributorTimeoutMs 10000 (1–60000 ms). Administrators save online configuration and restart the affected service. No conversation editor.
+Platform administrators configure `runtime.context` in the plugin settings and restart the affected service to apply changes.
 
 [Configuration scope and validation](configuration.md)
 

@@ -45,9 +45,43 @@ export class KnowledgeSubscriptionHost {
     };
     const directory = await materialize(parent, name, upload);
     if (this.override) {
-      const configuration = { ...this.override.configuration };
-      delete configuration.bundledInterpreter;
-      this.preparedSettings = { ...this.override, configuration };
+      // Merge onto the shipped defaults so a partial operator override (e.g.
+      // only speech + ffmpeg for video) keeps the portable crawler working.
+      // Absolute tool paths from the operator win; relative values are
+      // rejected by the adapters that consume them.
+      const sourceFile = bundle.supply.files.find(
+        (f) => f.path === 'python/tech_news/sources.json'
+      );
+      if (!sourceFile) throw Error('knowledge_sources_missing');
+      const defaultConfiguration: Record<string, string> = {
+        modelTimeoutMs: '60000',
+        bundledInterpreter: import.meta.resolve('pyodide'),
+        sourcesPath: join(directory, sourceFile.path),
+        sourcesSha256: sourceFile.digest.replace(/^sha256:/, '')
+      };
+      const merged: Record<string, string> = { ...defaultConfiguration };
+      for (const [key, value] of Object.entries(this.override.configuration)) {
+        if (value !== '' && value !== undefined) merged[key] = value;
+        else if (Object.hasOwn(merged, key)) delete merged[key];
+      }
+      const configured = new Set(this.override.networkHosts ?? []);
+      const sources = z
+        .array(z.object({ listing: z.url({ protocol: /^https$/ }) }))
+        .min(1)
+        .parse(JSON.parse(new TextDecoder().decode(sourceFile.content)));
+      // Built-in listing hosts and their image CDNs are always admitted: an
+      // override listing narrower hosts must not silently break images for
+      // the built-in sources the operator did not remove.
+      for (const { listing } of sources) configured.add(new URL(listing).hostname);
+      for (const host of [
+        'i.qbitai.com',
+        'image.jiqizhixin.com',
+        'static001.geekbang.org',
+        'static001.infoq.cn',
+        'media001.geekbang.org'
+      ])
+        configured.add(host);
+      this.preparedSettings = { configuration: merged, networkHosts: [...configured] };
     } else {
       const sourceFile = bundle.supply.files.find(
         (f) => f.path === 'python/tech_news/sources.json'
@@ -112,11 +146,6 @@ export class KnowledgeSubscriptionHost {
           }
         }
       });
-      if (result.reason === 'access')
-        throw new KnowledgeSubscriptionError(
-          '网站的抓取规则暂不允许读取，或无法访问 robots.txt。请换一个公开来源。',
-          422
-        );
       if (result.reason === 'listing')
         throw new KnowledgeSubscriptionError(
           '无法读取这个栏目或订阅地址，请检查网址和网站访问状态。',
@@ -174,7 +203,9 @@ const operationLabels = {
   'knowledge.plans.list': '查看订阅来源和方案',
   'knowledge.plans.save': '保存订阅方案',
   'knowledge.sources.preview': '预览订阅来源',
-  'knowledge.sources.add': '添加订阅来源'
+  'knowledge.sources.add': '添加订阅来源',
+  'knowledge.speech.get': '查看配音设置',
+  'knowledge.speech.save': '保存配音设置'
 } as const;
 
 export function knowledgeTools(
@@ -194,7 +225,9 @@ export function knowledgeTools(
             'knowledge.plans.list',
             'knowledge.plans.save',
             'knowledge.sources.preview',
-            'knowledge.sources.add'
+            'knowledge.sources.add',
+            'knowledge.speech.get',
+            'knowledge.speech.save'
           ]),
           description: z.string(),
           inputSchema: z.record(z.string(), z.unknown())
@@ -216,23 +249,33 @@ export function knowledgeTools(
         },
         resources: 'host',
         readOnlyBrowser: () => true,
-        ...(tool.name === 'knowledge.brief' ? { networkHosts } : {}),
-        ...(tool.name === 'knowledge.brief'
+        // Brief and video share the merged host list: built-in listings, image
+        // CDNs, operator networkHosts, and listing hosts of custom sources in
+        // the current plan. Video re-downloads deferred images through
+        // network.request and must see the same custom listing hosts as brief.
+        ...(tool.name === 'knowledge.brief' || tool.name === 'knowledge.video'
           ? {
+              networkHosts,
               prepare: async (args: Record<string, unknown>, run: RunRecord, actor: LocalActor) => {
                 const effective = knowledgeBriefArguments(args, run.binding?.pluginComposition);
                 const names = z.array(z.string()).optional().parse(effective.sources);
                 const customSources = names
                   ? await directory().selectedCustomSources(actor, names)
                   : [];
+                const hosts = [
+                  ...new Set([
+                    ...networkHosts,
+                    ...customSources.map((source) => new URL(source.listing).hostname)
+                  ])
+                ];
                 return {
-                  arguments: customSources.length ? { ...effective, customSources } : effective,
-                  networkHosts: [
-                    ...new Set([
-                      ...networkHosts,
-                      ...customSources.map((source) => new URL(source.listing).hostname)
-                    ])
-                  ]
+                  arguments:
+                    tool.name === 'knowledge.brief'
+                      ? customSources.length
+                        ? { ...effective, customSources }
+                        : effective
+                      : args,
+                  networkHosts: hosts
                 };
               }
             }
@@ -247,9 +290,22 @@ export function knowledgeTools(
                 'artifacts.deliver',
                 ...(tool.name === 'knowledge.brief'
                   ? ['network.request']
-                  : ['artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate'])
+                  : [
+                      'artifacts.context',
+                      'artifacts.read',
+                      'speech.synthesize',
+                      'video.render',
+                      'ids.allocate',
+                      // Pending image top-up: the video pass re-downloads brief
+                      // candidates the brief pass deferred for budget reasons.
+                      'network.request'
+                    ])
               ]
       }))
     )
-    .filter((tool) => tool.id !== 'knowledge.video' || !!options.configuration['videoRoot']);
+    .filter(
+      (tool) =>
+        !!options.configuration.ffmpeg ||
+        (tool.id !== 'knowledge.speech.get' && tool.id !== 'knowledge.speech.save')
+    );
 }

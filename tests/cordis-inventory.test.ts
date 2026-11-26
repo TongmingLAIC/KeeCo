@@ -11,7 +11,6 @@ it('groups legacy connectors and calendar storage with their host apps while pre
   const modules = [
     ['github', 'keeco-connector-github', '@keeco/plugins/connections/github'],
     ['gitee', 'keeco-connector-gitee', '@keeco/plugins/connections/gitee'],
-    ['http-request', 'keeco-connector-http-request', '@keeco/plugins/connections/http-request'],
     ['feishu', 'keeco-feishu-calendar-containers', '@keeco/plugins/feishu/calendar-containers']
   ] as const;
   const bundles = await Promise.all(modules.map(([name]) => readHostBundle(name)));

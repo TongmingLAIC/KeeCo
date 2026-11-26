@@ -16,8 +16,8 @@ import {
   type AuthorizedFetch
 } from '@keeco/connections';
 import type { Principal } from '@keeco/contracts';
-import { githubProviderDefinition } from '../packages/plugins/src/modules/connectors/github/provider.js';
-import { giteeProviderDefinition } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
+import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
+import { giteeProviderDefinition } from '../packages/plugins/src/modules/gitee/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

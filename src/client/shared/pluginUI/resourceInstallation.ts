@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { AppStoreManifest } from '@keeco/contracts';
+import type { AppStoreManifest, ConnectionIndexView } from '@keeco/contracts';
 import type {
   PluginResourceDetail,
   PluginResourceInstallationDetail
@@ -29,6 +29,7 @@ export interface ResourceInstallationView {
     | {
         label?: string;
         authorizationProvider?: string;
+        authorization?: CredentialAuthorizationPresentation;
         dependsOn?: string;
         Editor?: ComponentType<InstallationFieldProps>;
       }
@@ -53,4 +54,18 @@ export function updateInstallationDraft(
     }
   }
   return values;
+}
+
+export interface CredentialAuthorizationProps {
+  providerId: string;
+  authMethod?: 'oauth-pkce' | 'device-code' | 'client-credentials' | undefined;
+  onClose(): void;
+  onAuthorized(connection: ConnectionIndexView): void;
+}
+export interface CredentialAuthorizationPresentation {
+  Dialog: ComponentType<CredentialAuthorizationProps>;
+  selectedLabel: string;
+  unavailableLabel: string;
+  connectLabel: string;
+  replaceLabel: string;
 }

@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ProTable } from '@ant-design/pro-components';
 import type { ProTableProps } from '@ant-design/pro-components';
-import { Alert, Button, Grid, Space, Typography } from '@keeco/components/basic';
+import { Grid, LoadFailure, Space, Typography } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { TABLE_PAGINATION_LOCALE, tableShowSizeChanger } from './DataTable';
@@ -32,7 +32,7 @@ export type DataProTableProps<
   listTitle?: ReactNode;
   total?: number;
   totalUnit?: string;
-  /** Renders an error Alert above the table body when set. */
+  /** Reports table reads in the current page or dialog. */
   loadError?: DataProTableLoadError | null;
   /** Shortcut for columnsState persistence in localStorage. */
   columnsStateKey?: string;
@@ -150,20 +150,7 @@ export function DataProTable<
   const tableExtraRender =
     tableExtraRenderProp ??
     (loadError
-      ? () => (
-          <Alert
-            type="error"
-            showIcon
-            title={loadError.message}
-            action={
-              loadError.onRetry ? (
-                <Button size="small" onClick={loadError.onRetry}>
-                  {interfaceCopy('重试')}
-                </Button>
-              ) : undefined
-            }
-          />
-        )
+      ? () => <LoadFailure title={loadError.message} onRetry={loadError.onRetry} />
       : undefined);
 
   return (

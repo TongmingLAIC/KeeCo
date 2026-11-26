@@ -209,7 +209,17 @@ it('uses the actual parser for conditional inspect and preview combinations', ()
     Object.keys(
       (json.properties!.arguments as { properties: Record<string, unknown> }).properties
     ).sort()
-  ).toEqual(['documentId', 'generationId', 'pageIndex', 'plan']);
+  ).toEqual(['documentId', 'generationId', 'overwrite', 'pageIndex', 'plan']);
+  const page = {
+    arguments: {
+      documentId: 'document',
+      generationId: 'generation',
+      pageIndex: 1,
+      overwrite: true,
+      plan: { slots: { 'list:事项': [['需求', '进展']] } }
+    }
+  };
+  expect(tool('generatepage').schema.parse(page)).toEqual(page);
 });
 
 it('publishes the formal deck plan and rejects the failed slides-as-outline shape', async () => {

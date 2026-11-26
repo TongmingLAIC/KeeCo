@@ -169,6 +169,24 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     return record;
   }
 
+  async getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return [];
+    const result = await this.queryOwner.query<ArtifactRow>(
+      'SELECT * FROM artifacts WHERE tenant_id=$1 AND id = ANY($2::text[])',
+      [tenantId, unique]
+    );
+    const records = result.rows.map(toRecord);
+    if (this.connectionState.access)
+      for (const record of records)
+        await this.connectionState.access(
+          { tenantId, userId: record.createdBy },
+          record.id,
+          false
+        );
+    return records;
+  }
+
   async findById(id: string): Promise<ArtifactRecord | null> {
     const result = await this.queryOwner.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [
       id

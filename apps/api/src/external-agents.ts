@@ -1,5 +1,6 @@
 import { externalAgentProviderSchema, type ExternalAgentProvider } from '@keeco/contracts';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
+import { externalAgentPlugins, supportsNativeSessionResume } from '@keeco/plugins/external-agents';
 import type {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentLibrary,
@@ -34,7 +35,7 @@ export function registerExternalAgentRoutes(
   permissions: CapabilityPermissions,
   setup?: DesktopExternalAgentSetup,
   library?: Pick<DesktopExternalAgentLibrary, 'read'>,
-  links?: Pick<NativeAgentCatalogLinks, 'sync'>
+  links?: Pick<NativeAgentCatalogLinks, 'linkObservedSession'>
 ) {
   const enabledPath = '/api/v1/external-agents/:provider/enabled';
   app.route({
@@ -48,6 +49,12 @@ export function registerExternalAgentRoutes(
       const params = z.object({ provider: externalAgentProviderSchema }).safeParse(request.params);
       if (!params.success) return reply.code(400).send({ error: { code: 'invalid_provider' } });
       const provider = params.data.provider;
+      if (
+        !externalAgentPlugins.some(
+          (item) => item.definition.provider === provider && item.executable
+        )
+      )
+        return reply.code(409).send({ error: { code: 'external_agent_read_only' } });
       const capability = `external.${provider}.run`;
       const context = await permissions.contexts(actor.userId, capability, `external:${provider}`);
       if (request.method === 'GET')
@@ -80,8 +87,8 @@ export function registerExternalAgentRoutes(
       }
     }
   });
-  if (links) {
-    app.post('/api/v1/external-agents/:provider/catalog/sync', async (request, reply) => {
+  if (library && links) {
+    app.post('/api/v1/external-agents/:provider/library/continue', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const actor = request.localActor;
       if (!actor?.ownerId)
@@ -89,23 +96,30 @@ export function registerExternalAgentRoutes(
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send({ error: { code: 'origin_required' } });
       const parsed = z.object({ provider: externalAgentProviderSchema }).safeParse(request.params);
-      if (!parsed.success || !z.strictObject({}).safeParse(request.body).success)
-        return reply.code(400).send({ error: { code: 'invalid_catalog_request' } });
-      const agent = (await discovery.scan()).find((item) => item.provider === parsed.data.provider);
-      if (!agent?.installed || agent.state === 'disabled')
+      const body = z
+        .strictObject({ nativeRef: z.string().min(1).max(4096) })
+        .safeParse(request.body);
+      if (!parsed.success || !body.success)
+        return reply.code(400).send({ error: { code: 'invalid_native_session' } });
+      const { provider } = parsed.data;
+      const agent = (await discovery.scan()).find((item) => item.provider === provider);
+      if (!agent?.installed || agent.state === 'disabled' || !supportsNativeSessionResume(provider))
         return reply.code(409).send({ error: { code: 'external_agent_unavailable' } });
       try {
-        return await links.sync(
+        const listing = await library.read(provider);
+        const session =
+          listing.state === 'ready' &&
+          listing.sessions.find((entry) => entry.externalRef === body.data.nativeRef);
+        if (!session || !session.projectPath)
+          return reply.code(409).send({ error: { code: 'native_session_resume_unavailable' } });
+        const sessionId = await links.linkObservedSession(
           { tenantId: actor.tenantId, userId: actor.userId },
-          parsed.data.provider
+          provider,
+          session
         );
+        return { sessionId };
       } catch {
-        return reply.code(409).send({
-          error: {
-            code: 'native_catalog_unavailable',
-            message: '项目和会话加载未完成，请重新加载。已关联的记录不会重复创建。'
-          }
-        });
+        return reply.code(409).send({ error: { code: 'native_session_open_failed' } });
       }
     });
   }
@@ -121,7 +135,11 @@ export function registerExternalAgentRoutes(
         return reply.code(409).send({ error: { code: 'external_agent_unavailable' } });
       // Reading an OS user's native index is not model authentication, execution,
       // or permission to read/write any project represented in that index.
-      return library.read(parsed.data.provider);
+      const listing = await library.read(parsed.data.provider);
+      return {
+        ...listing,
+        resumeSupported: !!links && supportsNativeSessionResume(parsed.data.provider)
+      };
     });
   }
   app.get('/api/v1/external-agents', async (request, reply) => {
@@ -140,7 +158,7 @@ export function registerExternalAgentRoutes(
           available: false,
           authentication: 'not-checked',
           message: '',
-          ...(agent.installed && agent.state !== 'unsupported'
+          ...(agent.installed && !['disabled', 'unsupported'].includes(agent.state)
             ? { state: 'connection-required' }
             : {})
         }))

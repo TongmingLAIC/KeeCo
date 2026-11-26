@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { analyzeProject, packageFiles } from '../compiler/compile-plugin.mjs';
+import { reconcile } from '../compiler/completion.mjs';
 import { sourceProject } from '../compiler/source-project.mjs';
-import { compileWorkflow } from '../compiler/workflow.mjs';
+import { compileWorkflow, upstreamModule, validateWorkflow } from '../compiler/workflow.mjs';
 import { observeWorkflow } from './observe.mjs';
 import { compilerPython, ensureToolchain, lock } from './toolchain.mjs';
 
@@ -54,17 +55,25 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
       const root = await ensureToolchain(configuration, signal);
       if (toolName === 'klein.inspect') {
         const python = await compilerPython(configuration, signal);
-        return result(
-          await analyzeProject({
-            source: source.root,
-            compiler: join(root, 'compiler'),
-            python,
-            path: configuration.path,
-            options: { sourceRoots: args.sourceRoots ?? ['.'], offset: args.offset },
-            signal
-          })
-        );
+        const extracted = await analyzeProject({
+          source: source.root,
+          compiler: join(root, 'compiler'),
+          python,
+          path: configuration.path,
+          options: {
+            sourceRoots: args.sourceRoots ?? ['.'],
+            offset: args.offset,
+            query: args.query,
+            compiler: args.compiler
+          },
+          signal
+        });
+        // The runtime's own validator decides which of the compiler's results it can execute.
+        const { validateRequest } = await upstreamModule(root, 'runtime/contract.mjs');
+        return result(reconcile(extracted, validateRequest));
       }
+      if (toolName === 'klein.validate')
+        return result(await validateWorkflow({ source: source.root, root, args }));
       if (toolName !== 'klein.compile') throw Error('Unknown Klein operation');
       const profile = await sourceProject(source.root, args);
       const id = await host.call('ids.allocate', {});

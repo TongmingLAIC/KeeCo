@@ -74,9 +74,10 @@ suite('online channel configuration on an isolated database schema', () => {
       botOpenId: 'ou_test'
     });
     expect((await save({ appSecret: 'stale-secret' }, 2)).statusCode).toBe(409);
-    expect((await app.inject({ url, headers: { 'x-test-enterprise': 'other' } })).statusCode).toBe(
-      403
-    );
+    const otherView = await app.inject({ url, headers: { 'x-test-enterprise': 'other' } });
+    expect(otherView.statusCode).toBe(200);
+    expect(otherView.json().configured).toBe(false);
+    expect(otherView.body).not.toContain('cli_test');
     const stored = await pool.query('SELECT sealed_payload FROM credential_records');
     expect(JSON.stringify(stored.rows)).not.toContain('super-secret');
     expect(JSON.stringify(stored.rows)).not.toContain('callback-secret');
@@ -93,7 +94,10 @@ suite('online channel configuration on an isolated database schema', () => {
     const telegramSave = await app.inject({
       method: 'POST',
       url: telegram,
-      payload: { values: { appId: token }, expectedControlVersion: 1 }
+      payload: {
+        values: { appId: token, verificationToken: 'fixture-webhook-proof' },
+        expectedControlVersion: 1
+      }
     });
     expect(telegramSave.statusCode).toBe(200);
     expect(telegramSave.body).not.toContain(token);
@@ -112,6 +116,23 @@ suite('online channel configuration on an isolated database schema', () => {
         })
       ).statusCode
     ).toBe(400);
+    const independent = await app.inject({
+      method: 'POST',
+      url,
+      headers: { 'x-test-enterprise': 'other' },
+      payload: {
+        values: { appId: 'other-app', appSecret: 'other-secret', verificationToken: 'other-proof' },
+        expectedControlVersion: 1
+      }
+    });
+    expect(independent.statusCode).toBe(200);
+    expect(await reader.resolve('feishu', { tenantId: owner })).toMatchObject({
+      appId: 'cli_test'
+    });
+    expect(await reader.resolve('feishu', { tenantId: other })).toMatchObject({
+      appId: 'other-app'
+    });
+    await expect(reader.resolve('feishu')).rejects.toThrow();
     const claims = await Promise.allSettled(
       [owner, other].map((tenant) =>
         credentials.modifyRecord(

@@ -27,7 +27,7 @@ function sessionCapabilities(
   runFor: NativeRunResolver,
   modelTools: ToolRuntime | undefined,
   withBindingCommitGuard?: AgentBindingUseGuard
-) {
+): Context['sessionCapabilities'] {
   return Object.freeze({
     register(
       caller: Context,

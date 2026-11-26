@@ -4,6 +4,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import dayjs from 'dayjs';
 import { ChevronRight, Clock3, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
   formatFrequency,
   runStatusLabels,
@@ -131,16 +132,21 @@ export function TaskTable({
 
 export function RunList({
   runs,
-  runPath
+  runPath,
+  onCreate
 }: {
   runs: AutomationRunRecord[];
   runPath(id: string): string;
+  onCreate?(): void;
 }) {
   if (!runs.length)
     return (
       <div className="automation-empty-state">
         <History size={28} aria-hidden />
         <h2>{interfaceCopy('还没有运行记录')}</h2>
+        {onCreate && (
+          <PrimaryActionButton onClick={onCreate}>{interfaceCopy('创建任务')}</PrimaryActionButton>
+        )}
       </div>
     );
   return (

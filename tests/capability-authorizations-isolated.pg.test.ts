@@ -288,7 +288,7 @@ suite('unified capability authorization, isolated database', () => {
           legacyCall,
           'persistent-grant'
         )
-      ).toMatchObject({ status: 'approved', decidedBy: 'policy:persistent-grant' });
+      ).toMatchObject({ status: 'pending', reason: 'operation-confirmation' });
       expect(
         (await readCatalog()).capabilities.find((c: { id: string }) => c.id === 'knowledge.search')
           .enabled
@@ -334,9 +334,17 @@ suite('unified capability authorization, isolated database', () => {
       );
       await allow('knowledge.bases.search');
       await allow('knowledge.sources.read');
+      const businessPermissions = new CapabilityPermissions(
+        pool,
+        api.runtime.harness.capabilityCatalog.list
+      );
       const business = [
-        ...knowledgeTools({ pool, permissions, knowledge }),
-        ...directoryTools({ pool, permissions, directory: new DirectoryService(pool) })
+        ...knowledgeTools({ pool, permissions: businessPermissions, knowledge }),
+        ...directoryTools({
+          pool,
+          permissions: businessPermissions,
+          directory: new DirectoryService(pool)
+        })
       ];
       const invoke = async (id: string, args: Record<string, unknown>) => {
         const callId = newEntityId();

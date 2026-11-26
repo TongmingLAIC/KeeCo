@@ -676,9 +676,22 @@ it('shows saved segment duration before metadata and pauses playback during capt
   const pause = vi.spyOn(screen.getByLabelText('会议录音回放 1') as HTMLAudioElement, 'pause');
   view.rerender(<MeetingRecordPane meeting={{ ...m, recording: true }} embedded />);
   expect(pause).toHaveBeenCalled();
+  expect(
+    (screen.getByRole('button', { name: '播放音频：会议录音回放 1' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect((screen.getByRole('slider', { name: '播放进度' }) as HTMLInputElement).disabled).toBe(
+    true
+  );
   fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
   expect(
     (screen.getByRole('button', { name: '回听转写 2 附近录音' }) as HTMLButtonElement).disabled
   ).toBe(true);
   expect(screen.getByText('暂停录音后可回听，避免回放声音被再次录入。')).toBeTruthy();
+  view.rerender(<MeetingRecordPane meeting={m} embedded />);
+  expect(
+    (screen.getByRole('button', { name: '播放音频：会议录音回放 1' }) as HTMLButtonElement).disabled
+  ).toBe(false);
+  expect((screen.getByRole('slider', { name: '播放进度' }) as HTMLInputElement).disabled).toBe(
+    false
+  );
 });

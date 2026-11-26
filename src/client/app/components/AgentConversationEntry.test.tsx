@@ -55,6 +55,7 @@ vi.mock('@keeco/components/advanced', () => ({
       <button onClick={() => props.onFilesSelected?.([new File(['test'], 'test.txt')])}>
         添加附件
       </button>
+      <button onClick={props.onModelsConfigure}>管理模型</button>
       <button disabled={props.submitPending} onClick={props.onSubmit}>
         提交
       </button>
@@ -75,6 +76,7 @@ function open() {
         <Routes>
           <Route path="/" element={<AgentConversationEntry />} />
           <Route path="/agent" element={<Destination />} />
+          <Route path="/settings/models" element={<Destination />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -82,6 +84,17 @@ function open() {
 }
 
 describe('homepage entry handoff', () => {
+  it('opens the model services settings directly from the composer', async () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: '管理模型' }));
+    await waitFor(() =>
+      expect(mocks.handoff).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: '/settings/models', search: '?tab=services' })
+      )
+    );
+    expect(screen.queryByRole('dialog', { name: '选择默认模型' })).toBeNull();
+  });
+
   it('hands all participants and files to the conversation without plan review', async () => {
     open();
     fireEvent.change(screen.getByLabelText('目标'), { target: { value: '分析材料' } });

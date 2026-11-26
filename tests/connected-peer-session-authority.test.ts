@@ -2,8 +2,8 @@ import { createServer } from 'node:http';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { AccountConnection } from '@keeco/identity/portable';
-import { ConnectedPeerSessions } from '../packages/plugins/src/modules/connections/service/src/connected-peer-sessions.js';
-import type { PeerSessionRequest } from '../packages/plugins/src/modules/connections/service/src/peer-sessions.js';
+import { ConnectedPeerSessions } from '../packages/connections/src/connected-peer-sessions.js';
+import type { PeerSessionRequest } from '../packages/connections/src/peer-sessions.js';
 
 // Transport/authority contract only. Real HTTP, no model or model substitute.
 async function world() {

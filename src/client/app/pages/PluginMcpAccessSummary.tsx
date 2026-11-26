@@ -1,5 +1,6 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button, ContentState } from '@keeco/components/basic';
+import { ContentState } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
@@ -25,11 +26,7 @@ export function PluginMcpAccessSummary({
     );
   if (approvals.isError)
     return (
-      <ContentState
-        tone="error"
-        title={copy('无法读取连接配置')}
-        actions={<Button onClick={() => void approvals.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('无法读取连接配置')} onRetry={approvals.refetch} />
     );
   const rows = servers.map((server) => {
     const grants = (approvals.data ?? []).filter(

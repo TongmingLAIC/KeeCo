@@ -1,9 +1,10 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { ChevronRight, type LucideIcon } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Link, useLocation } from 'react-router-dom';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { NameAvatar, Button } from '@keeco/components/basic';
@@ -43,7 +44,12 @@ export function MobileSettingsIndex() {
       rows: group.items.map((item) => ({
         label: item.label,
         href: item.href === '/settings' ? '/settings?section=general' : item.href,
-        Icon: item.Icon
+        icon:
+          'navigationIcon' in item ? (
+            <NavigationIcon name={item.navigationIcon} size={20} />
+          ) : (
+            <item.Icon size={20} aria-hidden />
+          )
       }))
     })
   );
@@ -81,16 +87,16 @@ function SettingsGroup({
   rows
 }: {
   title: string;
-  rows: { label: string; href: string; Icon: LucideIcon }[];
+  rows: { label: string; href: string; icon: ReactNode }[];
 }) {
   const location = useLocation();
   return (
     <section className="mobile-settings-group" aria-label={title}>
       <h2>{title}</h2>
       <div className="mobile-settings-card">
-        {rows.map(({ href, label, Icon }) => (
+        {rows.map(({ href, label, icon }) => (
           <Link key={href} to={href} state={location.state}>
-            <Icon size={20} aria-hidden />
+            {icon}
             <span>{label}</span>
             <ChevronRight size={17} aria-hidden />
           </Link>

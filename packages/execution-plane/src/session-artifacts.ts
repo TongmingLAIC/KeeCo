@@ -26,6 +26,7 @@ const OFFICE_OPERATIONS = [
   'compose',
   'confirm',
   'undo',
+  'redo',
   'export',
   'startgeneration',
   'generatepage',

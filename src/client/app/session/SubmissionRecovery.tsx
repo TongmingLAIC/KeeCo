@@ -17,7 +17,7 @@ export default function SubmissionRecovery({
   submissionKey: string | null;
   busy: boolean;
   onConfirmed?: () => void;
-  onAccepted: (sessionId: string, originalText: string) => void;
+  onAccepted: (sessionId: string, originalText: string, goalLaunch: boolean) => void;
 }) {
   useInterfaceLanguage();
   const remote = useRemoteSession();
@@ -30,6 +30,8 @@ export default function SubmissionRecovery({
   const navigate = useNavigate();
   const [recovery, setRecovery] = useState<{
     text: string;
+    goalLaunch?: true;
+    goalLaunchFailed?: true;
     sessionId?: string;
     error?: string;
   } | null>(null);
@@ -71,7 +73,7 @@ export default function SubmissionRecovery({
   const open = (sessionId: string) => {
     if (active.current !== key) return;
     acknowledgeRecoveredSubmission(key, sessionId);
-    onAccepted(sessionId, recovery.text);
+    onAccepted(sessionId, recovery.text, recovery.goalLaunch === true);
     setRecovery(null);
     if (!embedded)
       navigate(
@@ -110,19 +112,28 @@ export default function SubmissionRecovery({
     >
       <span>
         {recovery.error ??
-          (recovery.sessionId
-            ? interfaceCopy('上一次内容已发送。')
-            : interfaceCopy('有一条发送尚待确认，原内容和附件已保留。'))}
+          (recovery.goalLaunchFailed
+            ? interfaceCopy('任务内容已保存，但目标没有启动。')
+            : recovery.sessionId
+              ? interfaceCopy('上一次内容已发送。')
+              : interfaceCopy('有一条发送尚待确认，原内容和附件已保留。'))}
       </span>
-      {recovery.sessionId ? (
+      {recovery.sessionId && (
         <ControlButton htmlType="button" onClick={() => open(recovery.sessionId!)}>
           {interfaceCopy('打开会话')}
         </ControlButton>
-      ) : (
-        <ControlButton htmlType="button" disabled={busy || retrying} onClick={() => void retry()}>
-          {retrying ? interfaceCopy('正在确认…') : interfaceCopy('重试原请求')}
-        </ControlButton>
       )}
+      {!recovery.sessionId || recovery.goalLaunch ? (
+        <ControlButton htmlType="button" disabled={busy || retrying} onClick={() => void retry()}>
+          {recovery.goalLaunch
+            ? retrying
+              ? interfaceCopy('正在启动目标…')
+              : interfaceCopy('重试启动目标')
+            : retrying
+              ? interfaceCopy('正在确认…')
+              : interfaceCopy('重试原请求')}
+        </ControlButton>
+      ) : null}
     </StatusNotice>
   );
 }

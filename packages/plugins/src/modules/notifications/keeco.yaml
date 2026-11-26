@@ -2,21 +2,26 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: notifications
+  version: 1.0.0
   icon: icon.svg
-  displayName: 通知
-  summary: 读取和更新当前主体的通知状态。
+  title: 通知
+  description: 读取和更新当前主体的通知状态。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      displayName: Notifications
-      summary: Read and update notification state for the current owner.
+      title: Notifications
+      description: Read and update notification state for the current owner.
   tags:
     zh-CN:
       - 通知
     en:
       - Notifications
 spec:
+  patches:
+    insert:
+      - id: keeco-notifications
+        name: '@keeco/plugins/notifications'
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     notifications.read:

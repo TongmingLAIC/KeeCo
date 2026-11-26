@@ -7,10 +7,12 @@ import { expect, it } from 'vitest';
 // @ts-expect-error plain-JS release tooling
 import { materializeWorkspaceLinks } from '../scripts/release/desktop-build.mjs';
 
-it('packages workspaces without links while preserving module URL, singleton and default exports', async () => {
+it('packages workspaces without links while preserving module identity and manifest assets', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-package-'));
   try {
     await mkdir(join(root, 'packages/example/dist'), { recursive: true });
+    await mkdir(join(root, 'packages/example/assets/skills/demo'), { recursive: true });
+    await mkdir(join(root, 'packages/example/dist/host'), { recursive: true });
     await mkdir(join(root, 'node_modules/@keeco'), { recursive: true });
     await writeFile(
       join(root, 'packages/example/package.json'),
@@ -18,13 +20,23 @@ it('packages workspaces without links while preserving module URL, singleton and
         name: '@keeco/example',
         version: '0.1.0',
         type: 'module',
-        exports: './dist/index.js'
+        exports: {
+          '.': './dist/index.js',
+          './keeco.yaml': './assets/keeco.yaml',
+          './icon.svg': './assets/icon.svg'
+        },
+        files: ['dist', 'assets', 'dist/host/serve.py', 'dist/host/library.tar.gz']
       })
     );
     await writeFile(
       join(root, 'packages/example/dist/index.js'),
       'export const url = import.meta.url; export const singleton = {}; export default singleton;'
     );
+    await writeFile(join(root, 'packages/example/assets/keeco.yaml'), 'icon: icon.svg');
+    await writeFile(join(root, 'packages/example/assets/icon.svg'), '<svg/>');
+    await writeFile(join(root, 'packages/example/assets/skills/demo/SKILL.md'), '# Demo');
+    await writeFile(join(root, 'packages/example/dist/host/serve.py'), '# fixture\n');
+    await writeFile(join(root, 'packages/example/dist/host/library.tar.gz'), Buffer.from([1, 2, 3]));
     await symlink('../../packages/example', join(root, 'node_modules/@keeco/example'));
     await materializeWorkspaceLinks(root, {
       packages: {
@@ -38,10 +50,18 @@ it('packages workspaces without links while preserving module URL, singleton and
         '--input-type=module',
         '-e',
         `import assert from 'node:assert/strict';
+       import { readFileSync } from 'node:fs';
        import value, { singleton, url } from '@keeco/example';
        import original from './packages/example/dist/index.js';
        assert.equal(value, original); assert.equal(singleton, original);
-       assert.ok(url.endsWith('/packages/example/dist/index.js'));`
+       assert.ok(url.endsWith('/packages/example/dist/index.js'));
+       const manifest = new URL(import.meta.resolve('@keeco/example/keeco.yaml'));
+       assert.equal(readFileSync(manifest, 'utf8'), 'icon: icon.svg');
+       assert.equal(import.meta.resolve('@keeco/example/icon.svg'), new URL('icon.svg', manifest).href);
+       assert.equal(readFileSync(new URL('icon.svg', manifest), 'utf8'), '<svg/>');
+       assert.equal(readFileSync(new URL('skills/demo/SKILL.md', manifest), 'utf8'), '# Demo');
+       assert.equal(readFileSync(new URL('../dist/host/serve.py', manifest), 'utf8'), '# fixture\\n');
+       assert.deepEqual(readFileSync(new URL('../dist/host/library.tar.gz', manifest)), Buffer.from([1, 2, 3]));`
       ],
       { cwd: root, encoding: 'utf8' }
     );

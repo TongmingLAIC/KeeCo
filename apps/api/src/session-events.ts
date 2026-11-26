@@ -623,7 +623,6 @@ export function registerSessionEventRoutes(
     let closed = false;
     let lastHead: number | undefined;
     let lastPolicyRevision: number | undefined;
-    let lastDataRead = 0;
     let lastActivityRefresh = 0;
     let previewActiveUntil = 0;
     let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
@@ -764,18 +763,12 @@ export function registerSessionEventRoutes(
         lastActivityRefresh = now;
       }
       const head = rederived.head;
-      // Revocation is still checked every beat. Skip expensive projection reads
-      // only when the durable head and access are unchanged; periodic repair remains.
-      if (
-        !accessChanged &&
-        rederived.policyRevision === lastPolicyRevision &&
-        head === lastHead &&
-        now - lastDataRead < 15_000
-      )
+      // Revocation is still checked every beat. Skip projection reads when the durable
+      // head (nextEventSeq - 1, committed atomically with session events) and access/policy state are unchanged.
+      if (!accessChanged && rederived.policyRevision === lastPolicyRevision && head === lastHead)
         return;
       lastHead = head;
       lastPolicyRevision = rederived.policyRevision;
-      lastDataRead = now;
       // Drain a backlog in one tick instead of one bounded page per second.
       for (let pages = 0; pages < 20 && !closed; pages++) {
         const { page, resync } = await reader.pageWithReason(
@@ -785,6 +778,10 @@ export function registerSessionEventRoutes(
           cursor !== undefined ? { cursor } : {}
         );
         if (closed) return;
+        if (page.events.length === 0 && resync === undefined) {
+          cursor = page.cursor;
+          return;
+        }
         // Membership may change while the durable page is being read.
         const confirmed = await accessFor(scope, userId, sessionId);
         if (!('ok' in confirmed)) {
@@ -796,6 +793,8 @@ export function registerSessionEventRoutes(
           confirmed.access.historyFromInputSeq !== access.historyFromInputSeq
         ) {
           cursor = undefined;
+          lastHead = undefined;
+          lastPolicyRevision = undefined;
           invalidatePreviews();
           emit({
             kind: 'resync_required',
@@ -805,6 +804,7 @@ export function registerSessionEventRoutes(
           return;
         }
         if (resync !== undefined) {
+          lastHead = undefined;
           invalidatePreviews();
           emit(
             { kind: 'resync_required', reason: resync, policyRevision: page.policyRevision },
@@ -822,25 +822,15 @@ export function registerSessionEventRoutes(
           'sessions.read'
         ]);
         if (seamDenied) {
-          if (!applicationClosed) {
-            applicationClosed = true;
-            invalidatePreviews();
-            emit({
-              kind: 'resync_required',
-              reason: 'policy_changed',
-              policyRevision: page.policyRevision
-            });
-          }
-          cursor = page.cursor;
-          return;
-        }
-        if (applicationClosed) {
-          applicationClosed = false;
+          applicationClosed = true;
+          invalidatePreviews();
           emit({
             kind: 'resync_required',
             reason: 'policy_changed',
             policyRevision: page.policyRevision
           });
+          cursor = page.cursor;
+          return;
         }
         if (page.events.length > 0)
           await disclose(() => emit({ kind: 'events', page }, page.cursor));

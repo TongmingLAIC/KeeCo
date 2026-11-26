@@ -3,18 +3,20 @@ import { DRAWING_KINDS } from '@keeco/office-kernel/drawing-kinds';
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, Shapes } from 'lucide-react';
-import { officeShapeCatalog } from './officeShapeCatalog';
+import { ARROW_LINE_PRESETS, officeShapeCatalog } from './officeShapeCatalog';
 import { OfficeShapePreview } from './OfficeShapePreview';
 
 /** The kernel's DRAWING_KINDS are the presets insertDrawing accepts. Derive the
  * insertable set from that single source so a new kernel kind does not need a
  * matching hand-edited list here; 'path' and 'text' are authored shapes, not
- * catalog presets. */
+ * catalog presets. Arrow-line catalog entries are UI aliases for a line layer
+ * with an OOXML arrowhead. */
 // The catalog carries the full OOXML preset list; membership is checked by
 // string so the wide catalog union stays assignable to the kernel's set.
-const INSERTABLE_PRESETS = new Set<string>(
-  DRAWING_KINDS.filter((kind) => kind !== 'path' && kind !== 'text')
-);
+const INSERTABLE_PRESETS = new Set<string>([
+  ...DRAWING_KINDS.filter((kind) => kind !== 'path' && kind !== 'text'),
+  ...ARROW_LINE_PRESETS
+]);
 
 export function OfficeShapeGallery({
   inline = false,

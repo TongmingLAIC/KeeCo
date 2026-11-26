@@ -25,7 +25,10 @@ import type {
 import { NATIVE_SKILL_PRODUCER, type SkillService } from '@keeco/skills';
 import type { AgentPublicationSource } from './publication.js';
 import type { SkillPublicationSource } from '../skills/publication.js';
-import { ResourcePreparationPoller } from '../../composition/resource-preparation-poller.js';
+import {
+  ResourcePreparationPoller,
+  ResourcePreparationWork
+} from '../../composition/resource-preparation-poller.js';
 
 const agentSourceIdentity = 'keeco.native-agent-builder';
 const agentAbi = 'keeco-native-agent-v1';
@@ -57,10 +60,19 @@ export interface InstalledAgentConsumption {
  * installation is created. Root/execution adapters must explicitly consume this port. */
 export class AgentInstallationHost {
   private closed = false;
-  private flight: Promise<void> | undefined;
-  private readonly poller = new ResourcePreparationPoller(() => this.tick());
+  private readonly preparation = new ResourcePreparationWork(
+    (verifyLive) => this.work(verifyLive),
+    () => this.closed
+  );
+  private readonly poller = new ResourcePreparationPoller(() => this.preparation.run(false));
   private readonly releaseIncarnation = newEntityId();
   private readonly listeners = new Set<() => void>();
+  private readonly verifiedRevisions = new Map<string, string>();
+  private readonly cachedScopes = new Map<
+    string,
+    { key: string; scope: AppStorePreparationScope | null }
+  >();
+  private lastIncarnation: string | undefined;
   constructor(
     private readonly catalog: AppStoreCatalog,
     private readonly installations: AppStoreInstallations,
@@ -117,6 +129,7 @@ export class AgentInstallationHost {
       );
       if (skill.tenantId !== this.host.tenantId) throw new AppStoreError('app_store_forbidden');
     }
+    this.poller.wake();
   }
   private scope(plan: AppStorePlan): AppStorePreparationScope {
     return {
@@ -493,75 +506,160 @@ export class AgentInstallationHost {
   start() {
     if (!this.closed) this.poller.start();
   }
-  async tick() {
-    if (this.closed) return;
-    if (!this.flight)
-      this.flight = this.work().finally(() => {
-        this.flight = undefined;
-      });
-    return this.flight;
+  wake() {
+    this.poller.wake();
   }
-  private async work() {
-    for (const installation of await this.installations.list(this.host.owner)) {
-      if (this.closed) return;
-      const operation = await this.installations.getOperation(
-        this.host.owner,
-        installation.operationId
-      );
-      if (!operation?.preparationBindings?.length) continue;
-      const supported = [];
-      for (const binding of operation.preparationBindings) {
-        const owner = await this.catalog.getSourceOwner(binding.itemId);
-        const mapped =
-          owner && (await this.catalog.getSource(owner, binding.itemId, binding.versionId));
-        if (
-          mapped?.sourceIdentity === agentSourceIdentity ||
-          mapped?.sourceIdentity === NATIVE_SKILL_PRODUCER
-        )
-          supported.push({ itemId: binding.itemId, versionId: binding.versionId });
-      }
-      if (!supported.some((node) => node.itemId === installation.itemId)) continue;
-      const rootOwner = await this.catalog.getSourceOwner(installation.itemId);
-      const root =
-        rootOwner &&
-        (await this.catalog.getSource(
-          rootOwner,
-          installation.itemId,
-          supported.find((node) => node.itemId === installation.itemId)!.versionId
-        ));
-      if (root?.sourceIdentity !== agentSourceIdentity) continue;
-      const scope: AppStorePreparationScope = {
-        owner: this.host.owner,
-        target: this.host.target,
-        supported
-      };
-      await this.recover(installation);
-      const claimed = await this.installations.claimPreparation(10_000, scope, installation.id);
-      if (claimed) await this.prepare(claimed, scope);
+  async tick(): Promise<void> {
+    await this.preparation.run(true);
+  }
+  private async resolveScope(
+    installation: AppStoreInstallation
+  ): Promise<AppStorePreparationScope | null> {
+    const cacheKey = `${installation.operationId}:${installation.effectiveRevisionId ?? ''}`;
+    const cached = this.cachedScopes.get(installation.id);
+    if (cached?.key === cacheKey) return cached.scope;
+    const operation = await this.installations.getOperation(
+      this.host.owner,
+      installation.operationId
+    );
+    if (!operation) return null;
+    if (!operation.preparationBindings?.length) {
+      this.cachedScopes.set(installation.id, { key: cacheKey, scope: null });
+      return null;
     }
+    const supported: AppStorePreparationScope['supported'] = [];
+    let rootIdentity: string | undefined;
+    let missingSource = false;
+    for (const binding of operation.preparationBindings) {
+      const owner = await this.catalog.getSourceOwner(binding.itemId);
+      const mapped =
+        owner && (await this.catalog.getSource(owner, binding.itemId, binding.versionId));
+      if (!mapped) missingSource = true;
+      if (binding.itemId === installation.itemId) rootIdentity = mapped?.sourceIdentity;
+      if (
+        mapped?.sourceIdentity === agentSourceIdentity ||
+        mapped?.sourceIdentity === NATIVE_SKILL_PRODUCER
+      )
+        supported.push({ itemId: binding.itemId, versionId: binding.versionId });
+    }
+    const scope: AppStorePreparationScope | null =
+      rootIdentity === agentSourceIdentity &&
+      supported.some((node) => node.itemId === installation.itemId)
+        ? { owner: this.host.owner, target: this.host.target, supported }
+        : null;
+    if (!missingSource) this.cachedScopes.set(installation.id, { key: cacheKey, scope });
+    return scope;
   }
-  private async recover(installation: AppStoreInstallation) {
+  private async work(verifyLive = true): Promise<boolean> {
+    const installations = (await this.installations.list(this.host.owner)).filter(
+      (row) => row.realizationState !== 'uninstalled'
+    );
+    const activeIds = new Set(installations.map((row) => row.id));
+    for (const key of this.verifiedRevisions.keys())
+      if (!activeIds.has(key)) this.verifiedRevisions.delete(key);
+    for (const key of this.cachedScopes.keys())
+      if (!activeIds.has(key)) this.cachedScopes.delete(key);
+    const pendingWork: Array<{
+      installation: AppStoreInstallation;
+      scope: AppStorePreparationScope;
+    }> = [];
+    const readyOwned: Array<{
+      installation: AppStoreInstallation;
+      scope: AppStorePreparationScope;
+    }> = [];
+    for (const installation of installations) {
+      if (this.closed) return false;
+      const pending =
+        installation.realizationState === 'pending' ||
+        installation.realizationState === 'uninstalling';
+      const readyCandidate =
+        installation.desiredState === 'enabled' &&
+        installation.realizationState === 'ready' &&
+        !!installation.effectiveRevisionId;
+      if (!pending && !readyCandidate) {
+        this.verifiedRevisions.delete(installation.id);
+        continue;
+      }
+      if (pending) this.verifiedRevisions.delete(installation.id);
+      const scope = await this.resolveScope(installation);
+      if (!scope) {
+        this.verifiedRevisions.delete(installation.id);
+        continue;
+      }
+      if (pending) pendingWork.push({ installation, scope });
+      else if (readyCandidate) readyOwned.push({ installation, scope });
+    }
+    if (!readyOwned.length && !pendingWork.length) return false;
+    let active = false;
+    const toClaim = new Map<
+      string,
+      { installation: AppStoreInstallation; scope: AppStorePreparationScope }
+    >();
+    if (readyOwned.length) {
+      const needsProbe =
+        verifyLive ||
+        this.lastIncarnation === undefined ||
+        readyOwned.some(
+          ({ installation }) =>
+            this.verifiedRevisions.get(installation.id) !==
+            `${installation.effectiveRevisionId}:${this.lastIncarnation}`
+        );
+      const live = needsProbe ? await this.probe().catch(() => null) : null;
+      if (live) {
+        if (this.lastIncarnation !== live.incarnation) {
+          this.verifiedRevisions.clear();
+          this.lastIncarnation = live.incarnation;
+        }
+        for (const { installation, scope } of readyOwned) {
+          if (this.closed) return active;
+          const cacheKey = `${installation.effectiveRevisionId}:${live.incarnation}`;
+          if (this.verifiedRevisions.get(installation.id) === cacheKey) continue;
+          if (await this.recover(installation, live)) {
+            active = true;
+            toClaim.set(installation.id, { installation, scope });
+          }
+        }
+      }
+    }
+    for (const entry of pendingWork) toClaim.set(entry.installation.id, entry);
+    for (const { installation, scope } of toClaim.values()) {
+      if (this.closed) return active;
+      const claimed = await this.installations.claimPreparation(10_000, scope, installation.id);
+      if (claimed) {
+        active = true;
+        await this.prepare(claimed, scope);
+      }
+    }
+    return active;
+  }
+  private async recover(
+    installation: AppStoreInstallation,
+    live: { service: SkillService; incarnation: string }
+  ): Promise<boolean> {
     if (
       installation.desiredState !== 'enabled' ||
       installation.realizationState !== 'ready' ||
       !installation.effectiveRevisionId
     )
-      return;
-    const live = await this.probe().catch(() => null);
-    if (!live) return;
+      return false;
     const revision = await this.installations.getRevision(
       this.host.owner,
       installation.effectiveRevisionId
     );
+    if (!revision) return false;
+    const implementations = revision.evidence.preparation?.implementations;
     if (
-      !revision ||
-      revision.evidence.preparation?.implementations.every(
-        (implementation) => implementation.incarnation === live.incarnation
-      )
-    )
-      return;
+      implementations?.length &&
+      implementations.every((implementation) => implementation.incarnation === live.incarnation)
+    ) {
+      this.verifiedRevisions.set(
+        installation.id,
+        `${installation.effectiveRevisionId}:${live.incarnation}`
+      );
+      return false;
+    }
     const plan = await this.installations.getPlan(this.host.owner, revision.planId);
-    if (!plan || !this.receiptCovers(revision, plan)) return;
+    if (!plan || !this.receiptCovers(revision, plan)) return false;
     try {
       await this.readGraph(plan, live.service, false);
       await this.installations.control(this.host.owner, installation.id, {
@@ -569,8 +667,10 @@ export class AgentInstallationHost {
         expectedRevision: installation.controlRevision,
         idempotencyKey: `agent-host-recover:${live.incarnation}:${installation.id}:${revision.id}`
       });
+      return true;
     } catch (error) {
       if (!(error instanceof AppStoreError)) throw error;
+      return false;
     }
   }
   private evidence(
@@ -683,6 +783,6 @@ export class AgentInstallationHost {
     this.closed = true;
     for (const listener of this.listeners) listener();
     this.poller.dispose();
-    await this.flight;
+    await this.preparation.wait();
   }
 }

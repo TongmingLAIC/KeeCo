@@ -204,6 +204,22 @@ async function authorizeEvidenceCopy(
   if (!record(parameters)) throw new Error('memory_lineage_arguments_invalid');
   const value = memoryHistoryValue(copy.content);
   if (copy.tool === 'agent.result' && value.historical === true) {
+    // Route by the original sealed receipt, not the copied result's claimed
+    // tool. Unrelated domain routers must not replay the same dependency (and
+    // all of its authorization checks) before returning their decision.
+    const sources = sessionToolEvidence(origin.input.sessionContext.sections).filter(
+      (entry) =>
+        entry.runId !== origin.id &&
+        (entry.callId === parameters.callId ||
+          entry.callId === `tool:${parameters.callId}` ||
+          entry.toolCallId === parameters.callId)
+    );
+    if (
+      sources.length !== 1 ||
+      ['agent.result', 'session.evidence.read'].includes(sources[0]!.tool)
+    )
+      throw new Error('memory_lineage_source_unavailable');
+    if (!acceptsSource(sources[0]!.tool)) return 'unsupported';
     // Cross-run readbacks retain the original Session/source policy. Rebuild the
     // exact page from the origin's sealed history, under today's reading floor.
     const replay = recordedEvidenceParameters(parameters, value);

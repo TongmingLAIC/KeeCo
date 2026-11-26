@@ -2,7 +2,9 @@ import {
   PluginAccountRow,
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { MemoryManagementDialog } from './MemoryManagementDialog';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
@@ -30,7 +32,7 @@ import {
   type MemoryLibraryRegistration
 } from '@keeco/plugins/memory/public';
 import { usePluginMcpApprovals } from '@keeco/shared/hooks/usePluginMcpApprovals';
-import { capabilityHref, pluginMemberHref } from '@keeco/shared/pluginUI/catalogLinks';
+import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import './MemoryPluginOverview.css';
 
 const areas = [
@@ -117,7 +119,7 @@ export function MemoryPluginOverview({
           a.status === 'approved'
       )
     );
-  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
   const navigation = {
     pluginCatalogSearch: capabilityHref(
       new URLSearchParams(location.search),
@@ -138,18 +140,16 @@ export function MemoryPluginOverview({
   const steps = [copy('安装插件'), copy('授权服务'), copy('连接记忆库')];
   const complete = [installed, approved, bound];
   const current = complete.indexOf(false);
-  const settings = () =>
-    row
-      ? navigate(
-          pluginMemberHref(row.packageKey, 'mcp', {
-            member: 'mcp:' + linkeeMemConnection.serverName,
-            installation: row.installationId,
-            digest
-          })
-        )
-      : onManage();
+  const settings = () => (row ? setEditing(true) : onManage());
   return (
     <div className="memory-plugin-overview">
+      {editing && row && (
+        <MemoryManagementDialog
+          key={row.installationId}
+          target={{ kind: 'connection', connection: row }}
+          onClose={() => setEditing(false)}
+        />
+      )}
       {installed && (
         <PluginConnectionSection title={copy('记忆库连接')}>
           <PluginAccountRow

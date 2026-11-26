@@ -38,3 +38,5 @@ export function createFeishuPlugin(host: FeishuHost & { appAuth: Plugin }): Plug
     }
   };
 }
+
+export { createFeishuDirectoryLoader } from './directory.js';

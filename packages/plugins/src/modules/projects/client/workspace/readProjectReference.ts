@@ -13,16 +13,21 @@ export async function readProjectReference(
   signal?: AbortSignal
 ): Promise<OfficeDocument> {
   signal?.throwIfAborted();
-  const { materials } = await listProjectMaterials(projectId);
+  const { materials } = await listProjectMaterials(projectId, signal);
   signal?.throwIfAborted();
   const material = materials.find((item) => item.id === materialId && item.lifecycle === 'active');
   if (!material) throw new Error(interfaceCopy('此项目参考已移除或不可访问。'));
   if (material.source === 'missing') throw new Error(interfaceCopy('来源文档已删除或不可访问。'));
-  const view = await invokeOffice(operation, {
-    ...target,
-    documentId: material.documentId,
-    targetVersion: material.pinnedVersion
-  });
+  const view = await invokeOffice(
+    operation,
+    {
+      ...target,
+      documentId: material.documentId,
+      targetVersion: material.pinnedVersion
+    },
+    undefined,
+    signal
+  );
   signal?.throwIfAborted();
   if (
     view.documentId !== material.documentId ||

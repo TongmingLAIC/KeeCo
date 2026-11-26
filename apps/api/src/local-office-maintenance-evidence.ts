@@ -195,7 +195,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
               ((!expectedScopes.length &&
                 parsed.invocation.operation !== 'open' &&
                 parsed.invocation.operation !== 'export' &&
-                parsed.invocation.operation !== 'undo') ||
+                !['undo', 'redo'].includes(String(parsed.invocation.operation))) ||
                 metadata.format === parsed.result.format)
             );
           });

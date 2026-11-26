@@ -1,3 +1,5 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
@@ -93,12 +95,7 @@ function ProjectRepositoryBrowser({
       </StatusNotice>
     );
   if (project && current.isError)
-    return (
-      <StatusNotice as="p" tone="error" role="alert">
-        {current.error.message}
-        <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
-      </StatusNotice>
-    );
+    return <LoadFailure title={current.error.message} onRetry={current.refetch} />;
   return (
     <RepositoryBrowser
       key={project?.id ?? 'catalog'}
@@ -141,16 +138,30 @@ function RepositoryBrowser({
       );
       return result.connections.filter(
         (item): item is RepositoryConnection =>
-          'kind' in item &&
-          item.kind === 'service' &&
-          ['github', 'gitee'].includes(item.connectorId) &&
-          item.status !== 'revoked'
+          'kind' in item && item.kind === 'service' && item.status !== 'revoked'
       );
     }
   });
+  const catalog = useQuery({
+    queryKey: ['connections-catalog'],
+    retry: false,
+    queryFn: () =>
+      apiGet<{
+        connectors: { connectorId: string; title: string; operations: { id: string }[] }[];
+      }>('/api/v1/connectors')
+  });
+  const repositoryConnections = accounts.data?.filter(
+    (item) =>
+      item.grantedOperations.includes('repositories') ||
+      catalog.data?.connectors.some(
+        (entry) =>
+          entry.connectorId === item.connectorId &&
+          entry.operations.some((operation) => operation.id === 'repositories')
+      )
+  );
   const connection = connectionId
-    ? accounts.data?.find((item) => item.connectionId === connectionId)
-    : accounts.data?.[0];
+    ? repositoryConnections?.find((item) => item.connectionId === connectionId)
+    : repositoryConnections?.[0];
   const [repositories, setRepositories] = useState<RemoteRepositoryView[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -299,6 +310,8 @@ function RepositoryBrowser({
           {interfaceCopy('返回仓库')}
         </Button>
         <ConnectServiceForm
+          connectorOperation="repositories"
+          authorization={RepositoryAuthorization}
           onBusyChange={(busy) => {
             setFormBusy(busy);
             onAuthorizationBusy(busy);
@@ -328,6 +341,10 @@ function RepositoryBrowser({
   if (selected && connection)
     return (
       <RepositoryDetail
+        providerTitle={
+          catalog.data?.connectors.find((entry) => entry.connectorId === connection.connectorId)
+            ?.title ?? connection.connectorId
+        }
         key={`${id}:${selected.externalId}`}
         repository={selected}
         connection={connection}
@@ -392,10 +409,7 @@ function RepositoryBrowser({
         </StatusNotice>
       )}
       {accounts.isError && (
-        <StatusNotice as="p" tone="warning" role="alert">
-          {interfaceCopy('无法读取连接账号。')}
-          <Button onClick={() => void accounts.refetch()}>{interfaceCopy('重试')}</Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('无法读取连接账号。')} onRetry={accounts.refetch} />
       )}
       {error && (
         <>
@@ -458,12 +472,14 @@ function RepositoryBrowser({
   );
 }
 function RepositoryDetail({
+  providerTitle,
   repository,
   connection,
   onBack,
   onOpenReview,
   project
 }: {
+  providerTitle: string;
   repository: RemoteRepositoryView;
   connection: RepositoryConnection;
   onBack(): void;
@@ -519,7 +535,7 @@ function RepositoryDetail({
       </p>
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
         {interfaceCopy('在 ')}
-        {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'}
+        {providerTitle}
         {interfaceCopy(' 打开仓库')}
       </a>
       {project && (
@@ -543,10 +559,7 @@ function RepositoryDetail({
                   </StatusNotice>
                 )}
                 {branches.isError && (
-                  <StatusNotice as="p" tone="error" role="alert">
-                    {branches.error.message}
-                    <Button onClick={() => void branches.refetch()}>{interfaceCopy('重试')}</Button>
-                  </StatusNotice>
+                  <LoadFailure title={branches.error.message} onRetry={branches.refetch} />
                 )}
                 <ul className="repository-browser-branches">
                   {branches.data?.branches.map((branch) => (

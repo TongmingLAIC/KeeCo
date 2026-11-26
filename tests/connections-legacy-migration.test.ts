@@ -15,7 +15,7 @@ import {
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { assertLegacyMigrationContract } from './helpers/connection-legacy-migration-contract.js';
-import { httpRequestProviderDefinition } from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+import { httpRequestProviderDefinition } from './helpers/http-request-connector.js';
 
 it('SQLite legacy migration atomically retains ciphertext, identity, restricted operations and an idempotent receipt', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-legacy-migration-'));

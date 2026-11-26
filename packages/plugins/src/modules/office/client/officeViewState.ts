@@ -14,6 +14,8 @@ import { useEditorDraft } from './editorDraftStorage';
 
 /** Visibility only; restoring a reading position never grants file access. */
 export const OfficeViewActive = createContext(true);
+/** Only session hosts opt into account-scoped PPT toolbar defaults. */
+export const SessionPptToolbarScope = createContext<string | undefined>(undefined);
 /** Keyboard tab navigation owns focus; passive reading restoration must not take it. */
 export const OfficeViewRestoreFocus = createContext(true);
 const coordinate = z.number().finite().min(0).max(100_000_000);

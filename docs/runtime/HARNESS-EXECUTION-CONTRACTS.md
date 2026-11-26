@@ -1,6 +1,6 @@
 # Harness 通用执行与服务契约
 
-日期：2026-09-29。状态：目标契约，未实施/验证。上位入口：[Harness—Session 总设计](../plans/2026-09-29-harness-session-system-design.md)。产品身份与事务沿用 [Session 契约](UNIFIED-SESSION-CONTRACTS.md)，原底座有效行为沿用 [既有契约](KEECO-CONTRACTS.md)。下列类型是责任说明，不要求按名称新增 package、表或包装类。
+本文保留 2026-09-29 的执行契约设计。下列类型是职责示意。维护任务推进与恢复时，从[执行层](../../packages/execution-plane/src/harness/)和[分步执行设计](../plans/2026-11-15-harness-step-execution.md)定位调用路径。产品身份与事务见 [Session 契约](UNIFIED-SESSION-CONTRACTS.md)。
 
 ## 1. 内核边界
 
@@ -164,4 +164,4 @@ Durable outbox有有限批次、重试和offset，无法投影的schema进入隔
 
 复用 `packages/harness/src/{host,scopes,lifecycle,capabilities}.ts`、`runtime/{agent,agent-loop,tools,models,context,session}.ts`；持久实现留在agent-runtime/plugin-platform等既有层，harness不直接依赖PG。接线集中在execution-plane/harness与apps组合根，浏览器只依赖contracts。
 
-新增文件仅在无现有同职责端口时建立；不得创建另一套“generic-runtime”“plugin-registry”或状态账本满足文档命名。具体US任务及文件映射见实施计划。每个完整性场景都要有真实入口证据，见 [HC矩阵](HARNESS-COMPLETENESS-MATRIX.md)。
+新增功能优先复用已有端口。审批后的权限复查和跨进程恢复分别有[审批用例](../../tests/native-run-approval-policy.test.ts)和[恢复用例](../../tests/unified-session-recovery-processes.pg.test.ts)。

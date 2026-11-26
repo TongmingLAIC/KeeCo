@@ -8,6 +8,31 @@ afterEach(cleanup);
 const folder = { key: 'source', name: 'source', folder: true };
 const file = { key: 'source/readme.md', name: 'readme.md', folder: false };
 
+it('loads another page within an expanded folder and retains it on refresh', async () => {
+  const last = { key: 'source/second.md', name: 'second.md', folder: false };
+  const load = vi.fn(async (parent: ExplorerEntry | null, _signal: AbortSignal, cursor?: string) =>
+    parent
+      ? cursor
+        ? { entries: [last] }
+        : { entries: [file], nextCursor: 'readme.md' }
+      : { entries: [folder] }
+  );
+  const tree = (revision: number) => (
+    <FileNavigator label="项目文件" load={load} revision={revision} onOpen={vi.fn()} />
+  );
+  const view = render(tree(0));
+  fireEvent.click(await screen.findByRole('treeitem', { name: 'source' }));
+  fireEvent.click(await screen.findByRole('treeitem', { name: '加载更多文件' }));
+  await screen.findByRole('treeitem', { name: 'second.md' });
+  expect(screen.getByRole('treeitem', { name: 'readme.md' })).toBeTruthy();
+  expect(screen.queryByRole('treeitem', { name: '加载更多文件' })).toBeNull();
+  view.rerender(tree(1));
+  await waitFor(() => {
+    expect(load.mock.calls.filter((call) => call[2] === 'readme.md')).toHaveLength(2);
+  });
+  expect(screen.getByRole('treeitem', { name: 'second.md' })).toBeTruthy();
+});
+
 function dragFile(name: string) {
   const dataTransfer = { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
   const row = screen.getByRole('treeitem', { name });

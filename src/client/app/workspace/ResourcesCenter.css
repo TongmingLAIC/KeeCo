@@ -138,6 +138,9 @@
   .resources-center {
     flex-direction: column;
   }
+  .materials-mobile-head .catalog-view-links a {
+    gap: var(--keeco-space-1);
+  }
   .resources-center-content:has(
       .material-preview-layout[data-open='true'],
       .files-workbench-browser[hidden]
@@ -165,7 +168,8 @@
   }
 }
 
-.resources-center-content > :is(.materials-library, .connected-data-page, .meeting-records-page) {
+.resources-center-content
+  > :is(.memory-catalog, .materials-library, .connected-data-page, .meeting-records-page) {
   width: 100%;
   max-width: none;
   margin-inline: 0;

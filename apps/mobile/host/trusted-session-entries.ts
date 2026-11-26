@@ -649,11 +649,11 @@ export function buildTrustedSessionEntries(
    */
   const modelProviderSave: TrustedEntryHandler = async (payload) => {
     if (!isObject(payload)) failInvalid('model.provider.save requires an object payload');
-    const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
+    const allowed = ['providerId', 'providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status'];
     for (const key of Object.keys(payload)) {
       if (!allowed.includes(key)) {
         failInvalid(
-          'model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status'
+          'model.provider.save accepts only providerId/providerKey/name/alias/baseUrl/apiKey/status'
         );
       }
     }
@@ -661,6 +661,9 @@ export function buildTrustedSessionEntries(
     if (apiKey !== undefined && (apiKey.length < API_KEY_MIN || apiKey.length > API_KEY_MAX)) {
       failInvalid('model.provider.save apiKey must be 8..4096 characters');
     }
+    const alias = optionalString(payload, 'alias')?.trim();
+    if (alias !== undefined && (!alias || alias.length > 256))
+      failInvalid('model.provider.save alias must be 1..256 characters');
     const name = optionalString(payload, 'name');
     if (name !== undefined && (name.length === 0 || name.length > 100))
       failInvalid('model.provider.save name must be 1..100 characters');
@@ -691,12 +694,14 @@ export function buildTrustedSessionEntries(
               'a lowercase slug'
             ),
             name: name ?? requireField(payload, 'name'),
+            ...(alias !== undefined ? { alias } : {}),
             baseUrl: requireField(payload, 'baseUrl', HTTPS_URL_PATTERN, 'an http(s) URL'),
             apiKey: apiKey ?? null,
             status: status ?? 'active'
           } satisfies ProviderInput)
         : service.updateProvider(actor, providerId, {
             ...(name !== undefined ? { name } : {}),
+            ...(alias !== undefined ? { alias } : {}),
             ...(baseUrl !== undefined ? { baseUrl } : {}),
             ...(status !== undefined ? { status } : {}),
             ...(apiKey !== undefined ? { apiKey } : {})
@@ -819,6 +824,8 @@ export function buildTrustedSessionEntries(
             ...(model.maxOutputTokens === undefined
               ? {}
               : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.vision ? { vision: true } : {}),
+            ...(model.reasoning ? { reasoning: true } : {}),
             createdAt: null
           }))
         };

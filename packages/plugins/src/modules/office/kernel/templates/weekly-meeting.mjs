@@ -6,6 +6,7 @@ import {
   closingPage,
   contentsPage,
   coverPage,
+  lightLabelColor,
   number,
   pageTitle,
   radius,
@@ -98,7 +99,13 @@ deck.pages = [
         ),
         shadow: { blur: 24, dist: 8, alpha: 0.22, color: p.primary }
       });
-      caption(part, deck, '核心结论', { x: 80, y: 130, w: 352 }, { ...WHITE(0.8), spc: 2 });
+      caption(
+        part,
+        deck,
+        '核心结论',
+        { x: 80, y: 130, w: 352 },
+        { color: lightLabelColor, spc: 2 }
+      );
       text(part, {
         name: 'Body 核心结论',
         ph: 'body',

@@ -9,8 +9,8 @@ import { configSchema } from '@keeco/config';
 import {
   capabilitySubmission,
   CommunityError,
-  LingjiCommunity
-} from '@keeco/plugins/lingji-community';
+  LinkeeCommunity
+} from '@keeco/plugins/linkee-community';
 import { registerCommunityPluginCatalog } from '../apps/api/src/community-plugin-catalog.js';
 
 it('reads only the configured source with catalog permission and builds links on its public origin', async () => {
@@ -42,7 +42,7 @@ it('reads only the configured source with catalog permission and builds links on
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
   const app = Fastify();
   try {
-    const service = new LingjiCommunity(
+    const service = new LinkeeCommunity(
       { origin: 'http://127.0.0.1:' + address.port, publicOrigin: 'https://example.org' },
       null,
       new AbortController().signal
@@ -121,7 +121,7 @@ const backupOps = 'https://ops.linkee.tlaic.ac.cn';
 it('reads the alternate official catalog on connection failure and links to the site that answered', async () => {
   const calls: string[] = [];
   const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
-  const service = new LingjiCommunity({ origin: primary }, null, new AbortController().signal);
+  const service = new LinkeeCommunity({ origin: primary }, null, new AbortController().signal);
   const request = vi
     .spyOn(SafeWebTransport.prototype, 'request')
     .mockImplementation(async ({ url }) => {
@@ -159,8 +159,8 @@ it('reads the alternate official catalog on connection failure and links to the 
 it('automatically selects an available issuer, isolates pending requests and resumes signed grants after restart', async () => {
   const vault = new InMemoryCredentialStore();
   const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
-  const service = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
-  const restarted = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
+  const service = new LinkeeCommunity({ origin: primary }, vault, new AbortController().signal);
+  const restarted = new LinkeeCommunity({ origin: primary }, vault, new AbortController().signal);
   const user = { id: newEntityId(), username: 'author' };
   const connectionId = newEntityId();
   const expiresAt = new Date(Date.now() + 86400000).toISOString();
@@ -298,58 +298,78 @@ it('automatically selects an available issuer, isolates pending requests and res
   }
 });
 
-it('keeps previously granted credentials usable after upgrading and accepts only session-scoped authorization requests', async () => {
+it('uses only Linkee credentials and accepts only session-scoped authorization requests', async () => {
   const vault = new InMemoryCredentialStore(),
     actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
-  const service = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
+  const service = new LinkeeCommunity({ origin: primary }, vault, new AbortController().signal);
   const api = Fastify();
   registerCommunityPluginCatalog(api, async (req) =>
     req.headers.authorization === 'owner' ? { actor, service } : null
   );
-  const url = '/api/v1/lingji-community/authorize',
-    user = { id: newEntityId(), username: 'existing' };
+  const user = { id: newEntityId(), username: 'existing' };
   const expiry = new Date(Date.now() + 86400000).toISOString();
+  const authorization = {
+    origin: primaryOps,
+    seed: 'test-seed',
+    session: {
+      connectionId: newEntityId(),
+      user,
+      expiresAt: expiry,
+      accessExpiresAt: expiry,
+      accessToken: 'lkaccess_' + 'a'.repeat(64),
+      refreshToken: 'lkrefresh_' + 'a'.repeat(64)
+    }
+  };
   await vault.modifyRecord(
     actor.tenantId,
     credentialKey('lingji-community', actor.subjectId),
-    () => ({
-      origin: primaryOps,
-      seed: 'test-seed',
-      session: {
-        connectionId: newEntityId(),
-        user,
-        expiresAt: expiry,
-        accessExpiresAt: expiry,
-        accessToken: 'lkaccess_' + 'a'.repeat(64),
-        refreshToken: 'lkrefresh_' + 'a'.repeat(64)
-      }
-    })
+    () => authorization
   );
   const remote = vi
     .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ user, token: { scopes: [] }, canPublish: false }));
+    .mockImplementation(async () =>
+      Response.json({ user, token: { scopes: [] }, canPublish: false })
+    );
   try {
-    expect(await service.status(actor)).toMatchObject({
+    const path = '/api/v1/linkee-community';
+    const headers = { authorization: 'owner' };
+    const disconnected = await api.inject({ url: path, headers });
+    expect(disconnected.statusCode).toBe(200);
+    expect(disconnected.json()).toMatchObject({
+      account: null,
+      authorization: { state: 'unchecked' }
+    });
+    expect(remote).not.toHaveBeenCalled();
+    const retiredPath = '/api/v1/lingji-community';
+    expect((await api.inject({ url: retiredPath, headers })).statusCode).toBe(404);
+    for (const endpoint of ['authorize', 'rotate', 'disconnect', 'contributions'])
+      expect(
+        (await api.inject({ method: 'POST', url: `${retiredPath}/${endpoint}`, headers }))
+          .statusCode
+      ).toBe(404);
+    await vault.modifyRecord(
+      actor.tenantId,
+      credentialKey('linkee-community', actor.subjectId),
+      () => authorization
+    );
+    const connected = await api.inject({ url: path, headers });
+    expect(connected.statusCode).toBe(200);
+    expect(connected.json()).toMatchObject({
       account: user,
       authorization: { state: 'verified', canPublish: false }
     });
+    const url = `${path}/authorize`;
     expect((await api.inject({ method: 'POST', url, payload: {} })).statusCode).toBe(403);
     expect(
-      (
-        await api.inject({
-          method: 'POST',
-          url,
-          headers: { authorization: 'owner' },
-          payload: { site: 'backup', code: 'x' }
-        })
-      ).statusCode
+      (await api.inject({ method: 'POST', url, headers, payload: { site: 'backup', code: 'x' } }))
+        .statusCode
     ).toBe(400);
     for (const path of ['pair', 'identity'])
       expect(
         (
           await api.inject({
             method: 'POST',
-            url: '/api/v1/lingji-community/' + path,
+            url: '/api/v1/linkee-community/' + path,
             headers: { authorization: 'owner' },
             payload: {}
           })

@@ -63,12 +63,14 @@ export async function runFileOperationWithStore(
     );
     if (!occupied.has(name)) return name;
     if (!duplicate) throw new FileError(409, '此文件夹已存在同名项目');
-    const dot = name.lastIndexOf('.'),
-      stem = dot > 0 ? name.slice(0, dot) : name,
-      ext = dot > 0 ? name.slice(dot) : '';
+    const dot = name.lastIndexOf('.');
+    const extension = dot > 0 ? name.slice(dot) : '';
     for (let n = 1; n < 10000; n++) {
-      const suffix = ` - 副本${n === 1 ? '' : ` (${n})`}${ext}`,
-        next = stem.slice(0, 255 - suffix.length) + suffix;
+      const suffix = ` - 副本${n === 1 ? '' : ` (${n})`}`;
+      const ext = extension.length < 255 - suffix.length ? extension : '';
+      const stem = ext ? name.slice(0, dot) : name;
+      const cut = stem.slice(0, 255 - suffix.length - ext.length).replace(/[\uD800-\uDBFF]$/u, '');
+      const next = cut + suffix + ext;
       if (!occupied.has(next)) return next;
     }
     throw new FileError(409, '同名副本过多');

@@ -3,9 +3,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { ConfigProvider, Modal } from '@keeco/components/basic';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
-import { ProjectAppearancePicker } from './ProjectAppearance';
+import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 
 afterEach(cleanup);
+
+it('renders a custom project mark in either disclosure state', () => {
+  const appearance = { kind: 'icon', value: 'globe', color: 'red' } as const;
+  const { container, rerender } = render(<ProjectMark appearance={appearance} state="expanded" />);
+  const globe = '[data-project-color="red"] svg.lucide-globe';
+  expect(container.querySelector(globe)).toBeTruthy();
+  rerender(<ProjectMark appearance={appearance} state="collapsed" />);
+  expect(container.querySelector(globe)).toBeTruthy();
+});
+
 function Harness({ onCancel = () => {} }: { onCancel?: () => void }) {
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
   return (

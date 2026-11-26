@@ -1,6 +1,7 @@
 /** Shared runtime services and generation host; OS loading belongs to host adapters. */
 export * from './runtime/platform.js';
 export * from './runtime/decision.js';
+export * from './runtime/tool-decision.js';
 export * from './runtime/decision-loop.js';
 export * from './runtime/strategy.js';
 export * from './runtime/context-policy.js';

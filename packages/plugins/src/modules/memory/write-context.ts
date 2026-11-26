@@ -33,6 +33,7 @@ export function memoryWriteContributor(memory: MemoryWritePolicySource): AgentCo
     id: 'keeco.memory-write-policy',
     version: '1',
     order: -99,
+    omitOnRetrievalTimeout: true,
     contribute: read,
     async validate(request, content) {
       if (((await read(request)) ?? '') !== content)

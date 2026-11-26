@@ -2,10 +2,18 @@ import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient, ModelContentPart } from '@keeco/agent-protocol';
 import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
-import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  classifyFinishReason,
+  settleTurn,
+  toolCallIds,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import {
   joinedInstructions,
@@ -20,6 +28,11 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
+
+// OpenAI-compatible servers may send no call id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and the
+// next request replays it.
+const newCallId = () => `call_${newEntityId()}`;
 
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
 function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -36,6 +49,7 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 
 function parseOpenAiResponse(
   body: Record<string, unknown>,
+  callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
   wireBody?: Record<string, unknown>
 ): ProviderTurn {
@@ -58,17 +72,14 @@ function parseOpenAiResponse(
       source: { kind: 'inline', data: audio.data, mediaType: audioMediaType(audio, wireBody) }
     });
   const rawCalls = asArray(message['tool_calls']) ?? [];
-  const toolCalls = rawCalls.flatMap((raw) => {
+  const toolCalls = rawCalls.map((raw) => {
     const call = asRecord(raw);
     const fn = asRecord(call?.['function']);
-    if (!call || typeof call['id'] !== 'string' || typeof fn?.['name'] !== 'string') return [];
-    return [
-      {
-        id: call['id'] as string,
-        name: restoreToolName(fn['name'] as string),
-        arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
-      }
-    ];
+    return {
+      id: callId(call?.id),
+      name: typeof fn?.name === 'string' ? restoreToolName(fn.name) : '',
+      arguments: typeof fn?.arguments === 'string' ? fn.arguments : '{}'
+    };
   });
   const finish = classifyFinishReason(
     typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
@@ -100,7 +111,8 @@ function parseOpenAiResponse(
 
 async function consumeOpenAiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta'],
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
   wireBody?: Record<string, unknown>,
   onMediaProgress?: () => void
@@ -175,7 +187,7 @@ async function consumeOpenAiSse(
         // Some compatible providers send empty identity fields on argument-only
         // continuation chunks. They do not revoke the identity from the first
         // chunk: clearing it here silently discards a complete tool call below.
-        if (typeof call?.['id'] === 'string' && call['id']) current.id = call['id'];
+        if (typeof call?.['id'] === 'string' && call['id'].trim()) current.id = call['id'];
         if (typeof fn?.['name'] === 'string' && fn['name'])
           current.name = restoreToolName(fn['name']);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
@@ -183,7 +195,7 @@ async function consumeOpenAiSse(
         onDelta?.({
           toolCall: {
             index,
-            ...(current.id ? { id: current.id } : {}),
+            ...(current.id ? { id: callId(current.id) } : {}),
             ...(current.name ? { name: current.name } : {}),
             ...(fn && typeof fn['arguments'] === 'string' ? { arguments: fn['arguments'] } : {})
           }
@@ -193,8 +205,7 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => call)
-    .filter((call) => call.id && call.name);
+    .map(([, call]) => ({ ...call, id: callId(call.id) }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(
@@ -261,6 +272,7 @@ export class OpenAIChatModelAdapter implements ModelClient {
     // Serializers sanitize on the way out; this map restores the original ids
     // in the vendor's tool_calls so dispatch routes them correctly.
     const restoreToolName = openAiToolNameRestorer(request.tools, request.transcript);
+    const callId = toolCallIds(rendered.transcript, newCallId);
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages,
@@ -275,9 +287,10 @@ export class OpenAIChatModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response, wireBody) => parseOpenAiResponse(response, restoreToolName, wireBody),
+      parseJson: (response, wireBody) =>
+        parseOpenAiResponse(response, callId, restoreToolName, wireBody),
       consumeSse: (frames, onDelta, wireBody, onMediaProgress) =>
-        consumeOpenAiSse(frames, onDelta, restoreToolName, wireBody, onMediaProgress)
+        consumeOpenAiSse(frames, onDelta, callId, restoreToolName, wireBody, onMediaProgress)
     });
   }
 }

@@ -52,13 +52,23 @@ export default function SessionNavigation({
       }
       setActive(current?.dataset.timelineAnchor);
     };
+    let frame: number | undefined;
+    const scheduleUpdate = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        update();
+      });
+    };
     update();
-    scroll.addEventListener('scroll', update, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    scroll.addEventListener('scroll', scheduleUpdate, { passive: true });
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleUpdate);
     if (contentRef.current) observer?.observe(contentRef.current);
     observer?.observe(scroll);
     return () => {
-      scroll.removeEventListener('scroll', update);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      scroll.removeEventListener('scroll', scheduleUpdate);
       observer?.disconnect();
     };
   }, [keys, markerEntries.length, scrollRef, contentRef]);

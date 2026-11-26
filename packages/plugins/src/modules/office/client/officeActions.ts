@@ -10,6 +10,7 @@ export const officeActions: Record<string, string> = {
   open: '打开文档',
   transact: '编辑文档',
   undo: '撤销文档修改',
+  redo: '重做文档修改',
   propose: '提出文档修改',
   listproposals: '查看待确认修改',
   confirm: '确认文档修改',
@@ -25,6 +26,8 @@ export const officeActions: Record<string, string> = {
   previewtemplate: '预览模板',
   listbrands: '查看品牌',
   savebrand: '保存品牌',
+  confirmbrand: '确认品牌',
+  revokebrand: '撤销品牌',
   applybrand: '应用品牌',
   getdefaults: '查看默认主题和品牌',
   setdefaults: '设置默认主题和品牌'

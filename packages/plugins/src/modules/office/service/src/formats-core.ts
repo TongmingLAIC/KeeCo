@@ -1,3 +1,5 @@
+import { inspectTemplateSlots } from './slots.js';
+import { adaptiveCommands } from './adaptive-fill.js';
 import { officePlatform } from './platform.js';
 import {
   applyCommands,
@@ -202,7 +204,7 @@ class PptxEngine implements FormatEngine {
     return {
       document: output.output,
       metadata: {
-        inspect: inspectDocument(openDocument(output.output, assetHost)),
+        inspect: inspectTemplateSlots(inspectDocument(openDocument(output.output, assetHost))),
         ...(Object.keys(output.allocatedIds).length > 0
           ? { allocatedIds: output.allocatedIds }
           : {})
@@ -218,11 +220,16 @@ class PptxEngine implements FormatEngine {
   ): EngineResult {
     const opened = openDocument(content, host);
     const sourceSlides = opened.model.slides.map((slide) => slide.slideId);
-    const deck = plan as import('@keeco/office-kernel').DeckPlan;
-    if (deck.reuseTemplateSlides) {
+    const input = plan as import('@keeco/office-kernel').DeckPlan;
+    const deck =
+      input && Array.isArray(input.slides)
+        ? { ...input, slides: input.slides.map((spec) => ({ ...spec })) }
+        : input;
+    if (deck.reuseTemplateSlides && Array.isArray(deck.slides)) {
       for (const spec of deck.slides) {
         const source = opened.model.slides.find((slide) => slide.slideId === spec.templateSlideId);
         if (!source) throw new Error('Template page is missing; inspect the current document.');
+        if (spec.slots !== undefined) continue;
         const editable = source.elements.filter(
           (item) =>
             item.kind === 'shape' &&
@@ -257,7 +264,23 @@ class PptxEngine implements FormatEngine {
         } else if (body) spec.bodyElementId = body.elementId;
       }
     }
-    const commands = composeDeck(plan as never, undefined, sourceSlides, opened.model);
+    const commands = composeDeck(
+      deck,
+      undefined,
+      sourceSlides,
+      opened.model,
+      options?.singleSlide
+        ? (slideId, spec) => {
+            const view = inspectDocument(opened);
+            return adaptiveCommands(
+              view.slides.find((s) => s.slideId === slideId)!,
+              view.pageHeightEmu,
+              spec.title,
+              spec.slots
+            );
+          }
+        : undefined
+    );
     const currentTheme = opened.parts.get('ppt/theme/theme1.xml');
     if (
       deck.designMode === 'newTheme' &&
@@ -274,7 +297,9 @@ class PptxEngine implements FormatEngine {
     const output = applyCommands(opened, commands, host, options);
     return {
       document: output.output,
-      metadata: { inspect: inspectDocument(openDocument(output.output, host)) }
+      metadata: {
+        inspect: inspectTemplateSlots(inspectDocument(openDocument(output.output, host)))
+      }
     };
   }
 
@@ -324,5 +349,5 @@ export function engineForFormat(
 }
 
 function inspectView(content: Uint8Array): unknown {
-  return inspectDocument(openDocument(content, currentHost()));
+  return inspectTemplateSlots(inspectDocument(openDocument(content, currentHost())));
 }

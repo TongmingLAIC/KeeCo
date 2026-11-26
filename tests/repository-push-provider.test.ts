@@ -1,6 +1,10 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { createRepositoryHostingConnector, type RepositoryPushHost } from '@keeco/connections';
+import {
+  createRepositoryHostingConnector,
+  type RepositoryPushHost
+} from '@keeco/repository-hosting';
 const commit = 'b'.repeat(40),
   branch = 'feature/文件';
 for (const provider of ['github', 'gitee'] as const) {
@@ -46,7 +50,7 @@ for (const provider of ['github', 'gitee'] as const) {
       const unavailable = async (): Promise<never> => {
         throw new Error('unexpected write');
       };
-      const adapter = createRepositoryHostingConnector(provider, {
+      const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
         push: { verify, review: unavailable, push: unavailable, list: unavailable },
         transport: {
           get: async ({ url, token }) => {
@@ -161,7 +165,7 @@ for (const provider of ['github', 'gitee'] as const) {
           fetchedAt: new Date().toISOString()
         };
       });
-      const adapter = createRepositoryHostingConnector(provider, {
+      const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
         push: {
           fetch,
           verify: unavailable,

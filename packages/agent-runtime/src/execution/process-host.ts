@@ -33,7 +33,9 @@ import {
   nodeRuntimeReadRoots,
   normalizeEgressHost,
   probePlatformIsolation,
+  stdioProfileId,
   uniquePaths,
+  verifiedAdapter,
   writeStdioSeatbelt,
   type EgressProtocol,
   type EgressTarget,
@@ -42,7 +44,8 @@ import {
   type IsolationResourceLimits,
   type NormalizedStdioProfile,
   type PlatformIsolationCapabilities,
-  type PlatformResourceLimitCapabilities
+  type PlatformResourceLimitCapabilities,
+  type VerifiedIsolationAdapter
 } from './sandbox-policy.js';
 
 export type {
@@ -53,9 +56,17 @@ export type {
   IsolationNetworkRequest,
   IsolationResourceLimits,
   PlatformIsolationCapabilities,
-  PlatformResourceLimitCapabilities
+  PlatformResourceLimitCapabilities,
+  VerifiedIsolationAdapter
 };
-export { IsolationPolicyError, STDIO_PROFILE_ID, STDIO_PROFILE_VERSION, probePlatformIsolation };
+export {
+  IsolationPolicyError,
+  STDIO_PROFILE_ID,
+  STDIO_PROFILE_VERSION,
+  probePlatformIsolation,
+  stdioProfileId,
+  verifiedAdapter
+};
 
 const STDERR_BUDGET = 8 * 1024;
 const PROXY_MAX_CONNECTIONS = 64;
@@ -162,7 +173,7 @@ export interface AppliedIsolation {
   /** True only when RLIMIT_CPU was actually applied to this child. */
   readonly cpuLimits: boolean;
   readonly memoryLimits: false;
-  readonly adapter: 'macos-seatbelt';
+  readonly adapter: VerifiedIsolationAdapter;
   readonly loopbackServicePorts?: readonly number[];
   /** Present when network is `egress-allowlist`. */
   readonly egress?: AppliedEgress;
@@ -492,12 +503,12 @@ export class IsolatedStdioHost {
       attachBoundedStderr(child, this.onStderr);
       const applied: AppliedIsolation = Object.freeze({
         mode: 'os',
-        profileId: STDIO_PROFILE_ID,
-        profileVersion: STDIO_PROFILE_VERSION,
+        profileId: normalized.id,
+        profileVersion: normalized.version,
         network: proxy ? ('egress-allowlist' as const) : ('none' as const),
         cpuLimits: normalized.limits.cpuSeconds !== null,
         memoryLimits: false,
-        adapter: 'macos-seatbelt',
+        adapter: verifiedAdapter(this.capabilities),
         ...(launch.loopbackServicePorts
           ? { loopbackServicePorts: Object.freeze([...launch.loopbackServicePorts]) }
           : {}),

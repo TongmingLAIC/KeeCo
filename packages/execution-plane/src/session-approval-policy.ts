@@ -20,7 +20,9 @@ const OFFICE_TOOLS: readonly string[] = [
 const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'confirm',
   'confirmtemplate',
-  'revoketemplate'
+  'revoketemplate',
+  'confirmbrand',
+  'revokebrand'
 ]);
 
 /**
@@ -73,7 +75,11 @@ export function createSessionApprovalPolicy(
           ? (inner as Record<string, unknown>)['documentId']
           : undefined;
       if (typeof documentId !== 'string' || documentId === '') return null;
-      if (operation === 'transact' && mode === 'on_demand' && options.selectedEditAuthorized) {
+      if (
+        operation === 'transact' &&
+        (mode === 'on_demand' || mode === 'on_risk') &&
+        options.selectedEditAuthorized
+      ) {
         const controls = inner as Record<string, unknown>;
         if (
           await options.selectedEditAuthorized({
@@ -93,12 +99,11 @@ export function createSessionApprovalPolicy(
   };
 }
 
-export function createPgSessionApprovalPolicy(
+export function pgSessionOwnershipPolicy(
   pool: Pool,
-  sessionOwnedTools?: () => readonly string[],
-  catalog?: SystemCapabilitySource
+  sessionOwnedTools?: () => readonly string[]
 ): ToolApprovalPolicy {
-  const base = createSessionApprovalPolicy({
+  return createSessionApprovalPolicy({
     ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
     async selectedEditAuthorized({ runId, tenantId, documentId, baseVersion, baseDigest }) {
       const run = await pool.query<{ workspace_id: string; subject_id: string }>(
@@ -128,6 +133,14 @@ export function createPgSessionApprovalPolicy(
       );
     }
   });
+}
+
+export function createPgSessionApprovalPolicy(
+  pool: Pool,
+  sessionOwnedTools?: () => readonly string[],
+  catalog?: SystemCapabilitySource
+): ToolApprovalPolicy {
+  const base = pgSessionOwnershipPolicy(pool, sessionOwnedTools);
   const permissions = new CapabilityPermissions(pool, catalog);
   return withCapabilityApprovalPolicy(base, new PgRunStore(pool), permissions);
 }

@@ -1,3 +1,7 @@
+import {
+  permissionControlPlugin,
+  permissionControlProjection
+} from '@keeco/plugins/permission-control';
 import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
 import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
@@ -54,6 +58,7 @@ interface PlatformRuntimeStart {
   readonly contextConfig: unknown;
   readonly patches: readonly CompositionPatch[];
   readonly ownerId: string;
+  readonly local?: boolean;
 }
 
 /**
@@ -122,6 +127,11 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     foundation.session = { plugin: { ...foundation } };
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
+      {
+        name: '@keeco/plugins/permission-control',
+        plugin: permissionControlPlugin,
+        ...(start.local ? { projection: permissionControlProjection } : {})
+      },
       agentContextRegistration(start.contextConfig),
       monitorRegistration(start.monitorCapacity),
       ...start.extraModules
@@ -288,6 +298,7 @@ export async function createLocalPlatformRuntime(
       }
     ],
     extraModules: registrations,
+    local: true,
     extraFiberIds: registrations.map((registration) => {
       if (!registration.id) throw new Error(`Missing Cordis fiber id: ${registration.name}`);
       return registration.id;

@@ -9,7 +9,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 it('creates a personal MCP installation, rejects invalid endpoints and preserves receipts across restart', async () => {
@@ -194,27 +193,11 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       ).statusCode
     ).toBe(400);
     const registered = await app.inject({ method: 'POST', url, payload: library });
-    expect(registered.statusCode).toBe(409);
-    // Simulate a user-owned library saved by a previous release.
-    const legacySupply = customMcpSupply(original, {
-      ...library,
-      integration: 'linkeemem',
-      transport: 'streamable-http'
-    });
-    const legacy = await service.importPackage(original, legacySupply.supply, 'legacy-library');
-    const row = await service.install(original, {
-      packageId: legacy.packageId,
-      scopeKind: 'user',
-      scopeId: original.subjectId,
-      idempotencyKey: 'legacy-library'
-    });
-    const independent = {
-      name: library.name,
-      installationId: row.id,
-      packageId: row.packageId,
-      packageKey: legacy.packageKey,
-      status: row.observedState
-    };
+    expect(registered.statusCode, registered.body).toBe(200);
+    const independent = registered.json().plugin;
+    expect((await app.inject({ method: 'POST', url, payload: library })).json().plugin).toEqual(
+      independent
+    );
     expect(independent.status).toBe('installed_disabled');
     expect(await listLibraries()).toEqual([
       {

@@ -1,3 +1,4 @@
+import { useOfficePptToolbarPreference } from './officePptToolbarPreference';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -26,10 +27,13 @@ import {
 import {
   OfficePptToolbarModeMenu,
   OfficePptToolbarRestore,
-  OfficePptCompactTools,
-  type OfficePptToolbarMode
+  OfficePptCompactTools
 } from './OfficePptToolbarMode';
-import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
+import {
+  OfficePptToolbarFrame,
+  OfficePptStandaloneInsert,
+  OfficePptStartToolbar
+} from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
@@ -143,12 +147,17 @@ export function OfficePptAdvancedTools({
   themeAction,
   shapeAction,
   clearFormatAction,
+  formatPainterAction,
   fontTools,
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  onOrder,
+  orderDisabled,
   backgroundAction,
+  slideSize,
+  onSlideSize,
   onPresent,
   toolbarContainer
 }: {
@@ -166,26 +175,54 @@ export function OfficePptAdvancedTools({
   themeAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
+  formatPainterAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   backgroundAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
   const [activeTab, setActiveTab] = useState('开始');
   const [notesOpen, setNotesOpen] = useState(false);
-  const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [toolbarMode, setToolbarMode] = useState<OfficePptToolbarMode>('professional');
+  const { toolbarHidden, setToolbarHidden, toolbarMode, setToolbarMode } =
+    useOfficePptToolbarPreference();
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  const insertBlankSlide = (inline = false) => (
+    <TextButton
+      type="text"
+      className={inline ? 'office-ppt-insert-inline' : undefined}
+      disabled={locked}
+      aria-label={interfaceCopy('插入空白页面')}
+      title={interfaceCopy('在当前幻灯片后插入空白页')}
+      onClick={() =>
+        session.apply(`slide:${createClientCorrelationToken()}`, [
+          {
+            type: 'insertSlide',
+            afterSlideId: slide.slideId,
+            clientRef: createClientCorrelationToken(),
+            title: ''
+          }
+        ])
+      }
+    >
+      <FilePlus size={inline ? 15 : 18} aria-hidden />
+      <span>{interfaceCopy('空白页面')}</span>
+    </TextButton>
+  );
   const insertContent = (
     <div className="office-ppt-insert-menu">
+      {insertBlankSlide(true)}
       {textBoxAction ?? insertActions}
       {shapeAction?.(true) ?? <OfficeShapeGallery inline />}
       {imageAction}
@@ -212,11 +249,17 @@ export function OfficePptAdvancedTools({
             insertContent={insertContent}
             shapeAction={shapeAction?.()}
             clearFormatAction={clearFormatAction}
+            formatPainterAction={formatPainterAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             fillAction={fillAction}
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            locked={locked}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -228,18 +271,16 @@ export function OfficePptAdvancedTools({
             label={interfaceCopy('PPT 工具栏')}
           >
             {activeTab === '开始' && !toolbarHidden ? (
-              <div
-                className="office-ppt-start-toolbar"
-                role="toolbar"
-                aria-label={interfaceCopy('幻灯片版式与排布')}
-              >
+              <OfficePptStartToolbar>
                 <div className="office-ppt-history-tools">
                   {leadingActions}
-                  <OfficePendingCommand
-                    label={interfaceCopy('格式刷')}
-                    icon={PaintRoller}
-                    compact
-                  />
+                  {formatPainterAction ?? (
+                    <OfficePendingCommand
+                      label={interfaceCopy('格式刷')}
+                      icon={PaintRoller}
+                      compact
+                    />
+                  )}
                   {clearFormatAction ?? (
                     <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
                   )}
@@ -267,11 +308,23 @@ export function OfficePptAdvancedTools({
                     lineSpacingAction={lineSpacingAction}
                   />
                 ) : null}
-                {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptDrawingTools
+                    fillAction={fillAction}
+                    onOrder={onOrder}
+                    orderDisabled={orderDisabled}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
-                {!toolbarHidden ? <OfficePptPageSettings /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptPageSettings
+                    slideSize={slideSize}
+                    onSlideSize={onSlideSize}
+                    disabled={locked}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
-              </div>
+              </OfficePptStartToolbar>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (
               <OfficePptRibbonPanels
@@ -283,6 +336,10 @@ export function OfficePptAdvancedTools({
                 themeAction={themeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
+                slideSize={slideSize}
+                onSlideSize={onSlideSize}
+                slideSizeDisabled={locked}
+                insertSlideAction={insertBlankSlide()}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

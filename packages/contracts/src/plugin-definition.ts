@@ -63,7 +63,6 @@ const renamedBuiltins = new Set([
   'http-request',
   'klein',
   'knowledge-subscription',
-  'lingji-community',
   'meeting',
   'notifications',
   'photos',
@@ -80,8 +79,14 @@ export function storedBuiltinPackageName(name: string): string {
   return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
 }
 
+/** Withdrawn packages stay in history and are excluded from installation and execution. */
 export function isWithdrawnBuiltinPackage(name: string): boolean {
-  return storedBuiltinPackageName(name) === '@keeco/plugins/appweave';
+  return (
+    name === 'appweave-mcp' ||
+    name === 'keeco-command-permission' ||
+    /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
+    storedBuiltinPackageName(name) === '@keeco/plugins/http-request'
+  );
 }
 
 export const pluginPackageNameSchema = z
@@ -193,7 +198,14 @@ export function hasUnsupportedBundleDeclaration(release: BundleRelease): boolean
 }
 
 function patchDeclarationValue(release: BundleRelease): unknown {
-  return release.components.find((part) => part.kind === 'bundle-host')?.descriptor?.declaration;
+  const value = release.components.find((part) => part.kind === 'bundle-host')?.descriptor
+    ?.declaration;
+  // Archived releases of other plugins may still carry the retired catalog section.
+  if (value && typeof value === 'object' && 'section' in value && value.section === 'lingji') {
+    const { section: _section, ...declaration } = value;
+    return declaration;
+  }
+  return value;
 }
 
 const tagListsSchema = z.record(z.string(), z.array(z.string()));
@@ -225,26 +237,40 @@ export function pluginDeclarationDisplay(release: BundleRelease) {
   if (!result.success) return undefined;
   const translations = result.data.specVersion === '1.1' ? result.data.translations : undefined;
   const members = result.data.specVersion === '1.1' ? pluginClientMembers(result.data) : [];
-  function localized(
-    original: string,
-    field: 'displayName' | 'summary' | 'developer' | 'source'
-  ): string | Record<string, string> {
-    if (!translations) return original;
-    return Object.fromEntries([
-      ['zh-CN', original],
-      ...Object.entries(translations).flatMap(([language, copy]) =>
-        copy[field] ? [[language, copy[field]]] : []
-      )
-    ]);
-  }
+  // Catalog fields use scalar source text plus i18n, including declarations
+  // whose translations use locale tags such as zh-CN rather than legacy zh.
+  const translatedFields = {
+    displayName: 'name',
+    summary: 'summary',
+    developer: 'developer',
+    source: 'source'
+  } as const;
   return {
-    name: localized(result.data.displayName, 'displayName'),
-    summary: localized(result.data.summary, 'summary'),
+    name: result.data.displayName,
+    summary: result.data.summary,
+    ...(translations
+      ? {
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: Object.fromEntries(
+              Object.entries(translations).map(([locale, copy]) => [
+                locale,
+                Object.fromEntries(
+                  Object.entries(translatedFields).flatMap(([field, target]) => {
+                    const value = copy[field as keyof typeof translatedFields];
+                    return value ? [[target, value]] : [];
+                  })
+                )
+              ])
+            )
+          }
+        }
+      : {}),
     ...(result.data.specVersion === '1.1' && result.data.developer
-      ? { developer: localized(result.data.developer, 'developer') }
+      ? { developer: result.data.developer }
       : {}),
     ...(result.data.specVersion === '1.1' && result.data.source
-      ? { source: localized(result.data.source, 'source') }
+      ? { source: result.data.source }
       : {}),
     purpose: result.data.purpose,
     declaredCapabilities: result.data.capabilities,

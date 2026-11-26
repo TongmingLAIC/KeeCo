@@ -2,8 +2,8 @@ import type { DataApplicationPermission } from './application.js';
 
 /** Authorization copy for people; model instructions remain in the tool descriptions. */
 export const dataPermissionDescriptions: Record<DataApplicationPermission, string> = {
-  'data.addText': '将指定文本保存为本机资料，并接入数据分析。',
-  'data.import.records': '将指定的结构化记录保存为本机资料，并接入数据分析。',
+  'data.addText': '将指定文本保存为本机资料，并接入 DataMind。',
+  'data.import.records': '将指定的结构化记录保存为本机资料，并接入 DataMind。',
   'data.methods.search': '查找自己已保存的方法名称和说明。',
   'data.methods.read': '读取自己已保存方法的内容；不会因此启用技能或增加工具权限。',
   'data.directory.sync':

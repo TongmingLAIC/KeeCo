@@ -545,6 +545,35 @@ describe('AutomationPage interactions', () => {
     expect(screen.getByLabelText('任务名称')).toBeTruthy();
   });
 
+  it('offers creation from the empty run history instead of the header', async () => {
+    await renderAutomation('/automations?tab=runs');
+    const create = screen.getByRole('button', { name: '创建任务' });
+    expect(create.closest('.automation-empty-state')).toBeTruthy();
+    expect(document.querySelector('.automation-header')?.textContent).not.toContain('创建任务');
+    fireEvent.click(create);
+    expect(await screen.findByRole('region', { name: '创建任务内容' })).toBeTruthy();
+  });
+
+  it('keeps creation in the header once run history exists', async () => {
+    tenant.tasks = [task()];
+    tenant.runs = [
+      {
+        id: 'run',
+        tenantId: 'tenant-1',
+        taskId: 'automation-daily',
+        status: 'succeeded',
+        scheduledAt: '2026-10-11T01:00:00Z',
+        createdAt: '2026-10-11T01:00:00Z'
+      }
+    ];
+    await renderAutomation('/automations?tab=runs');
+    expect(screen.getByRole('link', { name: /查看运行：每日简报/ })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '创建任务' }).closest('.automation-header')
+    ).toBeTruthy();
+    expect(document.querySelector('.automation-empty-state')).toBeNull();
+  });
+
   it('opens a completed native result without inventing a conversation ID', async () => {
     tenant.tasks = [task()];
     tenant.runs = [

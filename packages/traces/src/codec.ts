@@ -7,7 +7,7 @@ import { TRACE_ARCHIVE_SCHEMA } from './keys.js';
  *  reads verify both before handing a trace back (no smoke data). */
 
 export interface TraceArchiveEnvelope<TTrace> {
-  readonly schema: string;
+  readonly schema: typeof TRACE_ARCHIVE_SCHEMA;
   readonly archivedAt: string;
   readonly trace: TTrace;
 }
@@ -29,11 +29,26 @@ export function encodeTraceArchive<TTrace>(trace: TTrace, now = new Date()): Enc
 }
 
 export function decodeTraceArchive<TTrace>(body: Buffer): TTrace {
-  const envelope = JSON.parse(gunzipSync(body).toString('utf8')) as TraceArchiveEnvelope<TTrace>;
-  if (envelope.schema !== TRACE_ARCHIVE_SCHEMA) {
-    throw new Error(`Unsupported trace archive schema: ${String(envelope.schema)}`);
-  }
-  return envelope.trace;
+  return traceFromEnvelope<TTrace>(gunzipSync(body));
+}
+
+function traceFromEnvelope<TTrace>(plain: Buffer): TTrace {
+  const envelope: unknown = JSON.parse(plain.toString('utf8'));
+  if (
+    !envelope ||
+    typeof envelope !== 'object' ||
+    !('schema' in envelope) ||
+    envelope.schema !== TRACE_ARCHIVE_SCHEMA
+  )
+    throw new Error('Unsupported trace archive schema');
+  if (
+    !('archivedAt' in envelope) ||
+    typeof envelope.archivedAt !== 'string' ||
+    !Number.isFinite(Date.parse(envelope.archivedAt)) ||
+    !('trace' in envelope)
+  )
+    throw new Error('Invalid trace archive envelope');
+  return envelope.trace as TTrace;
 }
 
 // Request paths use asynchronous zlib work with admission before allocating a
@@ -74,9 +89,6 @@ export async function decodeTraceArchiveAsync<TTrace>(body: Buffer): Promise<TTr
         error ? reject(error) : resolve(result)
       )
     );
-    const envelope = JSON.parse(plain.toString('utf8')) as TraceArchiveEnvelope<TTrace>;
-    if (envelope.schema !== TRACE_ARCHIVE_SCHEMA)
-      throw new Error('Unsupported trace archive schema');
-    return envelope.trace;
+    return traceFromEnvelope<TTrace>(plain);
   });
 }

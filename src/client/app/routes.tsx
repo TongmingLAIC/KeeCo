@@ -1,4 +1,4 @@
-import { linkeeMemWorkspaceHref } from '@keeco/plugins/memory/public';
+import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { AuthProcessingPage } from '@keeco/components/advanced/auth/AuthProcessingPage';
@@ -54,7 +54,7 @@ import { ResourcesCenter } from './workspace/ResourcesCenter';
 import { profileRoutes } from './settings/profileRoutes';
 import { ProjectSessionEntry } from './session/ProjectSessionEntry';
 
-const CompanionWidget = lazy(() => import('./companion/CompanionWidget'));
+const PermissionActivityRoute = lazy(() => import('./permissions/PermissionActivityRoute'));
 const AppLayout = appLayoutRoute.Component;
 const SessionLayout = sessionLayoutRoute.Component;
 const SessionPage = sessionPageRoute.Component;
@@ -90,17 +90,13 @@ function LegacyCapabilityDetail({ kind }: { kind: 'agent' | 'workflow' }) {
 }
 
 function MemoryCatalogRoute() {
-  const [params] = useSearchParams();
-  if (params.get('section') === 'libraries' && !params.has('scope'))
-    return <Navigate replace to={linkeeMemWorkspaceHref(params.get('library'))} />;
   return (
     <ResourcesCenter>
-      <MemoryPage />
+      <MemoryWorkspaceSurface />
     </ResourcesCenter>
   );
 }
 
-const MemoryPage = lazy(() => import('@keeco/plugins/memory/client/MemoryPage'));
 const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
@@ -166,7 +162,12 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/market/agents/detail', element: <LegacyCapabilityDetail kind="agent" /> },
   { path: '/market/workflows/detail', element: <LegacyCapabilityDetail kind="workflow" /> },
   { path: '/market/models/detail', element: <Navigate to="/market/models" replace /> },
-  { path: marketModelsPath, element: <CapabilitiesPage /> },
+  // The marketplace has no model catalog of its own; "models" is the model
+  // authorization/settings surface. Rendering CapabilitiesPage here had no
+  // matching capability section, so it fell through to its plugins fallback and
+  // silently sent "去授权模型" links to the plugin directory. Keep the legacy
+  // /market/models address but land on the real model settings page.
+  { path: marketModelsPath, element: <Navigate to="/settings/models" replace /> },
   { path: '/market/skills', element: <CapabilitiesPage /> },
   { path: '/market/genui', element: <Navigate to="/settings" replace /> },
   { path: marketWorkflowsPath, element: <CapabilitiesPage /> },
@@ -257,6 +258,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
+  { path: '/permission-control', element: <PermissionActivityRoute /> },
   { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
@@ -304,7 +306,6 @@ export const router = createBrowserRouter([
     element: <App />,
     errorElement: <RouteErrorBoundary />,
     children: [
-      { path: '/companion-widget', element: <CompanionWidget /> },
       { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
       { path: '/agent-cards/:agentId', element: <AgentCardPage /> },
       { path: '/connections/result', element: <ConnectionsResultPage /> },

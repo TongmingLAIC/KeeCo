@@ -1,10 +1,6 @@
-> 2026-09-29 CR01—CR07 修复与统一验证结果见 修复交付记录（历史文档已清理：`KEECO-RUNTIME-REPAIR-20260929.md`）。最终整批修复及回归 17 套件、80 条通过；完整后端按最后执行结果仍有 7 条助手会话失败。CR01—CR05 的本轮缺陷已验证；CR06 必需交互路径已补，但完整 P14/F06/B08 与全 V/A/S 覆盖仍部分完成。旧 P16 文件级 PASS 不作为全规格验收依据。新迁移尚未在业务库部署。
-
 # KeeCo Runtime 契约设计基线
 
-> 2026-09-28。本文是待落实到源码的行为规格，不是已实现 API 声明。
-> 服从 主规格（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`）。允许直接吸收成熟源码、接口形状、Profile 和事件语义；禁止依赖或转发 DSH 模块。
-> 现有满足要求的接口优先保留。下面的逻辑名用于标识责任，不要求重命名一切或增加同义包装层。
+本文保留 2026-09-28 的设计基线。各节的逻辑名描述职责。维护现有功能时，从 [Harness 宿主](../../packages/harness/src/host.ts)、[执行层](../../packages/execution-plane/src/harness/)和[部署与存储总览](../architecture-deployment.md)定位对应实现。
 
 ## 1. 契约所有权
 
@@ -37,7 +33,7 @@
 
 ### 2.1 自有元数据 v1
 
-以下是目标持久格式，须由 P03 落实解析/写入，当前源码尚未实现。`keeco.runtime` 表示 package.json 的嵌套对象，不是一个带点的字符串键：
+包读取器通过 `parsePluginPackageMetadata` 解析 `package.json` 中嵌套的 `keeco.runtime` 对象。字段及旧格式兼容规则见[元数据解析器](../../packages/contracts/src/plugin-definition.ts)。
 
 ```json
 {
@@ -91,7 +87,7 @@ TrustedInvocation 来自服务端绑定解析，至少关联 actor/tenant/instal
 
 SessionIdentity 区分 run-bound 与 standalone：共同包含 tenant/runtimeSession/publication，parent 按 fork 关系可选；run-bound 必须绑定 run 和其映射 fence，standalone 使用独立持久 lease。EventRecord 包含 seq、类型、schemaVersion、内容和必要调用关联。ID 值保持稳定，不把字段更名当作创建新记录。
 
-SessionPort 负责 create/load/append/flush/fork；实际 PG 实现可保留当前 session-persistence.ts 并替换其上游类型/服务依赖。测试内存实现不代替默认生产后端。
+Session 持久化通过共享端口接入。个人本机宿主使用 [SQLite 适配器](../../packages/plugin-platform/src/sqlite-session-persistence.ts)，PostgreSQL 部署使用 [PG 适配器](../../packages/plugin-platform/src/session-persistence.ts)。
 
 append 必须以 expectedFence、当前有效 lease 和预期序号防止旧写/乱序；冲突返回类型化拒绝。fork 创建新身份和自己的写权限，保留明确 parent/history 引用。
 
@@ -118,7 +114,7 @@ Run 接管未完成的原生资源写入时，Harness 先用持久的模型请�
 
 ### 5.1 输入持久接收协议
 
-当前 PG 是默认生产后端，接收确认采用同库事务，不采用“进程 followup 返回后单独标 delivered”。事务所属方法放在 PG adapter 层，通过中性端口注入；harness 不引入 pg，不允许两个 adapter 各自独立提交。
+输入事件及其接收确认由所选业务数据库在同一事务中提交。事务由存储适配器持有，Harness 通过共享端口调用。[SQLite 确认用例](../../tests/harness-commit-ack-sqlite.test.ts)
 
 1. recordInput 验证准入并保存 inputId/role/内容/inputSeq；重复同值返回原记录，内容不同拒绝。输入接纳和 Run 结算须以同一 Run 权威串行校验，终态后不能继续接纳输入造成孤儿记录。
 2. holder 调用 acceptInput，事务内锁定 Run/Session 对应权威、验证原 expectedFence/有效租约和下一事件序号，确认同一 tenant/publication 映射；不能先查合法后无条件写。

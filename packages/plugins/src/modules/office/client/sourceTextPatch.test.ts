@@ -45,3 +45,13 @@ describe('source text editing', () => {
     expect(sourceTextSelection('A😀B', 0, 1, 2)).toBeUndefined();
   });
 });
+
+it('uses the line ending next to an insertion in a mixed-ending source', () => {
+  expect(sourceWindowPatch('Header\r\nfirst\nlast', 'Header\nfirst\nadded\nlast', 0)).toEqual({
+    type: 'patchSourceRange',
+    startCharacter: 14,
+    endCharacter: 14,
+    expectedText: '',
+    replacement: 'added\n'
+  });
+});

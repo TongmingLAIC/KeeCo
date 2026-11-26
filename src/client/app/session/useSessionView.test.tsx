@@ -1398,3 +1398,40 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.items['new-grant']).toBeDefined();
   });
 });
+
+it('appends an existing input by durable control and uses its receipt revision for the next edit', async () => {
+  const { sessionControl } = await import('./sessionApi');
+  mocks.detail.mockResolvedValue({ ...detail(), liveRun: { runId: 'live-run' } });
+  mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+  vi.mocked(sessionControl)
+    .mockResolvedValueOnce({ ok: true, outcome: 'steered', controlRevision: 1 })
+    .mockResolvedValueOnce({ ok: true, outcome: 'edited', controlRevision: 2 });
+  const { result } = renderHook(() => useSessionView('s1'));
+  await waitFor(() => expect(result.current.state.status).toBe('ready'));
+  await act(async () => {
+    await result.current.steerQueued('q2');
+  });
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    1,
+    's1',
+    expect.objectContaining({
+      action: 'steer_queued',
+      inputId: 'q2',
+      targetRunId: 'live-run',
+      expectedControlRevision: 0
+    })
+  );
+  await act(async () => {
+    await result.current.editQueued('q1', '保留在下一轮');
+  });
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    2,
+    's1',
+    expect.objectContaining({
+      action: 'edit_queued',
+      inputId: 'q1',
+      text: '保留在下一轮',
+      expectedControlRevision: 1
+    })
+  );
+});

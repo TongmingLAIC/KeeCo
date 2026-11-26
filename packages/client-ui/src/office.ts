@@ -69,6 +69,13 @@ export interface OfficeSlide {
   layout?: string;
 }
 
+/** Word underline line styles, matching the OOXML `w:u w:val` values Word
+ *  writes. `false` means no underline and `undefined` means inherited, so
+ *  `'none'` is deliberately absent: every member is a real underline, keeping
+ *  existing truthiness checks working. */
+export type UnderlineStyle =
+  'single' | 'double' | 'thick' | 'dotted' | 'dashed' | 'dotDash' | 'dotDotDash' | 'wave';
+
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
   /** Native text regions before/between/after immutable pictures. */
@@ -118,27 +125,49 @@ export interface DocxBlock {
     reason?: 'external' | 'unsupported' | 'missing';
   }[];
   format?: {
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     bold?: boolean;
     italic?: boolean;
-    underline?: boolean;
+    /** A style name underlines with that line style; `true` is single and
+     *  `false` clears it. Absent when the run inherits the paragraph default. */
+    underline?: boolean | UnderlineStyle;
     strike?: boolean;
     highlight?: string;
+    /** Character background fill as #RRGGBB; absent when the run has none. */
+    shading?: string;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
+    /** Character scale in percent; 100 is the implicit default. */
+    characterScale?: number;
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;
     firstLineChars?: number;
+    leftChars?: number;
+    charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    /** A paragraph bottom border, i.e. the Word "horizontal line". */
+    border?: 'horizontal';
   };
 }
 
 export interface XlsxSheet {
+  charts?: Array<{
+    chartId: string;
+    name: string;
+    title: string;
+    row: number;
+    column: number;
+    offsetX: number;
+    offsetY: number;
+    svg: string;
+  }>;
+
   sheetId: string;
   name: string;
+  visibility?: 'hidden' | 'veryHidden';
   rowCount: number;
   columnCount?: number;
   cells: {
@@ -160,8 +189,33 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Tab color as #RRGGBB; absent when the tab is uncolored, or when it is
+   * colored through a theme or indexed color that carries no rgb value. */
+  tabColor?: string;
+  /** True when the tab has any tabColor, including theme or indexed colors
+   * that expose no rgb value; use it to offer clearing such a color. */
+  tabColored?: boolean;
   columnWidths?: Record<string, number>;
-  rowHeights?: Record<string, number>;
+  rowHeights?: Record<number, number>;
+  defaultRowHeight?: number;
+  hiddenColumns?: string[];
+  /** One-based row numbers the workbook marks hidden, within the loaded window. */
+  hiddenRows?: number[];
+  /** Excel table objects on this sheet, each with its range and style name. */
+  tables?: {
+    name: string;
+    ref: string;
+    style: string;
+    headerRows?: number;
+    totalRows?: number;
+    rowStripes?: boolean;
+    columnStripes?: boolean;
+    firstColumn?: boolean;
+    lastColumn?: boolean;
+    styleRules?: { type: string; size: number; format: XlsxCellFormat }[];
+  }[];
+  /** Workbook tab visibility; a hidden sheet stays in the file but has no tab. */
+  hidden?: boolean;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 
@@ -177,9 +231,12 @@ export interface XlsxCellFormat {
   fillColor?: string;
   align?: string;
   vertical?: string;
+  textRotation?: number;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;
+  /** Named cell style already stored in the workbook, such as Header or Total. */
+  styleName?: string;
 }
 
 export interface OfficeInspectResult {
@@ -193,6 +250,8 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Text columns across the section; 1 is a single column. */
+    columns?: number;
   };
 
   kind?: DocumentFormat;
@@ -203,6 +262,8 @@ export interface OfficeInspectResult {
   layouts?: string[];
   blocks?: DocxBlock[];
   sheets?: XlsxSheet[];
+  /** Named cell styles stored in the workbook (Header, Total, …). */
+  cellStyles?: { name: string; note?: string }[];
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;
@@ -215,6 +276,7 @@ export interface OfficeInspectResult {
   readOnlyCode?: string;
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
+  sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';
   annotationEditable?: boolean;
   pageRotationEditable?: boolean;
   pageStructureEditable?: boolean;
@@ -388,6 +450,7 @@ export type OfficeOperation =
   | 'confirm'
   | 'reject'
   | 'undo'
+  | 'redo'
   | 'export'
   | 'listproposals'
   | 'listtemplates'
@@ -399,7 +462,9 @@ export type OfficeOperation =
   | 'getdefaults'
   | 'setdefaults'
   | 'listbrands'
-  | 'savebrand';
+  | 'savebrand'
+  | 'revokebrand'
+  | 'confirmbrand';
 
 export type OfficeCommand = { type: string; [key: string]: unknown };
 
@@ -500,6 +565,7 @@ export interface OfficeGenerationPage {
   steps?: OfficeGenerationStep[] | undefined;
 }
 export interface OfficeGeneration {
+  baseVersion?: number | undefined;
   id: string;
   title: string;
   format: DocumentFormat;

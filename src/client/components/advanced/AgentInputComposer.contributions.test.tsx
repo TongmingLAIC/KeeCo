@@ -36,7 +36,7 @@ it('removes permission portals when the retained composer is hidden and returns 
 });
 
 // UI callbacks only. No speech/model adapter is installed or replaced in this suite.
-it('renders multiple plugin voice actions and preserves the unsent message', async () => {
+it('offers plugin actions from one microphone menu and preserves the unsent message', async () => {
   const first = vi.fn();
   const second = vi.fn();
   const change = vi.fn();
@@ -52,7 +52,8 @@ it('renders multiple plugin voice actions and preserves the unsent message', asy
       slotActionsLabel="语音操作"
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '实时翻译' }));
+  fireEvent.click(await screen.findByRole('button', { name: '语音操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '实时翻译' }));
   expect(second).toHaveBeenCalledOnce();
   expect(first).not.toHaveBeenCalled();
   expect(change).not.toHaveBeenCalled();
@@ -61,7 +62,7 @@ it('renders multiple plugin voice actions and preserves the unsent message', asy
   );
 });
 
-it('shows unavailable direct actions without a settings menu', async () => {
+it('explains unavailable menu choices without adding a settings entry', async () => {
   const blocked = vi.fn();
   const settings = vi.fn();
   render(
@@ -77,12 +78,13 @@ it('shows unavailable direct actions without a settings menu', async () => {
       onConfigureActions={settings}
     />
   );
-  const action = await screen.findByRole('button', { name: '录制笔记' });
-  expect((action as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(await screen.findByRole('button', { name: '语音操作' }));
+  const action = await screen.findByRole('menuitem', { name: '录制笔记' });
+  expect(action.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(action);
   expect(blocked).not.toHaveBeenCalled();
-  expect((screen.getByRole('button', { name: '语音输入' }) as HTMLButtonElement).disabled).toBe(
-    true
+  expect(screen.getByRole('menuitem', { name: '语音输入' }).getAttribute('aria-disabled')).toBe(
+    'true'
   );
   expect(screen.queryByText('语音与录制设置')).toBeNull();
   expect(settings).not.toHaveBeenCalled();

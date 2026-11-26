@@ -119,10 +119,10 @@
       "path": "../interaction-runtime"
     },
     {
-      "path": "src/modules/connections/service"
+      "path": "../connections"
     },
     {
-      "path": "src/modules/credentials/service"
+      "path": "../credentials"
     },
     {
       "path": "../asr"
@@ -147,9 +147,16 @@
     },
     {
       "path": "../evaluation"
+    },
+    {
+      "path": "../repository-hosting"
+    },
+    {
+      "path": "../plugin-permissions"
     }
   ],
   "exclude": [
+    "src/modules/permission-control/policy/**",
     "src/modules/knowledge/engine/**",
     "src/modules/websearch/service/**",
     "src/modules/memory/engine/**",
@@ -172,8 +179,6 @@
     "src/modules/authoring/agent-creator/**",
     "src/modules/authoring/creator-runtime/**",
     "src/modules/authoring/skill-creator/**",
-    "src/modules/credentials/service/**",
-    "src/modules/connections/service/**",
     "src/modules/**/client",
     "src/modules/*/tests/**"
   ]

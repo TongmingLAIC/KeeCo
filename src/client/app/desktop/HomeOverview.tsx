@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -254,12 +255,11 @@ function HomeDashboard({
     text: string
   ) =>
     query.isError && (
-      <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
-        {interfaceCopy(text)}
-        <Button disabled={query.isFetching} onClick={() => void query.refetch()}>
-          {interfaceCopy('重试')}
-        </Button>
-      </StatusNotice>
+      <LoadFailure
+        title={interfaceCopy(text)}
+        onRetry={query.refetch}
+        isFetching={query.isFetching}
+      />
     );
   const eventCard = ({ event, members }: (typeof groups)[number]) => {
     const sessionId =
@@ -446,12 +446,11 @@ function HomeDashboard({
         )}
         {error(pending, '待处理事项加载失败')}
         {!accessDenied && incomplete && !pending.isError && (
-          <StatusNotice as="p" tone="error" role="alert" className="home-section-status">
-            {interfaceCopy('部分待处理事项未能加载')}
-            <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
-              {interfaceCopy('重试')}
-            </Button>
-          </StatusNotice>
+          <LoadFailure
+            title={interfaceCopy('部分待处理事项未能加载')}
+            onRetry={pending.refetch}
+            isFetching={pending.isFetching}
+          />
         )}
         {!!pendingRows.length && (
           <ul className="home-list home-pending-list">
@@ -549,12 +548,11 @@ function HomeDashboard({
           </ul>
         )}
         {!accessDenied && incomplete && !pending.isError && (
-          <StatusNotice as="p" tone="error" role="alert" className="home-section-status">
-            {interfaceCopy('部分待处理事项未能加载')}
-            <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
-              {interfaceCopy('重试')}
-            </Button>
-          </StatusNotice>
+          <LoadFailure
+            title={interfaceCopy('部分待处理事项未能加载')}
+            onRetry={pending.refetch}
+            isFetching={pending.isFetching}
+          />
         )}
 
         {pending.hasNextPage && (

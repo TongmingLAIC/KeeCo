@@ -18,14 +18,7 @@
     },
     "./notifications/package.json": "./package.json"
   },
-  "files": [
-    "keeco.yaml",
-    "icon.svg",
-    "cordis.patch.yml",
-    "dist/plugin.mjs",
-    "dist/mobile.mjs",
-    "dist/portable.mjs"
-  ],
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "dist/mobile.mjs", "dist/portable.mjs"],
   "dependencies": {
     "@keeco/notification-service": "1.0.0",
     "@keeco/plugin-metadata": "0.1.0",
@@ -38,7 +31,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "mobile", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./notifications"
       }
     }

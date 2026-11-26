@@ -1,3 +1,4 @@
+import { composedManifestSupply, manifestInstallIndex } from './manifest-install.js';
 import { stringify } from 'yaml';
 import { trustedServiceComponent } from './standard/trusted-service.js';
 import type { AgentPluginBundle } from './standard/types.js';
@@ -12,7 +13,8 @@ import {
   parsePluginPackageMetadata,
   parseResourceIcon,
   pluginCatalogTagPairs,
-  pluginDeclarationSchema
+  pluginDeclarationSchema,
+  type PluginReference
 } from '@keeco/contracts';
 import {
   assembleManifestPackage,
@@ -21,7 +23,7 @@ import {
   type ManifestAssembly
 } from './manifest-assembly.js';
 import { toBundlePackageSupply } from './bundle.js';
-import { isLocaleTagLists } from '@keeco/imports/manifest';
+import { isLocaleTagLists, manifestResourceKey } from '@keeco/imports/manifest';
 import { parseAgentPluginPackage } from './standard/package.js';
 import { agentPluginResourceDocuments } from './agent-plugin-manifest.js';
 import { parseStandaloneSkillPackage } from './standard/standalone.js';
@@ -39,14 +41,27 @@ function catalogManifest(
   assembly: ManifestAssembly,
   pathPrefix = ''
 ) {
+  const namespaces: Record<string, string> = {};
   const icons: Record<string, string> = {};
+  const references: Record<string, PluginReference[]> = {};
   const existing = documentAssetLocalization(document).i18n;
   const locales = new Map<string, Record<string, string>>();
   const taggedBases = new Set<string>();
   const sourceLocale = existing?.defaultLocale ?? 'und';
   for (const [key, { resource, display }] of assembly.parts) {
     const { metadata, kind } = resource;
+    if (key !== assembly.root && kind !== 'Skill' && kind !== 'Mcp') continue;
     const protocolName = resource.spec.sourceName ?? metadata.name;
+    if (metadata.namespace) {
+      if (key === assembly.root) namespaces.root = metadata.namespace;
+      if (kind === 'Skill') namespaces['skill:' + protocolName] = metadata.namespace;
+      if (kind === 'Mcp') namespaces['mcp:' + protocolName] = metadata.namespace;
+    }
+    if (metadata.references) {
+      if (key === assembly.root) references.root = metadata.references;
+      if (kind === 'Skill') references['skill:' + protocolName] = metadata.references;
+      if (kind === 'Mcp') references['mcp:' + protocolName] = metadata.references;
+    }
     const icon = parseResourceIcon(metadata.icon);
     if (icon) {
       const ref = 'src' in icon ? icon.src : pathPrefix + icon.path;
@@ -70,8 +85,8 @@ function catalogManifest(
     const translations = display.i18n?.translations ?? {};
     // The authored fallback can differ from an explicit translation in the package's source locale.
     for (const locale of new Set(['und', sourceLocale])) {
-      add(locale, 'name', metadata.displayName);
-      add(locale, 'description', metadata.summary);
+      add(locale, 'name', metadata.title);
+      add(locale, 'description', metadata.description);
       for (const [field, value] of Object.entries(translations.und ?? {}))
         add(locale, field, value);
     }
@@ -81,16 +96,20 @@ function catalogManifest(
     }
     if (metadata.tags) for (const base of bases) taggedBases.add(base);
   }
-  if (Object.keys(icons).length) {
-    const extensions = isObject(document.extensions) ? document.extensions : {};
-    const existing = extensions[ASSET_I18N_NAMESPACE];
-    const own = isObject(existing) ? existing : {};
-    if (!sameValue(own.icons ?? {}, icons))
-      document = {
-        ...document,
-        extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: { ...own, icons } }
-      };
-  }
+  const extensions = isObject(document.extensions) ? document.extensions : {};
+  const prior = extensions[ASSET_I18N_NAMESPACE];
+  const own = isObject(prior) ? prior : {};
+  const next = { ...own };
+  if (Object.keys(namespaces).length) next.namespaces = namespaces;
+  else delete next.namespaces;
+  if (Object.keys(icons).length) next.icons = icons;
+  if (Object.keys(references).length) next.references = references;
+  else if (assembly.resource.spec.agentPlugins) delete next.references;
+  if (!sameValue(own, next))
+    document = {
+      ...document,
+      extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: next }
+    };
   if (!locales.size && !taggedBases.size) return document;
   // Replace positional tags only for resources that explicitly supplied a tag set.
   const original = existing?.translations ?? {};
@@ -108,17 +127,15 @@ function catalogManifest(
     });
     locales.set(locale, { ...Object.fromEntries(preserved), ...locales.get(locale) });
   }
-  const extensions = isObject(document.extensions) ? document.extensions : {};
-  const own = extensions[ASSET_I18N_NAMESPACE];
   const i18n = normalizeAssetI18n({
     defaultLocale: 'und',
     translations: Object.fromEntries(locales)
   });
   // Reimporting the published dictionary must retain the original manifest bytes and digest.
-  if (isObject(own) && own.i18n && sameValue(own.i18n, i18n)) return document;
+  if (next.i18n && sameValue(next.i18n, i18n)) return document;
   return {
     ...document,
-    extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: { ...(isObject(own) ? own : {}), i18n } }
+    extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: { ...next, i18n } }
   };
 }
 
@@ -129,31 +146,49 @@ export function manifestPackageSupply(
   directories: string[] = []
 ) {
   const root = assembly.resource;
+  const members = [...assembly.parts.values()];
+  const composed = () =>
+    composedManifestSupply(
+      files,
+      assembly,
+      directories,
+      catalogManifest(
+        {
+          name: root.metadata.name,
+          description: root.metadata.description ?? root.metadata.name
+        },
+        assembly
+      )
+    );
   if (
     Object.keys(root.spec.dependencies ?? {}).length ||
-    [...assembly.parts.values()].some((p) => p.uses.length)
-  )
-    throw new UnsupportedManifestTarget('清单已装配。启用此插件需要支持成员依赖绑定的宿主。');
-  const members = [...assembly.parts.values()];
-  if (
     members.some(
       (p) =>
-        p.asset.kind === 'Agent' ||
+        p.uses.length ||
         p.asset.kind === 'Workflow' ||
+        (p.asset.kind === 'Agent' && (p.owner !== null || !p.asset.contract)) ||
         (p.asset.kind === 'Plugin' && p.owner !== null)
     )
-  )
-    throw new UnsupportedManifestTarget(
-      '清单已装配。此发行物需要支持原生图或子插件归属的安装宿主。'
-    );
-  const skillNames = members.flatMap(({ asset }) =>
-    asset.kind === 'Skill' ? [asset.skill.name] : []
+  ) {
+    return composed();
+  }
+  const skills = members.flatMap(({ asset, resource }) =>
+    asset.kind === 'Skill' ? [{ name: asset.skill.name, hostEntry: resource.spec.hostEntry }] : []
   );
+  const skillNames = skills.map((s) => s.name);
   const mcpServers = members.flatMap(({ asset }) => (asset.kind === 'Mcp' ? [asset.server] : []));
+  if (
+    new Set(skillNames).size !== skillNames.length ||
+    new Set(mcpServers.map((server) => server.name)).size !== mcpServers.length
+  )
+    return composed();
   if (root.kind === 'Skill' && root.spec.path === 'SKILL.md') {
     const standalone = parseStandaloneSkillPackage(files);
     const manifest = catalogManifest(
-      standalone.originalManifest,
+      {
+        ...standalone.originalManifest,
+        ...(root.metadata.version ? { version: root.metadata.version } : {})
+      },
       assembly,
       'skills/' + root.metadata.name + '/'
     );
@@ -169,19 +204,31 @@ export function manifestPackageSupply(
   const pkgFile = files.find((f) => f.path === 'package.json');
   const npm =
     pkgFile && JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(pkgFile.content));
+  if (npm && root.metadata.version && npm.version !== root.metadata.version) {
+    npm.version = root.metadata.version;
+    files = files.map((file) => (file.path === 'package.json' ? jsonFile(file.path, npm) : file));
+  }
   const metadata = pkgFile && parsePluginPackageMetadata(npm);
+  if (
+    members.some(({ resource }) => resource.spec.hostEntry) &&
+    (!metadata?.name || (!metadata.runtime?.bundle && !root.spec.patches) || root.spec.agentPlugins)
+  )
+    throw Error('A host-provided Skill requires a native Bundle');
   if (root.spec.targets?.dsh && (!metadata?.name || !metadata.version || root.spec.agentPlugins))
     throw Error('A DSH target belongs to a named and versioned native Bundle');
   // An Agent Plugins distribution may also ship ordinary npm metadata for its host-owned code.
   const publication = root.spec.agentPlugins;
   if (
     !metadata ||
-    (!metadata.runtime && !npm.dsh && (publication || files.some((f) => f.path === 'plugin.json')))
+    (!metadata.runtime &&
+      !npm.dsh &&
+      (publication || !assembly.patches.length || files.some((f) => f.path === 'plugin.json')))
   ) {
     const part = assembly.parts.get(assembly.root)!;
     if (
       assembly.patches.length ||
-      (part.asset.kind === 'Plugin' &&
+      ('contract' in part.asset &&
+        part.asset.contract &&
         (part.asset.contract.capabilities.length ||
           part.asset.contract.identities.length ||
           part.asset.contract.connections?.length ||
@@ -231,9 +278,11 @@ export function manifestPackageSupply(
         : {
             $schema: PLUGIN_SCHEMA,
             name: root.metadata.name,
-            description: root.metadata.summary ?? root.metadata.name
+            description: root.metadata.description ?? root.metadata.name,
+            ...(metadata?.version ? { version: metadata.version } : {})
           };
     if (!isObject(manifest)) throw Error('Invalid plugin.json');
+    if (root.metadata.version) manifest.version = root.metadata.version;
     let localized = manifest;
     if (publication) {
       const baseline = parseAgentPluginPackage({
@@ -253,23 +302,31 @@ export function manifestPackageSupply(
           (doc) =>
             !sameValue(
               doc.metadata,
-              assembly.parts.get(doc.kind + '/' + doc.metadata.name)?.resource.metadata ?? null
+              assembly.parts.get(
+                manifestResourceKey(doc.kind, doc.metadata.name, doc.metadata.namespace)
+              )?.resource.metadata ?? null
             )
         )
       )
         localized = catalogManifest(
-          docs[0]?.metadata.summary === root.metadata.summary
+          docs[0]?.metadata.description === root.metadata.description
             ? manifest
-            : { ...manifest, description: root.metadata.summary ?? '' },
+            : { ...manifest, description: root.metadata.description ?? '' },
           assembly
         );
       if (
         pluginFile &&
-        !sameValue(JSON.parse(new TextDecoder().decode(pluginFile.content)), localized)
+        !sameValue(
+          {
+            ...JSON.parse(new TextDecoder().decode(pluginFile.content)),
+            ...(root.metadata.version ? { version: root.metadata.version } : {})
+          },
+          localized
+        )
       )
         throw Error('plugin.json conflicts with the Agent Plugins publication');
     } else localized = catalogManifest(manifest, assembly);
-    if (!pluginFile || localized !== manifest)
+    if (!pluginFile || localized !== manifest || root.metadata.version)
       target.set('plugin.json', jsonFile('plugin.json', localized));
     if (!target.has('mcp.json') && mcpServers.length)
       target.set(
@@ -318,11 +375,10 @@ export function manifestPackageSupply(
     throw new UnsupportedManifestTarget('请先构建并审阅 KeeCo 宿主目标。');
   if (!metadata.name || !metadata.version) throw Error('package.json 缺少发行名称或版本。');
   const rootPart = assembly.parts.get(assembly.root)!;
-  if (rootPart.asset.kind !== 'Plugin')
-    throw Error('带 npm 宿主模块的发行物以 Plugin 作为根资源。');
+  if (!('contract' in rootPart.asset) || !rootPart.asset.contract)
+    throw Error('带 npm 宿主模块的发行物需要 Plugin 或声明原生操作的 Agent 根资源。');
   const { identities, ...contract } = rootPart.asset.contract;
-  if (identities.length)
-    throw new UnsupportedManifestTarget('清单已装配。Bundle 1.1 无法保留此清单的身份契约。');
+  if (identities.length) return composed();
   // The native declaration can carry paired zh-CN/en labels. The catalog carries full locale lists.
   const tags = root.metadata.tags;
   let pairedTags = contract.tags;
@@ -335,6 +391,7 @@ export function manifestPackageSupply(
           ).data
         : undefined;
   }
+  const standardSkills = skills.filter((s) => !s.hostEntry).map((s) => s.name);
   const declaration = pluginDeclarationSchema.parse({
     specVersion: '1.1',
     ...contract,
@@ -359,7 +416,7 @@ export function manifestPackageSupply(
         }
       : {}),
     tags: pairedTags,
-    ...(skillNames.length ? { skills: skillNames } : {}),
+    ...(standardSkills.length ? { skills: standardSkills } : {}),
     ...(mcpServers.length ? { mcps: mcpServers.map((s) => s.name) } : {})
   });
   // The legacy host reads fixed skill/MCP locations. Never bind a different asset with the same name.
@@ -369,7 +426,7 @@ export function manifestPackageSupply(
     if (asset.kind === 'Mcp' && asset.path !== 'mcp.json')
       throw Error('Bundle 1.1 MCP 需要根目录的 mcp.json。');
   }
-  const external = metadata.runtime?.bundle?.patch ?? [];
+  const external = (metadata.runtime?.bundle?.patch ?? []).filter((path) => path !== targetPatch);
   const catalog = catalogManifest(npm, assembly);
   if (assembly.externalDeclaration) {
     // The immutable native contract remains authoritative. Both sources must agree before publication.
@@ -405,11 +462,18 @@ function sameValue(a: unknown, b: unknown): boolean {
   return canonicalPluginContract(a) === canonicalPluginContract(b);
 }
 
-export function importManifestPackage(files: ManifestFile[], directories: string[] = []) {
-  const assembly: ManifestAssembly = assembleManifestPackage(files, { directories });
+export function importManifestPackage(
+  files: ManifestFile[],
+  directories: string[] = [],
+  options: { generateBundlePatch?: boolean } = {}
+) {
+  const assembly: ManifestAssembly = assembleManifestPackage(files, { ...options, directories });
+  const supply = manifestPackageSupply(files, assembly, directories);
   return {
     rootKind: assembly.resource.kind,
-    supply: manifestPackageSupply(files, assembly, directories)
+    supply: supply.files.some((file) => file.path === 'keeco.yaml')
+      ? { ...supply, manifestIndex: manifestInstallIndex(assembly) }
+      : supply
   };
 }
 

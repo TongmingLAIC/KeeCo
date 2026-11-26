@@ -101,3 +101,12 @@ it('retains live settings but reports failed persistence instead of claiming a s
     thinking: 'high'
   });
 });
+
+it('defaults to risk-only approval while preserving explicit older choices', () => {
+  expect(normalizeUserTaskDefaults(null).permission).toBe('on_risk');
+  expect(normalizeUserTaskDefaults({ permission: 'on_demand' }).permission).toBe('on_demand');
+  expect(normalizeUserTaskDefaults({ permission: '帮我批准' }).permission).toBe('on_demand');
+  expect(userTaskDefaultsFromWire(userTaskDefaultsToWire(defaultUserTaskDefaults)).permission).toBe(
+    'on_risk'
+  );
+});

@@ -6,6 +6,7 @@ import {
 import type { StandardActor } from '@keeco/plugin-platform';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
 import { createCordisInventory } from '@keeco/plugins/composition/portable';
+import { platformCatalogBundles } from '@keeco/plugins/composition';
 import type { HostBundle } from './builtin-bundles.js';
 import type { BundleSession } from './bundle-session.js';
 import { bundledProductKey } from './bundled-plugin-catalog.js';
@@ -41,7 +42,10 @@ export async function cordisInventory(options: {
   native?: readonly CordisPluginDocument[];
 }): Promise<CordisInventoryEntry[]> {
   const { runtime, actor } = options;
-  const inventory = createCordisInventory(options.bundles, presentation);
+  const inventory = createCordisInventory(
+    [...options.bundles, ...platformCatalogBundles],
+    presentation
+  );
   function generation(
     scope: string,
     gen: Generation,

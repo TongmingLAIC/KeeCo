@@ -11,7 +11,7 @@
       "path": "../../packages/execution-plane"
     },
     {
-      "path": "../../packages/plugins/src/modules/connections/service"
+      "path": "../../packages/connections"
     },
     {
       "path": "../../packages/agent-runtime"

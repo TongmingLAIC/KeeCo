@@ -7,6 +7,21 @@ export function contentDigest(content: Uint8Array | string): string {
   return `sha256:${sha256BytesHex(bytes)}`;
 }
 
+/** Immutable revision identity shared by all standard installation targets. */
+export function packageInventoryDigest(
+  files: readonly { path: string; digest: string }[],
+  directories: Iterable<string>
+) {
+  return contentDigest(
+    JSON.stringify({
+      files: [...files]
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+        .map((file) => [file.path, file.digest]),
+      directories: [...directories].sort()
+    })
+  );
+}
+
 /** Retain the declared media type when serving a package-local icon from its immutable artifact. */
 export function iconMediaTypes(manifest: Record<string, unknown>) {
   const types = new Map<string, string>();

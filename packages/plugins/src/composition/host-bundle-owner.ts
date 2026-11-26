@@ -243,7 +243,7 @@ export function isHostBundleInstallation(
   scope: 'tenant' | 'user'
 ) {
   if (key === hostBundleInstallKey(packageKey, scope)) return true;
-  const stored = /^host:([^:]+)(:tenant)?$/.exec(key);
+  const stored = /^host:([^:]+)(:tenant)?(?::reinstall:[^:]+)?$/.exec(key);
   return (
     !!stored &&
     Boolean(stored[2]) === (scope === 'tenant') &&
@@ -273,7 +273,12 @@ export async function initializeHostBundle(
   service: StandardPluginService,
   actor: StandardActor,
   bundle: HostBundle,
-  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user'; syncShippedRevision?: boolean } = {}
+  options: {
+    enabled?: boolean;
+    scopeKind?: 'tenant' | 'user';
+    syncShippedRevision?: boolean;
+    reinstallKey?: string;
+  } = {}
 ) {
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
@@ -287,7 +292,30 @@ export async function initializeHostBundle(
   const installed =
     installations.find((row) => row.installation.observedState !== 'tombstoned') ??
     installations[0];
-  if (installed) {
+  if (
+    installed &&
+    (installed.installation.observedState !== 'tombstoned' || !options.reinstallKey)
+  ) {
+    const hasManifest = bundle.supply.files.some((file) => file.path === 'keeco.yaml');
+    if (
+      installed.installation.observedState !== 'tombstoned' &&
+      installed.revision.digest === bundle.supply.digest &&
+      hasManifest
+    ) {
+      if (!installed.revision.manifestIndex)
+        await service.importPackage(actor, bundle.supply, 'host-index:' + bundle.supply.digest);
+      if (
+        !installed.control.manifestBindings?.some(
+          (b) => b.packageId === installed.revision.packageId
+        )
+      )
+        await service.install(actor, {
+          packageId: installed.revision.packageId,
+          idempotencyKey: installed.installation.idempotencyKey,
+          scopeKind,
+          scopeId
+        });
+    }
     if (
       options.syncShippedRevision !== false &&
       installed.installation.observedState !== 'tombstoned' &&
@@ -297,14 +325,16 @@ export async function initializeHostBundle(
       const versions = (await service.listRevisions(actor)).filter(
         (revision) => revision.packageKey === bundle.supply.packageKey
       );
+      const matching = versions.find((revision) => revision.digest === bundle.supply.digest);
       const shipped =
-        versions.find((revision) => revision.digest === bundle.supply.digest) ??
-        (await service.importPackage(
-          actor,
-          bundle.supply,
-          `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
-          versions[0]?.digest ?? null
-        ));
+        matching && (matching.manifestIndex || !hasManifest)
+          ? matching
+          : await service.importPackage(
+              actor,
+              bundle.supply,
+              `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
+              versions[0]?.digest ?? null
+            );
       if (
         isHostBundleInstallation(
           installed.installation.idempotencyKey,
@@ -328,13 +358,16 @@ export async function initializeHostBundle(
     bundle.supply,
     `host:${bundle.supply.digest}`
   );
+  const idempotencyKey = installed
+    ? `${hostInstallKey}:reinstall:${options.reinstallKey}`
+    : hostInstallKey;
   const installation = await service.install(actor, {
     packageId: revision.packageId,
-    idempotencyKey: hostInstallKey,
+    idempotencyKey,
     scopeKind,
     scopeId
   });
-  if (installation.idempotencyKey !== hostInstallKey || installation.controlVersion !== 1)
+  if (installation.idempotencyKey !== idempotencyKey || installation.controlVersion !== 1)
     return installation;
   await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
   if (options.enabled === false) return installation;

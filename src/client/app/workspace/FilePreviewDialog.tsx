@@ -38,7 +38,7 @@ export function FilePreviewDialog({
   const content = (
     <>
       {!office && purpose === 'file' ? (
-        <FileDownloadButton entry={entry} download={source?.download} />
+        <FileDownloadButton share entry={entry} download={source?.download} />
       ) : null}
       {failed ? (
         <FilePreviewFailure message={failed}>

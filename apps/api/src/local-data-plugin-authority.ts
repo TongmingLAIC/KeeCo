@@ -15,6 +15,10 @@ export class LocalDataPluginAuthority extends LocalPluginAuthority implements Da
   protected override parse(binding: unknown): DataPluginBinding {
     return dataPluginBindingSchema.parse(super.parse(binding));
   }
+  override async context(actor: StandardActor) {
+    const binding = await super.context(actor);
+    return binding ? this.parse(binding) : null;
+  }
   override async resolve(actor: StandardActor, id?: string) {
     const binding = await super.resolve(actor, id);
     return binding ? this.parse(binding) : null;

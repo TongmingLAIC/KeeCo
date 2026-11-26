@@ -1,4 +1,3 @@
-/* global Headers */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -10,6 +9,9 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { PgIdentityStore, hashPassword } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { readCheckoutRelease } from '../lib/release-receipt.mjs';
+
+const release = readCheckoutRelease();
 
 // This entrypoint never reads the everyday/production API configuration.
 const loaded = await loadConfig('.local/test-database.yaml');
@@ -285,9 +287,6 @@ try {
     await pool.end();
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  const release = fs.existsSync('release-manifest.json')
-    ? JSON.parse(fs.readFileSync('release-manifest.json')).release
-    : null;
   fs.mkdirSync(resolve(reportPath, '..'), { recursive: true });
   fs.writeFileSync(
     reportPath,

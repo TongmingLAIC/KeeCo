@@ -6,6 +6,7 @@ import {
   getPdfEngine,
   pptxEngine
 } from './formats-core.js';
+import { generationSlides } from './generation.js';
 import { TextFormatEngine } from './text-format.js';
 import { officePlatform } from './platform.js';
 import type { ComputeJob, ComputeResult } from './worker-host.js';
@@ -26,6 +27,8 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
   const content = job.content;
   if (!content) throw new Error('office: document content required');
   if (job.operation === 'inspect') {
+    if (format === 'pptx' && job.generationSlides)
+      return { document: content, metadata: generationSlides(content, baseHost) };
     if (format === 'pdf')
       return getPdfEngine().inspect(content, job.pdfTarget ? JSON.parse(job.pdfTarget) : undefined);
     if (format === 'xlsx')

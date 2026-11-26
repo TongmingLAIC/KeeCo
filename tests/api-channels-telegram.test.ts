@@ -1,4 +1,4 @@
-import { accountWorld } from './helpers/account-world.js';
+import { messagingWorld } from './helpers/messaging-world.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,7 +17,7 @@ afterEach(async () => {
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-const BOT_TOKEN = 'p19_batch39_dev_only_telegram_bot_token';
+const BOT_TOKEN = '12345:p19_batch39_dev_only_telegram_bot_token';
 const WEBHOOK_SECRET = 'isolated_telegram_webhook_secret';
 
 function updateBody(document: Record<string, unknown>): string {
@@ -28,7 +28,11 @@ describePg(
   'telegram authenticated channel callbacks over the credentials plane (PostgreSQL)',
   () => {
     it('requires the exact current secret header before bounded message and binding admission', async () => {
-      const { built, pool, identity } = await accountWorld(cleanup, 'channel_telegram');
+      const { built, pool, identity, testTenantId } = await messagingWorld(
+        cleanup,
+        'channel_telegram',
+        'telegram'
+      );
       await identity.createUser({
         email: 'member@example.com',
         displayName: 'Member',
@@ -61,7 +65,7 @@ describePg(
       await pool.query(
         `INSERT INTO channel_credentials
          (tenant_id, provider, app_id)
-       VALUES ('local', 'telegram', $1)
+       VALUES ('${testTenantId}', 'telegram', $1)
        ON CONFLICT (tenant_id, provider) DO UPDATE SET app_id = EXCLUDED.app_id`,
         [BOT_TOKEN]
       );

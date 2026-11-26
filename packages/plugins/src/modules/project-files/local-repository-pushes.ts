@@ -4,11 +4,8 @@ import { RepositoryComparisonReader } from './repository-comparison.js';
 import { RepositoryFetch, type RepositoryFetchTransport } from './repository-fetch.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import {
-  ConnectorInvokeError,
-  type RepositoryPushHost,
-  type RepositoryPushSource
-} from '@keeco/connections';
+import { ConnectorInvokeError } from '@keeco/connections';
+import { type RepositoryPushHost, type RepositoryPushSource } from '@keeco/repository-hosting';
 import { ProjectError, type SqliteProjects } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 import { RepositoryPush, type RepositoryPushTransport } from './repository-push.js';

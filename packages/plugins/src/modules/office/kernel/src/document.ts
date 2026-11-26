@@ -4,6 +4,7 @@ import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
 import { coerceCommands } from './coerce-commands.js';
 import { standardizeCommands } from './standardize-commands.js';
 import { validateCommands } from './validate-command.js';
+import { applyDuplicateElement, applyTableRow } from './clone-ops.js';
 import { applySetSlideLayout } from './theme-slide.js';
 import { convertLegacyParts, rearrangeThemeParts } from './theme-package.js';
 import { isOfficeThemeId, officeChartStyle } from './theme-ids.js';
@@ -75,8 +76,11 @@ import {
 } from './zip.js';
 import {
   applyDeleteElement,
+  applyElementOrder,
   applyInsertShapes,
+  reorderIds,
   applyMasterBackground,
+  applySlideSize,
   applySetElementStyle,
   applySetTextRangeStyle,
   applySetParagraphProps,
@@ -175,6 +179,13 @@ export interface InspectView {
         bullet?: 'none' | 'char' | 'number' | undefined;
         bulletChar?: string | undefined;
       }>;
+      tableGeometry?:
+        | {
+            headerRows: number;
+            rowHeights: number[];
+            columnWidths: number[];
+          }
+        | undefined;
       rowCount?: number | undefined;
       columnCount?: number | undefined;
       cells?:
@@ -183,6 +194,7 @@ export interface InspectView {
             column: number;
             text: string;
             editable: boolean;
+            fontSizePt?: number | undefined;
           }>
         | undefined;
       chart?:
@@ -465,7 +477,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
     layouts: packageLayoutNames(opened.parts),
     slides: opened.model.slides.map((slide) => {
       const elements = slide.elements.map((element) => {
-        const cells = inspectCells(opened.parts, element);
+        const table = inspectTable(opened.parts, element);
+        const cells = table?.cells;
         const chart = chartData(opened.parts, element);
         const occupancyParagraphs = element.paragraphs.length
           ? element.paragraphs
@@ -556,6 +569,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
             ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {})
           })),
           cells,
+          tableGeometry: table?.geometry,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
           columnCount: cells ? Math.max(0, ...cells.map((cell) => cell.column + 1)) : undefined,
           chart
@@ -592,23 +606,35 @@ function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string
   return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
 }
 
-function inspectCells(
-  parts: Map<string, Uint8Array>,
-  element: ElementModel
-): InspectView['slides'][number]['elements'][number]['cells'] {
+function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
   if (element.kind !== 'graphicFrame') return undefined;
   const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
   if (!table) return undefined;
-  return directChildren(table, NS.drawing, 'tr').flatMap((line, row) =>
+  const rows = directChildren(table, NS.drawing, 'tr');
+  const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
+  const props = directChildren(table, NS.drawing, 'tblPr')[0];
+  const geometry = {
+    headerRows: props && ['1', 'true'].includes(attr(props, 'firstRow') ?? '') ? 1 : 0,
+    rowHeights: rows.map((row) => Number(attr(row, 'h'))),
+    columnWidths: grid
+      ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))
+      : []
+  };
+  const cells = rows.flatMap((line, row) =>
     directChildren(line, NS.drawing, 'tc').map((cell, column) => ({
       row,
       column,
       text: elementsByNs(cell, NS.drawing, 'p').map(nativeText).join('\n'),
+      fontSizePt:
+        Number(
+          elementsByNs(cell, NS.drawing, 'rPr')[0]?.attrs.find((a) => a.rawName === 'sz')?.value
+        ) / 100 || undefined,
       editable:
         !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
     }))
   );
+  return { cells, geometry };
 }
 
 export function exportUnmodified(opened: OpenedDocument): Uint8Array {
@@ -730,11 +756,26 @@ function applySetTextBody(
               const rPr = firstRun && directChildren(firstRun, NS.drawing, 'rPr')[0];
               const q = (name: string) => (prefix ? `${prefix}:${name}` : name);
               const pPrXml = pPr ? utf8Decode(partBytes.slice(pPr.start, pPr.end)) : '';
-              const rPrXml = rPr ? utf8Decode(partBytes.slice(rPr.start, rPr.end)) : '';
+              const runProperties = (size: number | undefined) => {
+                if (!rPr) return size === undefined ? '' : `<${q('rPr')} sz="${size}"/>`;
+                const original = partBytes.subarray(rPr.start, rPr.end);
+                if (size === undefined) return utf8Decode(original);
+                const sz = rPr.attrs.find((a) => a.localName === 'sz' && !a.ns);
+                const offset = rPr.start + 1 + utf8Encode(rPr.rawName).length;
+                return utf8Decode(
+                  applyBytePatches(original, [
+                    {
+                      start: (sz?.valueStart ?? offset) - rPr.start,
+                      end: (sz?.valueEnd ?? offset) - rPr.start,
+                      bytes: utf8Encode(sz ? String(size) : ` sz="${size}"`)
+                    }
+                  ])
+                );
+              };
               const runs = item.runs
                 .map(
                   (run) =>
-                    `<${q('r')}>${rPrXml}<${q('t')} xml:space="preserve">${escapeKeep(run.text)}</${q('t')}></${q('r')}>`
+                    `<${q('r')}>${runProperties(run.fontSizeHundredths)}<${q('t')} xml:space="preserve">${escapeKeep(run.text)}</${q('t')}></${q('r')}>`
                 )
                 .join('');
               return `<${q('p')}>${pPrXml}${runs}</${q('p')}>`;
@@ -1112,11 +1153,15 @@ function assertTextFits(
   if (command.type === 'setTextBody') {
     proposed = command.paragraphs.map((paragraph, index) => ({
       text: paragraph.runs.map((run) => run.text).join(''),
-      fontSizePt: paragraph.runs.reduce<number | undefined>((largest, run) => {
-        const size =
-          run.fontSizeHundredths === undefined ? undefined : run.fontSizeHundredths / 100;
-        return size === undefined ? largest : Math.max(largest ?? 0, size);
-      }, undefined),
+      fontSizePt:
+        paragraph.runs.reduce<number | undefined>((largest, run) => {
+          const size =
+            run.fontSizeHundredths === undefined ? undefined : run.fontSizeHundredths / 100;
+          return size === undefined ? largest : Math.max(largest ?? 0, size);
+        }, undefined) ??
+        (command.stylePolicy === 'inheritFirstRun'
+          ? element.paragraphs[Math.min(index, element.paragraphs.length - 1)]?.fontSizePt
+          : undefined),
       // The command carries no spacing; the rebuilt paragraphs inherit the
       // pPr of the native paragraph at the same index (clamped to the last),
       // exactly like preserveRuns clones paragraph properties.
@@ -1243,6 +1288,16 @@ export function applyCommands(
       applySetChartData(parts, model, command);
     } else if (command.type === 'setTransform') {
       applySetTransform(parts, model, command);
+    } else if (command.type === 'duplicateElement') {
+      applyDuplicateElement(parts, model, command);
+    } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
+      applyTableRow(parts, model, command);
+      // A removed row can have arbitrary OOXML styling. Restore it from the saved
+      // document revision, just as for deleted shapes; never replay a destructive command.
+      commandInverses =
+        command.type === 'insertTableRow'
+          ? [{ type: 'deleteTableRow', elementId: command.elementId, row: command.row + 1 }]
+          : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);
     } else if (command.type === 'setElementStyle') {
@@ -1261,6 +1316,8 @@ export function applyCommands(
       applyThemeFonts(parts, command);
     } else if (command.type === 'setMasterBackground') {
       applyMasterBackground(parts, command);
+    } else if (command.type === 'setSlideSize') {
+      applySlideSize(parts, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -1283,6 +1340,8 @@ export function applyCommands(
       applyInsertShapes(parts, model, command);
     } else if (command.type === 'deleteElement') {
       applyDeleteElement(parts, model, command);
+    } else if (command.type === 'setElementOrder') {
+      applyElementOrder(parts, model, command);
     }
     model = projectDocument(parts, host, opened.sourceDigest);
     if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
@@ -1317,6 +1376,22 @@ export function applyCommands(
         if (title) allocatedIds[command.clientRef + ':title'] = title.elementId;
         if (body) allocatedIds[command.clientRef + ':body'] = body.elementId;
       }
+    }
+    if (command.type === 'duplicateElement') {
+      const { slide, element } = findElement(beforeModel, command.elementId);
+      const updated = model.slides.find((item) => item.slideId === slide.slideId)!;
+      const clone = updated.elements[slide.elements.indexOf(element) + 1];
+      if (
+        !clone ||
+        slide.elements.some((item) => item.elementId === clone.elementId) ||
+        clone.kind !== element.kind
+      )
+        throw new OfficeError(
+          'fidelityViolation',
+          'Element was not duplicated beside its prototype.'
+        );
+      allocatedIds[command.clientRef] = clone.elementId;
+      commandInverses = [{ type: 'deleteElement', elementId: clone.elementId }];
     }
     if (
       command.type === 'insertImage' ||
@@ -1584,6 +1659,16 @@ function assertF2(
       ) !== command.text
     )
       return 'fail';
+    if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
+      const { element } = findElement(model, command.elementId);
+      const previous = findElement(before, command.elementId).element;
+      if (
+        command.type === 'insertTableRow'
+          ? element.cyEmu <= previous.cyEmu
+          : element.cyEmu >= previous.cyEmu
+      )
+        return 'fail';
+    }
     if (command.type === 'setTransform') {
       const { element } = findElement(model, command.elementId);
       if (
@@ -1704,17 +1789,56 @@ function assertF2(
         ])
       );
     if (
-      ['applyTheme', 'setThemeColors', 'setThemeFonts', 'setMasterBackground'].includes(
-        command.type
-      ) &&
+      [
+        'applyTheme',
+        'setThemeColors',
+        'setThemeFonts',
+        'setMasterBackground',
+        'setSlideSize'
+      ].includes(command.type) &&
       shapeFingerprint(model) !== shapeFingerprint(before)
     )
       return 'fail';
+    if (command.type === 'setSlideSize') {
+      // The deck page must actually carry the requested preset; a silent no-op
+      // or a partial write would otherwise pass as success.
+      const expected = { standard: [9_144_000, 6_858_000], widescreen: [12_192_000, 6_858_000] }[
+        command.size
+      ];
+      if (model.pageWidthEmu !== expected[0] || model.pageHeightEmu !== expected[1]) return 'fail';
+    }
     if (
       command.type === 'deleteElement' &&
       model.slides.some((slide) => slide.elements.some((el) => el.elementId === command.elementId))
     )
       return 'fail';
+    if (command.type === 'setElementOrder') {
+      // Restacking must not touch content or geometry, and the element has to
+      // end up at the slot the order asks for. Only top-level entries carry
+      // z-order; group children move with their group. Compare content
+      // order-independently, since a legitimate reorder changes the array.
+      const contentFingerprint = (view: typeof model) =>
+        JSON.stringify(
+          view.slides.map((slide) => [
+            slide.slideId,
+            slide.elements
+              .map((el) => [el.elementId, el.text, el.xEmu, el.yEmu, el.cxEmu, el.cyEmu])
+              .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
+          ])
+        );
+      if (contentFingerprint(model) !== contentFingerprint(before)) return 'fail';
+      const topLevel = (view: typeof model) => {
+        const slide = view.slides.find((item) =>
+          item.elements.some((el) => el.elementId === command.elementId)
+        );
+        return slide?.elements.filter((el) => !el.parentId).map((el) => el.elementId);
+      };
+      const ids = topLevel(model);
+      const priorIds = topLevel(before);
+      if (!ids || !priorIds || ids.length !== priorIds.length) return 'fail';
+      const expected = reorderIds(priorIds, priorIds.indexOf(command.elementId), command.order);
+      if (ids.join('\u0000') !== expected.join('\u0000')) return 'fail';
+    }
     if (command.type === 'setParagraphProps') {
       const { element } = findElement(model, command.elementId);
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';
@@ -1783,7 +1907,7 @@ function assertF2(
         (item) => item.elementId === allocated[command.clientRef]
       );
       if (!created || created.kind !== 'graphicFrame') return 'fail';
-      const cells = inspectCells(parts, created);
+      const cells = inspectTable(parts, created)?.cells;
       if (
         cells?.length !== command.rows * command.columns ||
         cells?.some(

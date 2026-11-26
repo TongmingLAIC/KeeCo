@@ -1,7 +1,7 @@
 // The source receipt covers the public image build context, excluding itself.
 // Only an explicit build-output receipt includes files from dist directories.
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { evaluateContextWalk } from './check-container.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -54,6 +54,10 @@ if (mode === '--verify-artifacts') {
   const release = `keeco-${sourceDigest.slice(0, 12)}`;
   const manifest = { release, sourceDigest, sourceFiles };
   if (mode === '--verify-source') {
+    if (!existsSync(manifestPath))
+      throw new Error(
+        'No source receipt in this checkout: the deployment image build generates it.'
+      );
     const bytes = readFileSync(manifestPath, 'utf8');
     if (bytes !== JSON.stringify(manifest, null, 2) + '\n') {
       const saved = JSON.parse(bytes);

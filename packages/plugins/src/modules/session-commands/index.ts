@@ -12,7 +12,7 @@ import { compactCommandPlugin, compactCommandDefinition } from '../command-compa
 import {
   permissionCommandPlugin,
   permissionCommandDefinition
-} from '../command-permission/index.js';
+} from '../permission-control/command.js';
 export * from './registry.js';
 
 const contributions = [

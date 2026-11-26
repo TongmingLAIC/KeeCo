@@ -11,11 +11,13 @@ const operations = {
     title: '观察工作流页面',
     capabilities: []
   },
+  'klein.validate': { title: '校验工作流', capabilities: ['projects.source'] },
   'klein.install': {
     title: '安装编译产物',
     capabilities: ['projects.source', 'plugins.validate', 'plugins.install']
   }
 };
+const reading = new Set(['klein.inspect', 'klein.observe', 'klein.validate']);
 
 export function kleinTools(options: ProducerToolContext) {
   const file = options.bundle.supply.files.find((file) => file.path === 'contracts/catalog.json');
@@ -33,8 +35,7 @@ export function kleinTools(options: ProducerToolContext) {
       id: name,
       description,
       schema: z.fromJSONSchema(inputSchema) as z.ZodObject,
-      sideEffect:
-        name === 'klein.inspect' || name === 'klein.observe' ? 'none' : 'external-unknown',
+      sideEffect: reading.has(name) ? 'none' : 'external-unknown',
       display: { provider: 'Klein', operation: operations[name].title },
       resources: name === 'klein.observe' ? 'browser' : 'host',
       useUniqueBrowser: name === 'klein.observe',

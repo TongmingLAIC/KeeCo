@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -64,10 +65,7 @@ export function RepositoryVersions({
     );
   if (versions.isError)
     return (
-      <StatusNotice as="p" tone="error" role="alert">
-        {versions.error.message}{' '}
-        <Button onClick={() => void versions.refetch()}>{copy('重试')}</Button>
-      </StatusNotice>
+      <LoadFailure title={versions.error.message} onRetry={versions.refetch} />
     );
   const data = versions.data;
   return (

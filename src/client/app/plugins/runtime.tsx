@@ -13,6 +13,7 @@ import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import {
   UISurfaceRegistry,
@@ -24,12 +25,16 @@ import {
 import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
 import * as clientUI from '@keeco/client-ui';
-import { createMemoryUIPlugin } from '@keeco/plugins/memory/client';
+import { linkeeMemConnection, memoryManagement } from '@keeco/plugins/memory/public';
+import { createLinkeeMemLibraryUIPlugin, createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
+import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
+import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
+import { PermissionActivityView } from '../permissions/PermissionActivityRoute';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -62,15 +67,19 @@ export function createApplicationUI(
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [
-      'keeco.memory',
+      memoryManagement.key,
       {
-        versions: ['0.1.0'],
+        versions: [memoryManagement.version],
         create: () =>
           createMemoryUIPlugin({
             Frame: ResourceExplorer,
             QueryMessage
           })
       }
+    ],
+    [
+      linkeeMemConnection.serverName,
+      { versions: [memoryManagement.version], create: createLinkeeMemLibraryUIPlugin }
     ],
     ['keeco.model-routing', { versions: ['0.1.0'], create: createModelRoutingUIPlugin }],
     ['keeco.meeting', { versions: ['0.1.0'], create: bundledMeetingUIPlugin }],
@@ -86,7 +95,12 @@ export function createApplicationUI(
           })
       }
     ],
-    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }]
+    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }],
+    ['keeco.klein', { versions: ['0.1.0'], create: createKleinUIPlugin }],
+    [
+      'keeco.permission-control',
+      { versions: ['0.1.0'], create: () => createPermissionRecordsUIPlugin(PermissionActivityView) }
+    ]
   ]);
   const fibers = new Map<
     string,
@@ -407,8 +421,18 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     refetchInterval: !activity || activity.visible || activity.capturing ? 2_000 : false,
     refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
-    queryFn: async ({ signal }) =>
-      snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }))
+    queryFn: async ({ signal }) => {
+      const snapshot = snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }));
+      // The native carrier ships this view without a managed installation.
+      if (hasMobileNativeCarrier())
+        snapshot.bindings.push({
+          pluginKey: 'keeco.permission-control',
+          version: '0.1.0',
+          active: true,
+          generation: 'native'
+        });
+      return snapshot;
+    }
   });
   useEffect(() => {
     let alive = true;

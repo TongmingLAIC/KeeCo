@@ -155,6 +155,7 @@ export default function WhiteboardEditor({
   const backupInput = useRef<HTMLInputElement>(null);
   const active = useRef(true),
     busy = useRef(false);
+  const refreshAfterSave = useRef<(() => void) | undefined>(undefined);
   const pendingShare = useRef<
     { signature: string; input: { version: number; ids: string[]; sessionId?: string } } | undefined
   >(undefined);
@@ -186,16 +187,62 @@ export default function WhiteboardEditor({
   }, []);
   useEffect(() => {
     active.current = true;
-    const load = async () => {
-      if (busy.current) return;
-      try {
-        if (boardId) accept(await apiGet<Whiteboard>(`/api/v1/whiteboards/${boardId}`));
-      } catch (e) {
-        if (active.current && currentId.current === boardId) setError(message(e));
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let loading = false;
+    let pendingVisibleRefresh = false;
+    const isHidden = () => document.visibilityState === 'hidden';
+    const isAlive = () => !cancelled && active.current;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (isAlive() && boardId && !isHidden()) {
+        timer = setTimeout(() => void load(), 1800);
       }
     };
-    if (boardId) void load();
-    const timer = boardId ? window.setInterval(() => void load(), 1800) : undefined;
+    const load = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!isAlive() || !boardId || loading || isHidden()) return;
+      if (busy.current) {
+        schedule();
+        return;
+      }
+      pendingVisibleRefresh = false;
+      loading = true;
+      try {
+        const next = await apiGet<Whiteboard>(`/api/v1/whiteboards/${boardId}`);
+        if (isAlive() && currentId.current === boardId) accept(next);
+      } catch (e) {
+        if (isAlive() && currentId.current === boardId) setError(message(e));
+      } finally {
+        loading = false;
+        if (isAlive()) {
+          if (pendingVisibleRefresh && !busy.current && !isHidden()) {
+            void load();
+          } else {
+            schedule();
+          }
+        }
+      }
+    };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        pendingVisibleRefresh = false;
+        clearTimeout(timer);
+        timer = undefined;
+      } else {
+        pendingVisibleRefresh = true;
+        if (!loading) void load();
+      }
+    };
+    if (boardId) {
+      refreshAfterSave.current = () => {
+        if (pendingVisibleRefresh && !loading) void load();
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      void load();
+    }
     const beforeUnload = (e: BeforeUnloadEvent) => {
       if (dirty.current || busy.current) {
         e.preventDefault();
@@ -213,8 +260,11 @@ export default function WhiteboardEditor({
       () => !dirty.current && !busy.current
     );
     return () => {
+      cancelled = true;
       active.current = false;
-      clearInterval(timer);
+      refreshAfterSave.current = undefined;
+      clearTimeout(timer);
+      if (boardId) document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('beforeunload', beforeUnload);
       registerGuard(tabKey);
     };
@@ -239,6 +289,7 @@ export default function WhiteboardEditor({
     } finally {
       busy.current = false;
       if (active.current) setSaving(false);
+      refreshAfterSave.current?.();
     }
   };
   const commit = (batch: Omit<BoardBatch, 'key'>) =>
@@ -268,6 +319,7 @@ export default function WhiteboardEditor({
     } finally {
       busy.current = false;
       if (active.current) setSaving(false);
+      refreshAfterSave.current?.();
     }
     if (active.current && !currentId.current) onOpen(next.id, next.title);
   };

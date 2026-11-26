@@ -377,8 +377,7 @@ function migrationMessage(code: string): string {
       '会话上下文超出迁移大小限制，原目标保留在本机，可继续在本机推进。',
     companion_account_claim_required: '本机与云端账号不同，请先在账号设置中完成认领。',
     companion_cloud_worker_offline: '云端执行器尚未就绪，本地目标没有交出。请稍后重试。',
-    companion_cloud_not_authorized:
-      '请先在云端常驻会话设置中开启持续推进，并允许接收其他设备的目标。',
+    companion_cloud_not_authorized: '请先在云端 Kee 设置中开启持续推进，并允许接收其他设备的目标。',
     companion_cloud_tools_exceed_source: '云端委托工具超出本地目标的授权，请先收窄云端工具范围。',
     companion_goal_dependencies_unavailable: '此目标依赖尚未迁移的附件或执行资源，本地目标已保留。',
     companion_worker_receipt_required: '云端未确认指定执行器的接管能力，请更新云端服务后重试。',

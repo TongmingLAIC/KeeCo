@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <rect id="tile" width="32" height="32" rx="7" fill="#985621" />
-  <g transform="translate(3.4 3.4) scale(1.05)">
-    <path id="lower-edge" fill="#EE8B39" d="M4 7.5H8V6A3 3 0 0 1 14 6V7.5H17A2 2 0 0 1 19 9.5V11H19.1A2.9 2.9 0 0 1 19.1 16.8H19V19.5A2 2 0 0 1 17 21.5H13.3V20A2.3 2.3 0 0 0 8.7 20V21.5H4A2 2 0 0 1 2 19.5V9.5A2 2 0 0 1 4 7.5Z" />
-    <path id="puzzle-piece" fill="#FFCA72" d="M4 6H8V4.5A3 3 0 0 1 14 4.5V6H17A2 2 0 0 1 19 8V9.5H19.1A2.9 2.9 0 0 1 19.1 15.3H19V18A2 2 0 0 1 17 20H13.3V18.5A2.3 2.3 0 0 0 8.7 18.5V20H4A2 2 0 0 1 2 18V8A2 2 0 0 1 4 6Z" />
-    <path id="corner-detail" fill="#FFF0CF" d="M5 9.6A.85.85 0 0 1 5.85 8.75H8.75A.85.85 0 0 1 8.75 10.45H6.7V12.5A.85.85 0 0 1 5 12.5Z" />
-  </g>
-</svg>

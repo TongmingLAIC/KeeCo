@@ -1,6 +1,6 @@
 import type { ProjectTreeDirectory } from './project-file-tree.js';
 import type {
-  ProjectFileEntry,
+  ProjectFileDirectory,
   ProjectFileRead,
   ProjectFileLineRange,
   ProjectFileView,
@@ -43,8 +43,9 @@ export interface ProjectFileStore {
   list(
     actor: ProjectActor,
     projectId: string,
-    prefix?: string
-  ): Promise<{ prefix: string; entries: ProjectFileEntry[]; truncated: boolean }>;
+    prefix?: string,
+    page?: { after?: string | undefined }
+  ): Promise<ProjectFileDirectory>;
   read(
     actor: ProjectActor,
     projectId: string,

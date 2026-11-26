@@ -285,6 +285,7 @@ function InstallationSettingsForm({
                       key={`${plan.id}:${node.itemId}:${field.key}`}
                       itemId={node.itemId}
                       authorizationProvider={custom?.authorizationProvider}
+                      authorization={custom?.authorization}
                       configurationKey={field.key}
                       label={label}
                       queryScope={queryScope}

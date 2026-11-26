@@ -7,6 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteSessionPersistence } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { Session, SessionId, SessionAlreadyOwnedError } from '@keeco/harness/runtime/session';
+import { HarnessBootstrap } from '@keeco/execution-plane';
 it('persists canonical history and minimal checkpoints; CAS rollback, backup restore and owner restart remain exact', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-lite-session-'));
   let db = await SqliteDatabase.open(join(dir, 'authority.db'));
@@ -96,7 +97,6 @@ it('rejects modified migration text and newer schemas before changing business t
 });
 
 it('mounts the SQLite port in the real AgentFactory and flushes disposal before resume', async () => {
-  const { HarnessBootstrap } = await import('@keeco/execution-plane');
   const { createSqliteSessionPersistencePlugin } = await import('@keeco/plugin-platform');
   const { fixtureResolver } = await import('./fixtures/dsh-run-path/helpers.js');
   const { createUserMessage } = await import('@keeco/harness/runtime/types');

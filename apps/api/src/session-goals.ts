@@ -34,11 +34,14 @@ export function registerSessionGoalRoutes(
     calendarWatch: sessionGoalCalendarWatchSchema.optional(),
     sourceInput: sessionGoalSourceSchema.optional(),
     nextWake: z.iso.datetime().optional(),
-    quota: z.strictObject({
-      maxWakes: z.number().int().min(1).max(1000),
-      maxTokens: z.number().int().min(1).max(1_000_000_000).optional(),
-      maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional()
-    }),
+    // Without a quota the goal is natural: it starts now and ends when the objective is achieved.
+    quota: z
+      .strictObject({
+        maxWakes: z.number().int().min(1).max(1000),
+        maxTokens: z.number().int().min(1).max(1_000_000_000).optional(),
+        maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional()
+      })
+      .optional(),
     continuationPolicy: z
       .strictObject({
         intervalMs: z.number().int().min(1000).max(86_400_000),
@@ -134,6 +137,7 @@ export function registerSessionGoalRoutes(
       if (body.draftId && body.draftId !== goalId)
         throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
       const existing = visible?.find((goal) => goal.id === goalId);
+      const now = new Date();
       const goal = await options.goals.createGoal(auth.scope, sessionId, {
         goalId,
         creationToken: body.creationToken,
@@ -143,15 +147,19 @@ export function registerSessionGoalRoutes(
         ...(body.execution === undefined ? {} : { execution: body.execution }),
         ...(body.sourceInput === undefined ? {} : { sourceInput: body.sourceInput }),
         stopEpoch: 0,
-        nextWake: body.nextWake ? new Date(body.nextWake) : null,
-        quota: {
-          maxWakes: body.quota.maxWakes,
-          ...(body.quota.maxTokens === undefined ? {} : { maxTokens: body.quota.maxTokens }),
-          ...(body.quota.maxElapsedMs === undefined
-            ? {}
-            : { maxElapsedMs: body.quota.maxElapsedMs })
-        },
-        now: new Date(),
+        nextWake: body.nextWake ? new Date(body.nextWake) : body.quota === undefined ? now : null,
+        ...(body.quota === undefined
+          ? { quota: null }
+          : {
+              quota: {
+                maxWakes: body.quota.maxWakes,
+                ...(body.quota.maxTokens === undefined ? {} : { maxTokens: body.quota.maxTokens }),
+                ...(body.quota.maxElapsedMs === undefined
+                  ? {}
+                  : { maxElapsedMs: body.quota.maxElapsedMs })
+              }
+            }),
+        now,
         // exactOptionalPropertyTypes honesty: only DEFINED selections join the
         // durable record — an absent maxWakes stays absent, never explicit
         // undefined (same discipline as executionOptions in SessionService).

@@ -3,7 +3,12 @@ import { automationApproval } from '@keeco/plugins/automation/client/sessionAppr
 export { createdAutomationTaskId } from '@keeco/plugins/automation/client/sessionApproval';
 import { textOf, clip } from '@keeco/shared/pluginUI/callValues';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { externalAgentNames, type ExternalAgentProvider } from '@keeco/contracts';
+import {
+  externalAgentNames,
+  type ExternalAgentProvider,
+  type ToolApprovalMode
+} from '@keeco/contracts';
+import { agentPermissionLabels } from '@keeco/plugins/permission-control/client/options';
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
 import type { SessionItemView } from '../session/types';
 import {
@@ -13,33 +18,15 @@ import {
   record
 } from '../session/callPresentation';
 
-export type ApprovalMode = 'always_ask' | 'on_demand' | 'full_access';
+export type ApprovalMode = ToolApprovalMode;
 
 export const approvalModeLabels: Record<ApprovalMode, string> = {
-  always_ask: '请求批准',
-  on_demand: '帮我批准',
+  ...agentPermissionLabels,
   full_access: '完全访问权限'
 };
 
-export interface ApprovalRequest {
-  itemId: string;
-  runId: string;
-  callId: string;
-  requestDigest: string;
-  action: string;
-  unavailable?: boolean;
-  executor?: string;
-  target?: string;
-  category: string;
-  mode?: ApprovalMode;
-  reason: string;
-  changes: string[];
-  fileChange?: { before: string | null; after: string };
-  fileContent?: string;
-  contentLabel?: string;
-  /** Changes beyond the ones listed. */
-  more: number;
-}
+export type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
+import type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
 
 const MAX_CHANGES = 4;
 
@@ -77,7 +64,7 @@ function toolChanges(input: unknown): string[] {
 
 function reasonOf(mode: ApprovalMode | undefined, effect?: string): string {
   const asked =
-    mode === 'always_ask' ? interfaceCopy('你选择了「请求批准」，此类操作会先征得你的同意。') : '';
+    mode === 'always_ask' ? interfaceCopy('你选择了「始终询问」，此类操作会先征得你的同意。') : '';
   return effect ? `${interfaceCopy('{{v0}}。', { v0: effect })}${asked}` : asked;
 }
 
@@ -92,15 +79,21 @@ export function describeApproval(
   const receipt = record(decodeCallValue(payload?.receipt ?? payload?.detail));
   const parameters = decodeCallValue(receipt?.parameters);
   const name = record(payload?.agentProfile)?.name;
+  let reason = request.reason;
+  if (approval?.reason === 'mandatory-confirmation')
+    reason = interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。') + reason;
+  else if (approval?.reason === 'delegation-required')
+    reason = interfaceCopy('当前授权未覆盖此次访问。请核对执行者和授权范围。') + reason;
+  else if (approval?.reason === 'operation-confirmation' && !reason) {
+    if (request.mode === 'on_risk') reason = interfaceCopy('风险审查要求你确认此次操作。');
+    if (request.mode === 'on_demand')
+      reason = interfaceCopy('按当前权限级别，修改数据或对外操作前需要确认。');
+  }
   return {
     ...request,
+    reason,
     ...(typeof name === 'string' ? { executor: name } : {}),
-    ...(!record(parameters) ? { unavailable: true } : {}),
-    ...(approval?.reason === 'mandatory-confirmation'
-      ? {
-          reason: `${interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。')}${request.reason}`
-        }
-      : {})
+    ...(!record(parameters) ? { unavailable: true } : {})
   };
 }
 

@@ -84,6 +84,7 @@ export function createLocalFileModelInputValidator(options: {
     // Request content is immutable under the invocation's digest. Keep a private
     // snapshot for this validation only; every current() still proves live access.
     let sealedInput: Pick<ModelDispatchInput, 'request' | 'requestDigest'> | undefined;
+    let reviewEvidence: { seq: number; messages: readonly unknown[] } | undefined;
     let legacyInput: Record<string, unknown> | undefined;
     const legacyProof = async (run: RunRecord) => {
       const matches = (await store.listCalls(run.id)).filter(
@@ -134,6 +135,10 @@ export function createLocalFileModelInputValidator(options: {
         proof.correlation.modelInput?.requestDigest !== ref.requestDigest
       )
         throw new Error('file_model_dispatch_invalid');
+      if (proof.correlation.modelInput.request.purpose === 'tool-review') {
+        if (!proof.reviewEvidence || mediaSource) throw new Error('file_model_dispatch_invalid');
+        reviewEvidence ??= structuredClone(proof.reviewEvidence);
+      }
       sealedInput ??= structuredClone({
         request: proof.correlation.modelInput.request,
         requestDigest: proof.correlation.modelInput.requestDigest
@@ -189,7 +194,7 @@ export function createLocalFileModelInputValidator(options: {
         throw new Error('file_model_native_input_invalid');
       await options.nativeToolSources(
         await current(),
-        structuredClone(sealedInput.request.messages),
+        structuredClone(reviewEvidence?.messages ?? sealedInput.request.messages),
         signal
       );
       // Source authorization may await owners. Preserve the original dispatch
@@ -213,7 +218,7 @@ export function createLocalFileModelInputValidator(options: {
         if (options.nativeLedger) {
           const proof = sealedInput;
           if (!proof) throw new Error('file_model_native_input_invalid');
-          const messages = proof.request.messages;
+          const messages = reviewEvidence?.messages ?? proof.request.messages;
           if (!Array.isArray(messages)) throw new Error('file_model_native_input_invalid');
           const adopted = messages.flatMap((message: unknown) => {
             if (!message || typeof message !== 'object' || !('source' in message)) return [];
@@ -239,7 +244,8 @@ export function createLocalFileModelInputValidator(options: {
               return candidate?.source?.kind === 'user' && candidate.source.inputId === 'initial';
             });
             const content = (initialMessages[0] as { content?: unknown } | undefined)?.content;
-            const boundary = proof.request.boundary as { seq?: number } | undefined;
+            const boundary = (reviewEvidence ?? proof.request.boundary) as
+              { seq?: number } | undefined;
             if (
               !record ||
               record.role !== 'user' ||

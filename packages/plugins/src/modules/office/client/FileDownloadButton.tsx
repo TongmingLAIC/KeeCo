@@ -39,7 +39,7 @@ export async function downloadFileEntry(
   const attachmentId = await exportAttachment(entry, signal, requestKey);
   if (hasMobileNativeCarrier())
     await performMobileDeviceAction('file.export', { attachmentId }, signal);
-  else await downloadAgentAttachment(attachmentId, entry.name);
+  else await downloadAgentAttachment(attachmentId, entry.name, signal);
 }
 
 export function FileDownloadButton({

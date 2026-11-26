@@ -90,7 +90,7 @@ it('keeps the account and management menu reachable in narrow Web navigation', (
 it('keeps native navigation aligned with the shared application groups', () => {
   state.native = true;
   show();
-  expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
   for (const name of ['资料', '能力', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
@@ -110,7 +110,7 @@ it('keeps settings in the footer and conversation actions in shared history', ()
 });
 it('restores the retained session through the existing host authority', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '会话' }));
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
   expect(state.activate).toHaveBeenCalledWith('session', '/');
 });
 
@@ -132,7 +132,7 @@ it('preserves a guarded draft when the sidebar brand is used', () => {
 it('honors a refused draft guard', () => {
   state.guard.mockReturnValue(false);
   show();
-  fireEvent.click(screen.getByRole('link', { name: '会话' }));
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
   expect(state.activate).not.toHaveBeenCalled();
   expect(screen.getByLabelText('地址').textContent).toBe('/files');
 });

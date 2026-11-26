@@ -32,7 +32,7 @@ import { createTagsPlugin, type TagsServiceDeps } from '@keeco/tags';
 import { createWebSearchPlugin, type WebSearchOptions } from '@keeco/websearch';
 import type { Pool } from 'pg';
 import type { PluginRegistration } from './mount.js';
-import type { CapabilityPermissionPort } from '../modules/permissions/index.js';
+import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 
 export function monitorRegistration(capacity: number): PluginRegistration {
   return {

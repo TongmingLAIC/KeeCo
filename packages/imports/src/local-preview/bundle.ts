@@ -1,6 +1,7 @@
 import {
   assetTagLists,
   documentResourceIcons,
+  documentPluginReferences,
   ASSET_I18N_NAMESPACE,
   assetI18nSchema,
   parsePluginPackageMetadata,
@@ -9,7 +10,7 @@ import {
   type PluginDeclaration
 } from '@keeco/contracts';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
-import { contentDigest, iconMediaTypes } from './formats/bytes.js';
+import { contentDigest, iconMediaTypes, packageInventoryDigest } from './formats/bytes.js';
 import { parseAgentSkill, STANDARD_SKILL_NAME_PATTERN } from './standard/skill.js';
 import { parseAgentPluginMcp, unavailableMcpPath } from './standard/mcp.js';
 import { standardMemberComponents } from './standard/supply.js';
@@ -147,6 +148,7 @@ export function toBundlePackageSupply(
   }
   const catalog = memberCatalog ?? manifest;
   const icons = documentResourceIcons(catalog);
+  const references = documentPluginReferences(catalog);
   const catalogI18n = catalog.extensions?.[ASSET_I18N_NAMESPACE]?.i18n;
   const tagLists =
     catalogI18n === undefined
@@ -161,6 +163,7 @@ export function toBundlePackageSupply(
       format: 'bundle',
       ...(tagLists ? { tagLists } : {}),
       ...(icons ? { icons } : {}),
+      ...(references ? { references } : {}),
       metadata: metadata.runtime,
       ...(declaration ? { declaration } : {})
     }
@@ -191,14 +194,7 @@ export function toBundlePackageSupply(
     packageKey: metadata.packageKey,
     originalVersion: metadata.version,
     originalManifest: manifest,
-    digest: contentDigest(
-      JSON.stringify({
-        files: [...assets]
-          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-          .map((file) => [file.path, file.digest]),
-        directories: [...directories].sort()
-      })
-    ),
+    digest: packageInventoryDigest(assets, directories),
     components,
     files: assets,
     directories: [...directories].sort(),

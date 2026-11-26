@@ -56,6 +56,33 @@ it('routes Web users to the branded authorization page', async () => {
   expect(screen.queryByText('生成一次性授权码')).toBeNull();
 });
 
+it('leaves a revoked enterprise out of the connection list', async () => {
+  request.mockResolvedValue({
+    mode: 'local',
+    connections: [
+      {
+        id: 'revoked',
+        accountId,
+        baseUrl: 'https://testplatform.example.test',
+        state: 'revoked',
+        availability: 'stopped'
+      },
+      {
+        id: 'live',
+        accountId,
+        baseUrl: 'https://company.example',
+        state: 'connected',
+        availability: 'available'
+      }
+    ]
+  });
+  mount();
+  expect(await screen.findByText('company.example')).toBeTruthy();
+  expect(screen.queryByText(/已撤销的设备/)).toBeNull();
+  expect(screen.queryByText('testplatform.example.test')).toBeNull();
+  expect(screen.queryByText('已撤销')).toBeNull();
+});
+
 it('keeps offline revocation pending visible with an explicit retry', async () => {
   request.mockResolvedValue({
     mode: 'local',

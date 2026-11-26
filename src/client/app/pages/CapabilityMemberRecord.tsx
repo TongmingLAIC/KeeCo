@@ -42,6 +42,7 @@ export function StandaloneSkillRecord({
         name={row.name}
         resourceKind="skill"
         description={row.summary}
+        references={member.references}
         publisher={
           row.sourceHref.startsWith('/market/skills') ? (
             <CapabilitySourceTag source={row.source} to={row.sourceHref} />

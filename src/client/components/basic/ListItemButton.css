@@ -53,3 +53,16 @@
   gap: 0;
   padding: 0;
 }
+
+/* Search results share one selected state for pointer and combobox navigation. */
+.keeco-list-item-button[data-variant='option'] {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-control);
+}
+.keeco-list-item-button[data-variant='option'][aria-selected='true'] {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+}
+.keeco-list-item-button[data-variant='option']:focus-visible {
+  outline-offset: -2px;
+}

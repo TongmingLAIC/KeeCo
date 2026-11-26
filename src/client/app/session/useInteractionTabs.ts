@@ -30,8 +30,16 @@ export function useInteractionTabs(input: {
     if (!enabled || !sessionId) return;
     let cancelled = false;
     let seen: Set<string> | undefined;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let refreshAfterFlight = false;
+    const isHidden = () => document.visibilityState === 'hidden';
     const discover = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (cancelled || inFlight || isHidden()) return;
+      inFlight = true;
+      refreshAfterFlight = false;
       try {
         const page = await interactionsApi.listResources(undefined, sessionId);
         if (cancelled || !isCurrent()) return;
@@ -45,13 +53,35 @@ export function useInteractionTabs(input: {
           );
       } catch {
         /* The resource chooser exposes retry and errors; background discovery stays quiet. */
+      } finally {
+        inFlight = false;
+        if (!cancelled && !isHidden()) {
+          if (refreshAfterFlight) {
+            refreshAfterFlight = false;
+            void discover();
+          } else {
+            timer = setTimeout(() => void discover(), 3000);
+          }
+        }
       }
-      if (!cancelled) timer = setTimeout(() => void discover(), 3000);
     };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (inFlight) {
+        refreshAfterFlight = true;
+      } else {
+        void discover();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void discover();
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled, sessionId, isCurrent, showBrowser, attach]);
 }

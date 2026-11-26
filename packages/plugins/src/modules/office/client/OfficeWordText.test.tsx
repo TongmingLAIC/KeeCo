@@ -226,7 +226,7 @@ it('renders and clears native strike, highlight and script without changing sele
   const mounted = render(<OfficeWordText {...props()} block={decorated} value={decorated.text!} />);
   const editor = screen.getByRole('textbox');
   const span = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
-  expect(span.style.textDecoration).toBe('underline line-through');
+  expect(span.style.textDecorationLine).toBe('underline line-through');
   expect(span.style.backgroundColor).toBe('rgb(255, 255, 0)');
   expect(span.style.verticalAlign).toBe('super');
   expect(span.style.fontSize).toBe('9pt');
@@ -244,7 +244,7 @@ it('renders and clears native strike, highlight and script without changing sele
   );
   expect(editor.textContent).toBe('A😀B');
   const cleared = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
-  expect(cleared.style.textDecoration).toBe('underline');
+  expect(cleared.style.textDecorationLine).toBe('underline');
   expect(cleared.style.backgroundColor).toBe('');
   expect(cleared.style.verticalAlign).toBe('');
   expect(cleared.style.fontSize).toBe('12pt');

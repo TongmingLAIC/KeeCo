@@ -11,6 +11,13 @@ export interface PluginDetailSection {
   children: ReactNode;
 }
 
+export interface PluginDetailMenuLink {
+  key: string;
+  label: string;
+  to: string;
+  icon?: ReactNode;
+}
+
 type Declaration = Extract<PluginDeclaration, { specVersion: '1.1' }>;
 
 /** Read-only catalog and installation facts for a shipped plugin's detail view. */
@@ -18,6 +25,7 @@ export interface CatalogDetailContext {
   pkg: {
     packageKey: string;
     hostKey?: string;
+    platformState?: 'active' | 'failed';
     builtin?: string;
     digest: string;
     hostRequirement?: string;
@@ -50,6 +58,7 @@ export interface CatalogDetailContribution {
   handlesDeclaredAccess?: boolean;
   capabilitiesInDetails?: boolean;
   body?: ReactNode;
+  menuLinks?: readonly PluginDetailMenuLink[];
   sections?: PluginDetailSection[];
   primarySections?: string[];
   representedServers?: string[];

@@ -36,7 +36,7 @@ if (appIndex >= 0 && (!process.argv[appIndex + 1] || process.argv[appIndex + 1].
 const installedApp = appIndex < 0 ? null : resolve(process.argv[appIndex + 1]);
 const nativeHost = !!installedApp || process.argv.includes('--native-host');
 const desktop = nativeHost || process.argv.includes('--desktop');
-let backendPid, widget;
+let backendPid;
 const soakMinutes = Number(
   process.argv.find((v) => v.startsWith('--soak-minutes='))?.split('=')[1] ?? 0
 );
@@ -177,9 +177,9 @@ try {
       await main.waitForURL((url) => url.origin === origin, { timeout: 60000 });
       await until(async () => (await context.request.get(origin + '/api/v1/me')).status() === 200);
     }
-    report.runtime = await desktopApp.evaluate(({ BrowserWindow }) => {
-      const main = BrowserWindow.getAllWindows().find(
-        (window) => !window.webContents.getURL().includes('/companion-widget')
+    report.runtime = await desktopApp.evaluate(({ BrowserWindow }, origin) => {
+      const main = BrowserWindow.getAllWindows().find((window) =>
+        window.webContents.getURL().startsWith(origin)
       );
       return {
         electron: process.versions.electron,
@@ -187,7 +187,7 @@ try {
         hidden: !main.isVisible(),
         backgroundThrottling: main.webContents.backgroundThrottling
       };
-    });
+    }, origin);
   } else {
     browser = await chromium.launch({
       headless: true,
@@ -359,13 +359,6 @@ try {
     }
   });
   await page.goto(origin);
-  if (nativeHost) {
-    widget = await until(() =>
-      desktopApp.windows().find((w) => w.url().includes('/companion-widget'))
-    );
-    await widget.reload();
-    await widget.getByRole('button', { name: '打开考拉会话', exact: true }).waitFor();
-  }
 
   const onboarding = page.getByRole('button', { name: '先看看工作台', exact: true });
   await onboarding.waitFor({ state: 'visible', timeout: 2000 }).catch(() => {});
@@ -651,16 +644,18 @@ try {
     await until(async () => (await api(path)).meeting.processedThrough === 5, 60000);
     // Actual elapsed time and production recorder/IndexedDB/upload path.
     if (nativeHost) {
-      await desktopApp.evaluate(({ BrowserWindow }) => {
+      await desktopApp.evaluate(({ BrowserWindow }, origin) => {
         BrowserWindow.getAllWindows()
-          .find((w) => !w.webContents.getURL().includes('/companion-widget'))
+          .find((w) => w.webContents.getURL().startsWith(origin))
           .hide();
-      });
+      }, origin);
       assert.equal(
-        await desktopApp.evaluate(({ BrowserWindow }) =>
-          BrowserWindow.getAllWindows()
-            .find((window) => !window.webContents.getURL().includes('/companion-widget'))
-            .isVisible()
+        await desktopApp.evaluate(
+          ({ BrowserWindow }, origin) =>
+            BrowserWindow.getAllWindows()
+              .find((window) => window.webContents.getURL().startsWith(origin))
+              .isVisible(),
+          origin
         ),
         false
       );
@@ -702,24 +697,24 @@ try {
     report.backgroundMs = Date.now() - backgroundStart;
     report.clock = await strip.getByRole('timer').innerText();
     if (nativeHost) {
-      const mascot = widget.getByRole('button', { name: '打开考拉会话', exact: true });
-      await mascot.hover();
-      const returnFromWidget = widget.getByRole('button', { name: '会议录音中', exact: true });
-      await returnFromWidget.waitFor();
-      assert.equal(await mascot.getAttribute('data-meeting-attention'), 'false');
-      await widget.screenshot({ path: join(evidence, 'koala-live-background.png') });
-      await returnFromWidget.click();
-      await until(() =>
-        desktopApp.evaluate(({ BrowserWindow }) =>
-          BrowserWindow.getAllWindows()
-            .find((window) => !window.webContents.getURL().includes('/companion-widget'))
-            .isVisible()
-        )
+      // The desktop companion window is retired. The host itself shows the main
+      // window and returns to the same recording through the navigation channel.
+      await desktopApp.evaluate(
+        ({ BrowserWindow }, { origin, route }) => {
+          const main = BrowserWindow.getAllWindows().find((window) =>
+            window.webContents.getURL().startsWith(origin)
+          );
+          main.show();
+          main.webContents.send('keeco-host:navigate', route);
+        },
+        { origin, route: `/session/${sessionId}?meeting=1` }
       );
-      assert.ok(page.url().endsWith(`/session/${sessionId}?meeting=1`));
+      await page.waitForURL(
+        (url) => url.pathname === `/session/${sessionId}` && url.search === '?meeting=1'
+      );
       assert.equal((await api(path)).meeting.captureId, running.captureId);
       report.checks.push(
-        'production native Koala observes live owner heartbeats while main window is hidden and returns to the same recording via host IPC'
+        'production native recording keeps its capture while the main window is hidden and returns to the same recording via host IPC'
       );
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -768,11 +763,11 @@ try {
     });
     if (desktopApp) {
       // This isolated fixture explicitly accepts leaving its own recording page.
-      await desktopApp.evaluate(({ BrowserWindow }) => {
+      await desktopApp.evaluate(({ BrowserWindow }, origin) => {
         BrowserWindow.getAllWindows()
-          .find((w) => !w.webContents.getURL().includes('/companion-widget'))
+          .find((w) => w.webContents.getURL().startsWith(origin))
           .webContents.once('will-prevent-unload', (event) => event.preventDefault());
-      });
+      }, origin);
     }
     await page.reload();
     await strip.getByText('录音待恢复', { exact: true }).waitFor();

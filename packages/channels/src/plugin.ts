@@ -1,3 +1,8 @@
+import {
+  authorizeMessagingAdapter,
+  withMessagingAuthority,
+  type CaptureMessagingInstallation
+} from './authority.js';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { ChannelError, type ChannelProvider } from './types.js';
 import { GrantChannelCredentialsReader } from './credential-grant.js';
@@ -34,13 +39,16 @@ export const channelRegistryPlugin: Plugin.Object = {
  */
 export function createCredentialBackedChannelPlugin(
   provider: ChannelProvider,
-  create: (credentials: ChannelCredentialsReader) => ChannelAdapter
+  create: (credentials: ChannelCredentialsReader) => ChannelAdapter,
+  capture?: CaptureMessagingInstallation
 ): Plugin.Object {
   return {
     name: `keeco-channel-${provider}`,
     inject: ['channelRegistry', 'credentials'],
     apply(ctx) {
-      const adapter = create(new GrantChannelCredentialsReader(ctx.credentials));
+      const reader = new GrantChannelCredentialsReader(ctx.credentials);
+      const original = create(reader);
+      const adapter = capture ? authorizeMessagingAdapter(original, reader, capture) : original;
       if (adapter.provider !== provider) {
         throw new ChannelError('channel_unavailable', 'Channel plugin provider does not match.');
       }
@@ -62,7 +70,17 @@ export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Obje
           return Promise.reject(
             new ChannelError('channel_unavailable', 'Channel plugin is closed')
           );
-        const task = Promise.resolve().then(work);
+        const task = Promise.resolve().then(() =>
+          withMessagingAuthority(
+            {
+              check: async () => {
+                if (closing)
+                  throw new ChannelError('channel_unavailable', 'Channel plugin is closed');
+              }
+            },
+            work
+          )
+        );
         pending.add(task);
         void task.finally(() => pending.delete(task)).catch(() => {});
         return task;
@@ -71,6 +89,7 @@ export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Obje
       const verifier = decoder as typeof decoder & Partial<ChannelEventVerifier>;
       const guarded: ChannelAdapter = {
         provider: adapter.provider,
+        ...(adapter.application ? { application: adapter.application } : {}),
         ...(adapter.capabilities ? { capabilities: adapter.capabilities } : {}),
         ...(decoder
           ? {

@@ -13,7 +13,6 @@
 
 import {
   sessionDocumentReferenceSchema,
-  sessionGoalOptionsSchema,
   sessionPresetIdSchema,
   sessionPluginSelectionSchema,
   sessionPluginSelectionKey,
@@ -512,14 +511,15 @@ export function saveSessionSkillSelections(
 export type SessionRuntimeModeSelection = { id: string; revision: string };
 
 export interface SessionCapabilityDraft {
-  goal?: import('@keeco/contracts').SessionGoalOptions;
+  /** The unsent draft is sent as a goal; the objective is the draft text itself. */
+  goal?: true;
   modelId: string;
   knowledgeBaseIds: string[];
   plugins: SessionPluginSelection[];
   executionOptions: {
     preset?: import('@keeco/contracts').SessionPresetId;
     taskMode?: 'ask' | 'plan' | 'execute';
-    approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
+    approvalMode?: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
     thinkingEffort?: 'low' | 'standard' | 'high';
     speedPreference?: 'fast' | 'balanced' | 'stable';
     modelParameters?: Record<string, string | number | boolean>;
@@ -602,7 +602,9 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     return null;
   if (
     optionRecord['approvalMode'] !== undefined &&
-    !['always_ask', 'on_demand', 'full_access'].includes(String(optionRecord['approvalMode']))
+    !['always_ask', 'on_demand', 'on_risk', 'full_access'].includes(
+      String(optionRecord['approvalMode'])
+    )
   )
     return null;
   if (
@@ -651,8 +653,12 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     modelId,
     knowledgeBaseIds,
     plugins,
-    ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
-      ? { goal: sessionGoalOptionsSchema.parse(record['goal']) }
+    // Older local drafts persisted a budget object here instead of the flag.
+    ...(record['goal'] === true ||
+    (record['goal'] !== null &&
+      typeof record['goal'] === 'object' &&
+      !Array.isArray(record['goal']))
+      ? { goal: true as const }
       : {}),
     executionOptions: {
       ...(preset.data ? { preset: preset.data } : {}),

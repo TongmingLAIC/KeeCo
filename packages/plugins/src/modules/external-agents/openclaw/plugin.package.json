@@ -1,0 +1,35 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./openclaw": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./openclaw/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./openclaw"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/protocol-mcp": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
-  displayName: 飞书
+  version: 1.0.0
+  title: 飞书
   icon: icon.svg
-  summary: 在会话中读写飞书文档、浏览知识库，管理飞书日程。企业服务可接入消息和通讯录。
+  description: 在会话中读写飞书文档、浏览知识库，管理飞书日程。企业服务可接入消息和通讯录。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Feishu
-      summary: Read and write Feishu documents, browse wikis and manage calendars. Connect messages and the directory on an enterprise server.
+      title: Feishu
+      description: Read and write Feishu documents, browse wikis and manage calendars. Connect messages and the directory on an enterprise server.
   tags:
     zh-CN:
       - 日程
@@ -19,6 +20,10 @@ metadata:
       - Calendars
       - Directory
 spec:
+  patches:
+    insert:
+      - id: keeco-feishu
+        name: '@keeco/plugins/feishu'
   targets:
     dsh:
       path: dsh
@@ -416,12 +421,12 @@ spec:
     calendar:
       order: 1
       title: 日历与日程
-      summary: 桌面端的飞书日历来源
+      description: 桌面端的飞书日历来源
       metadata:
         i18n:
           en:
             title: Calendars and events
-            summary: Feishu calendar sources on desktop
+            description: Feishu calendar sources on desktop
       operations:
         - calendar.list-calendars
         - calendar.read-events
@@ -430,12 +435,12 @@ spec:
     messages:
       order: 2
       title: 会话消息
-      summary: 企业服务中的飞书机器人
+      description: 企业服务中的飞书机器人
       metadata:
         i18n:
           en:
             title: Chat messages
-            summary: Feishu bot on the enterprise server
+            description: Feishu bot on the enterprise server
       operations:
         - messages.sendFeishuMessage
         - messages.updateFeishuCard
@@ -443,35 +448,35 @@ spec:
     directory:
       order: 3
       title: 企业通讯录
-      summary: 飞书组织同步
+      description: 飞书组织同步
       metadata:
         i18n:
           en:
             title: Organization directory
-            summary: Feishu organization sync
+            description: Feishu organization sync
       operations:
         - organization.orgSnapshotLoader
     documents:
       order: 4
       title: 文档读取
-      summary: 读取飞书新版文档的正文和段落。
+      description: 读取飞书新版文档的正文和段落。
       metadata:
         i18n:
           en:
             title: Document reading
-            summary: Read Feishu document text and paragraphs.
+            description: Read Feishu document text and paragraphs.
       operations:
         - feishu-workspace.read-document
         - feishu-workspace.list-document-blocks
     document-writing:
       order: 5
       title: 文档写入
-      summary: 在个人云盘或指定文件夹创建文档，向文档追加或替换段落。
+      description: 在个人云盘或指定文件夹创建文档，向文档追加或替换段落。
       metadata:
         i18n:
           en:
             title: Document writing
-            summary: Create documents, append paragraphs and edit plain text.
+            description: Create documents, append paragraphs and edit plain text.
       operations:
         - feishu-workspace.create-document
         - feishu-workspace.append-paragraphs
@@ -479,12 +484,12 @@ spec:
     wiki:
       order: 6
       title: 知识库
-      summary: 浏览知识空间、目录和节点对应的云文档。
+      description: 浏览知识空间、目录和节点对应的云文档。
       metadata:
         i18n:
           en:
             title: Knowledge bases
-            summary: Browse wiki spaces and find the cloud documents behind their nodes.
+            description: Browse wiki spaces and find the cloud documents behind their nodes.
       operations:
         - feishu-workspace.list-wiki-spaces
         - feishu-workspace.get-wiki-node

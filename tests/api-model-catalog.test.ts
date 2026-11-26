@@ -62,6 +62,40 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it('persists a personal provider alias separately from its name and clears it at the default', async () => {
+    const app = await server();
+    const url = '/api/self/v1/maas/providers';
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url,
+        headers: userA,
+        payload: {
+          providerKey: 'alias-test',
+          name: 'Provider',
+          baseUrl: 'https://example.invalid/v1'
+        }
+      });
+      expect(created.statusCode).toBe(201);
+      const { id } = created.json().data;
+      const update = (payload: object, headers = userA) =>
+        app.inject({ method: 'POST', url: `${url}/update?id=${id}`, headers, payload });
+
+      expect((await update({ alias: 'Personal' }, userB)).statusCode).toBe(404);
+      expect((await update({ alias: '  Main account  ' })).json().data).toMatchObject({
+        id,
+        name: 'Provider',
+        alias: 'Main account'
+      });
+      expect((await update({ rpmLimit: 10 })).json().data.alias).toBe('Main account');
+      const listed = await app.inject({ url, headers: userA });
+      expect(listed.json().data).toEqual([expect.objectContaining({ id, alias: 'Main account' })]);
+      expect((await update({ alias: 'Provider' })).json().data).not.toHaveProperty('alias');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('returns only safe diagnostic fields when readiness fails and allows a fresh check', async () => {
     let first = true;
     const app = await server(undefined, async () => {

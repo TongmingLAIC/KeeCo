@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { tencentCliLoginError } from '../packages/plugins/src/modules/connections/tencent-meeting/tencent-cli-errors.js';
+import { tencentCliLoginError } from '../packages/plugins/src/modules/tencent-meeting/tencent-cli-errors.js';
 it('classifies official file logs without disclosing provider payloads', () => {
   const privatePayload = 'private_token_and_account';
   const result = tencentCliLoginError(

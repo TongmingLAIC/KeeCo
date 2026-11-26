@@ -25,31 +25,26 @@ import { randomBytes } from 'node:crypto';
  *    channel_identity_unbound.
  */
 
-/** Legacy EnterpriseAuthProvider values that map onto channel providers. */
-export const CHANNEL_BINDING_PROVIDERS = ['wechat', 'telegram'] as const;
-export type ChannelBindingProvider = (typeof CHANNEL_BINDING_PROVIDERS)[number];
-
-export const ENTERPRISE_CHANNEL_PROVIDERS = [
-  'feishu',
-  'wecom',
-  'dingtalk',
-  'wechat',
-  'telegram'
-] as const;
-export type EnterpriseChannelProvider = (typeof ENTERPRISE_CHANNEL_PROVIDERS)[number];
-
-export function channelBindingProvider(value: string): value is ChannelBindingProvider {
-  return (CHANNEL_BINDING_PROVIDERS as readonly string[]).includes(value);
+/** Provider policy is supplied by trusted application registration. Missing registrations fail closed. */
+export type ChannelBindingProvider = string;
+export type EnterpriseChannelProvider = string;
+export type ChannelIdentityPolicy = (provider: string) => 'binding-code' | 'enterprise' | null;
+export function channelBindingProvider(value: string, policy: ChannelIdentityPolicy): boolean {
+  return policy(value) === 'binding-code';
 }
-
-export function enterpriseChannelProvider(value: string): value is EnterpriseChannelProvider {
-  return (ENTERPRISE_CHANNEL_PROVIDERS as readonly string[]).includes(value);
+export function enterpriseChannelProvider(value: string, policy: ChannelIdentityPolicy): boolean {
+  const mode = policy(value);
+  return mode === 'binding-code' || mode === 'enterprise';
 }
 
 /** Legacy service.Actor / ChannelActor. */
 export interface ChannelActor {
   readonly tenantId: string;
   readonly userId: string;
+}
+
+export interface ChannelBindingCodeOwner extends ChannelActor {
+  readonly authorizationKey?: string;
 }
 
 /** Legacy error taxonomy, kept as codes so callers stay decidable. */
@@ -87,7 +82,7 @@ export interface ExternalIdentityBinding {
 export interface ChannelBindingCodeStore {
   put(
     provider: ChannelBindingProvider,
-    actor: ChannelActor,
+    actor: ChannelBindingCodeOwner,
     code: string,
     ttlMs: number
   ): Promise<void>;
@@ -97,7 +92,7 @@ export interface ChannelBindingCodeStore {
     provider: ChannelBindingProvider,
     providerUserId: string,
     code: string
-  ): Promise<ChannelActor>;
+  ): Promise<ChannelBindingCodeOwner>;
 }
 
 /** Legacy ExternalIdentityBindingRepository (durable, single source of truth). */
@@ -152,6 +147,11 @@ export interface ChannelBindingAuditWriter {
 }
 
 export interface ChannelBindingServiceOptions {
+  readonly captureInstallation?: (
+    provider: string,
+    tenantId: string
+  ) => Promise<(() => Promise<void>) & { readonly key: string }>;
+  readonly identityPolicy: ChannelIdentityPolicy;
   readonly codes: ChannelBindingCodeStore;
   readonly bindings: ExternalIdentityBindingRepository;
   readonly users: ChannelBindingUserReader;
@@ -181,13 +181,20 @@ export class ChannelBindingService {
    */
   async issue(actor: ChannelActor, provider: string): Promise<string> {
     if (
-      !channelBindingProvider(provider) ||
+      !channelBindingProvider(provider, this.options.identityPolicy) ||
       actor.tenantId.trim() === '' ||
       actor.userId.trim() === ''
     )
       throw CHANNEL_BINDING_CODE_INVALID;
     const code = randomBytes(CHANNEL_BINDING_CODE_BYTES).toString('hex');
-    await this.options.codes.put(provider, actor, code, CHANNEL_BINDING_CODE_TTL_MS);
+    const check = await this.options.captureInstallation?.(provider, actor.tenantId);
+    await check?.();
+    await this.options.codes.put(
+      provider,
+      { ...actor, ...(check ? { authorizationKey: check.key } : {}) },
+      code,
+      CHANNEL_BINDING_CODE_TTL_MS
+    );
     return code;
   }
 
@@ -199,12 +206,14 @@ export class ChannelBindingService {
     provider: string,
     providerUserId: string,
     displayName: string,
-    code: string
+    code: string,
+    expectedTenantId?: string,
+    assertActive?: () => Promise<void>
   ): Promise<void> {
     const openId = providerUserId.trim();
     const trimmedCode = code.trim();
     if (
-      !channelBindingProvider(provider) ||
+      !channelBindingProvider(provider, this.options.identityPolicy) ||
       openId === '' ||
       openId.length > 256 ||
       trimmedCode === '' ||
@@ -212,7 +221,7 @@ export class ChannelBindingService {
       displayName.length > 256
     )
       throw CHANNEL_BINDING_CODE_INVALID;
-    let owner: ChannelActor;
+    let owner: ChannelBindingCodeOwner;
     try {
       owner = await this.options.codes.claim(provider, openId, trimmedCode);
     } catch {
@@ -221,6 +230,9 @@ export class ChannelBindingService {
     }
     const credential = await this.options.users.credentialById(owner.tenantId, owner.userId);
     if (
+      (expectedTenantId !== undefined &&
+        expectedTenantId !== '' &&
+        owner.tenantId !== expectedTenantId) ||
       credential === null ||
       credential.status !== 'active' ||
       credential.tenantId !== owner.tenantId ||
@@ -230,6 +242,15 @@ export class ChannelBindingService {
       throw CHANNEL_BINDING_CODE_INVALID;
     }
     const now = new Date();
+    try {
+      const check = await this.options.captureInstallation?.(provider, owner.tenantId);
+      if (check && owner.authorizationKey !== check.key) throw CHANNEL_BINDING_CODE_INVALID;
+      await check?.();
+      await assertActive?.();
+    } catch {
+      await this.recordAudit(provider, openId, owner, 'identity.channel_binding.fail');
+      throw CHANNEL_BINDING_CODE_INVALID;
+    }
     await this.options.bindings.bind({
       tenantId: owner.tenantId,
       userId: owner.userId,
@@ -265,6 +286,7 @@ export class ChannelBindingService {
 }
 
 export interface ChannelIdentityAccessOptions {
+  readonly identityPolicy: ChannelIdentityPolicy;
   readonly bindings: ExternalIdentityBindingRepository;
   readonly users: ChannelBindingUserReader;
   readonly tenants: ChannelBindingTenantReader | null;
@@ -286,8 +308,8 @@ export async function resolveChannelActor(
 ): Promise<ChannelActor> {
   const openId = providerUserId.trim();
   if (!options.bindings || !options.users || openId === '') throw CHANNEL_IDENTITY_UNBOUND;
-  if (!enterpriseChannelProvider(provider)) throw CHANNEL_IDENTITY_UNBOUND;
-  if (channelBindingProvider(provider)) {
+  if (!enterpriseChannelProvider(provider, options.identityPolicy)) throw CHANNEL_IDENTITY_UNBOUND;
+  if (channelBindingProvider(provider, options.identityPolicy)) {
     // Channel-only providers: the durable binding itself is authoritative
     // for tenant membership.
     if (options.tenants === null) throw CHANNEL_IDENTITY_UNBOUND;
@@ -338,7 +360,7 @@ export class InMemoryChannelBindingCodeStore implements ChannelBindingCodeStore 
 
   private readonly issued = new Map<
     string,
-    { readonly actor: ChannelActor; readonly expiresAt: number }
+    { readonly actor: ChannelBindingCodeOwner; readonly expiresAt: number }
   >();
   private readonly active = new Map<string, string>();
   private readonly failures = new Map<
@@ -379,7 +401,7 @@ export class InMemoryChannelBindingCodeStore implements ChannelBindingCodeStore 
 
   async put(
     provider: ChannelBindingProvider,
-    actor: ChannelActor,
+    actor: ChannelBindingCodeOwner,
     code: string,
     ttlMs: number
   ): Promise<void> {
@@ -399,7 +421,7 @@ export class InMemoryChannelBindingCodeStore implements ChannelBindingCodeStore 
     provider: ChannelBindingProvider,
     providerUserId: string,
     code: string
-  ): Promise<ChannelActor> {
+  ): Promise<ChannelBindingCodeOwner> {
     const failuresKey = this.failureKey(provider, providerUserId);
     const counter = this.failures.get(failuresKey);
     const live = counter !== undefined && counter.expiresAt >= this.now();

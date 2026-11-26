@@ -7,6 +7,7 @@ import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolRuntime, ToolRunContext, ApprovalService } from '@keeco/harness/runtime/tools';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
+import { createUserMessage } from '@keeco/harness/runtime/types';
 import {
   FixtureSessionTable,
   MemoryRunLedger,
@@ -59,7 +60,7 @@ it.each(['input-record', 'input-accept', 'model-receipt', 'tool-receipt'] as con
       expect(await orchestrator.deliver(f.runId, inputId, 'write once then continue')).toBe(true);
       await selected.run.whenIdle();
       expect(lost).toBe(true);
-      expect(f.requests).toHaveLength(3);
+      expect(f.requests).toHaveLength(2);
       expect(f.effect).toHaveBeenCalledTimes(1);
       expect((await f.ledger.loadRunInputs(f.runId)).every((row) => row.processedAt)).toBe(true);
       expect(
@@ -79,7 +80,7 @@ it.each(['input-record', 'input-accept', 'model-receipt', 'tool-receipt'] as con
       ).toHaveLength(1);
       await orchestrator.deliver(f.runId, inputId, 'write once then continue');
       await selected.run.whenIdle();
-      expect(f.requests).toHaveLength(3);
+      expect(f.requests).toHaveLength(2);
       expect(f.effect).toHaveBeenCalledTimes(1);
     } finally {
       await orchestrator.dispose();
@@ -202,7 +203,7 @@ it.each(['pre-model', 'pre-tool'] as const)(
       await orchestrator.deliver(f.runId, newEntityId(), 'write once then continue');
       await selected.run.whenIdle();
       expect(lost).toBe(true);
-      expect(f.requests).toHaveLength(3);
+      expect(f.requests).toHaveLength(2);
       expect(f.effect).toHaveBeenCalledTimes(1);
       expect((await f.ledger.loadRunInputs(f.runId))[0]?.processedAt).toBeTruthy();
     } finally {
@@ -262,7 +263,7 @@ it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
       if (resumed.path !== 'bridge') throw Error('bridge expected');
       expect(resumed.run.ownership.writerFence).not.toBe(selected.run.ownership.writerFence);
       await resumed.run.whenIdle();
-      expect(f.requests).toHaveLength(3);
+      expect(f.requests).toHaveLength(2);
       expect(f.effect).toHaveBeenCalledTimes(1);
       expect((await f.ledger.loadRunInputs(f.runId)).every((row) => row.processedAt)).toBe(true);
       const after = await f.ledger.loadCorrelations(f.runId);
@@ -277,54 +278,59 @@ it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
   }
 );
 
-it.each(['live', 'receipt', 'assistant', 'notice', 'claimed', 'prepared', 'tail-receipt'] as const)(
-  'continues truncated output safely across %s, without repeating a completed tool',
+it.each(['live', 'receipt', 'assistant', 'legacy-notice', 'legacy-queued'] as const)(
+  'retains partial text without dispatching more work after truncation (%s)',
   async (cut) => {
     const f = await fixture();
     let orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
     let crash: SessionEvent[] | undefined;
     let crashCallId: string | undefined;
-    const originalReceipt = f.ledger.recordReceipt.bind(f.ledger);
+    const recordReceipt = f.ledger.recordReceipt.bind(f.ledger);
     const receiptSpy = vi
       .spyOn(f.ledger, 'recordReceipt')
       .mockImplementation(async (input, receipt) => {
-        if (input.callId === crashCallId) return; // Durable SQL receipts are immutable.
-        await originalReceipt(input, receipt);
-        if (
-          !crash &&
-          input.kind === 'model' &&
-          ((cut === 'receipt' && f.requests.length === 2) ||
-            (cut === 'tail-receipt' && f.requests.length === 3))
-        ) {
-          crashCallId = input.callId;
+        if (input.callId === crashCallId) return;
+        await recordReceipt(input, receipt);
+        if (cut === 'receipt' && input.kind === 'model' && f.requests.length === 2 && !crash) {
           crash = structuredClone(f.table.peek(f.sessionId)!);
+          crashCallId = input.callId;
           throw new LlmDispatchBlockedError('fixture process stop after receipt');
         }
       });
-    const originalBegin = f.ledger.beginDispatch.bind(f.ledger);
-    const beginSpy = vi.spyOn(f.ledger, 'beginDispatch').mockImplementation(async (input) => {
+    const acknowledge =
+      cut !== 'live'
+        ? vi.spyOn(f.ledger, 'acknowledgeInputProcessed').mockResolvedValue(false)
+        : undefined;
+    const detach = f.generation.internalContext().on('session/event', (session, event) => {
       if (
-        !crash &&
-        input.kind === 'model' &&
-        f.requests.length === 2 &&
-        ['assistant', 'notice', 'claimed', 'prepared'].includes(cut)
-      ) {
-        if (cut === 'prepared') await originalBegin(input);
-        const events = structuredClone(f.table.peek(f.sessionId)!);
-        const marker =
-          cut === 'assistant'
-            ? events.findLast((event) => event.type === 'assistant/message')
-            : cut === 'notice'
-              ? events.findLast(
-                  (event) =>
-                    event.type === 'user/message' &&
-                    event.data.source.kind === 'output-continuation'
-                )
-              : undefined;
-        crash = marker ? events.filter((event) => event.seq <= marker.seq) : events;
-        throw new LlmDispatchBlockedError('fixture process stop before continuation');
+        cut === 'live' ||
+        cut === 'receipt' ||
+        event.type !== 'assistant/message' ||
+        f.requests.length !== 2
+      )
+        return;
+      crash = structuredClone([...session.snapshotEvents()]);
+      if (cut === 'legacy-notice' || cut === 'legacy-queued') {
+        const notice = createUserMessage({
+          source: { kind: 'output-continuation', afterMessageId: event.data.message.id },
+          content: [{ type: 'text', text: 'Old synthetic continuation prompt' }]
+        });
+        const seq = (Number(event.seq) + 1) as typeof event.seq;
+        crash.push({
+          type: 'user/message',
+          seq,
+          time: event.time,
+          data: notice,
+          surfaceOp: 'append'
+        });
+        if (cut === 'legacy-queued')
+          crash.push({
+            type: 'agent/inbox/spliced',
+            seq: (Number(seq) + 1) as typeof seq,
+            time: event.time,
+            data: { target: 'next-step', start: 0, inserted: [notice] }
+          });
       }
-      return originalBegin(input);
     });
     try {
       const selected = await orchestrator.selectOrCreate(f.start);
@@ -335,7 +341,9 @@ it.each(['live', 'receipt', 'assistant', 'notice', 'claimed', 'prepared', 'tail-
       let run = selected.run;
       if (cut !== 'live') {
         expect(crash).toBeDefined();
+        detach();
         await orchestrator.dispose();
+        acknowledge?.mockRestore();
         f.table.ensure(f.sessionId).splice(0, Infinity, ...crash!);
         orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
         const recovered = await orchestrator.selectOrCreate({ ...f.start, resume: true });
@@ -343,40 +351,43 @@ it.each(['live', 'receipt', 'assistant', 'notice', 'claimed', 'prepared', 'tail-
         run = recovered.run;
         await run.whenIdle();
       }
-      expect(f.requests).toHaveLength(3);
+      expect(f.requests).toHaveLength(2);
       expect(f.effect).toHaveBeenCalledTimes(1);
-      const last = f.requests[2]!;
-      expect(last.acceptTruncatedOutput).toBe(true);
-      expect(last.transcript.some((message) => message.content === 'first half, ')).toBe(true);
-      expect(
-        last.transcript
-          .flatMap((message) => message.toolCalls ?? [])
-          .some((call) => call.id === 'incomplete-write')
-      ).toBe(false);
       const calls = await f.ledger.loadCorrelations(f.runId);
-      expect(calls).toHaveLength(4);
       expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(1);
-      expect(
-        calls.find((call) => (call.receipt?.result as { text?: string })?.text === 'second half.')
-          ?.receipt?.result
-      ).toMatchObject({ outputText: 'first half, second half.' });
+      expect(calls.filter((call) => call.kind === 'model').at(-1)?.receipt?.result).toMatchObject({
+        text: 'first half, ',
+        finish: { kind: 'max-tokens' }
+      });
       const events = run.agent.session.workingEvents();
+      expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
+        reason: { kind: 'max-tokens' }
+      });
+      expect(foldInputProcessing(events).completed.has(inputId)).toBe(true);
+      expect(run.agent.inbox.nextStep).toHaveLength(0);
       expect(
         events.filter(
           (event) =>
             event.type === 'user/message' && event.data.source.kind === 'output-continuation'
         )
-      ).toHaveLength(1);
-      expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
-        reason: { kind: 'completed' }
-      });
-      expect(foldInputProcessing(events).completed.has(inputId)).toBe(true);
-      await orchestrator.deliver(f.runId, inputId, 'Write once, then give a long answer');
+      ).toHaveLength(cut.startsWith('legacy') ? 1 : 0);
+
+      await orchestrator.deliver(f.runId, newEntityId(), 'Please continue.');
       await run.whenIdle();
       expect(f.requests).toHaveLength(3);
+      expect(f.requests.at(-1)?.transcript).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ role: 'assistant', content: 'first half, ' }),
+          expect.objectContaining({ role: 'user', content: 'Please continue.' })
+        ])
+      );
+      expect(JSON.stringify(f.requests.at(-1)?.transcript)).not.toContain(
+        'Old synthetic continuation prompt'
+      );
       expect(f.effect).toHaveBeenCalledTimes(1);
     } finally {
-      beginSpy.mockRestore();
+      detach();
+      acknowledge?.mockRestore();
       receiptSpy.mockRestore();
       await orchestrator.dispose();
       await f.host.close();
@@ -384,296 +395,67 @@ it.each(['live', 'receipt', 'assistant', 'notice', 'claimed', 'prepared', 'tail-
   }
 );
 
-it('stops a repeating truncated provider instead of settling incomplete output as success', async () => {
-  const f = await fixture();
-  vi.mocked(f.client.generate).mockImplementation(async (request) => {
-    f.requests.push(request);
-    return { content: 'same fragment', toolCalls: [], termination: 'max-tokens' };
-  });
-  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-  try {
-    const selected = await orchestrator.selectOrCreate(f.start);
-    if (selected.path !== 'bridge') throw Error('bridge expected');
-    await orchestrator.deliver(f.runId, newEntityId(), 'long output');
-    await selected.run.whenIdle();
-    expect(f.requests).toHaveLength(3);
-    expect(
-      selected.run.agent.session.workingEvents().findLast((e) => e.type === 'turn/end')?.data
-    ).toMatchObject({
-      reason: {
-        kind: 'error',
-        error: { message: expect.stringContaining('model_output_continuation_stalled') }
-      }
-    });
-    expect(f.effect).not.toHaveBeenCalled();
-  } finally {
-    await orchestrator.dispose();
-    await f.host.close();
-  }
-});
-
-it.each(['before-continuation', 'during-continuation'] as const)(
-  'cancel %s stops dispatch and input replay cannot restart it',
-  async (point) => {
-    const f = await fixture();
-    const generate = vi.mocked(f.client.generate).getMockImplementation()!;
-    if (point === 'during-continuation')
-      vi.mocked(f.client.generate).mockImplementation(async (request) => {
-        if (f.requests.length < 2) return generate(request);
-        f.requests.push(request);
-        await new Promise<void>((resolve) =>
-          request.signal!.addEventListener('abort', () => resolve(), { once: true })
-        );
-        request.signal!.throwIfAborted();
-        throw Error('unreachable');
-      });
-    const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-    try {
-      const selected = await orchestrator.selectOrCreate(f.start);
-      if (selected.path !== 'bridge') throw Error('bridge expected');
-      let cancelled: Promise<boolean> | undefined;
-      const detach = f.generation.internalContext().on('session/event', (session, event) => {
-        if (
-          point === 'before-continuation' &&
-          session === selected.run.agent.session &&
-          event.type === 'assistant/message' &&
-          f.requests.length === 2
-        )
-          cancelled = orchestrator.cancelBridgedRun(f.runId);
-      });
-      const inputId = newEntityId();
-      await orchestrator.deliver(f.runId, inputId, 'write then long answer');
-      if (point === 'during-continuation') {
-        await until(() => f.requests.length === 3);
-        cancelled = orchestrator.cancelBridgedRun(f.runId);
-      } else await until(() => cancelled !== undefined);
-      expect(await cancelled).toBe(true);
-      detach();
-      expect(f.effect).toHaveBeenCalledTimes(1);
-      expect(f.requests).toHaveLength(point === 'before-continuation' ? 2 : 3);
-      expect(await orchestrator.deliver(f.runId, inputId, 'write then long answer')).toBe(false);
-      expect(orchestrator.bridgedRunIds()).toHaveLength(0);
-      expect(f.effect).toHaveBeenCalledTimes(1);
-    } finally {
-      await orchestrator.dispose();
-      await f.host.close();
-    }
-  }
-);
-
-it('executes a complete replacement tool once after discarding truncated arguments', async () => {
-  const f = await fixture();
-  const generate = vi.mocked(f.client.generate).getMockImplementation()!;
-  vi.mocked(f.client.generate).mockImplementation(async (request) => {
-    if (f.requests.length !== 2) return generate(request);
-    expect(f.effect).toHaveBeenCalledTimes(1);
-    f.requests.push(request);
-    return {
-      content: null,
-      toolCalls: [{ id: 'replacement-write', name: 'write_once', arguments: '{}' }]
-    };
-  });
-  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-  try {
-    const selected = await orchestrator.selectOrCreate(f.start);
-    if (selected.path !== 'bridge') throw Error('bridge expected');
-    await orchestrator.deliver(f.runId, newEntityId(), 'two writes');
-    await selected.run.whenIdle();
-    expect(f.requests).toHaveLength(4);
-    expect(f.effect).toHaveBeenCalledTimes(2);
-    expect(
-      (await f.ledger.loadCorrelations(f.runId)).filter((call) => call.kind === 'tool')
-    ).toHaveLength(2);
-  } finally {
-    await orchestrator.dispose();
-    await f.host.close();
-  }
-});
-
-it('recovers a crash at the continuation no-progress limit as a terminal error', async () => {
-  const f = await fixture();
-  let orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-  vi.mocked(f.client.generate).mockImplementation(async (request) => {
-    f.requests.push(request);
-    return { content: 'same fragment', toolCalls: [], termination: 'max-tokens' };
-  });
-  let crash: SessionEvent[] | undefined;
-  const detach = f.generation.internalContext().on('session/event', (session, event) => {
-    if (event.type === 'assistant/message' && f.requests.length === 3)
-      crash = structuredClone([...session.snapshotEvents()]);
-  });
-  try {
-    const first = await orchestrator.selectOrCreate(f.start);
-    if (first.path !== 'bridge') throw Error('bridge expected');
-    await orchestrator.deliver(f.runId, newEntityId(), 'long answer');
-    await first.run.agent.whenIdle();
-    expect(crash).toBeDefined();
-    detach();
-    await orchestrator.dispose();
-    f.table.ensure(f.sessionId).splice(0, Infinity, ...crash!);
-    orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-    const second = await orchestrator.selectOrCreate({ ...f.start, resume: true });
-    if (second.path !== 'bridge') throw Error('bridge expected');
-    await second.run.whenIdle();
-    expect(f.requests).toHaveLength(3);
-    expect(
-      second.run.agent.session.workingEvents().findLast((event) => event.type === 'turn/end')?.data
-    ).toMatchObject({
-      reason: { kind: 'error', error: { message: 'model_output_continuation_stalled' } }
-    });
-  } finally {
-    detach();
-    await orchestrator.dispose();
-    await f.host.close();
-  }
-});
-
-it('cancellation between a continuation notice and its inbox insertion leaves no runnable suffix', async () => {
-  const f = await fixture();
-  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-  try {
-    const selected = await orchestrator.selectOrCreate(f.start);
-    if (selected.path !== 'bridge') throw Error('bridge expected');
-    const detach = f.generation.internalContext().on('session/event', (session, event) => {
-      if (event.type === 'user/message' && event.data.source.kind === 'output-continuation')
-        selected.run.agent.cancel({ kind: 'user' });
-    });
-    await orchestrator.deliver(f.runId, newEntityId(), 'write once then answer');
-    await selected.run.whenIdle();
-    detach();
-    expect([
-      ...selected.run.agent.inbox.nextStep,
-      ...selected.run.agent.inbox.nextTurn
-    ]).toHaveLength(0);
-    selected.run.agent.resumePending();
-    await selected.run.whenIdle();
-    expect(f.requests).toHaveLength(2);
-    expect(f.effect).toHaveBeenCalledTimes(1);
-  } finally {
-    await orchestrator.dispose();
-    await f.host.close();
-  }
-});
-
-it.each([
-  'queued',
-  'steering',
-  'recovery',
-  'recovery-prepared',
-  'recovery-tail',
-  'recovery-tail-late'
-] as const)(
-  'isolates a %s correction from the old continuation and consumes it once',
+it.each(['live', 'recover'] as const)(
+  'settles reasoning-only truncation without another call (%s)',
   async (mode) => {
     const f = await fixture();
-    let orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-    const pending = gate();
-    const generate = vi.mocked(f.client.generate).getMockImplementation()!;
     vi.mocked(f.client.generate).mockImplementation(async (request) => {
-      const response = await generate(request);
-      if (f.requests.length === (mode === 'recovery-tail-late' ? 3 : 2)) await pending.promise;
-      return response;
+      f.requests.push(request);
+      return {
+        content: null,
+        reasoningSummary: 'unfinished analysis',
+        toolCalls: [],
+        termination: 'max-tokens'
+      };
     });
+    let orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
     let crash: SessionEvent[] | undefined;
-    const begin = f.ledger.beginDispatch.bind(f.ledger);
-    const beginSpy = vi.spyOn(f.ledger, 'beginDispatch').mockImplementation(async (input) => {
-      if (
-        ['recovery', 'recovery-prepared'].includes(mode) &&
-        !crash &&
-        input.kind === 'model' &&
-        f.requests.length === 2
-      ) {
-        if (mode === 'recovery-prepared') await begin(input);
-        crash = structuredClone(f.table.peek(f.sessionId)!);
-        throw new LlmDispatchBlockedError('fixture crash with queued correction');
-      }
-      return begin(input);
+    const acknowledge =
+      mode === 'recover'
+        ? vi.spyOn(f.ledger, 'acknowledgeInputProcessed').mockResolvedValue(false)
+        : undefined;
+    const detach = f.generation.internalContext().on('session/event', (session, event) => {
+      if (mode === 'recover' && event.type === 'assistant/message')
+        crash = structuredClone([...session.snapshotEvents()]);
     });
-    const receipt = f.ledger.recordReceipt.bind(f.ledger);
-    let crashCallId: string | undefined;
-    const receiptSpy = vi
-      .spyOn(f.ledger, 'recordReceipt')
-      .mockImplementation(async (input, result) => {
-        if (crashCallId === input.callId) return;
-        await receipt(input, result);
-        if (
-          mode.startsWith('recovery-tail') &&
-          !crash &&
-          input.kind === 'model' &&
-          f.requests.length === 3
-        ) {
-          crash = structuredClone(f.table.peek(f.sessionId)!);
-          crashCallId = input.callId;
-          throw new LlmDispatchBlockedError('fixture crash after continuation receipt');
-        }
-      });
+    const settle = vi.fn(async () => {});
     try {
-      const selected = await orchestrator.selectOrCreate(f.start);
-      if (selected.path !== 'bridge') throw Error('bridge expected');
-      const original = newEntityId(),
-        correction = newEntityId();
-      await orchestrator.deliver(f.runId, original, 'write once then old answer');
-      await until(() => f.requests.length === (mode === 'recovery-tail-late' ? 3 : 2));
-      await orchestrator.deliver(
-        f.runId,
-        correction,
-        'Ignore the old answer. Give the corrected answer.'
+      const selected = await orchestrator.selectOrCreate(
+        f.start,
+        mode === 'live' ? settle : undefined
       );
-      if (mode === 'steering') {
-        const [message] = selected.run.agent.inbox.splice('next-turn', 0, 1, []);
-        selected.run.agent.inject(message!);
-      }
-      pending.release();
+      if (selected.path !== 'bridge') throw Error('bridge expected');
+      await orchestrator.deliver(f.runId, newEntityId(), 'Choose a name');
       await selected.run.whenIdle();
       let run = selected.run;
-      if (mode.startsWith('recovery')) {
+      if (mode === 'recover') {
+        expect(crash).toBeDefined();
+        detach();
         await orchestrator.dispose();
+        acknowledge?.mockRestore();
         f.table.ensure(f.sessionId).splice(0, Infinity, ...crash!);
         orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-        const resumed = await orchestrator.selectOrCreate({ ...f.start, resume: true });
-        if (resumed.path !== 'bridge') throw Error('bridge expected');
-        run = resumed.run;
+        const recovered = await orchestrator.selectOrCreate({ ...f.start, resume: true });
+        if (recovered.path !== 'bridge') throw Error('bridge expected');
+        run = recovered.run;
         await run.whenIdle();
       }
-      const seen = f.requests.filter((request) =>
-        JSON.stringify(request.transcript).includes('Give the corrected answer.')
-      );
+      expect(f.requests).toHaveLength(1);
       expect(
-        seen,
-        JSON.stringify(
-          run.agent.session
-            .workingEvents()
-            .filter((event) => event.type === 'turn/end' || event.type === 'assistant/attempt')
-            .slice(-3)
-        )
-      ).toHaveLength(1);
-      expect(f.requests).toHaveLength(
-        ['queued', 'recovery-prepared', 'recovery-tail', 'recovery-tail-late'].includes(mode)
-          ? 4
-          : 3
-      );
-      const calls = await f.ledger.loadCorrelations(f.runId);
-      const last = calls.filter((call) => call.kind === 'model').at(-1)!;
-      expect(last.receipt?.result).not.toHaveProperty('outputText', 'first half, second half.');
-      expect(f.effect).toHaveBeenCalledTimes(1);
-      expect((await f.ledger.loadRunInputs(f.runId)).every((input) => input.processedAt)).toBe(
-        true
-      );
-      await orchestrator.deliver(
-        f.runId,
-        correction,
-        'Ignore the old answer. Give the corrected answer.'
-      );
-      await run.whenIdle();
-      expect(f.requests).toHaveLength(
-        ['queued', 'recovery-prepared', 'recovery-tail', 'recovery-tail-late'].includes(mode)
-          ? 4
-          : 3
-      );
+        run.agent.session.workingEvents().findLast((e) => e.type === 'turn/end')?.data
+      ).toMatchObject({
+        reason: { kind: 'max-tokens' }
+      });
+      if (mode === 'live') {
+        await until(() => settle.mock.calls.length > 0);
+        expect(settle).toHaveBeenCalledWith(
+          f.runId,
+          expect.objectContaining({ controlFailure: 'provider_truncated' })
+        );
+      }
     } finally {
-      pending.release();
-      beginSpy.mockRestore();
-      receiptSpy.mockRestore();
+      detach();
+      acknowledge?.mockRestore();
       await orchestrator.dispose();
       await f.host.close();
     }
@@ -761,7 +543,7 @@ it.each([false, true])(
       expect(await deliveryResult).toEqual({ value: !cancelled });
       expect(await cancelResult).toEqual({ value: cancelled });
       if (!cancelled) await selected.run.whenIdle();
-      expect(f.requests).toHaveLength(cancelled ? 2 : 4);
+      expect(f.requests).toHaveLength(cancelled ? 2 : 3);
       expect(f.effect).toHaveBeenCalledTimes(1);
       expect(f.table.peek(f.sessionId)).toEqual(selected.run.agent.session.workingEvents());
     } finally {

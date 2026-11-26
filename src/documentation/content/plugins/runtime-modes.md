@@ -64,4 +64,4 @@ ReAct、顺序执行展示本轮原生模型输出；计划执行、依赖并行
 
 数据库需要 `0368_runtime_mode_controls.sql` 与 `0369_runtime_mode_contract_vocabulary.sql`。历史 v1 profile 保留原合同语义，不重写已经封存的运行。
 
-设计依据见仓库内的 `docs/adr/ADR-0004-runtime-mode-plugin-loading.md`（内部架构文档不发布到文档中心）。
+插件发布包的结构与宿主接收流程见 [Plugin Release bundles](./release-bundles.md)。

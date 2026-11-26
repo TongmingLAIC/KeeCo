@@ -1,12 +1,13 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
   CapabilityList,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
-import { useRef, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { externalAgentProviderSchema, type ExternalAgentAvailability } from '@keeco/contracts';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
+import { NativeAgentLibrary } from '@keeco/plugins/external-agents/client';
 import { Button, ContentState, Dropdown, IconButton } from '@keeco/components/basic';
 import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -14,9 +15,12 @@ import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
 import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDetail';
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
-import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
-import { loadNativeAgentCatalog } from '../../permissions/nativeAgentCatalog';
+import {
+  externalAgentDisplay,
+  agentStateLabels
+} from '../../permissions/externalAgentPresentation';
 import { agentMentionNavigationState } from '../../agentLaunchNavigation';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 
 export function useExternalAgentDirectory(enabled: boolean, selected: boolean) {
   const inventory = useExternalAgents(enabled, 'installation');
@@ -50,9 +54,10 @@ export function localAgentStatusLabel(status: string) {
 export function matchesExternalAgent(agent: ExternalAgentAvailability, search: string) {
   return [
     agent.name,
+    externalAgentDisplay(agent).name,
     ...agent.aliases,
     agent.connectionProtocol ?? '',
-    copy(agentDescriptions[agent.provider])
+    externalAgentDisplay(agent).description
   ]
     .join(' ')
     .toLocaleLowerCase()
@@ -63,11 +68,13 @@ export function ExternalAgentsCatalog({
   directory,
   agents,
   context,
+  hostControl,
   management = false
 }: {
   directory: ReturnType<typeof useExternalAgentDirectory>;
   agents: ExternalAgentAvailability[] | undefined;
   context: (key: string) => { pluginFocus: string; pluginScroll: number };
+  hostControl?: ReactNode;
   management?: boolean;
 }) {
   const navigate = useNavigate();
@@ -76,13 +83,12 @@ export function ExternalAgentsCatalog({
   const parsed = externalAgentProviderSchema.safeParse(params.get('external'));
   const selected = parsed.success ? parsed.data : undefined;
   const { catalog, records, checked, checkConnections, statusOf } = directory;
-  const [failure, setFailure] = useState('');
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const working = useRef(false);
   const selectedAgent = records?.find((agent) => agent.provider === selected);
   function manageHref(agent: ExternalAgentAvailability) {
     const next = new URLSearchParams(params);
     next.set('external', agent.provider);
+    next.delete('directoryProject');
+    next.delete('directorySession');
     return `${location.pathname}?${next}`;
   }
   function start(agent: ExternalAgentAvailability) {
@@ -91,46 +97,59 @@ export function ExternalAgentsCatalog({
       state: agentMentionNavigationState({
         id: `external:${agent.provider}`,
         name: agent.name,
-        avatarUrl: externalAgentIcons[agent.provider]
+        avatarUrl: agent.icon ?? externalAgentIcons[agent.provider]
       })
     });
   }
-  async function history(agent: ExternalAgentAvailability) {
-    if (working.current || !agent.installed) return;
-    working.current = true;
-    setLoadingHistory(true);
-    setFailure('');
-    try {
-      const result = await loadNativeAgentCatalog(agent.provider);
-      navigate(
-        result.projectIds[0]
-          ? `/session?project=${encodeURIComponent(result.projectIds[0])}`
-          : '/session',
-        {
-          state: { nativeCatalogTruncated: result.truncated }
-        }
-      );
-    } catch {
-      setFailure('项目和会话加载未完成，请重试。');
-    } finally {
-      working.current = false;
-      setLoadingHistory(false);
-    }
+  function history(agent: ExternalAgentAvailability) {
+    const next = new URLSearchParams(params);
+    next.set('external', agent.provider);
+    next.set('tab', 'history');
+    navigate(`${location.pathname}?${next}`, {
+      state: {
+        ...(selected ? location.state : context('external:' + agent.provider)),
+        agentLibraryFromList: !selected
+      }
+    });
+  }
+  function backFromHistory() {
+    const next = new URLSearchParams(params);
+    const { agentLibraryFromList, ...state } = location.state ?? {};
+    next.delete('tab');
+    if (agentLibraryFromList === true) next.delete('external');
+    setParams(next, { replace: true, state });
   }
   function back() {
     const next = new URLSearchParams(params);
     next.delete('external');
     next.delete('tab');
+    next.delete('directoryProject');
+    next.delete('directorySession');
     setParams(next, { state: location.state });
   }
+  if (
+    params.get('tab') === 'history' &&
+    selectedAgent?.installed &&
+    selectedAgent.state !== 'disabled'
+  )
+    return (
+      <NativeAgentLibrary
+        key={selectedAgent.provider}
+        provider={selectedAgent.provider}
+        name={externalAgentDisplay(selectedAgent).name}
+        onBack={backFromHistory}
+      />
+    );
   if (selected)
     return (
       <>
         {selectedAgent ? (
           <ExternalAgentDetail
+            key={selected}
             agent={selectedAgent}
             onBack={back}
             management={management}
+            hostControl={hostControl}
             checking={catalog.loading || !catalog.settled}
             error={catalog.error}
             onManage={() =>
@@ -150,8 +169,10 @@ export function ExternalAgentsCatalog({
               )
             }
             onStart={() => start(selectedAgent)}
-            onHistory={() => void history(selectedAgent)}
+            onHistory={() => history(selectedAgent)}
             onRefresh={checkConnections}
+            directoryProject={entityIdSchema.safeParse(params.get('directoryProject')).data}
+            directorySession={entityIdSchema.safeParse(params.get('directorySession')).data}
           />
         ) : (
           <>
@@ -172,16 +193,6 @@ export function ExternalAgentsCatalog({
             />
           </>
         )}
-        {failure && (
-          <StatusNotice as="p" tone="error" role="alert">
-            {copy(failure)}
-          </StatusNotice>
-        )}
-        {loadingHistory && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {copy('正在加载到项目和会话列表…')}
-          </StatusNotice>
-        )}
       </>
     );
   if (agents?.length === 0 && !management && !catalog.loading && !catalog.error) return null;
@@ -198,29 +209,9 @@ export function ExternalAgentsCatalog({
       notice={
         <>
           {catalog.loading && !records && <ContentState title={copy('正在检查本机智能体…')} busy />}
-          {catalog.error && (
-            <ContentState
-              tone="error"
-              title={copy(catalog.error)}
-              actions={
-                <Button variant="outlined" onClick={() => void catalog.refresh()}>
-                  {copy('重新扫描')}
-                </Button>
-              }
-            />
-          )}
+          {catalog.error && <LoadFailure title={copy(catalog.error)} onRetry={catalog.refresh} />}
           {catalog.settled && !records && !catalog.error && (
             <ContentState title={copy('当前服务未提供桌面外部智能体运行能力。')} />
-          )}
-          {failure && (
-            <StatusNotice as="p" tone="error" role="alert">
-              {copy(failure)}
-            </StatusNotice>
-          )}
-          {loadingHistory && (
-            <StatusNotice as="p" tone="loading" role="status">
-              {copy('正在加载到项目和会话列表…')}
-            </StatusNotice>
           )}
         </>
       }
@@ -234,8 +225,8 @@ export function ExternalAgentsCatalog({
         return (
           <CapabilityListItem
             key={agent.provider}
-            name={agent.name}
-            icon={<img src={externalAgentIcons[agent.provider]} alt="" />}
+            name={externalAgentDisplay(agent).name}
+            icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
             focusKey={'external:' + agent.provider}
             link={{
               to: manageHref(agent),
@@ -259,15 +250,10 @@ export function ExternalAgentsCatalog({
                 label={status.startsWith('local:') ? localAgentStatusLabel(status) : undefined}
               />
             }
-            description={copy(agentDescriptions[agent.provider])}
+            description={externalAgentDisplay(agent).description}
             meta={[copy('本机'), agent.connectionProtocol].filter(Boolean).join(' · ')}
             actions={
               <>
-                {agent.installed &&
-                  agent.state !== 'unsupported' &&
-                  agent.state !== 'not-installed' && (
-                    <ExternalAgentListSwitch agent={agent} onChanged={checkConnections} />
-                  )}
                 <Dropdown
                   trigger={['click']}
                   placement="bottomRight"
@@ -284,7 +270,7 @@ export function ExternalAgentsCatalog({
                         key: 'history',
                         label: copy('查看项目与会话'),
                         icon: <BookOpen size={16} />,
-                        disabled: !agent.installed || loadingHistory || catalog.loading
+                        disabled: !agent.installed || agent.state === 'disabled' || catalog.loading
                       },
                       ...(!agent.installed && guide
                         ? [
@@ -313,7 +299,7 @@ export function ExternalAgentsCatalog({
                           { state: context('external:' + agent.provider) }
                         );
                       }
-                      if (key === 'history') void history(agent);
+                      if (key === 'history') history(agent);
                     }
                   }}
                 >
@@ -323,6 +309,10 @@ export function ExternalAgentsCatalog({
                     aria-haspopup="menu"
                   />
                 </Dropdown>
+                {agent.installed &&
+                  !['unsupported', 'disabled', 'not-installed'].includes(agent.state) && (
+                    <ExternalAgentListSwitch agent={agent} onChanged={checkConnections} />
+                  )}
               </>
             }
           />

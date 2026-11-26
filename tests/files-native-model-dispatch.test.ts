@@ -1,6 +1,102 @@
 import { expect, it, vi } from 'vitest';
+import {
+  decisionRequestDigest,
+  sealModelDispatchInput,
+  TOOL_EXECUTION_DECISION,
+  toolReviewModelRequest,
+  type DecisionBinding,
+  type DecisionRequest
+} from '@keeco/harness';
+import { newEntityId } from '@keeco/ids';
 import { checkStreamedReadTakeover } from './helpers/streamed-read-takeover.js';
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
+
+it('binds an internal review to the pending SQLite decision and rechecks its original sources', async () => {
+  const sources = vi.fn(async (_run, _messages) => {});
+  const f = await filesNativeModelFixture(
+    'none',
+    undefined,
+    false,
+    'text',
+    false,
+    undefined,
+    undefined,
+    false,
+    sources
+  );
+  try {
+    const sessionId = f.session.id;
+    const provider = String(f.modelInput.request.provider);
+    const model = String(f.modelInput.request.model);
+    const choices = ['allow', 'ask', 'deny'];
+    const binding: DecisionBinding = {
+      point: { id: TOOL_EXECUTION_DECISION, version: '1', choices },
+      policy: {
+        provider: { id: 'keeco.session-tool-review', version: '1' },
+        version: '1',
+        mode: 'enforce',
+        timeoutMs: 60000,
+        maxContinuations: 0
+      }
+    };
+    const original = f.session.workingEvents().find((event) => event.type === 'user/message')!;
+    const request: DecisionRequest = {
+      point: TOOL_EXECUTION_DECISION,
+      occurrence: 'tool:list:0:scope',
+      turn: 1,
+      step: 1,
+      state: {
+        invocation: { callId: 'list', approvalRevision: 0, authorityDigest: 'scope' },
+        facts: { tool: 'project.files.list', arguments: {} },
+        evidence: JSON.parse(JSON.stringify([original]))
+      },
+      candidates: choices
+    };
+    const decisionId = newEntityId();
+    f.session.append('decision/bound', { bindings: [binding] });
+    const event = f.session.append('decision/requested', {
+      id: decisionId,
+      request,
+      binding,
+      providerKind: 'llm',
+      requestedAt: new Date().toISOString(),
+      digest: decisionRequestDigest(request, binding)
+    });
+    const callId = `dsh:${sessionId}:review:${event.seq}`;
+    const modelInput = sealModelDispatchInput(
+      toolReviewModelRequest(provider, model, sessionId, event.seq, request.state)
+    );
+    expect(
+      await f.ledger.beginDispatch({
+        ownership: f.ownership,
+        callId,
+        kind: 'model',
+        providerOrTool: provider,
+        attemptId: newEntityId(),
+        modelInput
+      })
+    ).toMatchObject({ state: 'new' });
+    const resolve = () => f.resolveInvocation({ sessionId, callId, provider, model });
+    expect(await resolve()).toBeNull();
+    await f.journal.append(f.session.workingEvents());
+    const invocation = await resolve();
+    expect(invocation?.nativeModelDispatch?.requestDigest).toBe(modelInput.requestDigest);
+    await f.validate(f.owner, invocation!);
+    expect(sources.mock.calls.at(-1)?.[1]).toEqual([original.data]);
+    sources.mockRejectedValueOnce(new Error('source_revoked'));
+    await expect(f.validate(f.owner, invocation!)).rejects.toThrow('source_revoked');
+    await f.journal.append([
+      f.session.append('decision/resolved', {
+        id: decisionId,
+        outcome: { status: 'resolved', choice: 'allow' }
+      })
+    ]);
+    expect(await resolve()).toBeNull();
+    await expect(f.validate(f.owner, invocation!)).rejects.toThrow('file_model_dispatch_invalid');
+  } finally {
+    await f.cleanup();
+  }
+});
 
 it('validates a repeated DOCX reference using one prepared source under the real native ledger', async () => {
   const f = await filesNativeModelFixture('repeated', undefined, false, 'docx');

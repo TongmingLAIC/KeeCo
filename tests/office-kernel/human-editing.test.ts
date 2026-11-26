@@ -463,6 +463,106 @@ test('setMasterBackground reskins the inherited deck background; inherit restore
   expect(painted.certificate.f2).toBe('pass');
 });
 
+test('setSlideSize rewrites the deck page size without moving any element', () => {
+  const opened = openDocument(createPresentation('比例', 'business'), testHost);
+  const before = inspectDocument(opened);
+  const wide = applyCommands(opened, [{ type: 'setSlideSize', size: 'widescreen' }], testHost);
+  const wideDoc = openDocument(wide.output, testHost);
+  expect(inspectDocument(wideDoc).pageWidthEmu).toBe(12_192_000);
+  expect(inspectDocument(wideDoc).pageHeightEmu).toBe(6_858_000);
+  const presentationXml = new TextDecoder().decode(wideDoc.parts.get('ppt/presentation.xml')!);
+  expect(presentationXml).toContain('<p:sldSz cx="12192000" cy="6858000"/>');
+  // Only the page size changes: every element keeps its identity, text and EMU.
+  const geometry = (view: typeof before) =>
+    view.slides.map((slide) =>
+      slide.elements.map((el) => [el.elementId, el.text, el.xEmu, el.yEmu, el.cxEmu, el.cyEmu])
+    );
+  expect(geometry(inspectDocument(wideDoc))).toEqual(geometry(before));
+  expect(wide.certificate.f2).toBe('pass');
+  const standard = applyCommands(wideDoc, [{ type: 'setSlideSize', size: 'standard' }], testHost);
+  const standardDoc = openDocument(standard.output, testHost);
+  expect(inspectDocument(standardDoc).pageWidthEmu).toBe(9_144_000);
+  expect(inspectDocument(standardDoc).pageHeightEmu).toBe(6_858_000);
+  expect(new TextDecoder().decode(standardDoc.parts.get('ppt/presentation.xml')!)).toContain(
+    '<p:sldSz cx="9144000" cy="6858000"/>'
+  );
+});
+
+test('setSlideSize rejects unknown presets and leaves the deck unchanged', () => {
+  const opened = openDocument(createPresentation('比例校验', 'business'), testHost);
+  for (const command of [
+    { type: 'setSlideSize', size: 'a4' },
+    { type: 'setSlideSize', size: '' },
+    { type: 'setSlideSize' }
+  ])
+    expect(() => applyCommands(opened, [command] as never, testHost)).toThrow();
+  expect(inspectDocument(opened).pageWidthEmu).toBe(9_144_000);
+});
+
+test('setElementOrder restacks a shape inside the slide without touching content', () => {
+  const opened = openDocument(createPresentation('层次', 'business'), testHost);
+  const slideId = opened.model.slides[0]!.slideId;
+  const added = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertTextBox',
+        slideId,
+        clientRef: 'box',
+        text: '图层',
+        xEmu: 200_000,
+        yEmu: 200_000,
+        cxEmu: 2_000_000,
+        cyEmu: 800_000
+      }
+    ],
+    testHost
+  );
+  const withBox = openDocument(added.output, testHost);
+  const boxId = added.allocatedIds['box']!;
+  const zOrder = (doc: typeof withBox) =>
+    doc.model.slides[0]!.elements.filter((el) => !el.parentId).map((el) => el.elementId);
+  expect(zOrder(withBox).at(-1)).toBe(boxId); // appended on top
+  const bringToBack = applyCommands(
+    withBox,
+    [{ type: 'setElementOrder', elementId: boxId, order: 'back' }],
+    testHost
+  );
+  const backed = openDocument(bringToBack.output, testHost);
+  expect(zOrder(backed)[0]).toBe(boxId);
+  expect(bringToBack.certificate.f2).toBe('pass');
+  // One step forward moves it up a single slot.
+  const forward = applyCommands(
+    backed,
+    [{ type: 'setElementOrder', elementId: boxId, order: 'forward' }],
+    testHost
+  );
+  expect(zOrder(openDocument(forward.output, testHost))[1]).toBe(boxId);
+  // Text and geometry never move with z-order.
+  const box = (doc: typeof withBox) =>
+    doc.model.slides[0]!.elements.find((el) => el.elementId === boxId)!;
+  expect([box(backed).text, box(backed).xEmu, box(backed).cxEmu]).toEqual([
+    '图层',
+    200_000,
+    2_000_000
+  ]);
+  // The XML itself now lists the box before the original title shape.
+  const slideXml = new TextDecoder().decode(backed.parts.get(withBox.model.slides[0]!.partName)!);
+  expect(slideXml.indexOf('name="图层"')).toBeLessThan(slideXml.indexOf('name="Title 1"'));
+});
+
+test('setElementOrder rejects unknown orders and unknown elements', () => {
+  const opened = openDocument(createPresentation('层次校验', 'business'), testHost);
+  const elementId = opened.model.slides[0]!.elements[0]!.elementId;
+  for (const command of [
+    { type: 'setElementOrder', elementId, order: 'sideways' },
+    { type: 'setElementOrder', elementId },
+    { type: 'setElementOrder', order: 'front' },
+    { type: 'setElementOrder', elementId: 'missing', order: 'front' }
+  ])
+    expect(() => applyCommands(opened, [command] as never, testHost)).toThrow();
+});
+
 test('theme authoring commands reject invalid input without touching the document', () => {
   const opened = openDocument(createPresentation('校验', 'business'), testHost);
   for (const command of [
@@ -476,4 +576,30 @@ test('theme authoring commands reject invalid input without touching the documen
   ])
     expect(() => applyCommands(opened, [command] as never, testHost)).toThrow();
   expect(inspectDocument(opened).slides[0]!.elements[0]!.text).toBe('校验');
+});
+
+test('inserting a blank slide keeps a compact title placeholder', () => {
+  const opened = openDocument(createPresentation('封面'), testHost);
+  const inserted = applyCommands(
+    opened,
+    [{ type: 'insertSlide', clientRef: 'blank', title: '' }],
+    testHost
+  );
+  const reloaded = openDocument(inserted.output, testHost);
+  const blank = reloaded.model.slides.at(-1)!;
+  const xml = new TextDecoder().decode(reloaded.parts.get(blank.partName)!);
+  expect(xml).toContain('cy="914400"');
+  expect(blank.elements.every((element) => !element.text)).toBe(true);
+  const rels = new TextDecoder().decode(
+    reloaded.parts.get(blank.partName.replace(/^ppt\/slides\//, 'ppt/slides/_rels/') + '.rels')!
+  );
+  expect(rels).toContain('../slideLayouts/slideLayout1.xml');
+});
+
+test('creating a presentation without a theme keeps the default cover title height', () => {
+  const opened = openDocument(createPresentation('封面'), testHost);
+  const cover = opened.model.slides[0]!;
+  expect(cover.elements[0]!.cyEmu).toBe(1470025);
+  const xml = new TextDecoder().decode(opened.parts.get(cover.partName)!);
+  expect(xml).toContain('cy="1470025"');
 });

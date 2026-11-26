@@ -15,17 +15,20 @@ const identifier = z
 const scalar = z.union([z.string().max(40_000), z.number().finite(), z.boolean()]);
 const selectionSchema = z
   .object({
-    appToken: identifier,
-    tableId: identifier,
-    recordId: identifier,
-    fields: z.record(identifier, scalar).refine((value) => {
-      const keys = Object.keys(value);
-      return (
-        keys.length > 0 &&
-        keys.length <= 100 &&
-        Buffer.byteLength(JSON.stringify(value), 'utf8') <= 1024 * 1024
-      );
-    })
+    appToken: identifier.describe('多维表格应用的 app token（来自读取结果的 appToken）。'),
+    tableId: identifier.describe('数据表 ID。'),
+    recordId: identifier.describe('要修改的记录 ID。'),
+    fields: z
+      .record(identifier, scalar)
+      .refine((value) => {
+        const keys = Object.keys(value);
+        return (
+          keys.length > 0 &&
+          keys.length <= 100 &&
+          Buffer.byteLength(JSON.stringify(value), 'utf8') <= 1024 * 1024
+        );
+      })
+      .describe('要写入的字段名到标量值（字符串/数字/布尔）；至少 1 个、最多 100 个字段。')
   })
   .strict();
 const evidenceSchema = z

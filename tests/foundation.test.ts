@@ -117,6 +117,17 @@ describe('bounded diagnostic monitor', () => {
     off.forEach((disposeObserver) => disposeObserver());
     expect(monitor.subscriberCount).toBe(0);
   });
+  it('notifies newly registered observers from the next observation', () => {
+    let lateNotifications = 0;
+    const unsubscribe = monitor.subscribe(() => {
+      unsubscribe();
+      monitor.subscribe(() => lateNotifications++);
+    });
+    monitor.record(observation);
+    expect(lateNotifications).toBe(0);
+    monitor.record(observation);
+    expect(lateNotifications).toBe(1);
+  });
   it('releases observer subscriptions and reports disposal through the plugin effect', async () => {
     monitor.subscribe(() => {});
     expect(monitor.subscriberCount).toBe(1);

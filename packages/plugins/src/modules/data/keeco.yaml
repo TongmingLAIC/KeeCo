@@ -2,29 +2,39 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: data
+  version: 1.0.0
   icon: icon.svg
-  displayName: 数据分析
-  summary: 在会话中查询已授权的数据源。
+  title: DataMind
+  references:
+    - label: DataMind · GitHub
+      url: https://github.com/OpenDCAI/DataMind
+  description: 在会话中查询已授权的数据源。
   purpose: content
-  section: lingji
+  section: linkee
   i18n:
     en:
-      displayName: Data analysis
-      summary: Query authorized data sources from a session.
+      title: DataMind
+      description: Query authorized data sources from a session.
   tags:
     zh-CN:
+      - 灵玑
       - 数据分析
       - 查询
     en:
+      - LinkeeOS
       - Data analysis
       - Queries
 spec:
+  patches:
+    insert:
+      - id: keeco-data-chat
+        name: '@keeco/plugins/data'
   permissions:
     data.addText:
       order: 1
       resourceType: data
       title: 保存资料文本
-      description: 将指定文本保存为本机资料，并接入数据分析。
+      description: 将指定文本保存为本机资料，并接入 DataMind。
       group: 数据
       effect: idempotent
       hosts:
@@ -33,7 +43,7 @@ spec:
       order: 2
       resourceType: data
       title: 导入结构化记录
-      description: 将指定的结构化记录保存为本机资料，并接入数据分析。
+      description: 将指定的结构化记录保存为本机资料，并接入 DataMind。
       group: 数据
       effect: idempotent
       hosts:

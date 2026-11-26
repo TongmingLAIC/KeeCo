@@ -1,16 +1,23 @@
+import { createHash } from 'node:crypto';
 import {
   documentAssetLocalization,
   localizedAssetField,
   pluginCatalogTags,
   pluginComponentPresentation,
   pluginDeclarationDisplay,
-  pluginReleaseIcons
+  pluginReleaseIcons,
+  releasePluginReferences,
+  type PluginReference
 } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
 import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
-import { previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { externalAgentPlugins } from '@keeco/plugins/external-agents';
+import {
+  archivedLinkeeMemCatalogSupply,
+  previousLinkeeMemDigest
+} from '@keeco/plugins/memory/host/offer';
 import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
@@ -50,6 +57,7 @@ function bundledContents(
   files: StandardPackageSupply['files'],
   components: StandardPackageSupply['components'],
   icons: Record<string, string>,
+  references: Record<string, PluginReference[]>,
   hostKey?: string,
   declaredSkills?: string[]
 ) {
@@ -75,6 +83,7 @@ function bundledContents(
           ...(declaredSkills ? { slug: key } : {}),
           name: displayName,
           ...(icons['skill:' + key] ? { icon: icons['skill:' + key]! } : {}),
+          ...(references['skill:' + key] ? { references: references['skill:' + key]! } : {}),
           ...presentation,
           instruction: parsed.body,
           linkComponent: 'skill:' + key
@@ -85,7 +94,7 @@ function bundledContents(
       return [];
     }
   });
-  if (preset) return { ...preset, skills };
+  if (preset) return { ...preset, skills: [...preset.skills, ...skills] };
   return skills.length ? { skills, tools: [], templateLibrary: undefined } : undefined;
 }
 
@@ -116,19 +125,78 @@ export function pluginPackageTags(manifest: Record<string, unknown>): string[] {
   ];
 }
 
+const catalogEntryCache = new Map<string, ReturnType<typeof buildStandardPluginCatalogEntry>>();
+const catalogEntryCacheLimit = 256;
+
 /** Display only public manifest fields. A package name alone never identifies a shipped plugin. */
 export function standardPluginCatalogEntry(
   revision: Pick<
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'
   > &
-    Partial<Pick<StandardRevision, 'assets' | 'packageId'>>,
+    Partial<Pick<StandardRevision, 'assets' | 'packageId' | 'manifestIndex'>>,
+  bundles: readonly HostBundle[],
+  shippedPackage?: StandardPackageSupply
+): ReturnType<typeof buildStandardPluginCatalogEntry> {
+  const matches = (supply: StandardPackageSupply) =>
+    supply.packageKey === revision.packageKey && supply.digest === revision.digest;
+  const host = bundles.find((bundle) => matches(bundle.supply));
+  const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
+  const rawKey = JSON.stringify([
+    revision.packageKey,
+    revision.digest,
+    revision.packageId ?? '',
+    revision.manifestIndex ?? null,
+    revision.originalManifest,
+    revision.components,
+    (revision.assets ?? []).map((asset) => [
+      asset.path,
+      asset.artifactId,
+      asset.digest,
+      asset.sizeBytes
+    ]),
+    host
+      ? [
+          host.supply.packageKey,
+          host.supply.digest,
+          host.hostRequirement ?? '',
+          host.entries.map((entry) => String(entry.id)),
+          host.supply.files.map((file) => [file.path, file.digest])
+        ]
+      : null,
+    shipped
+      ? [shipped.packageKey, shipped.digest, shipped.files.map((file) => [file.path, file.digest])]
+      : null
+  ]);
+  if (rawKey.length > 512 * 1024)
+    return structuredClone(buildStandardPluginCatalogEntry(revision, bundles, shippedPackage));
+  const key = createHash('sha256').update(rawKey).digest('hex');
+  const cached = catalogEntryCache.get(key);
+  if (cached) return structuredClone(cached);
+  const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
+  if (catalogEntryCache.size >= catalogEntryCacheLimit) {
+    const oldest = catalogEntryCache.keys().next().value;
+    if (oldest !== undefined) catalogEntryCache.delete(oldest);
+  }
+  catalogEntryCache.set(key, entry);
+  return structuredClone(entry);
+}
+
+/** Revisions are immutable per digest, so a published entry can be shared between reads. */
+function buildStandardPluginCatalogEntry(
+  revision: Pick<
+    StandardPackageSupply,
+    'packageKey' | 'digest' | 'originalManifest' | 'components'
+  > &
+    Partial<Pick<StandardRevision, 'assets' | 'packageId' | 'manifestIndex'>>,
   bundles: readonly HostBundle[],
   shippedPackage?: StandardPackageSupply
 ) {
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
+  const externalAgent =
+    host && externalAgentPlugins.find(({ entry }) => entry.name === host.supply.packageKey);
   const command = shippedSessionCommand(revision.packageKey, revision.digest);
   const hostKey = host?.supply.packageKey.replace(/^@keeco\/plugins\//, '');
   const files =
@@ -139,10 +207,30 @@ export function standardPluginCatalogEntry(
     ? pluginDeclarationDisplay(revision)
     : undefined;
   const icons = pluginReleaseIcons(revision, files);
+  const references = releasePluginReferences(revision);
+  const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
+  const rootReferences =
+    references.root ?? (archivedMemory && releasePluginReferences(archivedMemory).root);
+  const icon = icons.root ?? command?.icon;
   const contents =
     files &&
-    bundledContents(files, revision.components, icons, hostKey, declaration?.declaredSkills);
+    bundledContents(
+      files,
+      revision.components,
+      icons,
+      references,
+      hostKey,
+      declaration?.declaredSkills ??
+        (revision.manifestIndex
+          ? revision.components
+              .filter((part) => part.kind === 'agent-skill')
+              .map((part) => part.name)
+          : undefined)
+    );
   const localized = documentAssetLocalization(manifest);
+  const catalogTags = pluginCatalogTags(
+    archivedMemory ? documentAssetLocalization(archivedMemory.originalManifest) : localized
+  );
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
   const displayText = (text: string) =>
     revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
@@ -214,36 +302,39 @@ export function standardPluginCatalogEntry(
     (customConnector ||
       (declared.length <= 12 && revision.components.some((c) => c.kind === 'bundle-host')));
   return {
-    ...(icons.root ? { icon: icons.root } : {}),
+    ...(icon ? { icon } : {}),
+    ...(rootReferences ? { references: rootReferences } : {}),
     ...(tags.length ? { tags } : {}),
-    ...pluginCatalogTags(localized),
+    ...catalogTags,
     ...(generatedBy ? { generatedBy } : {}),
     ...(contents ? { contents } : {}),
     ...(hostKey === 'feishu' ? { documentationFiles: bundledPluginDocumentation('feishu') } : {}),
-    ...(hostKey === 'klein'
+    ...(hostKey === 'klein' || hostKey === 'appweave'
       ? {
           documentationFiles: host!.supply.files
-            .filter((file) => file.path === 'skills/klein-compile/SKILL.md')
+            .filter(
+              (file) =>
+                file.path ===
+                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'guides/appweave.md')
+            )
             .map((file) => ({
               path: file.path,
-              title: '编译和安装网站插件',
+              title: hostKey === 'klein' ? '编译和安装网站插件' : '织语使用指南',
               content: new TextDecoder().decode(file.content),
               digest: file.digest
             }))
         }
       : {}),
     ...(hostKey ? { hostKey } : {}),
+    ...(externalAgent ? { externalAgentProvider: externalAgent.definition.provider } : {}),
     ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
-    name:
-      hostKey === 'documents'
-        ? 'KeeCo-Office'
-        : host
-          ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
-          : labelOnly
-            ? declared
-            : importedName,
+    name: host
+      ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
+      : labelOnly
+        ? declared
+        : importedName,
     summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     ...declaration,
@@ -251,6 +342,13 @@ export function standardPluginCatalogEntry(
       ? { developer: publisher }
       : {}),
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
+      if (kind === 'manifest-member' && typeof descriptor.resourceKind === 'string')
+        return {
+          id,
+          name,
+          kind: descriptor.resourceKind.toLowerCase(),
+          ...pluginComponentPresentation(name, descriptor, displayText)
+        };
       if (kind !== 'agent-skill' && kind !== 'mcp-server') return { id, name, kind };
       const path = `skills/${name}/SKILL.md`;
       const asset =
@@ -263,6 +361,7 @@ export function standardPluginCatalogEntry(
         name,
         ...pluginComponentPresentation(name, descriptor, displayText),
         ...(icons[id] ? { icon: icons[id] } : {}),
+        ...(references[id] ? { references: references[id] } : {}),
         ...(asset ? { documentArtifactId: asset.artifactId } : {})
       };
     })

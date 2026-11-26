@@ -262,6 +262,8 @@ describe('native Feishu calendar', () => {
           externalId: 'external-event',
           title: 'Review',
           allDay: true,
+          // Date-only boundaries keep the day stable in every viewing timezone.
+          calendarDates: { start: '2026-10-31', end: '2026-11-01' },
           startsAt: '2026-10-31T00:00:00.000Z',
           endsAt: '2026-11-01T00:00:00.000Z'
         }

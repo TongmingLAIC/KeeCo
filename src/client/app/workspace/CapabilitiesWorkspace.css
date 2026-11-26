@@ -35,6 +35,13 @@
 .capabilities-sidebar .keeco-sidebar-link svg {
   flex-shrink: 0;
 }
+.capabilities-workspace .capabilities-update-count {
+  flex: none;
+  margin-inline-start: auto;
+}
+.capabilities-workspace .catalog-view-links .capabilities-update-count {
+  margin-inline-start: var(--keeco-space-2);
+}
 .capabilities-sidebar .keeco-sidebar-link:hover {
   background: var(--keeco-color-bg-layout);
   color: var(--keeco-color-text-body);

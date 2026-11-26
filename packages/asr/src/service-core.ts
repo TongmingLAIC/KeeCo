@@ -200,7 +200,8 @@ export class AsrService {
     userId: string,
     input: UpdateAsrPreferenceInput
   ): Promise<void> {
-    if (!validAsrMode(input.mode)) {
+    const mode = input.mode.trim();
+    if (!validAsrMode(mode)) {
       throw invalid('无效的语音识别模式。');
     }
     let current: AsrUserPreference;
@@ -242,7 +243,7 @@ export class AsrService {
     const preference: AsrUserPreference = {
       tenantId,
       userId,
-      mode: input.mode,
+      mode,
       provider,
       config
     };

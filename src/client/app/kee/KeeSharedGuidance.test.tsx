@@ -71,3 +71,65 @@ it('keeps a draft pinned while another device changes the attention settings', a
     ])
   );
 });
+
+function memoryView(
+  client: QueryClient,
+  sent: unknown[],
+  memory: { text: string; revision: number }
+) {
+  const data: KeeSharedSession = {
+    sessionId: 'session',
+    subjectId: 'kee',
+    activity: [],
+    events: [],
+    memory
+  };
+  return (
+    <QueryClientProvider client={client}>
+      <SharedGuidance
+        data={data}
+        send={async (input) => {
+          sent.push(input);
+        }}
+      />
+    </QueryClientProvider>
+  );
+}
+
+it('keeps the shared memory editable after its own save', async () => {
+  const client = new QueryClient();
+  const sent: unknown[] = [];
+  const { rerender } = render(memoryView(client, sent, { text: '初稿', revision: 1 }));
+  fireEvent.click(screen.getByText('编辑共享会话记忆'));
+  fireEvent.change(screen.getByLabelText('共享会话记忆'), { target: { value: '初稿补充' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存记忆' }));
+  await waitFor(() =>
+    expect(sent).toEqual([{ action: 'memory', expectedRevision: 1, text: '初稿补充' }])
+  );
+  // The parent refetches, and the server stored the text under the next revision.
+  rerender(memoryView(client, sent, { text: '初稿补充', revision: 2 }));
+  expect(screen.queryByRole('button', { name: '载入最新版本' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('共享会话记忆'), { target: { value: '初稿补充二' } });
+  const save = screen.getByRole('button', { name: '保存记忆' });
+  await waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(sent[1]).toEqual({ action: 'memory', expectedRevision: 2, text: '初稿补充二' })
+  );
+});
+
+it('still offers the latest version when another device changed the shared memory', async () => {
+  const client = new QueryClient();
+  const sent: unknown[] = [];
+  const { rerender } = render(memoryView(client, sent, { text: '初稿', revision: 1 }));
+  fireEvent.click(screen.getByText('编辑共享会话记忆'));
+  fireEvent.change(screen.getByLabelText('共享会话记忆'), { target: { value: '我的草稿' } });
+  rerender(memoryView(client, sent, { text: '别的设备改的', revision: 2 }));
+  const save = screen.getByRole('button', { name: '保存记忆' });
+  expect(save).toHaveProperty('disabled', true);
+  expect(screen.getByLabelText('共享会话记忆')).toHaveProperty('value', '我的草稿');
+  fireEvent.click(screen.getByRole('button', { name: '载入最新版本' }));
+  expect(screen.getByLabelText('共享会话记忆')).toHaveProperty('value', '别的设备改的');
+  await waitFor(() => expect(save).toHaveProperty('disabled', true));
+  expect(sent).toEqual([]);
+});

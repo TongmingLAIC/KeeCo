@@ -1,4 +1,3 @@
-import { CompanionWindow } from './companion-window.js';
 import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
 import { CompanionSystemNotifications } from './companion-notifications.js';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
@@ -70,6 +69,14 @@ import {
 } from './config-bootstrap.js';
 import { installSystemAudio, supportsSystemAudio } from './system-audio.js';
 import { installCaptureWakeLocks } from './capture-wake-lock.js';
+import {
+  bindPowerPauseHandlers,
+  computeWindowActivity,
+  PowerPauseController,
+  WindowActivityTracker,
+  type WindowActivityInput,
+  type WindowActivitySnapshot
+} from './desktop-lifecycle-policy.js';
 import { AgendaNotifications } from './agenda-notifications.js';
 import { HostControlServer } from './host-control.js';
 import {
@@ -108,6 +115,7 @@ const STARTUP_TIMEOUT_MS = 60_000;
 const DRAIN_TIMEOUT_MS = 15_000;
 const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
+const CACHE_MAINTENANCE_INTERVAL_MS = 30 * 60_000;
 const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PICKED_FILES = 32;
 const TRAY_ICON_PNG =
@@ -170,9 +178,16 @@ class DesktopHost {
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
-  private companionWindow: CompanionWindow | null = null;
   private companionPreferences = desktopCompanionPreferencesSchema.parse({});
   private companionNotifications: CompanionSystemNotifications | null = null;
+  private agendaNotifications: AgendaNotifications | null = null;
+  private reminderLease: ReturnType<typeof setInterval> | null = null;
+  private readonly powerPause = new PowerPauseController();
+  private readonly windowActivityTracker = new WindowActivityTracker();
+  private cacheTimer: ReturnType<typeof setTimeout> | null = null;
+  private deferredCacheMaintenance = false;
+  private nextCacheMaintenanceAtMs = 0;
+  private hiddenSyncTimer: ReturnType<typeof setImmediate> | null = null;
   private window: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private trayReason: string | null = null;
@@ -260,13 +275,31 @@ class DesktopHost {
       join(app.getPath('sessionData'), 'Code Cache')
     );
     this.caches = caches;
+    const disposePowerPause = bindPowerPauseHandlers(powerMonitor, this.powerPause, (paused) =>
+      this.handlePowerPauseChanged(paused)
+    );
+    app.once('will-quit', disposePowerPause);
     // Run once before opening the renderer, then infrequently while the host lives.
     await caches.enforce().catch(() => undefined);
-    const cacheTimer = setInterval(() => {
-      if (!powerMonitor.isOnBatteryPower()) void caches.enforce().catch(() => undefined);
-    }, 30 * 60_000);
-    cacheTimer.unref();
-    app.once('will-quit', () => clearInterval(cacheTimer));
+    if (!this.shutdownPromise) this.scheduleCacheMaintenance();
+    const onDidResignActive = () => this.scheduleAppVisibilitySync();
+    const onDidBecomeActive = () => {
+      this.clearHiddenSyncTimer();
+      this.publishWindowActivity();
+    };
+    if (process.platform === 'darwin') {
+      app.on('did-resign-active', onDidResignActive);
+      app.on('did-become-active', onDidBecomeActive);
+    }
+    app.once('will-quit', () => {
+      this.clearCacheMaintenanceTimer();
+      this.clearHiddenSyncTimer();
+      this.clearReminderLease();
+      if (process.platform === 'darwin') {
+        app.removeListener('did-resign-active', onDidResignActive);
+        app.removeListener('did-become-active', onDidBecomeActive);
+      }
+    });
     installWebContentsGuards(app, () => this.origin);
     const systemAudio = installSystemAudio(
       session.defaultSession,
@@ -298,10 +331,13 @@ class DesktopHost {
         const report = await this.supervisor?.drain();
         if (!report?.clean) throw new Error('update_backend_drain_failed');
         this.quitting = true;
+        this.clearReminderLease();
+        this.clearCacheMaintenanceTimer();
       },
       recoverInstall: async () => {
         if (this.shutdownPromise) return;
         this.quitting = false;
+        this.handlePowerPauseChanged(this.powerPause.isPaused());
         await this.startBackend();
         await this.loadRenderer();
       }
@@ -326,28 +362,6 @@ class DesktopHost {
       await this.loadRenderer();
       if (this.quitting) return;
       this.log('desktop_window_ready');
-      this.companionWindow = new CompanionWindow(this.companionPreferences, {
-        language: () => this.language,
-        origin: this.origin!,
-        preload: join(HERE, 'preload.cjs'),
-        save: async (companion) => {
-          await this.saveSettings({ companion });
-          this.companionPreferences = companion;
-        },
-        changed: (state) => {
-          if (state.quiet) this.companionNotifications?.clear();
-          if (this.window && !this.window.isDestroyed())
-            this.window.webContents.send(HOST_IPC.companionChanged, state);
-        },
-        open: (route) => {
-          this.pendingCompanionRoute = route;
-          this.show();
-          this.flushCompanionNavigation();
-        },
-        failed: () => this.log('companion_window_unavailable')
-      });
-      // An optional presentation failure must not take down the main application.
-      await this.companionWindow.start().catch(() => this.log('companion_window_unavailable'));
       this.updates.start();
     } catch (error) {
       this.reportFatal(error);
@@ -469,14 +483,10 @@ class DesktopHost {
     const companionNotifications = new CompanionSystemNotifications({
       legacyQuiet: () => this.companionPreferences.quiet,
       consumeLegacyQuiet: async () => {
-        if (this.companionWindow) await this.companionWindow.consumeLegacyQuiet();
-        else {
-          const companion = { ...this.companionPreferences, quiet: false };
-          await this.saveSettings({ companion });
-          this.companionPreferences = companion;
-        }
+        const companion = { ...this.companionPreferences, quiet: false };
+        await this.saveSettings({ companion });
+        this.companionPreferences = companion;
       },
-      policyChanged: (quiet) => this.companionWindow?.applyNotificationPolicy(quiet),
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
       open: (route) => {
@@ -504,10 +514,10 @@ class DesktopHost {
         this.flushAgendaNavigation();
       }
     });
-    const reminderLease = setInterval(() => agendaNotifications.expire(), 10_000);
-    reminderLease.unref();
+    this.agendaNotifications = agendaNotifications;
+    this.startReminderLease();
     app.once('will-quit', () => {
-      clearInterval(reminderLease);
+      this.clearReminderLease();
       agendaNotifications.dispose();
     });
     const systemCalendar = createSystemCalendar(
@@ -718,7 +728,11 @@ class DesktopHost {
         this.setMenuReady(false);
       }
     });
+    window.webContents.on('did-navigate', () => {
+      this.windowActivityTracker.reset();
+    });
     window.webContents.on('render-process-gone', () => {
+      this.windowActivityTracker.reset();
       this.localFiles?.close();
       this.setMenuReady(false);
     });
@@ -728,10 +742,12 @@ class DesktopHost {
       if (this.tray !== null) {
         event.preventDefault();
         window.hide();
+        this.publishWindowActivity(false);
         this.publishStatus();
       }
     });
     window.on('closed', () => {
+      this.windowActivityTracker.reset();
       this.localFiles?.close();
       this.cancelRendererExitConfirmation?.();
       this.cancelRendererExitConfirmation = null;
@@ -860,14 +876,6 @@ class DesktopHost {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
-          {
-            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
-            click: () => {
-              void this.companionWindow
-                ?.command({ action: 'show' })
-                .catch(() => this.log('companion_window_unavailable'));
-            }
-          },
           { type: 'separator' },
           { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -1126,25 +1134,145 @@ class DesktopHost {
   /* IPC                                                                     */
   /* ---------------------------------------------------------------------- */
 
-  private windowActivity(window: BrowserWindow) {
+  private isAppHidden(): boolean {
+    return process.platform === 'darwin' && app.isHidden();
+  }
+
+  private clearHiddenSyncTimer(): void {
+    if (!this.hiddenSyncTimer) return;
+    clearImmediate(this.hiddenSyncTimer);
+    this.hiddenSyncTimer = null;
+  }
+
+  private scheduleAppVisibilitySync(): void {
+    this.publishWindowActivity();
+    this.clearHiddenSyncTimer();
+    // AppKit can flip NSApp.isHidden on the tick after did-resign-active.
+    this.hiddenSyncTimer = setImmediate(() => {
+      this.hiddenSyncTimer = null;
+      this.publishWindowActivity();
+    });
+  }
+
+  private clearReminderLease(): void {
+    if (this.reminderLease) {
+      clearInterval(this.reminderLease);
+      this.reminderLease = null;
+    }
+  }
+
+  private startReminderLease(): void {
+    if (this.powerPause.isPaused() || this.quitting) return;
+    if (!this.reminderLease && this.agendaNotifications) {
+      const reminders = this.agendaNotifications;
+      this.reminderLease = setInterval(() => reminders.expire(), 10_000);
+      this.reminderLease.unref();
+    }
+  }
+
+  private handlePowerPauseChanged(paused: boolean): void {
+    if (paused) {
+      this.clearReminderLease();
+      this.clearCacheMaintenanceTimer();
+      this.publishWindowActivity(undefined, true);
+      return;
+    }
+    if (this.quitting) return;
+    this.agendaNotifications?.expire();
+    this.startReminderLease();
+    this.runCacheMaintenanceOnResumeOrRecovery();
+    this.publishWindowActivity();
+  }
+
+  private clearCacheMaintenanceTimer(): void {
+    if (this.cacheTimer !== null) clearTimeout(this.cacheTimer);
+    this.cacheTimer = null;
+  }
+
+  private scheduleCacheMaintenance(
+    delayMs = CACHE_MAINTENANCE_INTERVAL_MS,
+    deadlineAtMs = Date.now() + delayMs
+  ): void {
+    this.clearCacheMaintenanceTimer();
+    this.nextCacheMaintenanceAtMs = deadlineAtMs;
+    if (this.quitting || this.powerPause.isPaused()) return;
+    this.cacheTimer = setTimeout(
+      () => {
+        this.cacheTimer = null;
+        if (this.quitting || this.powerPause.isPaused() || powerMonitor.isOnBatteryPower()) {
+          this.deferredCacheMaintenance = true;
+          this.scheduleCacheMaintenance();
+          return;
+        }
+        this.runCacheMaintenance();
+      },
+      Math.max(0, delayMs)
+    );
+    this.cacheTimer.unref();
+  }
+
+  private runCacheMaintenance(): void {
+    this.deferredCacheMaintenance = false;
+    this.scheduleCacheMaintenance();
+    void this.caches?.enforce().catch(() => undefined);
+  }
+
+  private runCacheMaintenanceOnResumeOrRecovery(): void {
+    if (this.quitting || this.powerPause.isPaused()) return;
+    const now = Date.now();
+    const overdue = this.nextCacheMaintenanceAtMs > 0 && now >= this.nextCacheMaintenanceAtMs;
+    if (!this.deferredCacheMaintenance && !overdue) {
+      if (this.cacheTimer === null && this.nextCacheMaintenanceAtMs > now) {
+        this.scheduleCacheMaintenance(
+          this.nextCacheMaintenanceAtMs - now,
+          this.nextCacheMaintenanceAtMs
+        );
+      }
+      return;
+    }
+    if (powerMonitor.isOnBatteryPower()) {
+      this.deferredCacheMaintenance = true;
+      this.scheduleCacheMaintenance();
+      return;
+    }
+    this.runCacheMaintenance();
+  }
+
+  private readWindowActivityInput(
+    window: BrowserWindow,
+    baseVisible?: boolean
+  ): WindowActivityInput {
     return {
-      visible: window.isVisible() && !window.isMinimized(),
-      capturing: !window.webContents.getBackgroundThrottling()
+      windowVisible: window.isVisible(),
+      windowMinimized: window.isMinimized(),
+      capturing: !window.webContents.getBackgroundThrottling(),
+      appHidden: this.isAppHidden(),
+      paused: this.powerPause.isPaused(),
+      ...(baseVisible === undefined ? {} : { baseVisible })
     };
   }
 
-  private publishWindowActivity = (visible?: boolean) => {
+  private windowActivity(window: BrowserWindow): WindowActivitySnapshot {
+    return computeWindowActivity(this.readWindowActivityInput(window));
+  }
+
+  private publishWindowActivity = (baseVisible?: boolean, pauseTransition = false) => {
     const window = this.window;
     if (
-      window &&
-      !window.isDestroyed() &&
-      !window.webContents.isDestroyed() &&
-      !window.webContents.isCrashed()
+      !window ||
+      window.isDestroyed() ||
+      window.webContents.isDestroyed() ||
+      window.webContents.isCrashed()
     )
-      window.webContents.send(HOST_IPC.windowActivityChanged, {
-        ...this.windowActivity(window),
-        ...(visible === undefined ? {} : { visible })
-      });
+      return;
+    const input = this.readWindowActivityInput(window, baseVisible);
+    const next = pauseTransition
+      ? this.windowActivityTracker.pauseTransitionEmission(
+          input.windowVisible && !input.windowMinimized && !input.appHidden,
+          input.capturing
+        )
+      : this.windowActivityTracker.nextEmission(input);
+    if (next !== null) window.webContents.send(HOST_IPC.windowActivityChanged, next);
   };
 
   private registerIpc(): void {
@@ -1166,31 +1294,6 @@ class DesktopHost {
     );
     app.once('will-quit', releaseCaptureWakeLocks);
 
-    const companionGuard = createSenderGuard(
-      () => this.companionWindow?.window ?? null,
-      () => this.origin
-    );
-    const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
-    ipcMain.handle(HOST_IPC.getCompanion, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
-      return this.companionWindow?.snapshot() ?? { ...this.companionPreferences };
-    });
-    ipcMain.handle(HOST_IPC.controlCompanion, (event: IpcMainInvokeEvent, value: unknown) => {
-      this.assertSender(presentationGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      return this.companionWindow.command(value);
-    });
-    ipcMain.handle(HOST_IPC.setCompanionHitRegions, (event: IpcMainInvokeEvent, value: unknown) => {
-      this.assertSender(companionGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      this.companionWindow.setHitRegions(value);
-    });
-    ipcMain.handle(HOST_IPC.showCompanionMenu, (event: IpcMainInvokeEvent) => {
-      this.assertSender(companionGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      return this.companionWindow.showMenu();
-    });
-
     for (const [channel, action] of [
       [HOST_IPC.getUpdate, 'snapshot'],
       [HOST_IPC.checkUpdate, 'check'],
@@ -1204,7 +1307,7 @@ class DesktopHost {
     }
 
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
+      this.assertSender(guard(event));
       return this.language;
     });
     ipcMain.handle(HOST_IPC.setLanguage, async (event: IpcMainInvokeEvent, language: unknown) => {
@@ -1217,14 +1320,6 @@ class DesktopHost {
       this.tray?.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', language), click: () => this.show() },
-          {
-            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
-            click: () => {
-              void this.companionWindow
-                ?.command({ action: 'show' })
-                .catch(() => this.log('companion_window_unavailable'));
-            }
-          },
           { type: 'separator' },
           { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -1266,7 +1361,7 @@ class DesktopHost {
       return this.caches!.clear();
     });
     ipcMain.handle(HOST_IPC.getStatus, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
+      this.assertSender(guard(event));
       return this.lastStatus ?? this.buildStatus();
     });
     ipcMain.handle(
@@ -1435,7 +1530,6 @@ class DesktopHost {
   private publishStatus(): void {
     const status = this.buildStatus();
     this.lastStatus = status;
-    this.companionWindow?.window?.webContents.send(HOST_IPC.statusChanged, status);
     const window = this.window;
     if (window !== null && !window.isDestroyed()) {
       window.webContents.send(HOST_IPC.statusChanged, status);
@@ -1495,6 +1589,7 @@ class DesktopHost {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
+    this.publishWindowActivity(true);
   }
 
   show(): void {
@@ -1523,7 +1618,7 @@ class DesktopHost {
   private async closeRenderersForQuit(): Promise<void> {
     const main = this.window;
     const closed = Promise.all(
-      [main, this.companionWindow?.window].map(async (window) => {
+      [main].map(async (window) => {
         if (!window || window.isDestroyed()) return;
         const contents = window.webContents;
         await Promise.all([
@@ -1532,7 +1627,6 @@ class DesktopHost {
         ]);
       })
     );
-    this.companionWindow?.dispose();
 
     let closeTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -1554,6 +1648,9 @@ class DesktopHost {
     if (this.shutdownPromise !== null) return this.shutdownPromise;
     this.updates?.stop();
     this.quitting = true;
+    this.clearCacheMaintenanceTimer();
+    this.clearHiddenSyncTimer();
+    this.clearReminderLease();
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
     if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);

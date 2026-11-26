@@ -60,7 +60,8 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    session UI drives, all forwarded to the LIVE trusted engine entries:
  *    `session.draft.create` / `runtime.modes` (no payload),
  *    `session.submission.status` ({ token }), `session.control` (frozen
- *    stop/continue/cancel_queued/edit_queued vocabulary),
+ *    stop/continue/cancel_queued/edit_queued/steer_queued/send_queued/
+ *    reorder_queued vocabulary),
  *    `session.detail` / `session.items` / `session.events` (bounded read
  *    requests; `session.events` maps to the engine's `session.events.poll`
  *    entry), and `session.input.submit` — the canonical submission body.
@@ -121,7 +122,7 @@ object KeecoNativeBridge {
     private val PROVIDER_KEY_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
     private val HTTPS_URL_PATTERN = Regex("^https?://[^\\s]{1,500}$")
     private val PROVIDER_SAVE_FIELDS = listOf(
-        "providerId", "providerKey", "name", "baseUrl", "apiKey", "status"
+        "providerId", "providerKey", "name", "alias", "baseUrl", "apiKey", "status"
     )
     private val MODEL_SETUP_PROTOCOLS = setOf("openai.chat", "openai.responses", "anthropic.messages", "gemini.generate_content")
     private val MODEL_SAVE_FIELDS = listOf(
@@ -902,7 +903,7 @@ object KeecoNativeBridge {
 
     /**
      * model.provider.save (mirror of the shared v1.2 validator): accepts only
-     * providerId/providerKey/name/baseUrl/apiKey/status; NULL EQUALS ABSENT
+     * providerId/providerKey/name/alias/baseUrl/apiKey/status; NULL EQUALS ABSENT
      * for every optional field. Create (no providerId) requires providerKey
      * (lowercase slug), name and an http(s) baseUrl; update refuses providerKey
      * (immutable — providerId addresses the row). apiKey is WRITE-ONLY: a
@@ -1013,6 +1014,8 @@ object KeecoNativeBridge {
                 return false
             }
         }
+        val alias = payload["alias"] as? String
+        if (alias != null && alias.trim().length !in 1..256) return false
         val creating = !has("providerId")
         if (creating) {
             if (!has("providerKey") || !has("name") || !has("baseUrl")) return false
@@ -1208,21 +1211,26 @@ object KeecoNativeBridge {
 
     /**
      * session.control (mirror of the shared v1.5 validator): frozen key set,
-     * bounded ids, the four-action vocabulary, and the edit/cancel pairing
-     * rules. NULL EQUALS ABSENT for every optional field.
+     * bounded ids, the control vocabulary, and each control's pairing rules.
+     * NULL EQUALS ABSENT for every optional field, except that a move always
+     * states its anchor: `beforeInputId` is the queued message it is placed
+     * before, or null for the end of the queue.
      */
     private fun validSessionControlPayload(payload: Map<*, *>): Boolean {
         val keys = stringKeys(payload) ?: return false
         val allowed = setOf(
             "sessionId", "controlToken", "action", "expectedControlRevision",
-            "inputId", "text", "scope"
+            "inputId", "targetRunId", "text", "scope", "beforeInputId"
         )
         if (keys.any { it !in allowed }) return false
         if (!bounded(payload["sessionId"], 8, 64)) return false
         if (!bounded(payload["controlToken"], 1, 256)) return false
         val action = payload["action"]
         if (action !is String ||
-            action !in setOf("stop", "continue", "cancel_queued", "edit_queued")
+            action !in setOf(
+                "stop", "continue", "cancel_queued", "edit_queued",
+                "steer_queued", "send_queued", "reorder_queued"
+            )
         ) {
             return false
         }
@@ -1230,12 +1238,21 @@ object KeecoNativeBridge {
         if (revision != null && !nonNegativeInt(revision)) return false
         val inputId = payload["inputId"]
         if (inputId != null && !bounded(inputId, 1, 128)) return false
+        val targetRunId = payload["targetRunId"]
+        if (targetRunId != null && !bounded(targetRunId, 1, 128)) return false
         val text = payload["text"]
         if (text != null && (text !is String || text.length > 100_000)) return false
         val scope = payload["scope"]
         if (scope != null && !inEnum(setOf("session", "run"), scope)) return false
+        if (action == "reorder_queued") {
+            val anchor = payload["beforeInputId"]
+            if (!payload.containsKey("beforeInputId")) return false
+            if (anchor != null && !bounded(anchor, 1, 128)) return false
+        }
         if ((action == "cancel_queued" || action == "edit_queued") && inputId == null) return false
         if (action == "edit_queued" && text == null) return false
+        if (action == "steer_queued" && (inputId == null || targetRunId == null || revision == null)) return false
+        if ((action == "send_queued" || action == "reorder_queued") && (inputId == null || revision == null)) return false
         return true
     }
 

@@ -47,6 +47,7 @@ export interface PersonalLocalSubmissionResolverOptions {
   readonly sandbox?: ExecutionBindingAuthorityDeps['sandbox'];
   /** Same composition authority used by Web; only host-owned registrations are offered. */
   readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
+  readonly sessionPluginContext?: ExecutionBindingAuthorityDeps['sessionPluginContext'];
   /** Host-composed authority for local and explicitly connected resources. */
   readonly modelAuthority?: ModelAuthority;
   readonly skills?: ExecutionBindingAuthorityDeps['skills'];
@@ -109,6 +110,7 @@ export function createPersonalLocalSubmissionResolver(
       options.subjects ?? (async (principal) => [principal])
     );
   return new ExecutionBindingAuthority({
+    ...(options.sessionPluginContext ? { sessionPluginContext: options.sessionPluginContext } : {}),
     directExternalDelegation: true,
     ...(options.applicationSources ? { applicationSources: options.applicationSources } : {}),
     ...(options.components ? { components: options.components } : {}),

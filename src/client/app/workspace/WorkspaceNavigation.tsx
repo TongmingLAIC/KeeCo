@@ -1,21 +1,23 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, type Location } from 'react-router-dom';
-import { PanelLeft } from 'lucide-react';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { useLocation, type Location } from 'react-router-dom';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { Tooltip } from '@keeco/components/basic';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import logoMark from '../../shared/assets/logo-mark.png';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceNavEntries } from './workspaceNavEntries';
+import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
+import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+
+const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
 export function WorkspaceNavigation({
   surfaces,
@@ -31,13 +33,16 @@ export function WorkspaceNavigation({
   const mobile = useCompactViewport();
   const updates = usePluginUpdates(!mobile);
   const { status } = useAuth();
-  const entries = workspaceNavEntries;
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
-  const canToggleHistory = homeActive && history;
   const historyToggleLabel = history?.historyOpen
     ? interfaceCopy('收起会话侧栏')
     : interfaceCopy('展开会话侧栏');
+  const homeLabel =
+    history && homeActive
+      ? `${workspaceHomeEntry.title} · ${historyToggleLabel}`
+      : workspaceHomeEntry.title;
+  const searchLabel = interfaceCopy('搜索全部内容');
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -84,28 +89,32 @@ export function WorkspaceNavigation({
   return (
     <>
       <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
-        <Link
-          to="/"
-          className="workspace-rail-brand"
-          aria-label={canToggleHistory ? historyToggleLabel : interfaceCopy('KeeCo 首页')}
-          title={canToggleHistory ? historyToggleLabel : interfaceCopy('KeeCo 首页')}
-          aria-expanded={canToggleHistory ? canToggleHistory.historyOpen : undefined}
-          onClick={(event) => {
-            if (!canToggleHistory) return;
-            event.preventDefault();
-            canToggleHistory.toggleHistory();
-          }}
-        >
-          <img src={logoMark} alt="" />
-        </Link>
         <div className="workspace-rail-primary">
-          {entries.map(({ key, label, title, href, Icon, matches }) => {
-            const retained =
-              key === 'home'
-                ? undefined
-                : [...surfaces]
-                    .reverse()
-                    .find((item) => matches(item.location.pathname, item.location.search));
+          <Tooltip {...workspaceRailTooltipProps} title={homeLabel}>
+            {history && homeActive ? (
+              <SidebarRailButton
+                aria-label={`${workspaceHomeEntry.title}，${historyToggleLabel}`}
+                aria-current="page"
+                aria-expanded={history.historyOpen}
+                onClick={history.toggleHistory}
+              >
+                <NavigationIcon name="home" active collapsed={!history.historyOpen} />
+              </SidebarRailButton>
+            ) : (
+              <SidebarLink
+                kind="rail"
+                to={workspaceHomeEntry.href}
+                aria-label={workspaceHomeEntry.title}
+                aria-current={homeActive ? 'page' : undefined}
+              >
+                <NavigationIcon name="home" active={homeActive} />
+              </SidebarLink>
+            )}
+          </Tooltip>
+          {railEntries.map(({ key, title, href, icon, matches }) => {
+            const retained = [...surfaces]
+              .reverse()
+              .find((item) => matches(item.location.pathname, item.location.search));
             const active = matches(location.pathname, location.search);
             if (key === 'capabilities')
               return (
@@ -118,39 +127,31 @@ export function WorkspaceNavigation({
                 />
               );
             return (
-              <SidebarLink
-                kind="rail"
-                key={key}
-                to={retained?.location ?? href}
-                state={retained?.location.state}
-                title={title}
-                aria-label={title}
-                aria-current={active ? 'page' : undefined}
-              >
-                <Icon size={24} aria-hidden />
-                <span>{label}</span>
-              </SidebarLink>
+              <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
+                <SidebarLink
+                  kind="rail"
+                  to={retained?.location ?? href}
+                  state={retained?.location.state}
+                  aria-label={title}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <NavigationIcon name={icon} active={active} />
+                </SidebarLink>
+              </Tooltip>
             );
           })}
-          {homeActive && !history?.historyOpen && (
-            <SidebarRailButton
-              aria-label={interfaceCopy('展开会话侧栏')}
-              aria-expanded={false}
-              onClick={history?.toggleHistory}
-            >
-              <PanelLeft size={21} aria-hidden />
-              <span>{interfaceCopy('历史')}</span>
-            </SidebarRailButton>
-          )}
         </div>
         <div className="workspace-rail-utilities">
-          <SidebarRailButton
-            aria-label={interfaceCopy('搜索全部内容')}
-            onClick={() => setSearchOpen(true)}
-          >
-            <spectrumIcons.search size={24} aria-hidden />
-            <span>{interfaceCopy('搜索')}</span>
-          </SidebarRailButton>
+          <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
+            <SidebarRailButton
+              aria-label={searchLabel}
+              aria-haspopup="dialog"
+              aria-expanded={searchOpen}
+              onClick={() => setSearchOpen(true)}
+            >
+              <NavigationIcon name="search" active={searchOpen} />
+            </SidebarRailButton>
+          </Tooltip>
           <WorkspaceAccountMenu rail />
         </div>
       </nav>

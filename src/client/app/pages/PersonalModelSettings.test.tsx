@@ -1,6 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { selfMaasProvidersApi } from '@keeco/shared/api';
 import { PersonalModelSettings } from './PersonalModelSettings';
 const state = vi.hoisted(() => ({
   providers: {} as Record<string, unknown>,
@@ -9,6 +12,10 @@ const state = vi.hoisted(() => ({
   models: {} as Record<string, unknown>,
   defaults: {} as Record<string, unknown>,
   update: vi.fn(),
+  remove: vi.fn(),
+  createModel: vi.fn(),
+  updateModel: vi.fn(),
+  check: vi.fn(),
   retry: vi.fn()
 }));
 // Only catalog and settings reads/writes are substituted. Model inference is verified by
@@ -22,8 +29,14 @@ vi.mock('@keeco/shared/hooks', () => ({
   useSelfMaasProviders: () => state.providers,
   useSelfMaasModels: () => state.models,
   useUpdateSelfMaasProvider: () => ({ mutateAsync: state.update, reset: vi.fn() }),
-  useDeleteSelfMaasProvider: () => ({ mutateAsync: vi.fn() }),
-  useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() })
+  useDeleteSelfMaasProvider: () => ({ mutateAsync: state.remove, isPending: false }),
+  useDeleteSelfMaasModel: () => ({ mutateAsync: vi.fn() }),
+  useCreateSelfMaasModel: () => ({ mutateAsync: state.createModel, isPending: false }),
+  useUpdateSelfMaasModel: () => ({ mutateAsync: state.updateModel, isPending: false })
+}));
+vi.mock('../onboarding/modelReadiness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../onboarding/modelReadiness')>()),
+  checkModelReadiness: state.check
 }));
 vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
   useUserDefaultModel: () => state.defaults
@@ -37,9 +50,13 @@ const service = {
 };
 const mount = () =>
   render(
-    <App>
-      <PersonalModelSettings />
-    </App>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <App>
+        <PersonalModelSettings />
+      </App>
+    </QueryClientProvider>
   );
 beforeEach(() => {
   state.usage = { isSuccess: false };
@@ -52,7 +69,17 @@ beforeEach(() => {
   };
   state.update.mockReset();
   state.update.mockResolvedValue(service);
+  state.remove.mockReset();
+  state.remove.mockResolvedValue({ id: service.id });
+  state.createModel.mockReset();
+  state.createModel.mockResolvedValue({ id: 'created-model' });
+  state.updateModel.mockReset();
+  state.updateModel.mockResolvedValue({});
+  state.check.mockReset();
   state.retry.mockReset();
+  vi.spyOn(selfMaasProvidersApi, 'discoverModels').mockResolvedValue({
+    data: [{ id: 'model-a' }]
+  });
 });
 it('offers one connection entry without disabled selectors, duplicate empty cards or a setup form', () => {
   const { container } = mount();
@@ -82,6 +109,9 @@ it('keeps provider details scoped to the chosen service and saves a name without
   expect(container.textContent).not.toContain('private-provider-id');
   expect(container.textContent).not.toContain('private-call-alias');
   fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  const alias = screen.getByLabelText('供应商别称') as HTMLInputElement;
+  expect(alias.value).toBe('');
+  expect(alias.placeholder).toBe(service.name);
   fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '旅行使用' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
@@ -92,6 +122,26 @@ it('keeps provider details scoped to the chosen service and saves a name without
   );
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑连接' })).toBeNull());
   expect(screen.getByRole('heading', { name: '我的服务' })).toBeTruthy();
+});
+it.each([
+  ['retains an untouched alias', undefined, {}],
+  ['clears the saved alias', '', { alias: '旅行使用' }],
+  ['saves an explicit alias', '出差专用', { alias: '出差专用' }]
+] as const)('%s when editing a provider', async (_title, input, aliasPatch) => {
+  state.providers.data = [{ ...service, alias: '备用连接' }];
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /备用连接/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '旅行使用' } });
+  if (input !== undefined)
+    fireEvent.change(screen.getByLabelText('供应商别称'), { target: { value: input } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(state.update).toHaveBeenCalledWith({
+      id: service.id,
+      body: { name: '旅行使用', baseUrl: service.baseUrl, status: 'active', ...aliasPatch }
+    })
+  );
 });
 it('keeps edits and the error visible after a failed save', async () => {
   state.providers.data = [service];
@@ -187,6 +237,59 @@ it('keeps the default model view focused on choosing a model', () => {
   expect(screen.queryByText('我的服务')).toBeNull();
 });
 
+it('opens a connected service in the connection panel and keeps the service list', async () => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
+  );
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'qwen-plus',
+      status: 'enabled',
+      nativeProtocols: ['openai.chat']
+    }
+  ];
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <App>
+          <PersonalModelSettings view="services" sharedSearch="" />
+        </App>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  expect(screen.queryByRole('button', { name: '全部服务' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '编辑连接' })).toBeNull();
+  expect(screen.getByRole('button', { name: /我的服务/ })).toBeTruthy();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect((screen.getByLabelText('Base URL') as HTMLInputElement).value).toBe(service.baseUrl);
+  expect(screen.getByRole('switch', { name: '启用 qwen-plus' }).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  const deleteService = screen.getByRole('button', { name: '删除服务' }) as HTMLButtonElement;
+  await waitFor(() => expect(deleteService.disabled).toBe(false));
+  fireEvent.click(deleteService);
+  expect(state.remove).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: '删除服务' })).toBeTruthy();
+  expect(screen.getByText(/删除“我的服务”及其 1 个模型后/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '删除服务' })).toBeNull());
+  expect(state.remove).not.toHaveBeenCalled();
+});
+
 it('collapses authorized models in services and opens matches while searching', () => {
   state.available.data = [
     {
@@ -241,4 +344,105 @@ it('attributes metered calls to their exact connection and model, keeping unpric
   expect(screen.queryByText(/99 次调用/)).toBeNull();
   expect(screen.queryByRole('button', { name: '选择使用' })).toBeNull();
   expect(screen.getByRole('button', { name: '语音转写' })).toBeTruthy();
+});
+
+it('adds a switched-on directory model without calling it or changing the default', async () => {
+  state.providers.data = [service];
+  state.createModel.mockImplementation(async () => {
+    state.models.data = [
+      {
+        id: 'created-model',
+        providerId: service.id,
+        displayName: 'Model A',
+        upstreamModelId: 'model-a',
+        modelTypes: ['text'],
+        nativeProtocols: ['openai.chat'],
+        status: 'enabled'
+      }
+    ];
+    return { id: 'created-model' };
+  });
+  state.check.mockResolvedValue({
+    defaultModelId: '',
+    effectiveModelId: 'created-model',
+    displayName: 'Model A',
+    available: true,
+    status: 'available'
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'model-a' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  await waitFor(() =>
+    expect(state.createModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: service.id,
+        upstreamModelId: 'model-a',
+        protocol: 'openai.chat'
+      })
+    )
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Adding stores the model switched on; nothing calls it or changes the default.
+  expect(state.check).not.toHaveBeenCalled();
+  expect(screen.getByRole('switch', { name: 'Model A' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '测试' }));
+  await screen.findByText('可用');
+});
+
+it('switches a model off and on from its row, keeping it on when the write fails', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'private-call-alias',
+      modelTypes: ['text'],
+      nativeProtocols: ['openai.chat'],
+      status: 'enabled'
+    }
+  ];
+  state.updateModel.mockRejectedValueOnce(new Error('offline'));
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  const toggle = screen.getByRole('switch', { name: 'Qwen' });
+  fireEvent.click(toggle);
+  await screen.findByText('停用失败，请重试');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(state.updateModel).toHaveBeenCalledWith({
+      id: 'private-model-id',
+      body: { status: 'disabled' }
+    })
+  );
+});
+
+it('edits a model from its row and saves only what changed', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'private-model-id',
+      providerId: service.id,
+      displayName: 'Qwen',
+      upstreamModelId: 'private-call-alias',
+      modelTypes: ['text'],
+      nativeProtocols: ['openai.chat'],
+      status: 'enabled'
+    }
+  ];
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  fireEvent.change(await screen.findByLabelText('上下文窗口'), { target: { value: '128000' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(state.updateModel).toHaveBeenCalledWith({
+      id: 'private-model-id',
+      body: { contextLength: 128000 }
+    })
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

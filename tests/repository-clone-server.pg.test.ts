@@ -11,7 +11,7 @@ import {
   ContainerRepositoryGitRuntime
 } from '@keeco/execution-plane';
 import type { RepositoryCloneView } from '@keeco/contracts';
-import type { RepositoryHostingTransport } from '@keeco/connections';
+import type { RepositoryHostingTransport } from '@keeco/repository-hosting';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 

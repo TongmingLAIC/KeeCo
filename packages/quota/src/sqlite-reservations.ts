@@ -1,4 +1,5 @@
 import type { SqliteDatabase } from '@keeco/storage';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import {
   validateReservation,
   maintenanceLimit,
@@ -26,55 +27,63 @@ export class SqliteBudgetReservations
     return budgetUsage(Number(result.rows[0]?.['charged']), Number(result.rows[0]?.['reserved']));
   }
   async initialize(): Promise<void> {
-    // Keep the version read and both migrations together across adapter instances.
+    // Keep the version read and all three migrations together across adapter instances.
     // migrate() locks each version separately, so a stale read could otherwise
-    // attempt version 1 after another initializer has already installed version 2.
+    // try to apply an earlier version after another initializer upgrades the schema.
     await this.database.coordinate('resource-budgets:initialize', () => this.initializeSchema());
   }
   private async initializeSchema(): Promise<void> {
-    const version = Number(
-      (
-        await this.database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
-          'resource-budgets'
-        ])
-      ).rows[0]?.['version'] ?? 0
-    );
-    if (version <= 1)
-      await this.database.migrate('resource-budgets', 1, [
-        {
-          sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
+    await applyDomainMigrations(this.database, 'resource-budgets', [
+      {
+        version: 1,
+        statements: [
+          {
+            sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
         amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
         window_ms INTEGER NOT NULL CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
         expires_at INTEGER NOT NULL)`
-        },
-        {
-          sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1'
-        },
-        {
-          sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
-        }
-      ]);
-    await this.database.migrate('resource-budgets', 2, [
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1'
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
+          }
+        ]
+      },
       {
-        sql: `CREATE TABLE resource_budget_reservations_lifetime (
+        version: 2,
+        statements: [
+          {
+            sql: `CREATE TABLE resource_budget_reservations_lifetime (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
         amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
         window_ms INTEGER CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
         expires_at INTEGER)`
+          },
+          {
+            sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations`
+          },
+          { sql: `DROP TABLE resource_budget_reservations` },
+          {
+            sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations`
+          },
+          {
+            sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1`
+          },
+          {
+            sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)`
+          }
+        ]
       },
       {
-        sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations`
-      },
-      { sql: `DROP TABLE resource_budget_reservations` },
-      {
-        sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations`
-      },
-      {
-        sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1`
-      },
-      {
-        sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)`
+        version: 3,
+        statements: [
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_unsettled_idx ON resource_budget_reservations(expires_at, id) WHERE settled=0'
+          }
+        ]
       }
     ]);
   }

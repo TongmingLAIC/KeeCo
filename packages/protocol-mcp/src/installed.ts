@@ -1563,13 +1563,31 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   /** Admission metadata across owners. This never acquires a transport or grants
    * local dispatch: execution still requires this process's readyComponents. */
   async availableComponents(
-    principal: InstalledMcpPrincipal
+    principal: InstalledMcpPrincipal,
+    installationId?: string
+  ): Promise<InstalledMcpReadyComponent[]> {
+    return this.readComponentContext(principal, true, installationId);
+  }
+
+  /** Search facts only. Callers must still authorize the selected component before use. */
+  async componentContext(
+    principal: InstalledMcpPrincipal,
+    installationId?: string
+  ): Promise<InstalledMcpReadyComponent[]> {
+    return this.readComponentContext(principal, false, installationId);
+  }
+
+  private async readComponentContext(
+    principal: InstalledMcpPrincipal,
+    authorize: boolean,
+    installationId?: string
   ): Promise<InstalledMcpReadyComponent[]> {
     const state = await this.options.store.transact(principal.tenantId, (value) =>
       structuredClone(value)
     );
     const components: InstalledMcpReadyComponent[] = [];
     for (const binding of state.bindings) {
+      if (installationId && binding.context.installationId !== installationId) continue;
       if (binding.state !== 'ready' || !this.leaseAdmits(binding) || !binding.packageKey) continue;
       const approval = state.approvals.find(
         (row) =>
@@ -1580,27 +1598,28 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       if (!approval || scopeKey(approval.principal).join('\0') !== scopeKey(principal).join('\0'))
         continue;
       const context = binding.context;
-      try {
-        await this.allowed(
-          principal,
-          context.installationId,
-          context.component.id,
-          'list',
-          AbortSignal.timeout(this.activationTimeoutMs)
-        );
-        const current = await this.options.platform.authorizeComponent(
-          actorOf(principal),
-          context.installationId,
-          context.component.id,
-          context.controlVersion,
-          context.revisionDigest
-        );
-        if (fingerprintOf(current) !== binding.fingerprint) continue;
-      } catch (error) {
-        if (error instanceof McpBoundaryError || (error instanceof Error && 'code' in error))
-          continue;
-        throw error;
-      }
+      if (authorize)
+        try {
+          await this.allowed(
+            principal,
+            context.installationId,
+            context.component.id,
+            'list',
+            AbortSignal.timeout(this.activationTimeoutMs)
+          );
+          const current = await this.options.platform.authorizeComponent(
+            actorOf(principal),
+            context.installationId,
+            context.component.id,
+            context.controlVersion,
+            context.revisionDigest
+          );
+          if (fingerprintOf(current) !== binding.fingerprint) continue;
+        } catch (error) {
+          if (error instanceof McpBoundaryError || (error instanceof Error && 'code' in error))
+            continue;
+          throw error;
+        }
       components.push({
         principal: structuredClone(approval.principal),
         tenantId: binding.tenantId,

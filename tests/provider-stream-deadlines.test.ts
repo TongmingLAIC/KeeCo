@@ -106,3 +106,36 @@ it('accepted audio chunks refresh the content deadline without requiring text', 
     expect.arrayContaining([expect.objectContaining({ type: 'audio' })])
   );
 });
+
+it('reports a broken transport before the deadline and keeps observed usage', async () => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller;
+    }
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }))
+  );
+  const model = new OpenAIChatModelAdapter({
+    baseUrl: 'https://provider.invalid',
+    apiKey: 'test',
+    model: 'chat'
+  });
+  const result = model.generate({
+    transcript: [],
+    tools: [],
+    stream: true,
+    onDelta: () => stream.error(new TypeError('transport closed'))
+  });
+  stream.enqueue(
+    new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"content":"partial"}}],"usage":{"prompt_tokens":7,"completion_tokens":5}}\n\n'
+    )
+  );
+  await expect(result).rejects.toMatchObject({
+    code: 'provider_stream_interrupted',
+    usage: { promptTokens: 7, completionTokens: 5 }
+  });
+});

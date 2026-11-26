@@ -1,4 +1,4 @@
-/* global AbortController */
+/* global AbortController, setTimeout */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -12,38 +12,49 @@ import { createPluginEngine } from '../../../packages/plugins/src/modules/appwea
 import { chromium } from 'playwright';
 
 const upstreamRoot = process.env.APPWEAVE_UPSTREAM_ROOT;
+/** A page whose button keeps calling the fixture API, so every recording observes network traffic. */
+async function openFixture() {
+  const server = createServer((req, res) => {
+    if (req.url.startsWith('/api')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"items":[{"id":1,"name":"fixture"}]}');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html');
+    res.end(
+      '<!doctype html><html><head><title>Fixture</title></head><body><h1>Items</h1><button id="load">Read items</button><div id="items"></div><script>document.querySelector("button").onclick=()=>fetch("/api/items",{headers:{Authorization:"Bearer fixture-secret"}}).then(r=>r.json()).then(x=>document.querySelector("#items").textContent=JSON.stringify(x));setInterval(()=>document.querySelector("button").click(),200);</script></body></html>'
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    server,
+    address: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolve) => server.close(resolve))
+  };
+}
+const engineFor = async (root) =>
+  createPluginEngine({
+    evidenceDirectory: root,
+    configuration: {
+      upstreamRoot,
+      upstreamSeal: digest(await readFile(join(upstreamRoot, 'keeco-source-seal.json')))
+    }
+  });
 test(
   'real Chromium capture and native context extraction use only the selected page',
   { skip: !upstreamRoot, timeout: 60000 },
   async () => {
     const root = await mkdtemp(join(tmpdir(), 'appweave-browser-test-'));
-    const server = createServer((req, res) => {
-      if (req.url.startsWith('/api')) {
-        res.setHeader('Content-Type', 'application/json');
-        res.end('{"items":[{"id":1,"name":"fixture"}]}');
-        return;
-      }
-      res.setHeader('Content-Type', 'text/html');
-      res.end(
-        '<!doctype html><html><head><title>Fixture</title></head><body><h1>Items</h1><button id="load">Read items</button><div id="items"></div><script>document.querySelector("button").onclick=()=>fetch("/api/items",{headers:{Authorization:"Bearer fixture-secret"}}).then(r=>r.json()).then(x=>document.querySelector("#items").textContent=JSON.stringify(x));setInterval(()=>document.querySelector("button").click(),200);</script></body></html>'
-      );
-    });
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const fixture = await openFixture();
     const browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
     const page = await context.newPage();
-    const address = `http://127.0.0.1:${server.address().port}`;
+    const address = fixture.address;
     await page.goto(address);
     const unrelated = await context.newPage();
     await unrelated.goto(address + '/unrelated');
     let checks = 0;
-    const engine = await createPluginEngine({
-      evidenceDirectory: root,
-      configuration: {
-        upstreamRoot,
-        upstreamSeal: digest(await readFile(join(upstreamRoot, 'keeco-source-seal.json')))
-      }
-    });
+    const engine = await engineFor(root);
     const call = async (toolName, args, extra = {}) =>
       (
         await engine.call({
@@ -160,7 +171,80 @@ test(
     } finally {
       await engine.dispose();
       await browser.close();
-      await new Promise((resolve) => server.close(resolve));
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'a recording the user stopped keeps its evidence and a revoked activation voids it',
+  { skip: !upstreamRoot, timeout: 60000 },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'appweave-browser-stop-'));
+    const fixture = await openFixture();
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    await page.goto(fixture.address);
+    const engine = await engineFor(root);
+    const record = (signal, revoked = () => false) =>
+      engine.call({
+        toolName: 'appweave.capture',
+        // No duration: the recording lasts until the call is stopped.
+        arguments: { resourceId: newEntityId(), mode: 'record' },
+        invocationId: newEntityId(),
+        signal,
+        assertCurrent: async () => {
+          signal.throwIfAborted();
+        },
+        page,
+        revoked
+      });
+    try {
+      const stopped = new AbortController();
+      const recording = record(stopped.signal);
+      // The page has produced requests before the user stops the run.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      stopped.abort();
+      const captured = (await recording).structuredContent.result;
+      assert.equal(captured.state, 'done');
+      assert.equal(captured.detail.stoppedEarly, true);
+      assert.ok(captured.detail.profiles[0].networkEventCount > 0);
+      // The stopped recording is evidence the next layer accepts.
+      const prepared = (
+        await engine.call({
+          toolName: 'appweave.context.prepare',
+          arguments: { evidenceIds: [captured.id] },
+          invocationId: newEntityId(),
+          signal: new AbortController().signal,
+          assertCurrent: async () => {}
+        })
+      ).structuredContent.result;
+      assert.ok(prepared.detail.pages > 0);
+
+      // The plugin's activation ended: the call was revoked, and its capture is void.
+      const ended = new AbortController();
+      const revokedRecording = record(ended.signal, () => true);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      ended.abort();
+      await assert.rejects(revokedRecording);
+      const tasks = (
+        await engine.call({
+          toolName: 'appweave.tasks.list',
+          arguments: {},
+          invocationId: newEntityId(),
+          signal: new AbortController().signal,
+          assertCurrent: async () => {}
+        })
+      ).structuredContent.result;
+      const capture = (state) =>
+        tasks.filter((task) => task.kind === 'capture').find((task) => task.state === state);
+      assert.ok(capture('done'));
+      assert.ok(capture('failed'));
+    } finally {
+      await engine.dispose();
+      await browser.close();
+      await fixture.close();
       await rm(root, { recursive: true, force: true });
     }
   }

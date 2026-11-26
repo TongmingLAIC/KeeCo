@@ -18,7 +18,12 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { KeyObject } from 'node:crypto';
 import { join } from 'node:path';
-import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
+import {
+  HostBundleOwner,
+  runtimeHostFamily,
+  selectBundleOwner,
+  type HostBundle
+} from './builtin-bundles.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
 import { localPluginOwner } from './local-plugin-owner.js';
@@ -110,7 +115,10 @@ export async function openLocalPluginHost(options: {
         store: new PackageStore(join(options.native.root, 'packages')),
         runtimeRoot: join(options.native.root, 'runtime'),
         hostPeers: options.native.hostPeers,
-        ...(options.hostBundles ? { hostRole: options.hostBundles.platform } : {}),
+        // Installed Bundles declare the runtime family, not the operating system.
+        ...(options.hostBundles
+          ? { hostRole: runtimeHostFamily(options.hostBundles.platform) }
+          : {}),
         services: async (context, request, browserReads, files, browserKind) => [
           ...nativeHostServices(
             request,
@@ -177,6 +185,7 @@ export async function openLocalPluginHost(options: {
     (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
   );
   registerStandardPluginRoutes(options.app, {
+    platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
     ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),
@@ -199,11 +208,11 @@ export async function openLocalPluginHost(options: {
           [
             'github',
             'gitee',
-            'lingji-community',
-            'http-request',
+            'linkee-community',
             'tencent-meeting',
             'enterprise-link',
-            'device-link'
+            'device-link',
+            'permission-control'
           ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
         )
         .map((bundle) => ({
@@ -230,6 +239,7 @@ export async function openLocalPluginHost(options: {
   });
   registerPluginMarketRoutes(options.app, {
     community: options.community,
+    hostBundles: options.hostBundles?.bundles,
     service,
     resolveActor: options.resolveActor,
     hostPeers: options.native?.hostPeers ?? []

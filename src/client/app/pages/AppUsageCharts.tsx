@@ -1,9 +1,10 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
 } from '@keeco/components/advanced/ChartCanvas';
-import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
+import { Empty, Spin, Typography } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { type CostByCurrency, type UsageBreakdown, type UsageTrendPoint } from '@keeco/shared/api';
 import { CACHE_TOKEN_SERIES, resolveCacheTokenBuckets } from '@keeco/shared/domain';
@@ -58,21 +59,26 @@ export function AppUsageTrendChart({
   onRetry
 }: AppUsageTrendChartProps) {
   const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   const points = useMemo(() => items.slice(-14), [items]);
   const option = useMemo<EChartsCoreOption>(() => {
     const palette = appChartPalette();
+    const label = (source: string) => interfaceCopy(source, {}, interfaceLanguage);
     return {
       aria: {
         enabled: true,
         label: {
-          description:
+          description: label(
             '个人调用趋势图，按时间展示输入、输出、隐式缓存命中、显式缓存读取和显式缓存创建 Token。'
+          )
         }
       },
       color: [palette.blue, palette.teal, palette.violet, palette.amber],
       grid: { left: 46, right: 42, top: 44, bottom: 34 },
       legend: {
+        type: 'scroll',
+        left: 0,
+        pageTextStyle: { color: palette.muted },
+        pageIconColor: palette.muted,
         top: 2,
         right: 0,
         itemWidth: 10,
@@ -89,14 +95,14 @@ export function AppUsageTrendChart({
           if (!point) return '';
           const cache = resolveCacheTokenBuckets(point);
           return tooltipMarkup(formatDate(point.bucket), [
-            ['总 Token', formatTokens(point.totalTokens)],
-            ['输入 Token', formatTokens(point.promptTokens)],
-            ['输出 Token', formatTokens(point.completionTokens)],
+            [label('总 Token'), formatTokens(point.totalTokens)],
+            [label('输入 Token'), formatTokens(point.promptTokens)],
+            [label('输出 Token'), formatTokens(point.completionTokens)],
             ...CACHE_TOKEN_SERIES.filter((series) => cache[series.key] > 0).map(
-              (series) => [series.label, formatTokens(cache[series.key])] as [string, string]
+              (series) => [label(series.label), formatTokens(cache[series.key])] as [string, string]
             ),
-            ['请求数', formatRequestCount(point.requestCount, formatTokens)],
-            ['费用', formatCost(point.costByCurrency, point.costCents)]
+            [label('请求数'), formatRequestCount(point.requestCount, formatTokens)],
+            [label('费用'), formatCost(point.costByCurrency, point.costCents)]
           ]);
         }
       },
@@ -129,7 +135,7 @@ export function AppUsageTrendChart({
       ],
       series: [
         {
-          name: '输入 Token',
+          name: label('输入 Token'),
           type: 'bar',
           stack: 'tokens',
           barMaxWidth: 26,
@@ -137,7 +143,7 @@ export function AppUsageTrendChart({
           data: points.map((item) => item.promptTokens)
         },
         {
-          name: '输出 Token',
+          name: label('输出 Token'),
           type: 'bar',
           stack: 'tokens',
           barMaxWidth: 26,
@@ -145,7 +151,7 @@ export function AppUsageTrendChart({
           data: points.map((item) => item.completionTokens)
         },
         ...CACHE_TOKEN_SERIES.map((series) => ({
-          name: series.label,
+          name: label(series.label),
           type: 'bar' as const,
           stack: 'tokens',
           barMaxWidth: 26,
@@ -154,7 +160,7 @@ export function AppUsageTrendChart({
           data: points.map((item) => resolveCacheTokenBuckets(item)[series.key])
         })),
         {
-          name: '请求数',
+          name: label('请求数'),
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -164,7 +170,7 @@ export function AppUsageTrendChart({
         }
       ]
     };
-  }, [formatCost, formatDate, formatTokens, points]);
+  }, [formatCost, formatDate, formatTokens, interfaceLanguage, points]);
 
   if (isLoading) {
     return <AppChartLoading label={interfaceCopy('正在加载趋势')} />;
@@ -592,24 +598,12 @@ function AppChartLoading({ label }: { label: string }) {
 }
 
 function AppChartError({ error, onRetry }: { error: Error | string; onRetry?: () => void }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   return (
-    <div className="app-usage-chart-empty">
-      <Alert
-        showIcon
-        type="error"
-        title={interfaceCopy('图表加载失败')}
-        description={normalizeChartError(error)}
-        action={
-          onRetry ? (
-            <Button size="small" onClick={onRetry}>
-              {interfaceCopy('重试')}
-            </Button>
-          ) : undefined
-        }
-      />
-    </div>
+    <LoadFailure
+      title={interfaceCopy('图表加载失败')}
+      description={normalizeChartError(error)}
+      onRetry={onRetry}
+    />
   );
 }
 

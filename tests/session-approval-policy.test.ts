@@ -143,6 +143,16 @@ describe('session approval policy', () => {
       )
     ).toBe('confirmation-required');
     expect(
+      await subject.waiver(
+        ask('session.office', { operation: 'confirmbrand', arguments: { brandId: 'brand-1' } })
+      )
+    ).toBe('confirmation-required');
+    expect(
+      await subject.waiver(
+        ask('session.office', { operation: 'revokebrand', arguments: { brandId: 'brand-1' } })
+      )
+    ).toBe('confirmation-required');
+    expect(
       await subject.waiver(ask('session.office', { operation: 'transact', arguments: {} }))
     ).toBeNull();
     expect(await subject.waiver(ask('session.office', { operation: 'unknown-op' }))).toBeNull();

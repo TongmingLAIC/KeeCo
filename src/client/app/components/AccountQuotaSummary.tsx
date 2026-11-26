@@ -33,7 +33,7 @@ export default function AccountQuotaSummary({
       </StatusNotice>
     );
   return (
-    <div aria-label={interfaceCopy('各费用来源额度')}>
+    <div className="profile-quota-sources" aria-label={interfaceCopy('各费用来源额度')}>
       {data.map((entry) => (
         <section
           key={entry.tenantId}
@@ -71,44 +71,48 @@ export default function AccountQuotaSummary({
                   {formatBillingPeriodRange(entry.quota.billingPeriod)}
                 </p>
               )}
-              <QuotaAmount
-                label={interfaceCopy('费用')}
-                used={entry.quota.usedCostCents}
-                limit={entry.quota.costLimitCents}
-                format={formatCost}
-              />
-              <div className="profile-quota-balances">
+              <div className="profile-quota-measures">
                 <div>
-                  <span>{interfaceCopy('预占')}</span>
-                  <strong
-                    title={
-                      entry.quota.reservedCost
-                        ? `精确预占：￥${entry.quota.reservedCost}；展示金额按分分摊尾差`
-                        : undefined
-                    }
-                  >
-                    {entry.quota.reservedCostCents === undefined
-                      ? '—'
-                      : formatCost(entry.quota.reservedCostCents)}
-                  </strong>
+                  <QuotaAmount
+                    label={interfaceCopy('费用')}
+                    used={entry.quota.usedCostCents}
+                    limit={entry.quota.costLimitCents}
+                    format={formatCost}
+                  />
+                  <div className="profile-quota-balances">
+                    <div>
+                      <span>{interfaceCopy('预占')}</span>
+                      <strong
+                        title={
+                          entry.quota.reservedCost
+                            ? `精确预占：￥${entry.quota.reservedCost}；展示金额按分分摊尾差`
+                            : undefined
+                        }
+                      >
+                        {entry.quota.reservedCostCents === undefined
+                          ? '—'
+                          : formatCost(entry.quota.reservedCostCents)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>{interfaceCopy('可用额度')}</span>
+                      <strong>
+                        {entry.quota.availableCostCents === undefined
+                          ? '—'
+                          : entry.quota.availableCostCents === null
+                            ? '未设上限'
+                            : formatCost(entry.quota.availableCostCents)}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <span>{interfaceCopy('可用额度')}</span>
-                  <strong>
-                    {entry.quota.availableCostCents === undefined
-                      ? '—'
-                      : entry.quota.availableCostCents === null
-                        ? '未设上限'
-                        : formatCost(entry.quota.availableCostCents)}
-                  </strong>
-                </div>
+                <QuotaAmount
+                  label={interfaceCopy('计入额度的 Token')}
+                  used={entry.quota.usedTokens}
+                  limit={entry.quota.tokenLimit}
+                  format={formatTokens}
+                />
               </div>
-              <QuotaAmount
-                label={interfaceCopy('计入额度的 Token')}
-                used={entry.quota.usedTokens}
-                limit={entry.quota.tokenLimit}
-                format={formatTokens}
-              />
             </>
           )}
         </section>

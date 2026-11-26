@@ -2,21 +2,26 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: device-actions
+  version: 1.0.0
   icon: icon.svg
-  displayName: 系统操作
-  summary: 系统操作
+  title: 系统操作
+  description: 选择、导出或分享文件，复制文字，打开链接或调出系统拨号界面。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: device-actions
-      summary: device-actions
+      title: System actions
+      description: Pick, export or share files, copy text, open a link or bring up the dialer on the device.
   tags:
     zh-CN:
       - 设备操作
     en:
       - Device actions
 spec:
+  patches:
+    insert:
+      - id: keeco-system-device-actions
+        name: '@keeco/plugins/device-actions'
   platforms: [ios, android]
   operations:
     file.pick:

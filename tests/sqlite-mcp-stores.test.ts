@@ -69,3 +69,39 @@ it('persists unique send and input claims across reopen, with tenant rollback', 
     ).transact(input.scope[0]!, (state) => state.approvals)
   ).toEqual([]);
 });
+it('persists a refused call with its field-level failure detail across reopen', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-store-'));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  let db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+  cleanup.push(() => db.close());
+  let intents = await SqliteMcpIntentStore.open(db);
+  const input: NewIntent = {
+    identity: 'protocol-request',
+    scope: [newEntityId()],
+    connectionId: newEntityId(),
+    connectionRevision: 'revision',
+    runId: newEntityId(),
+    callId: newEntityId(),
+    attemptId: newEntityId(),
+    generation: 1,
+    requestDigest: 'digest',
+    createdAt: new Date().toISOString()
+  };
+  const { record } = await intents.admit(input);
+  expect(record.failureDetail).toBeNull();
+  const refused = await intents.update(record.id, {
+    state: 'refused',
+    failure: 'invalid_arguments',
+    failureDetail: 'data/value must be string',
+    result: null
+  });
+  expect(refused.failureDetail).toBe('data/value must be string');
+  await db.close();
+  db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+  intents = await SqliteMcpIntentStore.open(db);
+  expect(await intents.get(input.identity)).toMatchObject({
+    state: 'refused',
+    failure: 'invalid_arguments',
+    failureDetail: 'data/value must be string'
+  });
+});

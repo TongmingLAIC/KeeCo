@@ -6,13 +6,17 @@ registered by the composition root. It does not own source data or execution sta
 
 ## Selection policies
 
-- `full` preserves the complete input and remains the default.
+- `auto` is the [configuration default](../config/src/context-schema.ts). When the
+  host registers `automatic-history-v1`, input pressure or a tool result over
+  `maxInlineToolResultBytes` can trigger a smaller, recoverable view. A recent
+  result can exceed that limit even when the model has room for the full input.
+- `full` preserves the complete input.
 - `original-first-v1` explicitly preserves every original message and tool
   exchange for exact-reading tasks. It still uses normal reference and input
   authorization checks and the Gateway capacity checks.
 - `working-set-v1` selects authorized older tool views supplied by domain
   strategies. It preserves every user message and assistant observation, unknown
-  sources, and at least the two most recent complete tool exchanges. Pending,
+  sources, and the most recent complete tool exchanges (two by default). Pending,
   ambiguous or interleaved exchanges keep the entire transcript. This is a
   selection window, not a character cutoff; required material is not truncated.
 

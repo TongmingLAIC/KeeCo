@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   ProDescriptions,
@@ -487,11 +488,7 @@ function TeamDirectory() {
             </label>
           )}
           {teamsQuery.isError ? (
-            <ContentState
-              title="团队加载失败"
-              tone="error"
-              actions={<Button onClick={() => void teamsQuery.refetch()}>重试</Button>}
-            />
+            <LoadFailure title="团队加载失败" onRetry={teamsQuery.refetch} />
           ) : teamsQuery.isLoading ? (
             <ContentState busy title="正在加载团队" />
           ) : (
@@ -635,11 +632,7 @@ function TeamDirectory() {
                 </Button>
               </form>
               {membersQuery.isError ? (
-                <ContentState
-                  title="成员数据加载失败"
-                  tone="error"
-                  actions={<Button onClick={() => void membersQuery.refetch()}>重试</Button>}
-                />
+                <LoadFailure title="成员数据加载失败" onRetry={membersQuery.refetch} />
               ) : membersQuery.isLoading || teamsQuery.isLoading ? (
                 <ContentState busy title="正在加载成员" />
               ) : teamsQuery.isError ||

@@ -54,6 +54,8 @@ function meetingSource(row: TodoRow): TodoMeetingAction | undefined {
 }
 const view = (row: TodoRow): PersonalTodo => {
   const source = meetingSource(row);
+  const parsedDetails = row.details && row.details !== '{}' ? JSON.parse(row.details) : undefined;
+  const parsedSeries = row.series && row.series !== '{}' ? JSON.parse(row.series) : undefined;
   return {
     ...(source ? { meetingAction: source } : {}),
     id: row.id,
@@ -65,15 +67,16 @@ const view = (row: TodoRow): PersonalTodo => {
     details: {
       ...emptyTodoDetails(),
       status: row.completed ? 'completed' : 'pending',
-      ...JSON.parse(row.details || '{}')
+      ...(parsedDetails ?? {})
     },
-    activity: JSON.parse(row.activity || '[]'),
-    ...(JSON.parse(row.series || '{}').rootId
+    activity: row.activity && row.activity !== '[]' ? JSON.parse(row.activity) : [],
+    ...(parsedSeries?.rootId
       ? {
-          series: (() => {
-            const { rootId, index, nextId } = JSON.parse(row.series);
-            return { rootId, index, ...(nextId ? { nextId } : {}) };
-          })()
+          series: {
+            rootId: parsedSeries.rootId,
+            index: parsedSeries.index,
+            ...(parsedSeries.nextId ? { nextId: parsedSeries.nextId } : {})
+          }
         }
       : {})
   };
@@ -95,21 +98,42 @@ const normalize = (input: TodoDetails, previous?: TodoDetails): TodoDetails => (
   })
 });
 
+const sqlitePendingRemindersFilter = " AND json_array_length(details,'$.reminders')>0";
+export const todoPendingRemindersIndexMigration =
+  "CREATE INDEX IF NOT EXISTS personal_todos_pending_reminders ON personal_todos(owner_id, id DESC) WHERE deleted=0 AND completed=0 AND json_array_length(details,'$.reminders')>0";
+
 /** Portable domain, shared by the server and trusted mobile host. The adapter supplies owner-scoped SQL and atomic batches. */
 export class TodoRepository {
   constructor(
     readonly query: TodoQuery,
-    private readonly batch: TodoBatch
+    private readonly batch: TodoBatch,
+    private readonly indexedPendingReminders = false
   ) {}
-  async list(owner: string, cursor?: string): Promise<PersonalTodoPage> {
+  private async listPage(
+    whereSql: string,
+    owner: string,
+    cursor?: string
+  ): Promise<PersonalTodoPage> {
     const rows = await this.query(
-      `SELECT * FROM personal_todos WHERE subject_id=? AND deleted=0${cursor ? ' AND id<?' : ''} ORDER BY id DESC LIMIT 51`,
+      `SELECT * FROM personal_todos WHERE ${whereSql}${cursor ? ' AND id<?' : ''} ORDER BY id DESC LIMIT 51`,
       [owner, ...(cursor ? [cursor] : [])]
     );
     return {
       todos: rows.slice(0, 50).map(view),
       ...(rows.length > 50 ? { nextCursor: rows[49]!.id } : {})
     };
+  }
+  async list(owner: string, cursor?: string): Promise<PersonalTodoPage> {
+    return this.listPage('subject_id=? AND deleted=0', owner, cursor);
+  }
+  /** Reminder pump candidate scan: skips completed/deleted rows and (on SQLite) reminderless rows via partial index. */
+  async listReminderCandidates(owner: string, cursor?: string): Promise<PersonalTodoPage> {
+    const reminderFilter = this.indexedPendingReminders ? sqlitePendingRemindersFilter : '';
+    return this.listPage(
+      `subject_id=? AND deleted=0 AND completed=0${reminderFilter}`,
+      owner,
+      cursor
+    );
   }
   async linked(owner: string, kind: string, target: string): Promise<PersonalTodoPage> {
     const rows = await this.query(

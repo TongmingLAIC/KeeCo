@@ -8,7 +8,7 @@ import { ConnectorToolPreparation } from './connector-preparation.js';
 import { PgAuthorizationAuditStore, pgPluginOwner } from '@keeco/identity';
 import { PgEgressAuditStore } from '@keeco/connections';
 import { createDocumentContentStore } from '@keeco/document';
-import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/connections';
+import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { createGoalModelBudgetResolver } from './goal-model-budget.js';
 import { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 import { automaticCodingContextStrategy } from './coding-current-run-context.js';
@@ -273,7 +273,7 @@ import {
   connectionToolPins,
   resolveSessionConnectors
 } from './connector-target.js';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   createConnectionsPlugin,
   createConnectionsToolsPlugin,
@@ -281,7 +281,6 @@ import {
   createHostFactsPlugin,
   PgConnectionCoreStore
 } from '@keeco/plugins/connections';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createAuthorizationPortPlugin } from '@keeco/identity';
@@ -525,9 +524,7 @@ export interface ExecutionWorkerOptions {
    */
   modelClient?: ModelClient;
   /** Trusted host transport seam, never accepted from task or HTTP input. */
-  repositoryHosting?: Partial<
-    Record<'github' | 'gitee', Pick<RepositoryHostingOptions, 'transport'>>
-  >;
+  repositoryHosting?: Partial<Record<string, Pick<RepositoryHostingOptions, 'transport'>>>;
   /** Trusted runtime fixture; task arguments never select a clone runner. */
   repositoryCloneRunner?: import('@keeco/plugins/project-files').RepositoryCloneRunner;
   /**
@@ -1104,7 +1101,7 @@ async function composeExecutionWorkerWithPool(
     // 2026-10-30 身份、设备与连接器的插件设计：worker 只调用已有连接，
     // 不装认证方式；统一授权端口（§3.1 worker 装 enterprise 评估器）。
     await mountConnectionRegistration({
-      name: '@keeco/plugins/credentials',
+      name: '@keeco/credentials',
       plugin: createCredentialsPlugin(connectionCredentials)
     });
     await mountConnectionRegistration({
@@ -1145,10 +1142,6 @@ async function composeExecutionWorkerWithPool(
             (await readResourceUserAccount(reader ?? pool, { id: userId, tenantId }))?.accountId ??
             null
         })
-      },
-      {
-        name: '@keeco/plugins/http-request',
-        plugin: createHttpRequestProviderPlugin()
       },
       {
         name: '@keeco/plugins/github',
@@ -1906,7 +1899,7 @@ async function composeExecutionWorkerWithPool(
   const consumeNativeTools = options.providedCapabilities?.nativeTools;
   // Builtin modules own their service/tool factories; the worker supplies the
   // shared ledger pool, configuration and the one authorization port.
-  const businessPermissions = new CapabilityPermissions(pool);
+  const businessPermissions = new CapabilityPermissions(pool, options.capabilityCatalog);
   const businessKnowledge = createKnowledgeService(pool, config.knowledge);
   const businessModules = await mountBusinessCapabilities({
     context: contextScope.isolate('knowledge').isolate('directory'),

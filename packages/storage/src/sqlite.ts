@@ -38,6 +38,177 @@ export interface SqliteResult {
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
+const DEFAULT_REQUEST_DEADLINE_MS = 15_000;
+const DEFAULT_MIGRATION_DEADLINE_MS = 120_000;
+
+export interface SqliteOpenOptions {
+  /** Overrides the 15s worker request deadline for bounded deadline tests. */
+  requestDeadlineMs?: number;
+  /** Overrides the 120s deadline for verified pre-migration backups and DDL batches. */
+  migrationDeadlineMs?: number;
+}
+const WRITE_VERBS = new Set([
+  'INSERT',
+  'UPDATE',
+  'DELETE',
+  'REPLACE',
+  'CREATE',
+  'ALTER',
+  'DROP',
+  'VACUUM',
+  'REINDEX',
+  'ANALYZE'
+]);
+const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
+
+/** Skip leading whitespace and comments so a commented statement still counts. */
+function statementStart(sql: string): string {
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index]!;
+    if (/\s/u.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (char === '-' && sql[index + 1] === '-') {
+      const newline = sql.indexOf('\n', index + 2);
+      index = newline < 0 ? sql.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && sql[index + 1] === '*') {
+      const end = sql.indexOf('*/', index + 2);
+      index = end < 0 ? sql.length : end + 2;
+      continue;
+    }
+    break;
+  }
+  return sql.slice(index);
+}
+
+/** Command words at parenthesis depth zero; quoted text, identifiers and
+ * comments are skipped, so a literal keyword never reads as a statement verb. */
+function* topLevelWords(sql: string): Generator<string> {
+  let depth = 0;
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index]!;
+    if (char === '-' && sql[index + 1] === '-') {
+      const newline = sql.indexOf('\n', index + 2);
+      index = newline < 0 ? sql.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && sql[index + 1] === '*') {
+      const end = sql.indexOf('*/', index + 2);
+      index = end < 0 ? sql.length : end + 2;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      let cursor = index + 1;
+      while (cursor < sql.length) {
+        if (sql[cursor] !== char) {
+          cursor += 1;
+          continue;
+        }
+        // A doubled quote is an escaped quote inside the same literal.
+        if (sql[cursor + 1] === char) {
+          cursor += 2;
+          continue;
+        }
+        break;
+      }
+      index = cursor + 1;
+      continue;
+    }
+    if (char === '[') {
+      const end = sql.indexOf(']', index + 1);
+      index = end < 0 ? sql.length : end + 1;
+      continue;
+    }
+    // The worker prepares one statement per entry; text after the first
+    // top-level terminator is never executed with it.
+    if (char === ';' && depth === 0) break;
+    if (char === '(') depth += 1;
+    else if (char === ')') {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) yield ')';
+    } else if (char === ',' && depth === 0) yield ',';
+    else {
+      WORD.lastIndex = index;
+      const word = WORD.exec(sql);
+      if (word) {
+        if (depth === 0) yield word[0].toUpperCase();
+        index += word[0].length;
+        continue;
+      }
+    }
+    index += 1;
+  }
+}
+
+// These pragmas take a table name in the parenthesized form and only inspect
+// schema or health; unlike `user_version(5)` the argument is not an assignment.
+const READ_ONLY_PRAGMAS = new Set([
+  'table_info',
+  'table_xinfo',
+  'table_list',
+  'index_info',
+  'index_xinfo',
+  'index_list',
+  'foreign_key_list',
+  'foreign_key_check',
+  'integrity_check',
+  'quick_check',
+  'collation_list',
+  'database_list',
+  'function_list',
+  'module_list',
+  'pragma_list',
+  'compile_options'
+]);
+
+/** An assignment after the pragma name writes; a bare read does not.
+ * Trailing comments never supply the assignment operator. */
+function pragmaWrites(statement: string): boolean {
+  // SQLite accepts quoted pragma/schema names and comments between tokens.
+  const identifier = /^(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*)/u;
+  let rest = statementStart(statement.slice('PRAGMA'.length));
+  const readName = () => {
+    const token = identifier.exec(rest)?.[0];
+    if (!token) return undefined;
+    rest = statementStart(rest.slice(token.length));
+    return token.replace(/^["`[]|["`\]]$/gu, '').toLowerCase();
+  };
+  let name = readName();
+  if (rest.startsWith('.')) {
+    rest = statementStart(rest.slice(1));
+    name = readName();
+  }
+  if (!name) return true;
+  if (READ_ONLY_PRAGMAS.has(name)) return false;
+  return rest.startsWith('=') || rest.startsWith('(');
+}
+
+/** Only inspect the command, stopping before the query body. A CTE's command
+ * follows its closing body parenthesis; identifiers/functions are not verbs. */
+function isMutatingSql(sql: string): boolean {
+  const statement = statementStart(sql);
+  const words = topLevelWords(statement);
+  const verb = words.next().value;
+  if (!verb || verb === 'EXPLAIN') return false;
+  if (verb === 'PRAGMA') return pragmaWrites(statement);
+  if (verb === 'WITH') {
+    let afterBody = false;
+    for (const word of words) {
+      if (afterBody && (word === 'SELECT' || WRITE_VERBS.has(word))) return WRITE_VERBS.has(word);
+      afterBody = word === ')';
+    }
+    return false;
+  }
+  return WRITE_VERBS.has(verb);
+}
+
+const mutatesDatabase = (statement: SqliteStatement) =>
+  statement.script === true || isMutatingSql(statement.sql);
 
 /** Worker messages use structured clone. Count BLOBs and string parameters as
  * their payload bytes, without JSON-expanding binary arrays or re-escaping an
@@ -146,6 +317,8 @@ export interface SqliteBackupManifest {
 /** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
+  private readonly commitListeners = new Set<(statements: readonly SqliteStatement[]) => void>();
+
   private readonly commitGuards = new AsyncLocalStorage<
     readonly { active: boolean; guards: readonly SqliteStatement[] }[]
   >();
@@ -278,6 +451,8 @@ export class SqliteDatabase {
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
   private readonly observationEpoch = randomBytes(16).toString('hex');
   private hasMigrationBaseline = false;
+  private lastTotalChanges = 0;
+  private writeGeneration = 0;
   /** Host-set write headroom in bytes; 0 = admission off (default). */
   private writeReservationBytes = 0;
   private closed = false;
@@ -296,10 +471,44 @@ export class SqliteDatabase {
   private readonly locks = new Map<string, Promise<unknown>>();
   private constructor(
     private readonly worker: Worker,
-    readonly path: string
+    readonly path: string,
+    private readonly requestDeadlineMs = DEFAULT_REQUEST_DEADLINE_MS,
+    private readonly migrationDeadlineMs = DEFAULT_MIGRATION_DEADLINE_MS
   ) {}
 
-  static async open(filename: string): Promise<SqliteDatabase> {
+  /** Subscribe to committed SQL batches without making listeners part of the write path. */
+  onCommit(listener: (statements: readonly SqliteStatement[]) => void | Promise<void>): () => void {
+    this.commitListeners.add(listener);
+    return () => this.commitListeners.delete(listener);
+  }
+
+  private notifyCommit(statements: readonly SqliteStatement[]) {
+    // Observers are post-commit background work. Running them in the writer's
+    // context would hand them its revoked lifecycle fence (they would fail
+    // closed for their own queries) or enlist their reads in the writer's
+    // commit/consumer guards.
+    this.readConsumers.exit(() =>
+      this.commitGuards.exit(() => this.lifecycleFences.exit(() => this.dispatchCommit(statements)))
+    );
+  }
+
+  private dispatchCommit(statements: readonly SqliteStatement[]) {
+    for (const listener of this.commitListeners) {
+      try {
+        const outcome: unknown = listener(statements);
+        // A listener that returns a promise owns its rejection; never let it
+        // become an unhandled rejection after the write already committed.
+        if (outcome && typeof (outcome as PromiseLike<unknown>).then === 'function')
+          void Promise.resolve(outcome).catch(() => {});
+      } catch {
+        // Observers must never turn a committed write into a failed request.
+      }
+    }
+  }
+
+  static async open(filename: string, options: SqliteOpenOptions = {}): Promise<SqliteDatabase> {
+    const requestDeadlineMs = options.requestDeadlineMs ?? DEFAULT_REQUEST_DEADLINE_MS;
+    const migrationDeadlineMs = options.migrationDeadlineMs ?? DEFAULT_MIGRATION_DEADLINE_MS;
     const full = resolve(filename);
     await mkdir(dirname(full), { recursive: true, mode: 0o700 });
     const path = await realpath(full).catch(() =>
@@ -310,10 +519,13 @@ export class SqliteDatabase {
       resourceLimits: { maxOldGenerationSizeMb: 128 },
       execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
     });
-    const database = new SqliteDatabase(worker, path);
+    const database = new SqliteDatabase(worker, path, requestDeadlineMs, migrationDeadlineMs);
     let readyTimer: ReturnType<typeof setTimeout>;
     const ready = new Promise<void>((resolveReady, reject) => {
-      readyTimer = setTimeout(() => reject(new SqliteOwnerError('sqlite_open_deadline')), 15_000);
+      readyTimer = setTimeout(
+        () => reject(new SqliteOwnerError('sqlite_open_deadline')),
+        Math.max(DEFAULT_REQUEST_DEADLINE_MS, requestDeadlineMs)
+      );
       worker.once('message', (message) =>
         message.ready
           ? resolveReady()
@@ -332,6 +544,13 @@ export class SqliteDatabase {
       if (!waiting) return;
       clearTimeout(waiting.timer);
       database.pending.delete(message.id);
+      if (
+        typeof message.totalChanges === 'number' &&
+        message.totalChanges !== database.lastTotalChanges
+      ) {
+        database.lastTotalChanges = message.totalChanges;
+        database.writeGeneration++;
+      }
       if (message.error)
         waiting.reject(workerError(message.error, message.code, 'sqlite_query_failed'));
       else waiting.resolve({ results: message.result, manifest: message.manifest });
@@ -384,7 +603,8 @@ export class SqliteDatabase {
     transaction = false,
     close = false,
     backupPath?: string,
-    hostFacts?: SqliteBackupHostFacts
+    hostFacts?: SqliteBackupHostFacts,
+    deadlineMs = this.requestDeadlineMs
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
     const guards =
       !close && !backupPath
@@ -433,7 +653,7 @@ export class SqliteDatabase {
       const timer = setTimeout(() => {
         this.fail(new SqliteOwnerError('sqlite_request_deadline'));
         void this.worker.terminate();
-      }, 15_000);
+      }, deadlineMs);
       this.pending.set(id, {
         resolve: (answer) =>
           resolveRequest(
@@ -462,11 +682,30 @@ export class SqliteDatabase {
     });
   }
   async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {
-    return (await this.send([{ sql, params }])).results[0]!;
+    const statements = [{ sql, params }];
+    const result = (await this.send(statements)).results[0]!;
+    if (mutatesDatabase(statements[0]!)) this.notifyCommit(statements);
+    return result;
   }
   /** No async callback transactions: commands cannot interleave at await points. */
   transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
-    return this.send(statements, true).then((answer) => answer.results);
+    return this.executeTransaction(statements, this.requestDeadlineMs);
+  }
+
+  private executeTransaction(
+    statements: SqliteStatement[],
+    deadlineMs: number
+  ): Promise<SqliteResult[]> {
+    return this.send(statements, true, false, undefined, undefined, deadlineMs).then((answer) => {
+      if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
+      return answer.results;
+    });
+  }
+
+  /** Conservative in-process counter for changes reported by the worker,
+   * including writes in failed requests and rolled-back row writes. */
+  writeRevision(): number {
+    return this.writeGeneration;
   }
 
   async changeToken(): Promise<string> {
@@ -502,14 +741,15 @@ export class SqliteDatabase {
    */
   async verifiedBackup(
     filename: string,
-    hostFacts?: SqliteBackupHostFacts
+    hostFacts?: SqliteBackupHostFacts,
+    deadlineMs = this.requestDeadlineMs
   ): Promise<SqliteBackupManifest> {
     const target = resolve(filename);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     const file = await open(target, 'wx', 0o600);
     await file.close();
     try {
-      const answer = await this.send([], false, false, target, hostFacts);
+      const answer = await this.send([], false, false, target, hostFacts, deadlineMs);
       if (!answer.manifest || answer.manifest.integrity !== 'ok')
         throw new SqliteOwnerError('sqlite_corrupt', 'backup verification failed');
       return answer.manifest;
@@ -540,7 +780,11 @@ export class SqliteDatabase {
       // Domains can migrate lazily after user writes. Keep the immediate pre-migration
       // state rather than reusing a startup snapshot that could omit those writes.
       const directory = await mkdtemp(this.path + '.migration-');
-      const backup = await this.verifiedBackup(resolve(directory, 'before.sqlite'));
+      const backup = await this.verifiedBackup(
+        resolve(directory, 'before.sqlite'),
+        undefined,
+        this.migrationDeadlineMs
+      );
       const point: { directory: string; record: MigrationBackupRecord } = {
         directory,
         record: {
@@ -555,17 +799,20 @@ export class SqliteDatabase {
       };
       await recordMigrationBackup(point.directory, point.record);
       this.hasMigrationBaseline = true;
-      await this.transaction([
-        ...statements,
-        {
-          sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
-          params: [domain, version, checksum]
-        },
-        {
-          sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
-          params: [domain, version]
-        }
-      ]);
+      await this.executeTransaction(
+        [
+          ...statements,
+          {
+            sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+            params: [domain, version, checksum]
+          },
+          {
+            sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+            params: [domain, version]
+          }
+        ],
+        this.migrationDeadlineMs
+      );
       point.record.state = 'committed';
       await recordMigrationBackup(point.directory, point.record);
       // Retention failure must not change the truth of the committed migration.

@@ -1,6 +1,7 @@
 /** Prepared for US14: dispatch receipts, projection recovery and real context consumption. */
 import { describe, expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
+import { sealModelDispatchInput } from '@keeco/harness';
 import {
   projectSessionModelMessage,
   readLegacySessionModelMessage,
@@ -58,6 +59,18 @@ async function fixture() {
 }
 
 describe('one reply per actual model dispatch', () => {
+  it('keeps internal tool-review receipts out of replies and recovered projections', async () => {
+    const h = await fixture();
+    const call = {
+      ...reply('review', '{"choice":"allow","reason":"within task"}', '2026-10-01T00:00:01Z'),
+      modelInput: sealModelDispatchInput({ purpose: 'tool-review', messages: [] })
+    };
+    expect(readSessionModelMessage(call)).toBeNull();
+    expect(readSessionAssistantMessage(call)).toBeNull();
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await h.projection.advance(scope, sessionId);
+    expect(await h.store.listItems(scope, sessionId)).toEqual([]);
+  });
   it('projects one authoritative finalization reply and ignores untrusted or unsuccessful lookalikes', async () => {
     const h = await fixture();
     const call: CallCorrelationRecord = {

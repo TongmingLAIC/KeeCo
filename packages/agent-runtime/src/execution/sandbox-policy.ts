@@ -57,6 +57,18 @@ export const STDIO_PROFILE_ID = 'macos-seatbelt-stdio-v1';
 export const TOOL_PROFILE_VERSION = '1';
 export const STDIO_PROFILE_VERSION = '1';
 
+/** An OS adapter whose containment this host has verified; `none` refuses untrusted code. */
+export type VerifiedIsolationAdapter = Exclude<PlatformIsolationCapabilities['adapter'], 'none'>;
+
+/**
+ * The stdio profile each verified OS adapter implements. A profile belongs to
+ * the adapter that enforces it, so callers select it through the probed
+ * adapter and never name one for a platform they did not verify.
+ */
+const STDIO_PROFILES: Record<VerifiedIsolationAdapter, string> = {
+  'macos-seatbelt': STDIO_PROFILE_ID
+};
+
 /**
  * Applied network posture. `none` is deny-all. `egress-allowlist` means the
  * Seatbelt profile allows exactly one loopback port — the host-owned proxy —
@@ -208,6 +220,25 @@ export function probePlatformIsolation(): PlatformIsolationCapabilities {
           'Untrusted execution is refused; a same-user process is not a sandbox.'
         ]
   };
+}
+
+/** The verified OS adapter of a host, or `isolation_unavailable` where there is none. */
+export function verifiedAdapter(
+  capabilities: PlatformIsolationCapabilities = probePlatformIsolation()
+): VerifiedIsolationAdapter {
+  if (!capabilities.osIsolation || capabilities.adapter === 'none')
+    throw new IsolationPolicyError(
+      'isolation_unavailable',
+      `no verified OS isolation adapter on ${capabilities.platform}; untrusted execution is refused`
+    );
+  return capabilities.adapter;
+}
+
+/** The stdio profile the verified adapter of a host implements. */
+export function stdioProfileId(
+  capabilities: PlatformIsolationCapabilities = probePlatformIsolation()
+): string {
+  return STDIO_PROFILES[verifiedAdapter(capabilities)];
 }
 
 /** Seatbelt matches canonical vnode paths, so /tmp aliases must be resolved. */
@@ -722,16 +753,11 @@ export function assertStdioProfile(request: {
   memoryBytes?: unknown;
   limits?: IsolationResourceLimits;
 }): NormalizedStdioProfile {
-  if (!seatbeltAvailable()) {
-    throw new IsolationPolicyError(
-      'isolation_unavailable',
-      `profile ${request.id} requires macOS Seatbelt; this platform has no verified OS adapter`
-    );
-  }
-  if (request.id !== STDIO_PROFILE_ID) {
+  const implemented = stdioProfileId();
+  if (request.id !== implemented) {
     throw new IsolationPolicyError(
       'profile_unsupported',
-      `isolation profile ${request.id} is not implemented (supported: ${STDIO_PROFILE_ID})`
+      `isolation profile ${request.id} is not implemented (supported: ${implemented})`
     );
   }
   if (request.version !== STDIO_PROFILE_VERSION) {

@@ -1,7 +1,7 @@
-import { emptyTodoDetails } from '@keeco/contracts';
+import { emptyTodoDetails, nextTodoOccurrence, todoDetailsSchema } from '@keeco/contracts';
 import { describe, expect, it } from 'vitest';
 import type { PersonalTodo } from '@keeco/contracts';
-import { todoListMeta } from './model';
+import { todoListMeta, todoRepeatLabel } from './model';
 import { filterTodos, emptyTodoFilter } from './TodoFilters';
 
 const now = new Date('2026-11-10T04:00:00.000Z');
@@ -47,4 +47,53 @@ it('sorts timed, whole-day and undated todos by their actual deadlines', () => {
   const day = todo({ ...details, due: { kind: 'date', value: '1970-01-01' } });
   const midnight = todo({ ...details, due: { kind: 'instant', value: '1970-01-01T00:00:00Z' } });
   expect(filterTodos([undated, day, midnight], emptyTodoFilter)).toEqual([midnight, day, undated]);
+});
+
+it.each([
+  {
+    frequency: 'daily',
+    weekdays: [],
+    next: '2026-11-11',
+    label: '每 2 天重复',
+    defaultLabel: '每天重复'
+  },
+  {
+    frequency: 'workdays',
+    weekdays: [],
+    next: '2026-11-11',
+    label: '每 2 个工作日重复',
+    defaultLabel: '工作日重复'
+  },
+  {
+    frequency: 'weekly',
+    weekdays: [1],
+    next: '2026-11-23',
+    label: '每 2 周重复（周一）',
+    defaultLabel: '每周一'
+  },
+  {
+    frequency: 'monthly',
+    weekdays: [],
+    next: '2027-01-09',
+    label: '每 2 个月重复',
+    defaultLabel: '每月重复'
+  }
+] as const)('shows the configured interval for $frequency todos', (entry) => {
+  const recurrence = {
+    frequency: entry.frequency,
+    interval: 2,
+    weekdays: [...entry.weekdays],
+    count: null,
+    until: null
+  };
+  const details = todoDetailsSchema.parse({
+    ...emptyTodoDetails(),
+    due: { kind: 'date', value: '2026-11-09' },
+    recurrence
+  });
+  expect(nextTodoOccurrence(details, 0)?.due?.value).toBe(entry.next);
+  expect(todoRepeatLabel(details)).toBe(entry.label);
+  expect(todoRepeatLabel({ ...details, recurrence: { ...recurrence, interval: 1 } })).toBe(
+    entry.defaultLabel
+  );
 });

@@ -334,7 +334,7 @@ export function isRunInputProcessed(record: RunInputRecord): boolean {
 
 /** Fold durable inbox claims into per-input turn completion evidence.
  * A splice that removes pending messages is a claim only without canceled.
- * Interrupted, forked or blocked endings do not prove execution completed. */
+ * Failed, interrupted, forked or blocked endings do not prove execution completed. */
 export function foldInputProcessing(events: readonly SessionEvent[]): {
   completed: ReadonlyMap<string, number>;
   unresolved: ReadonlySet<string>;
@@ -375,6 +375,7 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
     if (event.type === 'turn/end') {
       const reason = event.data.reason;
       if (
+        reason.kind !== 'error' &&
         reason.kind !== 'interrupted' &&
         reason.kind !== 'forked' &&
         reason.kind !== 'blocked' &&
@@ -567,6 +568,8 @@ export interface RunLedgerPort {
     generation: number;
     bindingDigest: string;
     correlation: CallCorrelationRecord;
+    /** Original sources quoted by an authenticated tool review, for resource revalidation. */
+    reviewEvidence?: { seq: number; messages: readonly unknown[] };
   } | null>;
 
   /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
@@ -789,6 +792,7 @@ export interface RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
@@ -804,7 +808,7 @@ export interface RunToolApprovalPort {
     runId: string,
     callId: string,
     signal: AbortSignal
-  ): Promise<'approved' | 'rejected' | 'cancelled' | 'expired'>;
+  ): Promise<'approved' | 'approved-by-policy' | 'rejected' | 'cancelled' | 'expired'>;
   /**
    * The decision entry point (the API approvals surface). A 64-hex
    * `requestDigest` matches the row's argumentsDigest — deciding a call

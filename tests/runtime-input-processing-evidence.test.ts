@@ -33,8 +33,8 @@ describe('CR01/CR05 durable processing evidence', () => {
       expect(folded.unresolved.size).toBe(0);
     }
   );
-  it.each(['interrupted', 'forked', 'blocked'])(
-    'synthetic or suspended %s does not confirm processing',
+  it.each(['interrupted', 'forked', 'blocked', 'error'])(
+    'a turn ending in %s does not confirm processing',
     (reason) => {
       const folded = foldInputProcessing(events(reason));
       expect(folded.completed.size).toBe(0);

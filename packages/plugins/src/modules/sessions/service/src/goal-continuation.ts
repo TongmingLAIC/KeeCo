@@ -8,10 +8,15 @@ import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/po
  * by id, and the goal row moves under revision CAS. Waits and wakes are
  * durable (session_goals.next_wake); the session's stop epoch gates revival —
  * a goal carved before a stop/continue cycle never silently comes back.
+ *
+ * A natural goal (no quota, no pacing plan) uses the same admission path for
+ * every round. It ends when the assistant reports the objective complete, and
+ * pauses for a person's stop, a blocking question, a blocked report, two
+ * rounds without work or three failed rounds.
  */
 
 import { requireDefaultSessionsHash } from './platform-hash.js';
-import { isEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   sessionGoalExecutionSchema,
   storedSessionGoalExecutionSchema,
@@ -91,7 +96,40 @@ export interface SessionGoalAuthorization {
   /** Digest of the last reported overlap; cleared after the observed overlap ends. */
   calendarConflictDigest?: string;
   calendarDecision?: GoalCalendarDecision;
+  /** Last settled round of a natural goal; drives the stall and failure guards. */
+  round?: SessionGoalRound;
 }
+
+export type SessionGoalRoundOutcome =
+  'continued' | 'failed' | 'stalled' | 'interrupted' | 'blocked' | 'asked' | 'completed';
+
+export interface SessionGoalRound {
+  wake: number;
+  outcome: SessionGoalRoundOutcome;
+  /** Consecutive rounds with this outcome. */
+  streak: number;
+  at: string;
+  runId: string;
+}
+
+/** A natural goal carries neither a quota nor a pacing plan. */
+export function isNaturalGoal(
+  goal: Pick<SessionGoalRecord, 'quota' | 'continuationPolicy'>
+): boolean {
+  return goal.quota === null && goal.continuationPolicy === null;
+}
+
+export const NATURAL_GOAL_FAILURE_LIMIT = 3;
+export const NATURAL_GOAL_STALL_LIMIT = 2;
+const NATURAL_GOAL_FAILURE_RETRY_MS = [15_000, 60_000] as const;
+export function naturalGoalFailureRetryMs(streak: number): number {
+  const [first = 15_000, second = first * 4] = NATURAL_GOAL_FAILURE_RETRY_MS;
+  return streak <= 1 ? first : second;
+}
+/** Recovery cadence only: settling a round re-arms the next one at once. */
+export const NATURAL_GOAL_FALLBACK_MS = 300_000;
+/** A round whose delegated work is still running is re-checked after this delay. */
+export const NATURAL_GOAL_DELEGATION_WAIT_MS = 15_000;
 
 export interface SessionGoalRecord {
   completion?: SessionGoalCompletion | null;
@@ -147,6 +185,8 @@ export interface UpdateGoalPatch {
   events?: readonly AppendEventInput[];
   expectedRevision: number;
   status?: SessionGoalStatus;
+  /** Re-carves the revival gate; only an explicit human continue sets it. */
+  stopEpoch?: number;
   nextWake?: Date | null;
   now: Date;
 }
@@ -213,6 +253,167 @@ export function goalWakeText(goal: SessionGoalRecord, wake: number): string {
 }
 
 /**
+ * Settle one round of a natural goal. The round record, a pause and its event
+ * share the goal row's CAS, so a lost CAS only means a human control or
+ * another settle already moved the goal. Returns whether the goal stays
+ * active and is due now, so the caller can start the next round at once.
+ */
+export async function recordGoalRound(
+  goals: SessionGoalStore,
+  scope: SessionTenantScope,
+  sessionId: string,
+  goal: SessionGoalRecord,
+  round: Omit<SessionGoalRound, 'streak' | 'at'>,
+  now: Date,
+  settle?: {
+    failureReason?: SessionGoalAttention['reason'];
+    waitUntil?: Date;
+  }
+): Promise<boolean> {
+  const grant = goal.authorization;
+  if (!grant) return false;
+  const prior = grant.round;
+  const streak =
+    prior?.wake === round.wake - 1 && prior.outcome === round.outcome ? prior.streak + 1 : 1;
+  const attention: SessionGoalAttention | null =
+    round.outcome === 'asked'
+      ? { kind: 'blocked', reason: 'awaiting_answer', occurredAt: now.toISOString() }
+      : round.outcome === 'blocked'
+        ? { kind: 'blocked', reason: 'needs_user', occurredAt: now.toISOString() }
+        : round.outcome === 'failed' && streak >= NATURAL_GOAL_FAILURE_LIMIT
+          ? {
+              kind: 'execution_failed',
+              reason: settle?.failureReason ?? 'execution_unavailable',
+              occurredAt: now.toISOString()
+            }
+          : round.outcome === 'stalled' && streak >= NATURAL_GOAL_STALL_LIMIT
+            ? { kind: 'blocked', reason: 'no_progress', occurredAt: now.toISOString() }
+            : null;
+  const paused = attention !== null || round.outcome === 'interrupted';
+  const nextWake = paused
+    ? null
+    : round.outcome === 'failed'
+      ? new Date(now.getTime() + naturalGoalFailureRetryMs(streak))
+      : (settle?.waitUntil ?? now);
+  const recorded: SessionGoalRound = { ...round, streak, at: now.toISOString() };
+  await goals.updateGoal(scope, sessionId, goal.id, {
+    authorization: { ...grant, round: recorded },
+    expectedRevision: goal.revision,
+    ...(paused ? { status: 'paused' as const, attention } : {}),
+    nextWake,
+    now,
+    ...(paused ? { event: goalStateEvent(sessionId, goal, 'paused', attention, now) } : {})
+  });
+  return nextWake !== null && nextWake <= now;
+}
+
+/** What a person's settled turn means for a natural goal that waited on them. */
+export type NaturalGoalTurnEffect = 'rearm' | 'release' | 'hold' | 'hold_plan';
+
+/**
+ * Move a natural goal after a person's turn. `rearm` starts a round that was
+ * waiting for the session, `release` resumes a goal that waited for this
+ * answer, decision or reviewed plan, `hold` pauses it when the turn itself
+ * ended with a blocking question and `hold_plan` keeps it from starting a
+ * round while an implementation plan awaits the person's review. Status,
+ * attention and the `goal.updated` event share the goal row's CAS; a lost CAS
+ * only means a human control or a settle already moved the goal. Returns
+ * whether the goal is active and due now.
+ */
+export async function settleNaturalGoalAfterTurn(
+  goals: SessionGoalStore,
+  scope: SessionTenantScope,
+  goal: SessionGoalRecord,
+  effect: NaturalGoalTurnEffect,
+  now: Date
+): Promise<boolean> {
+  if (!goal.authorization || !isNaturalGoal(goal)) return false;
+  const waiting = goal.attention?.kind === 'blocked' ? goal.attention : null;
+  let next: {
+    status: 'active' | 'paused';
+    attention: SessionGoalAttention | null;
+    nextWake: Date | null;
+  };
+  if (effect === 'hold') {
+    if (goal.status !== 'active') return false;
+    next = {
+      status: 'paused',
+      attention: { kind: 'blocked', reason: 'awaiting_answer', occurredAt: now.toISOString() },
+      nextWake: null
+    };
+  } else if (effect === 'release') {
+    if (goal.status !== 'paused' || !waiting) return false;
+    next = { status: 'active', attention: null, nextWake: now };
+  } else if (effect === 'hold_plan') {
+    if (goal.status === 'paused' && waiting?.reason === 'plan_review') return false;
+    next = {
+      status: 'paused',
+      attention: { kind: 'blocked', reason: 'plan_review', occurredAt: now.toISOString() },
+      nextWake: null
+    };
+  } else {
+    if (goal.status !== 'active') return false;
+    if (goal.nextWake !== null && goal.nextWake <= now) return true;
+    next = { status: 'active', attention: goal.attention ?? null, nextWake: now };
+  }
+  try {
+    await goals.updateGoal(scope, goal.sessionId, goal.id, {
+      expectedRevision: goal.revision,
+      status: next.status,
+      attention: next.attention,
+      nextWake: next.nextWake,
+      now,
+      ...(next.status === goal.status && next.attention === goal.attention
+        ? {}
+        : { event: goalStateEvent(goal.sessionId, goal, next.status, next.attention, now) })
+    });
+  } catch (error) {
+    if (error instanceof SessionError && error.code === 'goal_revision_conflict') return false;
+    throw error;
+  }
+  return next.status === 'active';
+}
+
+function goalStateEvent(
+  sessionId: string,
+  goal: SessionGoalRecord,
+  status: 'active' | 'paused',
+  attention: SessionGoalAttention | null,
+  now: Date
+): AppendEventInput {
+  const eventId = `goal:${goal.id}:updated:${goal.revision + 1}`;
+  return {
+    eventId,
+    type: 'goal.updated',
+    source: { kind: 'session', id: sessionId, eventId },
+    actor: GOAL_ACTOR,
+    itemId: `goal:${goal.id}`,
+    payload: {
+      goalId: goal.id,
+      status,
+      attention,
+      sourceInputSeq: goal.authorization?.sourceInputSeq
+    },
+    occurredAt: now
+  };
+}
+
+/** Only bounded classifications cross into durable product diagnostics. */
+export function goalRefusalReason(reason: string): SessionGoalAttention['reason'] {
+  if (/^(model_|default_model_|connected_model_)/.test(reason)) return 'model_unavailable';
+  if (/^(project_|local_project_)/.test(reason)) return 'project_unavailable';
+  if (/^(resource_|attachment_|document_|knowledge_)/.test(reason)) return 'resources_unavailable';
+  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason))
+    return 'capability_unavailable';
+  if (
+    /^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) ||
+    /(_not_authorized|_authorization_changed)$/.test(reason)
+  )
+    return 'authorization_required';
+  return 'execution_unavailable';
+}
+
+/**
  * The wake engine. One pass wakes every due goal at most once; steady-state
  * callers (the pump's scheduler lane, US11's worker loop) re-invoke on their
  * own cadence — this class owns no timers of its own.
@@ -263,6 +464,24 @@ export class SessionGoalContinuation {
     this.now = deps.now ?? (() => new Date());
     this.canWake = deps.canWake ?? (() => true);
     this.capturePolicy = deps.capturePolicy;
+    deps.sessions.attachGoals(this);
+  }
+
+  /** Refuse a natural goal before its objective is admitted, so nothing is saved that cannot run. */
+  async refuseLaunch(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string
+  ): Promise<string | null> {
+    if (!this.capturePolicy) return null;
+    try {
+      return (await this.capturePolicy(scope, actor, sessionId))
+        ? '分身会话的目标需要明确的续行配额，请改用带预算的目标。'
+        : null;
+    } catch (error) {
+      if (error instanceof SessionError) return error.message;
+      throw error;
+    }
   }
 
   /** A creation credential reserves its backend-issued identity. Old records
@@ -305,6 +524,10 @@ export class SessionGoalContinuation {
       input.goalId !== (await this.creationId(scope, input.actor, sessionId, input.creationToken))
     )
       throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
+    // A pacing plan has nothing to pace against without a quota.
+    const natural = input.quota == null && input.continuationPolicy == null;
+    if (!natural && input.quota == null)
+      throw new SessionError('goal_authorization_required', '续行计划需要明确的续行配额。');
     const maxWakes = input.quota?.maxWakes ?? 1;
     const parsedExecution = sessionGoalExecutionSchema.optional().safeParse(input.execution);
     const parsedSource = sessionGoalSourceSchema.optional().safeParse(input.sourceInput);
@@ -322,19 +545,20 @@ export class SessionGoalContinuation {
     const plannedWakes = input.continuationPolicy?.maxWakes;
     const interval = input.continuationPolicy?.intervalMs;
     if (
-      !Number.isSafeInteger(maxWakes) ||
-      maxWakes < 1 ||
-      maxWakes > 1000 ||
-      (maxTokens !== undefined &&
-        (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
-      (maxElapsedMs !== undefined &&
-        (!Number.isSafeInteger(maxElapsedMs) ||
-          maxElapsedMs < 60_000 ||
-          maxElapsedMs > 2_592_000_000)) ||
-      (plannedWakes !== undefined &&
-        (!Number.isSafeInteger(plannedWakes) || plannedWakes < 1 || plannedWakes > maxWakes)) ||
-      (interval !== undefined &&
-        (!Number.isSafeInteger(interval) || interval < 1000 || interval > 86_400_000))
+      !natural &&
+      (!Number.isSafeInteger(maxWakes) ||
+        maxWakes < 1 ||
+        maxWakes > 1000 ||
+        (maxTokens !== undefined &&
+          (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
+        (maxElapsedMs !== undefined &&
+          (!Number.isSafeInteger(maxElapsedMs) ||
+            maxElapsedMs < 60_000 ||
+            maxElapsedMs > 2_592_000_000)) ||
+        (plannedWakes !== undefined &&
+          (!Number.isSafeInteger(plannedWakes) || plannedWakes < 1 || plannedWakes > maxWakes)) ||
+        (interval !== undefined &&
+          (!Number.isSafeInteger(interval) || interval < 1000 || interval > 86_400_000)))
     )
       throw new SessionError(
         'goal_authorization_required',
@@ -361,16 +585,19 @@ export class SessionGoalContinuation {
         '持续观察需要本机所有者、两项明确关联、观察间隔和截止时间。'
       );
     }
-    const quota = {
-      maxWakes,
-      ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
-      ...(maxTokens === undefined ? {} : { maxTokens })
-    };
+    const quota = natural
+      ? null
+      : {
+          maxWakes,
+          ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
+          ...(maxTokens === undefined ? {} : { maxTokens })
+        };
     const creationDigest = requireDefaultSessionsHash().sha256Hex(
       JSON.stringify({
         objective: input.objective,
         ...(watch ? { calendarWatch: watch } : {}),
-        nextWake: input.nextWake?.toISOString() ?? null,
+        // A natural goal starts as soon as possible; a retry must not hash a new clock reading.
+        nextWake: natural ? null : (input.nextWake?.toISOString() ?? null),
         quota,
         continuationPolicy: input.continuationPolicy ?? null,
         ...(execution === undefined ? {} : { execution }),
@@ -385,11 +612,18 @@ export class SessionGoalContinuation {
       )
         throw new SessionError('goal_revision_conflict', '同一创建凭据不能创建不同目标。');
     }
+    const recorded =
+      execution !== undefined
+        ? execution.executionOptions
+        : natural
+          ? await this.sessions.recordedExecutionOptions(scope, sessionId, input.actor.id)
+          : await this.sessions.recordedExecutionOptions(scope, sessionId);
+    // A natural goal's rounds do work, so they always run in execute mode.
     const executionOptions = existing
       ? undefined
-      : execution !== undefined
-        ? execution.executionOptions
-        : await this.sessions.recordedExecutionOptions(scope, sessionId);
+      : natural
+        ? { ...recorded, taskMode: 'execute' as const }
+        : recorded;
     const companionPolicy = existing
       ? existing.authorization?.companionPolicy
       : await this.capturePolicy?.(scope, input.actor, sessionId);
@@ -406,6 +640,10 @@ export class SessionGoalContinuation {
       );
     if (watch && companionPolicy)
       throw new SessionError('goal_authorization_required', '请在普通个人会话中创建日程跟进目标。');
+    if (natural && companionPolicy)
+      throw new SessionError('goal_authorization_required', '分身会话的目标需要明确的续行配额。');
+    if (!existing && natural)
+      await this.replaceNaturalGoals(scope, sessionId, input.actor.id, input.now);
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
@@ -422,7 +660,11 @@ export class SessionGoalContinuation {
           policyRevision: session.policyRevision,
           creationDigest,
           ...(watch ? { calendarWatch: structuredClone(watch) } : {}),
-          ...(execution === undefined ? {} : { execution: structuredClone(execution) }),
+          ...(execution === undefined
+            ? {}
+            : natural
+              ? { execution: { ...structuredClone(execution), executionOptions } }
+              : { execution: structuredClone(execution) }),
           ...(executionOptions !== undefined ? { executionOptions } : {})
         },
         // Carve the CURRENT stop epoch: a later stop/continue must gate this
@@ -462,6 +704,75 @@ export class SessionGoalContinuation {
       }
     ]);
     return goal;
+  }
+
+  /** Start a natural goal from an objective the person just sent as context; a retried launch finds the same goal. */
+  async launchGoal(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    accepted: SessionGoalSource,
+    objective: string,
+    execution?: SessionGoalExecution
+  ): Promise<SessionGoalRecord> {
+    const existing = (await this.goals.listGoals(scope, sessionId)).find(
+      (goal) =>
+        isNaturalGoal(goal) &&
+        goal.authorization?.principalId === actor.id &&
+        goal.authorization.sourceInputSeq === accepted.inputSeq
+    );
+    if (existing) return existing;
+    const now = this.now();
+    return this.createGoal(scope, sessionId, {
+      actor,
+      goalId: newEntityId(),
+      objective,
+      stopEpoch: 0,
+      nextWake: now,
+      quota: null,
+      continuationPolicy: null,
+      sourceInput: accepted,
+      ...(execution ? { execution } : {}),
+      now
+    });
+  }
+
+  /** Stopping a session pauses its natural goals; only an explicit continue restarts them. */
+  async pauseForStop(scope: SessionTenantScope, sessionId: string): Promise<void> {
+    const now = this.now();
+    for (const goal of await this.goals.listGoals(scope, sessionId)) {
+      if (!isNaturalGoal(goal) || goal.status !== 'active') continue;
+      try {
+        await this.pauseGoal(scope, sessionId, goal, now);
+      } catch (error) {
+        // Another settle or a human control already moved this goal.
+        if (!(error instanceof SessionError) || error.code !== 'goal_revision_conflict')
+          throw error;
+      }
+    }
+  }
+
+  /** A session holds one natural goal per person: a new one ends the unfinished one. */
+  private async replaceNaturalGoals(
+    scope: SessionTenantScope,
+    sessionId: string,
+    principalId: string,
+    now: Date
+  ): Promise<void> {
+    for (const prior of await this.goals.listGoals(scope, sessionId)) {
+      if (
+        !isNaturalGoal(prior) ||
+        !['active', 'paused'].includes(prior.status) ||
+        prior.authorization?.principalId !== principalId
+      )
+        continue;
+      try {
+        await this.stopGoal(scope, sessionId, prior, 'stopped', 'replaced', now);
+      } catch (error) {
+        if (!(error instanceof SessionError) || error.code !== 'goal_revision_conflict')
+          throw error;
+      }
+    }
   }
 
   async canObserveCalendar(scope: SessionTenantScope, actor: SessionActorRef, sessionId: string) {
@@ -663,15 +974,23 @@ export class SessionGoalContinuation {
         'goal_revision_conflict',
         '已结束的目标不能重新开启，请创建新的目标。'
       );
-    if (
-      input.status === 'active' &&
-      (session.dispatchPaused ||
+    const natural = isNaturalGoal(goal);
+    if (input.status === 'active') {
+      if (session.dispatchPaused)
+        throw new SessionError(
+          'goal_authorization_required',
+          natural ? '会话已暂停，请先继续会话。' : '目标需要重新授权，请创建新的目标。'
+        );
+      if (
         session.lifecycle !== 'open' ||
-        goal.stopEpoch !== session.stopEpoch ||
         !goal.authorization ||
-        goal.authorization.principalId !== actor.id)
-    )
-      throw new SessionError('goal_authorization_required', '目标需要重新授权，请创建新的目标。');
+        goal.authorization.principalId !== actor.id ||
+        // A natural goal survives stop/continue; the explicit control below
+        // re-carves its revival gate.
+        (!natural && goal.stopEpoch !== session.stopEpoch)
+      )
+        throw new SessionError('goal_authorization_required', '目标需要重新授权，请创建新的目标。');
+    }
     if (input.expectedRevision !== goal.revision)
       throw new SessionError('goal_revision_conflict', '目标已更新，请刷新后重试。');
     if (input.status === 'active' && this.expired(goal, this.now())) {
@@ -701,11 +1020,18 @@ export class SessionGoalContinuation {
         ? { ...goal.authorization }
         : null;
     if (revokedDecision) delete revokedDecision.calendarDecision;
+    let authorization =
+      companionPolicy && goal.authorization
+        ? { ...goal.authorization, companionPolicy }
+        : revokedDecision;
+    // An explicit continue starts the stall and failure guards afresh.
+    if (natural && goal.authorization) {
+      authorization = { ...(authorization ?? goal.authorization) };
+      delete authorization.round;
+    }
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
-      ...(revokedDecision ? { authorization: revokedDecision } : {}),
-      ...(companionPolicy && goal.authorization
-        ? { authorization: { ...goal.authorization, companionPolicy } }
-        : {}),
+      ...(authorization ? { authorization } : {}),
+      ...(natural && input.status === 'active' ? { stopEpoch: session.stopEpoch } : {}),
       completion,
       expectedRevision: input.expectedRevision,
       status: input.status,
@@ -768,7 +1094,8 @@ export class SessionGoalContinuation {
   /**
    * Wake one goal through the full gate chain: lifecycle → stop epoch → quota
    * → admission. Every refusal is durable and terminal-ish for THIS pass; a
-   * paused goal stays paused, a stop-epoch mismatch stops the goal.
+   * paused goal stays paused, a stop-epoch mismatch stops the goal (a natural
+   * goal pauses instead).
    */
   async wakeOne(
     scope: SessionTenantScope,
@@ -790,6 +1117,12 @@ export class SessionGoalContinuation {
       return { goalId: goal.id, outcome: 'budget_exhausted' };
     }
     if (session.dispatchPaused) {
+      // A paused session is a stopped one for a natural goal: it waits for an
+      // explicit continue. Constrained goals keep their durable retry.
+      if (isNaturalGoal(goal)) {
+        await this.pauseGoal(scope, sessionId, goal, now);
+        return { goalId: goal.id, outcome: 'skipped_lifecycle' };
+      }
       await this.goals.updateGoal(scope, sessionId, goal.id, {
         expectedRevision: goal.revision,
         nextWake: this.boundedWake(goal, now.getTime() + 30_000),
@@ -804,7 +1137,9 @@ export class SessionGoalContinuation {
     if (!stopEpochMatches(goal.stopEpoch, session.stopEpoch)) {
       // The session stopped (and possibly continued) after this goal was
       // carved: pre-stop objectives do not ride the new epoch uninvited.
-      await this.stopGoal(scope, sessionId, goal, 'stopped', 'stop_epoch_advanced', now);
+      // A natural goal keeps its objective and waits for an explicit continue.
+      if (isNaturalGoal(goal)) await this.pauseGoal(scope, sessionId, goal, now);
+      else await this.stopGoal(scope, sessionId, goal, 'stopped', 'stop_epoch_advanced', now);
       return { goalId: goal.id, outcome: 'skipped_stop_epoch' };
     }
     const grant = goal.authorization;
@@ -823,6 +1158,21 @@ export class SessionGoalContinuation {
     ) {
       await this.stopGoal(scope, sessionId, goal, 'stopped', 'goal_authorization_revoked', now);
       return { goalId: goal.id, outcome: 'submit_refused', message: '目标授权已失效。' };
+    }
+    // The person has started a newer natural goal: this one steps aside.
+    if (
+      isNaturalGoal(goal) &&
+      (await this.goals.listGoals(scope, sessionId)).some(
+        (other) =>
+          other.id !== goal.id &&
+          isNaturalGoal(other) &&
+          ['active', 'paused'].includes(other.status) &&
+          other.authorization?.principalId === grant.principalId &&
+          other.authorization.sourceInputSeq > grant.sourceInputSeq
+      )
+    ) {
+      await this.stopGoal(scope, sessionId, goal, 'stopped', 'replaced', now);
+      return { goalId: goal.id, outcome: 'skipped_lifecycle' };
     }
 
     const decision = grant.calendarDecision;
@@ -897,12 +1247,13 @@ export class SessionGoalContinuation {
 
     // Idempotent wake number: count durable wake facts, never a counter row.
     const priorWakes = await this.countWakes(scope, sessionId, goal.id);
-    const hardCap = goal.quota?.maxWakes ?? 1;
+    // A natural goal has no wake budget: its rounds end on completion or a guard.
+    const hardCap = isNaturalGoal(goal) ? undefined : (goal.quota?.maxWakes ?? 1);
     if (hardCap !== undefined && priorWakes >= hardCap) {
       await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'quota_max_wakes', now);
       return { goalId: goal.id, outcome: 'budget_exhausted' };
     }
-    const plannedCap = goal.continuationPolicy?.maxWakes;
+    const plannedCap = isNaturalGoal(goal) ? undefined : goal.continuationPolicy?.maxWakes;
     if (plannedCap !== undefined && priorWakes >= plannedCap) {
       // A continuation count is a budget, not evidence that the objective was met.
       await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'policy_max_wakes', now);
@@ -1099,8 +1450,27 @@ export class SessionGoalContinuation {
 
   private nextWakeAfter(goal: SessionGoalRecord, now: Date): Date | null {
     const interval = goal.continuationPolicy?.intervalMs;
-    if (interval === undefined) return null; // one-shot unless a policy paces it
+    // One-shot unless a policy paces it. A natural goal is re-armed by the
+    // settle of each round; this only recovers a round whose settle was lost.
+    if (interval === undefined)
+      return isNaturalGoal(goal) ? new Date(now.getTime() + NATURAL_GOAL_FALLBACK_MS) : null;
     return this.boundedWake(goal, now.getTime() + interval);
+  }
+
+  private async pauseGoal(
+    scope: SessionTenantScope,
+    sessionId: string,
+    goal: SessionGoalRecord,
+    now: Date
+  ): Promise<void> {
+    await this.goals.updateGoal(scope, sessionId, goal.id, {
+      expectedRevision: goal.revision,
+      status: 'paused',
+      attention: null,
+      nextWake: null,
+      now,
+      event: goalStateEvent(sessionId, goal, 'paused', null, now)
+    });
   }
 
   private expired(goal: SessionGoalRecord, now: Date): boolean {
@@ -1158,19 +1528,4 @@ export class SessionGoalContinuation {
       event: this.stoppedEvent(sessionId, goal, status, reason, now)
     });
   }
-}
-
-/** Only bounded classifications cross into durable product diagnostics. */
-function goalRefusalReason(reason: string): SessionGoalAttention['reason'] {
-  if (/^(model_|default_model_|connected_model_)/.test(reason)) return 'model_unavailable';
-  if (/^(project_|local_project_)/.test(reason)) return 'project_unavailable';
-  if (/^(resource_|attachment_|document_|knowledge_)/.test(reason)) return 'resources_unavailable';
-  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason))
-    return 'capability_unavailable';
-  if (
-    /^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) ||
-    /(_not_authorized|_authorization_changed)$/.test(reason)
-  )
-    return 'authorization_required';
-  return 'execution_unavailable';
 }

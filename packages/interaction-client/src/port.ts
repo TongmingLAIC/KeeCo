@@ -137,11 +137,27 @@ export class InteractionClient {
 
   /** Event tail subscription with cursor continuity (A27 resync on gap). */
   subscribe(resourceId: string, onEvent: (event: ClientTailEvent) => void): () => void {
-    const stop = this.transport.subscribeEvents(resourceId, this.lastConsumedCursor, (event) => {
-      this.lastConsumedCursor = event.eventId;
-      onEvent(event);
-    });
+    this.unsubscribe?.();
+    let active = true;
+    let release: (() => void) | undefined;
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      if (this.unsubscribe === stop) this.unsubscribe = null;
+      release?.();
+    };
     this.unsubscribe = stop;
+    try {
+      release = this.transport.subscribeEvents(resourceId, this.lastConsumedCursor, (event) => {
+        if (!active) return;
+        this.lastConsumedCursor = event.eventId;
+        onEvent(event);
+      });
+      if (!active) release();
+    } catch (error) {
+      stop();
+      throw error;
+    }
     return stop;
   }
 

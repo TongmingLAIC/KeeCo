@@ -1,10 +1,8 @@
-import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import './MemoryPage.css';
 import { useCallback, useId, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type UseQueryResult, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
-import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import type { MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
@@ -68,7 +66,13 @@ function ScopedDocument({
   );
 }
 
-export default function MemoryPage({ inPlugin = false }: { inPlugin?: boolean }) {
+export default function MemoryPage({
+  inPlugin,
+  scopes
+}: {
+  inPlugin: boolean;
+  scopes: UseQueryResult<MemoryScopeView[]>;
+}) {
   useInterfaceLanguage();
   const signedIn = useSignedIn();
   const readOnly = useFileReadOnlyPresentation();
@@ -79,11 +83,6 @@ export default function MemoryPage({ inPlugin = false }: { inPlugin?: boolean })
   const lastOpened = useRef('');
   const section = scopedMemorySections.find((item) => item.value === params.get('section'));
   const scopeId = params.get('scope');
-  const scopes = useQuery({
-    queryKey: ['memory-scopes'],
-    queryFn: ({ signal }) => scopedMemoryApi.scopes({ signal }),
-    enabled: signedIn
-  });
   const available = scopes.data ?? [];
   const kinds = scopedMemorySections.filter(
     (kind) => kind === section || available.some((item) => item.kind === kind.value)
@@ -95,7 +94,6 @@ export default function MemoryPage({ inPlugin = false }: { inPlugin?: boolean })
     );
   const scope = available.find((item) => item.kind === section?.value && item.id === scopeId);
   const scopeHref = inPlugin ? pluginMemoryScopeHref : memoryScopeHref;
-  const shortcut = !inPlugin && <PluginSurface slot="memory.catalog.action" />;
   function returnToList() {
     if (location.state?.fromMemoryCatalog) navigate(-1);
     else navigate(scopeHref(section?.value), { replace: true });
@@ -145,39 +143,16 @@ export default function MemoryPage({ inPlugin = false }: { inPlugin?: boolean })
         )
       ) : (
         <div className="memory-catalog">
-          {kinds.length > 1 && (
-            <ListToolbar divided>
-              <div className="tm-option-pills" role="group" aria-label={interfaceCopy('记忆范围')}>
-                <Button
-                  aria-pressed={!section}
-                  onClick={() => navigate(scopeHref(), { replace: true })}
-                >
-                  {interfaceCopy('全部')}
-                </Button>
-                {kinds.map((item) => (
-                  <Button
-                    key={item.value}
-                    aria-pressed={item === section}
-                    onClick={() => navigate(scopeHref(item.value), { replace: true })}
-                  >
-                    {memoryKindLabel(item.value)}
-                  </Button>
-                ))}
-              </div>
-            </ListToolbar>
-          )}
           {cards.length === 0 ? (
             <ContentState
               layout="fill"
               title={interfaceCopy(section?.label ?? '记忆')}
               description={interfaceCopy(empty)}
-              actions={shortcut}
             />
           ) : (
             <section className="memory-catalog-section">
               <div className="memory-library-heading">
                 <h2>{interfaceCopy('记忆空间')}</h2>
-                {shortcut}
               </div>
               <div className="memory-catalog-grid">
                 {cards.map(({ owner, item }) => {
@@ -190,7 +165,7 @@ export default function MemoryPage({ inPlugin = false }: { inPlugin?: boolean })
                       key={key}
                       className="memory-catalog-card"
                       to={scopeHref(owner.kind, owner.id)}
-                      state={{ fromMemoryCatalog: true }}
+                      state={{ ...location.state, fromMemoryCatalog: true }}
                       aria-labelledby={labelId}
                       aria-describedby={labelId + '-meta'}
                       ref={(node) => {

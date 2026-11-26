@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-meeting-agenda
-      name: '@keeco/plugins/agenda'

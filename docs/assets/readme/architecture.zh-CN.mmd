@@ -1,0 +1,12 @@
+flowchart TB
+    Desktop[桌面客户端] --> UI[共享客户端 · Session]
+    Browser[浏览器] --> UI
+    UI --> Host[KeeCo 后端]
+    Host --> Runtime[智能体运行时]
+    Runtime --> Gateway[模型网关]
+    Runtime --> Plugins[Cordis 插件 · Skill · 工具]
+    Gateway --> Models[模型服务]
+    Plugins --> Resources[文件 · 记忆 · 外部系统 · 其他智能体]
+    Host --> Storage[存储与资源管理]
+    Storage --> SQLite[个人本机：SQLite 与本机文件]
+    Storage --> Postgres[独立 Web 部署：PostgreSQL 与附件存储]

@@ -2,14 +2,12 @@ import { MEDIA_INFERENCE_INTERFACES } from './domain/protocolRouteGraph';
 import { LANGUAGE_PROTOCOLS } from '@keeco/contracts/language-protocol';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
-import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
 import { interfaceCopy } from './interfaceCopy';
-import { interfaceLocale } from './interfaceLocale';
 import type { AgentInputComposerModelSource } from './pluginUI/composer';
 import type { ModelProtocolCapability } from './api/types';
 
 type Modality = NonNullable<ModelProtocolCapability['inputModalities']>[number];
-const inputs: Record<Modality, string> = {
+export const modelInputLabels: Record<Modality, string> = {
   text: '文本输入',
   image: '图片理解',
   audio: '音频理解',
@@ -24,8 +22,7 @@ const outputs: Record<Modality, string> = {
   document: '文档输出'
 };
 
-/** A display projection only. Never grant a capability or alter an attachment or execution route. */
-export function composerModelCapabilities(model: AgentInputComposerModelSource) {
+function composerModelFacts(model: AgentInputComposerModelSource) {
   const provider = model.catalogProviderId
     ? setupProviders.find((item) => item.id === model.catalogProviderId)
     : matchSetupProvider(model.baseUrl);
@@ -37,45 +34,37 @@ export function composerModelCapabilities(model: AgentInputComposerModelSource) 
       (Object.keys(declarations) as (keyof typeof declarations)[])[0] ??
       provider?.protocol);
   const declared = protocol ? declarations[protocol] : undefined;
-  const catalog =
-    provider && model.upstreamModelId && (!protocol || protocol === provider.protocol)
-      ? omniRouteModelDeclaration(provider.id, model.upstreamModelId)
-      : undefined;
+  return { protocol, declared };
+}
+
+/** Vision the provider capability record names. A text model type is not a declaration. */
+export function composerModelMarks(model: AgentInputComposerModelSource) {
+  const { declared } = composerModelFacts(model);
+  return declared?.inputModalities?.includes('image') ? [interfaceCopy('视觉')] : [];
+}
+
+/**
+ * Labels taken from an explicit capability record or a configured non-chat route.
+ * Model type and a stored context window are not treated as a provider declaration.
+ */
+export function composerModelCapabilities(model: AgentInputComposerModelSource) {
+  const { protocol, declared } = composerModelFacts(model);
   const labels = new Set<string>();
   const add = (label: string) => labels.add(interfaceCopy(label));
-  const types = model.modelTypes ?? [];
+  declared?.inputModalities?.forEach((input) => {
+    if (Object.hasOwn(modelInputLabels, input)) add(modelInputLabels[input]);
+  });
+  declared?.outputModalities?.forEach((output) => {
+    if (Object.hasOwn(outputs, output)) add(outputs[output]);
+  });
   const features = model.modelFeatures ?? [];
-  const chat = types.some((type) => ['chat', 'text'].includes(type));
-  const knownInputs = declared?.inputModalities;
-  const knownOutputs = declared?.outputModalities;
-  if (knownInputs) {
-    knownInputs.forEach((input) => {
-      if (Object.hasOwn(inputs, input)) add(inputs[input]);
-    });
-  } else {
-    if (chat) add(inputs.text);
-    if (catalog?.vision) add(inputs.image);
-    if (catalog?.audio) add(inputs.audio);
-    if (catalog?.video) add(inputs.video);
-  }
-  if (knownOutputs) {
-    knownOutputs.forEach((output) => {
-      if (Object.hasOwn(outputs, output)) add(outputs[output]);
-    });
-  } else if (chat) add(outputs.text);
-  if (declared?.tools ?? catalog?.tools ?? features.includes('tools')) add('工具调用');
-  if (declared?.reasoning ?? catalog?.reasoning ?? features.includes('reasoning')) add('推理');
+  if (declared?.tools ?? features.includes('tools')) add('工具调用');
+  if (declared?.reasoning ?? features.includes('reasoning')) add('推理');
   if (declared?.webSearch) add('联网搜索');
   if (protocol) {
     const operation = MEDIA_INFERENCE_INTERFACES.find((item) => item.protocol === protocol);
     if (operation) add(operation.label);
     else if (protocol.endsWith('.embeddings')) add('向量');
   }
-  if (!labels.size) add('能力未标注');
-  const context = model.contextLength || catalog?.contextLength;
-  if (context && context > 0)
-    labels.add(
-      interfaceCopy('上下文 {{v0}} tokens', { v0: context.toLocaleString(interfaceLocale()) })
-    );
   return [...labels];
 }

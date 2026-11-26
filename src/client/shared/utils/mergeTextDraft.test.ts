@@ -15,4 +15,8 @@ describe('mergeTextDraft', () => {
     expect(mergeTextDraft('abc', 'aXbc', 'aYbc').conflict).toBe(true);
     expect(mergeTextDraft('abc', 'axc', 'axc')).toEqual({ text: 'axc', conflict: false });
   });
+  it('keeps an insertion immediately before a separately replaced range', () => {
+    expect(mergeTextDraft('abc', 'aXbc', 'aYc')).toEqual({ text: 'aXYc', conflict: false });
+    expect(mergeTextDraft('abc', 'aYc', 'aXbc')).toEqual({ text: 'aXYc', conflict: false });
+  });
 });

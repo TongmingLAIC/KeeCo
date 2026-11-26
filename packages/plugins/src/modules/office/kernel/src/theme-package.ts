@@ -641,7 +641,10 @@ function themeTableStylesXml(themeId: OfficeThemeId): Uint8Array {
   const edge = (name: string, scheme = 'dk1', width = '12700') =>
     `<a:${name}><a:ln w="${width}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="${scheme}"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:${name}>`;
   const none = (name: string) => `<a:${name}><a:ln><a:noFill/></a:ln></a:${name}>`;
+  // DrawingML requires this sequence for both painted and empty borders.
   const sides = ['left', 'right', 'top', 'bottom', 'insideH', 'insideV'];
+  const bordersWith = (painted: string[], color: string, width: string) =>
+    sides.map((name) => (painted.includes(name) ? edge(name, color, width) : none(name))).join('');
   const headerFill =
     `<a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle>` +
     `<a:tcStyle><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow>`;
@@ -652,19 +655,19 @@ function themeTableStylesXml(themeId: OfficeThemeId): Uint8Array {
   let borders = sides.map((name) => edge(name)).join('');
   let rows = `${band}${headerFill}`;
   if (themeId === 'launch') {
-    borders = `${edge('top', 'accent1', '25400')}${edge('bottom', 'accent1', '25400')}${['left', 'right', 'insideH', 'insideV'].map(none).join('')}`;
+    borders = bordersWith(['top', 'bottom'], 'accent1', '25400');
     rows = headerLine;
   } else if (themeId === 'plain') {
-    borders = `${edge('bottom', 'dk1', '6350')}${['left', 'right', 'top', 'insideH', 'insideV'].map(none).join('')}`;
+    borders = bordersWith(['bottom'], 'dk1', '6350');
     rows = `<a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:schemeClr val="dk1"/></a:fontRef><a:schemeClr val="dk1"/></a:tcTxStyle></a:firstRow>`;
   } else if (themeId === 'defense') {
-    borders = `${edge('top', 'dk1', '25400')}${edge('bottom', 'dk1', '25400')}${['left', 'right', 'insideH', 'insideV'].map(none).join('')}`;
+    borders = bordersWith(['top', 'bottom'], 'dk1', '25400');
     rows = headerFill;
   } else if (themeId === 'studio') {
-    borders = `${['top', 'left', 'bottom', 'right'].map((name) => edge(name, 'accent1', '25400')).join('')}${['insideH', 'insideV'].map(none).join('')}`;
+    borders = bordersWith(['left', 'right', 'top', 'bottom'], 'accent1', '25400');
     rows = headerFill;
   } else if (themeId === 'civic') {
-    rows = `${band}${headerFill}<a:lastRow><a:tcStyle><a:tcBdr>${edge('top', 'accent1', '25400')}</a:tcBdr></a:tcStyle></a:lastRow>`;
+    rows = `${band}<a:lastRow><a:tcStyle><a:tcBdr>${edge('top', 'accent1', '25400')}</a:tcBdr></a:tcStyle></a:lastRow>${headerFill}`;
   }
   return xml([
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`,

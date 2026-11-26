@@ -3,14 +3,13 @@
   "crawler": {
     "repository": "https://gitee.com/gaozibo/tech-news-crawler.git",
     "commit": "96d869a5ca2d37f87031ff86decc4e2be89d3475",
-    "entry": "tech_news.agent.run_agent",
+    "entry": "tech_news.cli.collect + tech_news.agent.validate_report",
     "license": "MIT"
   },
   "video": {
-    "repository": "https://gitee.com/WEB-05/video-agent-content.git",
-    "commit": "62c4f62c986ffd7173a0fbcf3436e95dd7a03528",
+    "repository": "https://gitee.com/WEB-05/knowledge-subscription-video.git",
+    "commit": "cb94b9dd8a01eeb55d9ab710b72efbc7755f0079",
     "entry": "creater.toutiao.make_toutiao_video",
-    "patches": ["patches/video-host-media.patch"],
-    "redistributionLicense": "not_verified"
+    "license": "MIT"
   }
 }

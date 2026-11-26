@@ -598,7 +598,7 @@ export function layoutOverflow(element: ElementModel): {
  * Paragraph lineSpacing (a:lnSpc multiple) scales the per-line pitch so an
  * enlarged spacing cannot slip visually overflowing edits past the guard. */
 export function textOccupancy(
-  element: ElementModel,
+  element: Pick<ElementModel, 'cxEmu' | 'cyEmu' | 'fontSize' | 'characterSpacingPt'>,
   paragraphs: Array<{
     text: string;
     fontSizePt?: number | undefined;

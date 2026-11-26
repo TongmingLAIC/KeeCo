@@ -41,6 +41,7 @@ const names: Record<string, string> = {
   'goal.updated': '目标更新',
   'goal.woken': '目标唤醒',
   'goal.stopped': '目标停止',
+  'task.handoff': '任务交接',
   'delegation.updated': '委派进度',
   'context.compacted': '上下文已整理',
   'skill.applied': '载入技能',

@@ -190,6 +190,12 @@ export function wordDraftBlock(
       });
       if (command.start === undefined)
         applyWordFormatChange(format, change as WordFormatChange, block.textBaseFormat ?? {});
+      else if (
+        !block.textBaseFormat &&
+        block.runs?.[0]?.format?.textColor !== undefined &&
+        (change.textColor === 'none' || change.clearFormatting)
+      )
+        delete format.textColor;
     }
   }
   return { ...block, text, runs, format, ...(segments ? { textSegments: segments } : {}) };

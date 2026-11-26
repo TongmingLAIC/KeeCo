@@ -1,6 +1,11 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { readHomeApplications, setHomeApplications, useHomeApplications } from './homeApplications';
+import {
+  readHomeApplications,
+  readHomeLayout,
+  setHomeApplications,
+  useHomeApplications
+} from './homeApplications';
 
 afterEach(() => {
   cleanup();
@@ -44,10 +49,29 @@ it('updates mounted consumers after local saves, storage events and identity cha
   act(() => setHomeApplications(['files'], 'owner'));
   expect(screen.getByRole('status').textContent).toBe('files');
   act(() => {
-    localStorage.setItem('keeco.home-applications.v1:owner', '["memory"]');
+    localStorage.setItem('keeco.home-layout.v1:owner', '{"applications":["memory"],"panels":[]}');
     window.dispatchEvent(new StorageEvent('storage'));
   });
   expect(screen.getByRole('status').textContent).toBe('memory');
   view.rerender(<Consumer subject="account" />);
   expect(screen.getByRole('status').textContent).toBe('');
+});
+
+it('preserves ordered shortcut and panel choices when first saving the combined layout', () => {
+  const original = '["memory","files"]';
+  localStorage.setItem('keeco.home-applications.v1:owner', original);
+  localStorage.setItem('keeco.home-panel-selection.v1:owner', '["files","a.panel","files",7,""]');
+  expect(readHomeLayout('owner')).toEqual({
+    applications: ['memory', 'files'],
+    panels: ['files', 'a.panel']
+  });
+  expect(readHomeLayout('other')).toEqual({ applications: [], panels: [] });
+  const write = vi.spyOn(Storage.prototype, 'setItem');
+  setHomeApplications(['knowledge'], 'owner');
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(readHomeLayout('owner')).toEqual({
+    applications: ['knowledge'],
+    panels: ['files', 'a.panel']
+  });
+  expect(localStorage.getItem('keeco.home-applications.v1:owner')).toBe(original);
 });

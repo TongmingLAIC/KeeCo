@@ -123,7 +123,8 @@ export class PgAsrStore implements AsrStore {
     if (!row) {
       return { tenantId, userId, mode: ASR_DEFAULT_MODE, provider: '', config: {} };
     }
-    const mode: AsrMode = validAsrMode(row.mode) ? row.mode : ASR_DEFAULT_MODE;
+    const storedMode = row.mode.trim();
+    const mode: AsrMode = validAsrMode(storedMode) ? storedMode : ASR_DEFAULT_MODE;
     return {
       tenantId,
       userId,

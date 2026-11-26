@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
 import { ApiError } from '@keeco/shared/api';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
   resetNativeRouteBackBaselineForTest,
   useNativeBackIntentController
@@ -23,13 +24,20 @@ const historyData = vi.hoisted(() => ({
   scheduledTask: false,
   occurrences: [] as Array<{ id: string; scheduledAt: string }>,
   reads: 0,
-  error: null as Error | null
+  error: null as Error | null,
+  directoryAvailable: false,
+  directoryReads: 0,
+  nextCursor: undefined as string | undefined,
+  pageCursors: [] as string[]
 }));
 vi.mock('./useRemoteSessionGroups', () => ({
   useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
-  listProjects: async () => ({ available: false, projects: [] })
+  listProjects: async () => {
+    historyData.directoryReads++;
+    return { available: historyData.directoryAvailable, projects: [] };
+  }
 }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => appearance.compact
@@ -43,11 +51,13 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('./sessionApi', () => ({
-  listSessions: async (options?: { runningOnly?: boolean }) => {
+  listSessions: async (options?: { runningOnly?: boolean; cursor?: string }) => {
     if (options?.runningOnly) return { sessions: [] };
+    if (options?.cursor) historyData.pageCursors.push(options.cursor);
     historyData.reads++;
     if (historyData.error) throw historyData.error;
     return {
+      nextCursor: options?.cursor ? undefined : historyData.nextCursor,
       sessions: historyData.occurrences.length
         ? historyData.occurrences.map((run) => ({
             ...run,
@@ -58,7 +68,7 @@ vi.mock('./sessionApi', () => ({
           }))
         : [
             {
-              id: 'one',
+              id: options?.cursor ?? 'one',
               title: historyData.title,
               scheduledTask: historyData.scheduledTask,
               personalCompanion: historyData.personalCompanion,
@@ -98,13 +108,22 @@ function Content() {
     </>
   );
 }
-function Fixture({ initialEntry = '/session' }: { initialEntry?: string } = {}) {
+function Fixture({
+  initialEntry = '/session',
+  reconnect
+}: { initialEntry?: string; reconnect?: () => void } = {}) {
+  const content = (
+    <>
+      {reconnect && <LoadFailure primary title="会话连接已中断" onRetry={reconnect} />}
+      <Content />
+    </>
+  );
   return (
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route element={<SessionLayout />}>
-          <Route path="/session" element={<Content />} />
-          <Route path="/session/:id" element={<Content />} />
+          <Route path="/session" element={content} />
+          <Route path="/session/:id" element={content} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -126,14 +145,72 @@ afterEach(() => {
   historyData.occurrences = [];
   historyData.reads = 0;
   historyData.error = null;
+  historyData.directoryAvailable = false;
+  historyData.directoryReads = 0;
+  historyData.nextCursor = undefined;
+  historyData.pageCursors = [];
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  localStorage.removeItem('keeco.session.history-width');
   backHarness.calls = [];
   backHarness.listeners = [];
 });
 
+it.each([false, true])(
+  'shows one workspace notice and retries connection, history and projects together (compact=%s)',
+  async (compact) => {
+    appearance.compact = compact;
+    historyData.error = new ApiError(503, 'unavailable');
+    const reconnect = vi.fn();
+    const view = render(<Fixture initialEntry="/session/one" />);
+    const notice = await screen.findByRole('alert');
+    expect(within(notice).getByText('部分内容暂时无法加载')).toBeTruthy();
+    view.rerender(<Fixture initialEntry="/session/one" reconnect={reconnect} />);
+    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+    const sidebar = within(await screen.findByRole('navigation', { name: '会话历史' }));
+    expect(screen.getAllByRole('alert')).toEqual([notice]);
+    expect(sidebar.queryByRole('alert')).toBeNull();
+    expect(within(notice).getByText('会话连接已中断')).toBeTruthy();
+    expect(notice.querySelector('details')).toBeNull();
+    expect(historyData.directoryReads).toBe(1);
+    historyData.error = null;
+    fireEvent.click(within(notice).getByRole('button', { name: '重试' }));
+    expect(reconnect).toHaveBeenCalledOnce();
+    const active = await sidebar.findByRole('link', { name: '测试会话' });
+    expect(active.getAttribute('aria-current')).toBe('page');
+    view.rerender(<Fixture initialEntry="/session/one" />);
+    await within(notice).findByText('项目暂不可用，请重试。');
+    historyData.directoryAvailable = true;
+    fireEvent.click(within(notice).getByRole('button', { name: '重试' }));
+    await sidebar.findByText('暂无项目');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(sidebar.getByRole('link', { name: '测试会话' })).toBe(active);
+    expect(historyData.reads).toBe(2);
+    expect(historyData.directoryReads).toBe(3);
+  }
+);
+
+it('retries history pagination at its failed cursor without refreshing the project catalog', async () => {
+  appearance.compact = false;
+  historyData.directoryAvailable = true;
+  historyData.nextCursor = 'older';
+  render(<Fixture initialEntry="/session/one" />);
+  const active = await screen.findByRole('link', { name: '测试会话' });
+  historyData.error = new ApiError(503, 'unavailable');
+  fireEvent.click(screen.getByRole('button', { name: '显示更多会话' }));
+  await screen.findByRole('alert');
+  historyData.error = null;
+  historyData.title = '较早的会话';
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('link', { name: '较早的会话' });
+  expect(screen.getByRole('link', { name: '测试会话' })).toBe(active);
+  expect(historyData.pageCursors).toEqual(['older', 'older']);
+  expect(historyData.directoryReads).toBe(1);
+});
+
 it('removes protected history on denial and restores it after a successful reload', async () => {
   appearance.compact = false;
+  historyData.directoryAvailable = true;
   render(<Fixture />);
   await screen.findByText('测试会话');
   historyData.error = new ApiError(403, 'forbidden');
@@ -147,6 +224,7 @@ it('removes protected history on denial and restores it after a successful reloa
 
 it('retains authorized history through a transient network failure', async () => {
   appearance.compact = false;
+  historyData.directoryAvailable = true;
   render(<Fixture />);
   await screen.findByText('测试会话');
   historyData.error = new ApiError(503, 'unavailable');
@@ -244,7 +322,7 @@ it('uses the mounted session title notification without polling its placeholder'
   expect(screen.getByRole('link', { name: '来自事件的标题' })).toBeTruthy();
   expect(historyData.reads).toBe(reads + 1);
 });
-it('lets the focused editor consume Ctrl+K before opening session search', async () => {
+it('does not own a separate conversation search or Ctrl+K dialog', async () => {
   appearance.style = 'web';
   appearance.compact = false;
   render(<Fixture />);
@@ -255,7 +333,8 @@ it('lets the focused editor consume Ctrl+K before opening session search', async
   });
   expect(screen.queryByRole('dialog', { name: '搜索会话' })).toBeNull();
   fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k', ctrlKey: true });
-  expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
 });
 it('opens a fresh conversation on plain K from the sidebar surface, not from inputs', async () => {
   appearance.style = 'web';
@@ -369,7 +448,7 @@ it('links each occurrence of a recurring task to its own dated conversation', as
   );
   expect(links[0]!.textContent).not.toBe(links[1]!.textContent);
 });
-it('collapses unassigned history independently and opens a scoped search dialog', async () => {
+it('collapses unassigned history independently without a separate search entry', async () => {
   appearance.style = 'web';
   appearance.compact = false;
   render(<Fixture />);
@@ -384,12 +463,7 @@ it('collapses unassigned history independently and opens a scoped search dialog'
   fireEvent.click(toggle);
   expect(screen.getByRole('link', { name: '测试会话' })).toBeTruthy();
   fireEvent.click(toggle);
-  fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
-  const dialog = await screen.findByRole('dialog', { name: '搜索会话' });
-  expect(
-    within(dialog).getByRole('combobox', { name: '搜索工作空间内容' }).getAttribute('placeholder')
-  ).toBe('搜索会话');
-  expect(within(dialog).queryByRole('combobox', { name: '搜索范围' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
 it.each(['ios', 'android'])(
@@ -692,6 +766,43 @@ describe('hardware route back (real browser history authority)', () => {
     await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(true));
     await waitFor(() => expect(currentPath()).toBe('/session'));
   });
+});
+
+it('resizes the history column in both directions and restores the default width', async () => {
+  appearance.compact = false;
+  localStorage.setItem('keeco.session.history-width', '300');
+  render(<Fixture initialEntry="/session/one" />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  expect(history.style.width).toBe('300px');
+  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+  vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
+  vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
+    width: 1200
+  } as DOMRect);
+  fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  expect(history.style.width).toBe('324px');
+  fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+  expect(history.style.width).toBe('300px');
+  fireEvent.keyDown(separator, { key: 'Home' });
+  expect(history.style.width).toBe('200px');
+  fireEvent.keyDown(separator, { key: 'End' });
+  expect(history.style.width).toBe('520px');
+  Object.assign(separator, {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => true,
+    releasePointerCapture: vi.fn()
+  });
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  fireEvent.pointerDown(separator, { button: 0, clientX: 400 });
+  fireEvent.pointerMove(separator, { clientX: 500 });
+  expect(history.style.width).toBe('400px');
+  fireEvent.pointerMove(separator, { clientX: 2000 });
+  expect(history.style.width).toBe('520px');
+  fireEvent.pointerUp(separator);
+  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+  fireEvent.doubleClick(separator);
+  expect(history.style.width).toBe('280px');
+  expect(localStorage.getItem('keeco.session.history-width')).toBe('280');
 });
 
 it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {

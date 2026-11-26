@@ -1,6 +1,10 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isEntityId } from '@keeco/ids';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { SqliteDatabase } from '@keeco/storage/local';
 import {
   InMemoryTagStore,
   InMemoryTagsAuditLog,
@@ -13,6 +17,7 @@ import {
   type TagsServiceDeps
 } from '@keeco/tags';
 import { registerTagsRoutes } from '../apps/api/src/tags.js';
+import { SqliteTags } from '../apps/api/src/storage/tag-store-sqlite.js';
 
 /**
  * P21a HTTP adapters: the four legacy POST tag endpoints on a standalone
@@ -367,5 +372,58 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       payload: {}
     });
     expect(list.json().pagination.total).toBe(2);
+  });
+});
+
+describe('tags on the SQLite store', () => {
+  it('searches the tag text rather than every field of the stored record', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-tags-sqlite-'));
+    const db = await SqliteDatabase.open(join(directory, 'tags.sqlite'));
+    // The usage count reads the model catalog, which another component migrates.
+    await db.transaction([
+      {
+        sql: 'CREATE TABLE model_catalog_entries(id TEXT PRIMARY KEY, entity TEXT, deleted INTEGER NOT NULL DEFAULT 0, record TEXT NOT NULL)'
+      }
+    ]);
+    const tags = await SqliteTags.open(db);
+    const { app } = makeHarness({ store: tags, audit: tags, transactor: tags, usage: tags });
+    const headers = { 'x-test-principal': PRINCIPAL };
+    const search = async (term: string) => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/tags/list',
+        headers,
+        query: { search: term },
+        payload: {}
+      });
+      expect(response.statusCode).toBe(200);
+      return (response.json().data as Array<{ label: string }>).map((tag) => tag.label).sort();
+    };
+    try {
+      const create = async (payload: Record<string, unknown>) => {
+        const created = await app.inject({
+          method: 'POST',
+          url: '/api/v1/tags',
+          headers,
+          payload
+        });
+        expect(created.statusCode).toBe(201);
+      };
+      for (const label of ['报表', '安全', '数据']) await create({ label });
+      await create({
+        label: '汇总',
+        description: '季度数据汇总',
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Quarterly total' } } }
+      });
+      expect(await search('报')).toEqual(['报表']);
+      expect(await search('汇总')).toEqual(['汇总']);
+      expect(await search('quarterly')).toEqual(['汇总']);
+      // Every stored record also carries status "active" and colorTheme "system".
+      expect(await search('system')).toEqual([]);
+      expect(await search('active')).toEqual([]);
+    } finally {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

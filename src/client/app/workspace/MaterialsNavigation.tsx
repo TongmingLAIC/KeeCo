@@ -1,5 +1,5 @@
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -25,19 +25,19 @@ import type { FileEntry } from './FileEntries';
 export { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 
 export const materialSections = [
-  { key: 'self', label: '会话产物', href: '/files?section=self', icon: spectrumIcons.document },
-  { key: 'local', label: '本机文件', href: '/files?section=local', icon: spectrumIcons.computer },
+  { key: 'self', label: '会话产物', href: '/files?section=self', icon: 'session-output' },
+  { key: 'local', label: '本机文件', href: '/files?section=local', icon: 'local-files' },
   {
     key: 'templates',
     label: '模板',
     href: '/files?section=templates',
-    icon: spectrumIcons.template
+    icon: 'templates'
   },
-  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
-  { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
-  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: spectrumIcons.favorite },
-  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: spectrumIcons.team },
-  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: spectrumIcons.connection }
+  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: 'knowledge' },
+  { key: 'memory', label: '记忆', href: '/memory/personal', icon: 'memory' },
+  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: 'favorites' },
+  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: 'shared-materials' },
+  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: 'connected-materials' }
 ] as const;
 export function materialSection(pathname: string, search: string) {
   // 会议记录 stays routed but left the Figma sidebar; no category highlights for it.
@@ -153,16 +153,9 @@ const visibleSection = (item: { key: string }) =>
   item.key !== 'local' || Boolean(readHostBridge()?.localFiles);
 const categorySections = materialSections.filter((item) => item.key !== 'sources');
 
-const mobileCategorySections = [
-  { key: 'self', label: '会话产物', href: '/files?section=self' },
-  { key: 'local', label: '本机文件', href: '/files?section=local' },
-  { key: 'templates', label: '模板', href: '/files?section=templates' },
-  { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
-  { key: 'knowledge', label: '知识库', href: '/knowledge' },
-  { key: 'highlights', label: '收藏夹', href: '/highlights' },
-  { key: 'memory', label: '记忆', href: '/memory/personal' },
-  { key: 'sources', label: '已接入资料', href: '/files/sources' }
-] as const;
+const mobileCategorySections = (
+  ['self', 'local', 'templates', 'tenant', 'knowledge', 'highlights', 'memory', 'sources'] as const
+).map((key) => materialSections.find((item) => item.key === key)!);
 
 export function MaterialCategories({
   current,
@@ -173,13 +166,14 @@ export function MaterialCategories({
 }) {
   return (
     <>
-      {mobileCategorySections.filter(visibleSection).map(({ key, label, href }) => (
+      {mobileCategorySections.filter(visibleSection).map(({ key, label, href, icon }) => (
         <Link
           key={key}
           to={href}
           aria-current={key === current ? 'page' : undefined}
           onClick={() => onClick?.(href)}
         >
+          <NavigationIcon name={icon} active={key === current} size={20} />
           {interfaceCopy(label)}
         </Link>
       ))}
@@ -208,10 +202,10 @@ export function MaterialsNavigation({ current }: { current: string }) {
   return (
     <nav className="materials-navigation" aria-label={interfaceCopy('资料分类')}>
       <div className="materials-places">
-        {categorySections.filter(visibleSection).map(({ key, label, icon: Icon, href }) => (
+        {categorySections.filter(visibleSection).map(({ key, label, icon, href }) => (
           <Fragment key={key}>
             <Link to={href} aria-current={key === current ? 'page' : undefined}>
-              <Icon size={24} aria-hidden />
+              <NavigationIcon name={icon} active={key === current} />
               {interfaceCopy(label)}
             </Link>
             {key === 'local' &&
@@ -273,7 +267,7 @@ export function MaterialsNavigation({ current }: { current: string }) {
         to={sources.href}
         aria-current={current === 'sources' ? 'page' : undefined}
       >
-        <spectrumIcons.connection size={24} aria-hidden />
+        <NavigationIcon name={sources.icon} active={current === 'sources'} />
         <span>{interfaceCopy(sources.label)}</span>
       </Link>
     </nav>

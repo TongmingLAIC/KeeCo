@@ -1,0 +1,901 @@
+import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import type { SessionGoalCompletionEvidence } from '@keeco/contracts';
+import { historyContentDigest } from '@keeco/agent-runtime';
+import type { RunFacts } from '@keeco/execution-plane';
+import {
+  createMemorySessionCore,
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  SessionGoalContinuation,
+  SessionService,
+  type SessionExecutionPort,
+  type SessionInputRecord
+} from '@keeco/session';
+import {
+  reconcileSessionGoalCompletion,
+  type GoalSettleOutcome
+} from '../packages/execution-plane/src/session-goal-completion.js';
+import { SessionTaskHandoff } from '../packages/execution-plane/src/session-task-handoff.js';
+
+type Body = Parameters<SessionService['submit']>[2];
+type Sent = Parameters<SessionExecutionPort['submitRun']>[0];
+type RunRow = NonNullable<Awaited<ReturnType<NonNullable<SessionExecutionPort['runStatus']>>>>;
+type Work = { tool: string; id?: string; value: unknown };
+type RoundShape = {
+  work?: Work | false;
+  question?: boolean;
+  handoff?: Record<string, unknown>;
+  finish?: Record<string, unknown> | false;
+  facts?: Partial<RunFacts>;
+  live?: boolean;
+};
+type Turn = {
+  sessionId: string;
+  input: SessionInputRecord;
+  run: RunFacts;
+  outcome?: GoalSettleOutcome;
+};
+
+const OBJECTIVE = '完成登录页并通过自测';
+const START = new Date('2026-02-03T08:00:00.000Z');
+const AT = '2026-02-03T08:00:01.000Z';
+const LATER = '2026-02-03T08:00:02.000Z';
+const PLAN = '修改 answer 为 42，保留导出名，再运行验证。';
+const RESULT = { exitCode: 0, stdout: 'checks passed' };
+const EVIDENCE: SessionGoalCompletionEvidence[] = [
+  {
+    callId: 'tool:check',
+    tool: 'project.process.run',
+    resultDigest: historyContentDigest(JSON.stringify(RESULT))
+  }
+];
+const REPORT = {
+  objective: OBJECTIVE,
+  summary: '实现并检查通过。',
+  criteria: [{ requirement: '实现并通过检查', callIds: ['check'] }]
+};
+const CLAIM = {
+  work: { tool: 'project.process.run', id: 'tool:check', value: RESULT },
+  finish: {
+    status: 'completed',
+    summary: '完成',
+    goalCompletion: { report: REPORT, evidence: EVIDENCE }
+  }
+} satisfies RoundShape;
+const FAILED = {
+  facts: { status: 'failed' as const, failure: { code: 'model_error', message: '模型不可用' } }
+} satisfies RoundShape;
+const PROPOSAL = {
+  mode: 'plan',
+  task: '梳理登录超时的处理链路并给出方案',
+  reason: '涉及网关、会话与前端三处'
+};
+
+async function fixture(options: { companion?: boolean } = {}) {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };
+  const actor = { type: 'human' as const, id: newEntityId(), authorityCeiling: scope };
+  const clock = { now: START };
+  const advance = (ms: number) => {
+    clock.now = new Date(clock.now.getTime() + ms);
+  };
+  const runs = new Map<string, RunRow>();
+  const sent: Sent[] = [];
+  const service = new SessionService({
+    store,
+    admission,
+    now: () => clock.now,
+    execution: {
+      preflight: async () => ({ ok: true }),
+      submitRun: async (input) => {
+        sent.push(input);
+        return { outcome: 'created', runId: newEntityId() };
+      },
+      cancelRun: async () => true,
+      runStatus: async (_tenantId, runId) => runs.get(runId) ?? null
+    }
+  });
+  const engine = new SessionGoalContinuation({
+    store,
+    goals: store,
+    sessions: service,
+    now: () => clock.now,
+    ...(options.companion
+      ? {
+          capturePolicy: async () => ({
+            accountId: actor.id,
+            revision: 1,
+            continuous: true as const
+          })
+        }
+      : {})
+  });
+  const send = async (text: string, body: Partial<Body> = {}) => {
+    const { submissionToken } = await service.createDraft(scope.tenantId, actor);
+    const result = await service.submit(scope, actor, {
+      kind: 'advance',
+      ...body,
+      submissionToken,
+      text
+    });
+    if (!result.ok) throw new Error(result.message);
+    return result;
+  };
+  const call = (
+    runId: string,
+    tool: string,
+    value: unknown,
+    id = `${tool}:${newEntityId()}`,
+    at = AT
+  ) => ({
+    runId,
+    attemptId: 'attempt',
+    kind: 'tool' as const,
+    callId: id,
+    providerOrTool: tool,
+    dispatchState: 'completed' as const,
+    receiptRecordedAt: at,
+    receipt: { outcome: 'succeeded' as const, result: { value } }
+  });
+  const facts = (input: SessionInputRecord, shape: RoundShape = {}): RunFacts => {
+    const runId = (input.claim as { claimedByRun: string }).claimedByRun;
+    const work =
+      shape.work === undefined
+        ? { tool: 'project.file.read', value: { text: 'const timeout = 30' } }
+        : shape.work;
+    const finish =
+      shape.finish === undefined
+        ? { status: 'idle', ...(shape.handoff ? { handoff: shape.handoff } : {}) }
+        : shape.finish;
+    return {
+      runId,
+      runRole: 'root',
+      executionKind: 'harness',
+      status: 'succeeded',
+      failure: null,
+      output: '好的。',
+      sourceInputSeq: input.inputSeq,
+      answeringInputSeq: input.inputSeq,
+      principalUserId: actor.id,
+      nativeCalls: [
+        ...(work ? [call(runId, work.tool, work.value, work.id)] : []),
+        ...(shape.question
+          ? [
+              call(runId, 'session.question', {
+                questionId: newEntityId(),
+                text: '会话存储用哪一种？',
+                awaitingHuman: true
+              })
+            ]
+          : []),
+        ...(finish ? [call(runId, 'agent.finish', finish, undefined, LATER)] : [])
+      ],
+      ...shape.facts
+    };
+  };
+  const processed = async (input: SessionInputRecord) => {
+    for (const step of ['applied', 'processed'] as const)
+      await admission.markInputEvidence(scope, input.sessionId, input.id, step, {}, clock.now);
+  };
+  const settle = (sessionId: string, run: RunFacts) =>
+    reconcileSessionGoalCompletion({
+      store,
+      goals: store,
+      admission,
+      scope,
+      sessionId,
+      run,
+      now: clock.now
+    });
+  const finish = async (turn: Turn): Promise<GoalSettleOutcome> => {
+    core.runs.observe(turn.run.runId, turn.run.status);
+    runs.set(turn.run.runId, {
+      status: turn.run.status,
+      sessionId: turn.sessionId,
+      sourceInputSeq: turn.input.inputSeq,
+      answeringInputSeq: turn.input.inputSeq,
+      principalId: actor.id,
+      output: turn.run.output,
+      failure: turn.run.failure
+    });
+    const outcome = await settle(turn.sessionId, turn.run);
+    await processed(turn.input);
+    return outcome;
+  };
+  const turn = async (
+    text: string,
+    body: Partial<Body> = {},
+    shape: RoundShape = {}
+  ): Promise<Turn> => {
+    const receipt = await send(text, body);
+    const sessionId = receipt.sessionId;
+    const input = (await admission.getInput(scope, sessionId, receipt.inputId))!;
+    const pending: Turn = { sessionId, input, run: facts(input, shape) };
+    if (shape.live) return pending;
+    return { ...pending, outcome: await finish(pending) };
+  };
+  const launch = async (objective: string, body: Partial<Body> = {}) => {
+    const note = await send(objective, { ...body, kind: 'context' });
+    const source = { inputId: note.inputId, inputSeq: note.inputSeq };
+    const goal = await engine.launchGoal(scope, actor, note.sessionId, source, objective, {
+      plugins: [],
+      connectors: [],
+      attachmentVersionIds: [],
+      executionOptions: { ...body.executionOptions, taskMode: 'execute' }
+    });
+    return { sessionId: note.sessionId, goalId: goal.id, goal, source };
+  };
+  const woke = async (sessionId: string, goalId: string, shape: RoundShape = {}): Promise<Turn> => {
+    expect(await engine.wakeDue()).toEqual([{ goalId, outcome: 'woken' }]);
+    const input = (await admission.listInputs(scope, sessionId)).at(-1)!;
+    expect(input.actorId).toBe('goal-continuation');
+    return { sessionId, input, run: facts(input, shape) };
+  };
+  const round = async (sessionId: string, goalId: string, shape: RoundShape = {}) =>
+    finish(await woke(sessionId, goalId, shape));
+  const goalOf = async (sessionId: string, goalId: string) =>
+    (await store.getGoal(scope, sessionId, goalId))!;
+  const inputs = (sessionId: string) => admission.listInputs(scope, sessionId);
+  const events = async (sessionId: string, type: string) =>
+    (await store.listEvents(scope, sessionId, { limit: 1000 })).events.filter(
+      (event) => event.type === type
+    );
+  const handoff = (turn: Turn) =>
+    new SessionTaskHandoff({ store, admission, service }).reconcile(
+      scope,
+      turn.sessionId,
+      turn.run,
+      clock.now
+    );
+  const prompt = () => sent.at(-1)!.prompt;
+  const resume = async (sessionId: string, goalId: string) => {
+    const goal = await goalOf(sessionId, goalId);
+    return engine.controlGoal(scope, actor, sessionId, goalId, {
+      expectedRevision: goal.revision,
+      status: 'active'
+    });
+  };
+  return {
+    scope,
+    actor,
+    clock,
+    advance,
+    store,
+    admission,
+    service,
+    engine,
+    sent,
+    send,
+    facts,
+    settle,
+    finish,
+    turn,
+    launch,
+    woke,
+    round,
+    goalOf,
+    inputs,
+    events,
+    handoff,
+    prompt,
+    resume
+  };
+}
+
+describe('a natural goal', () => {
+  it.each(['ask', 'plan'] as const)(
+    'runs in execute mode while the person works in %s mode, and budgets nothing',
+    async (mode) => {
+      const f = await fixture();
+      const standing = await f.turn('怎么看日志', { executionOptions: { taskMode: mode } });
+      expect(await f.service.turnTaskMode(f.scope, standing.input)).toBe(mode);
+      const { sessionId, goalId, source } = await f.launch(OBJECTIVE, {
+        sessionId: standing.sessionId,
+        executionOptions: { taskMode: mode, approvalMode: 'on_demand' }
+      });
+      expect(await f.store.listGoals(f.scope, sessionId)).toEqual([
+        expect.objectContaining({
+          id: goalId,
+          objective: OBJECTIVE,
+          status: 'active',
+          quota: null,
+          continuationPolicy: null,
+          stopEpoch: 0,
+          nextWake: f.clock.now,
+          authorization: expect.objectContaining({
+            principalId: f.actor.id,
+            sourceInputSeq: source.inputSeq,
+            executionOptions: { approvalMode: 'on_demand', taskMode: 'execute' }
+          })
+        })
+      ]);
+      expect(await f.events(sessionId, 'goal.created')).toMatchObject([
+        { payload: { goalId, objective: OBJECTIVE, status: 'active' } }
+      ]);
+      const first = await f.woke(sessionId, goalId);
+      expect(first.input.authorityCeiling).toMatchObject({
+        executionOptions: { approvalMode: 'on_demand', taskMode: 'execute' },
+        goalContinuation: { goalId, wake: 1 },
+        onBehalfOf: { userId: f.actor.id, source: 'automation' }
+      });
+      expect(await f.service.turnTaskMode(f.scope, first.input)).toBe('execute');
+      expect(await f.finish(first)).toEqual({ rearmed: true });
+      expect(f.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+    }
+  );
+
+  it('refuses a pacing plan that has no quota to pace', async () => {
+    const f = await fixture();
+    const { sessionId } = await f.turn('先看一眼项目');
+    await expect(
+      f.engine.createGoal(f.scope, sessionId, {
+        actor: f.actor,
+        goalId: newEntityId(),
+        objective: OBJECTIVE,
+        now: f.clock.now,
+        nextWake: f.clock.now,
+        stopEpoch: 0,
+        quota: null,
+        continuationPolicy: { maxWakes: 3, intervalMs: 60_000 }
+      })
+    ).rejects.toMatchObject({
+      code: 'goal_authorization_required',
+      message: '续行计划需要明确的续行配额。'
+    });
+    expect(await f.store.listGoals(f.scope, sessionId)).toEqual([]);
+    expect(await f.events(sessionId, 'goal.created')).toEqual([]);
+  });
+
+  it('is refused in a companion session, where a goal needs a budget', async () => {
+    const f = await fixture({ companion: true });
+    const { sessionId } = await f.turn('先看一眼项目');
+    expect(await f.engine.refuseLaunch(f.scope, f.actor, sessionId)).toBe(
+      '分身会话的目标需要明确的续行配额，请改用带预算的目标。'
+    );
+    await expect(f.launch(OBJECTIVE, { sessionId })).rejects.toMatchObject({
+      code: 'goal_authorization_required',
+      message: '分身会话的目标需要明确的续行配额。'
+    });
+    expect(await f.store.listGoals(f.scope, sessionId)).toEqual([]);
+  });
+
+  it('ends the previous goal of the same person, and a retried launch finds the same one', async () => {
+    const f = await fixture();
+    const first = await f.launch('完成登录页');
+    await f.round(first.sessionId, first.goalId);
+    const second = await f.launch('并通过自测', { sessionId: first.sessionId });
+    expect(await f.goalOf(first.sessionId, first.goalId)).toMatchObject({
+      status: 'stopped',
+      attention: null,
+      nextWake: null
+    });
+    expect(await f.events(first.sessionId, 'goal.stopped')).toMatchObject([
+      { payload: { goalId: first.goalId, status: 'stopped', reason: 'replaced' } }
+    ]);
+    expect(await f.store.listGoals(f.scope, first.sessionId)).toMatchObject([
+      { id: first.goalId, status: 'stopped' },
+      { id: second.goalId, status: 'active' }
+    ]);
+    const again = await f.engine.launchGoal(
+      f.scope,
+      f.actor,
+      second.sessionId,
+      second.source,
+      second.goal.objective
+    );
+    expect(again.id).toBe(second.goalId);
+    expect(await f.store.listGoals(f.scope, first.sessionId)).toHaveLength(2);
+    expect(await f.engine.wakeDue()).toEqual([{ goalId: second.goalId, outcome: 'woken' }]);
+    expect(f.prompt()).toContain('[goal continuation 1] 并通过自测');
+  });
+
+  it('created without execution options, keeps the ones its creator last sent with a turn', async () => {
+    const f = await fixture();
+    const options = { approvalMode: 'on_demand', thinkingEffort: 'high' } as const;
+    const standing = await f.turn(
+      '修复登录超时',
+      { executionOptions: { taskMode: 'execute', ...options } },
+      { handoff: PROPOSAL }
+    );
+    expect(await f.handoff(standing)).toBe('queued');
+    const input = (await f.inputs(standing.sessionId)).at(-1)!;
+    expect(input.actorId).toBe('task-handoff');
+    await f.finish({
+      sessionId: standing.sessionId,
+      input,
+      run: f.facts(input, { facts: { runRole: 'continuation', output: PLAN } })
+    });
+    await f.send('补充：超时时间在配置文件里', { sessionId: standing.sessionId, kind: 'context' });
+    const goal = await f.engine.createGoal(f.scope, standing.sessionId, {
+      actor: f.actor,
+      goalId: newEntityId(),
+      objective: OBJECTIVE,
+      now: f.clock.now,
+      nextWake: f.clock.now,
+      stopEpoch: 0,
+      quota: null,
+      continuationPolicy: null
+    });
+    expect(goal.authorization).toMatchObject({
+      executionOptions: { ...options, taskMode: 'execute' }
+    });
+    const first = await f.woke(standing.sessionId, goal.id);
+    expect(first.input.authorityCeiling).toMatchObject({
+      executionOptions: { ...options, taskMode: 'execute' }
+    });
+  });
+});
+
+describe('a round of a natural goal', () => {
+  it('has no wake cap, and each round settles once', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const rounds: Turn[] = [];
+    for (let wake = 1; wake <= 5; wake++) {
+      const round = await f.woke(sessionId, goalId);
+      rounds.push(round);
+      if (wake === 1) {
+        expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+          status: 'active',
+          nextWake: new Date(f.clock.now.getTime() + 300_000)
+        });
+        expect(await f.engine.wakeDue()).toEqual([]);
+      }
+      expect(await f.finish(round)).toEqual({ rearmed: true });
+      expect(f.prompt()).toContain(`[goal continuation ${wake}] ${OBJECTIVE}`);
+    }
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'active', nextWake: f.clock.now, quota: null });
+    expect(goal.attention ?? null).toBeNull();
+    expect(goal.authorization?.round).toEqual({
+      wake: 5,
+      outcome: 'continued',
+      runId: rounds.at(-1)!.run.runId,
+      streak: 5,
+      at: f.clock.now.toISOString()
+    });
+    expect(await f.events(sessionId, 'goal.woken')).toMatchObject(
+      [1, 2, 3, 4, 5].map((wake) => ({ payload: { goalId, wake } }))
+    );
+    expect(await f.settle(sessionId, rounds.at(-1)!.run)).toEqual({ rearmed: false });
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      revision: goal.revision,
+      updatedAt: goal.updatedAt
+    });
+  });
+
+  it('retries a failed round with backoff, and pauses after three failures until the person continues it', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const start = f.clock.now;
+    expect(await f.round(sessionId, goalId, FAILED)).toEqual({ rearmed: false });
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'active',
+      authorization: { round: { wake: 1, outcome: 'failed', streak: 1 } }
+    });
+    expect(goal.attention ?? null).toBeNull();
+    expect(goal.nextWake).toEqual(new Date(start.getTime() + 15_000));
+    expect(await f.engine.wakeDue()).toEqual([]);
+
+    f.advance(15_000);
+    await f.round(sessionId, goalId, FAILED);
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal.authorization?.round).toMatchObject({ wake: 2, outcome: 'failed', streak: 2 });
+    expect(goal.status).toBe('active');
+    expect(goal.nextWake).toEqual(new Date(start.getTime() + 75_000));
+
+    f.advance(60_000);
+    await f.round(sessionId, goalId, FAILED);
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 3, outcome: 'failed', streak: 3 } },
+      attention: {
+        kind: 'execution_failed',
+        reason: 'model_unavailable',
+        occurredAt: f.clock.now.toISOString()
+      }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+
+    const resumed = await f.resume(sessionId, goalId);
+    expect(resumed).toMatchObject({ status: 'active', attention: null, nextWake: f.clock.now });
+    expect(resumed.authorization?.round).toBeUndefined();
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 4] ${OBJECTIVE}`);
+  });
+
+  it('pauses after two rounds without progress, and an explicit continue starts the guard afresh', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    expect(await f.round(sessionId, goalId, { work: false })).toEqual({ rearmed: true });
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'active',
+      authorization: { round: { wake: 1, outcome: 'stalled', streak: 1 } }
+    });
+    expect(await f.round(sessionId, goalId, { work: false })).toEqual({ rearmed: false });
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 2, outcome: 'stalled', streak: 2 } },
+      attention: { kind: 'blocked', reason: 'no_progress' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    await f.resume(sessionId, goalId);
+    await f.round(sessionId, goalId, { work: false });
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'active',
+      authorization: { round: { wake: 3, outcome: 'stalled', streak: 1 } }
+    });
+    expect(f.prompt()).toContain(`[goal continuation 3] ${OBJECTIVE}`);
+  });
+
+  it('waits for the answer to a question a round asked', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    expect(await f.round(sessionId, goalId, { question: true })).toEqual({ rearmed: false });
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 1, outcome: 'asked' } },
+      attention: { kind: 'blocked', reason: 'awaiting_answer' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const answer = await f.turn('会话存储用 SQLite', { sessionId });
+    expect(answer.outcome).toEqual({ rearmed: true });
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'active', attention: null, nextWake: f.clock.now });
+    expect(goal.authorization?.round).toMatchObject({ wake: 1, outcome: 'asked' });
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 2] ${OBJECTIVE}`);
+  });
+
+  it('waits for a decision when a round reports that it is blocked', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    await f.round(sessionId, goalId, {
+      finish: { status: 'blocked', summary: '需要确认是否删除旧表' }
+    });
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 1, outcome: 'blocked' } },
+      attention: { kind: 'blocked', reason: 'needs_user' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const decision = await f.turn('保留旧表，只加字段', { sessionId });
+    expect(decision.outcome).toEqual({ rearmed: true });
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      status: 'active',
+      attention: null,
+      nextWake: f.clock.now
+    });
+  });
+
+  it('pauses when its round is canceled, such as by a stop, until the person continues it', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    expect(await f.round(sessionId, goalId, { facts: { status: 'canceled' } })).toEqual({
+      rearmed: false
+    });
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 1, outcome: 'interrupted', streak: 1 } }
+    });
+    expect(goal.attention ?? null).toBeNull();
+    expect(await f.engine.wakeDue()).toEqual([]);
+    await f.resume(sessionId, goalId);
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 2] ${OBJECTIVE}`);
+  });
+
+  it('completes on a report the receipts support, and keeps working on one they contradict', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const done = await f.woke(sessionId, goalId, CLAIM);
+    expect(await f.finish(done)).toEqual({ rearmed: false });
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'complete',
+      nextWake: null,
+      attention: null,
+      completion: {
+        kind: 'agent_reported',
+        runId: done.run.runId,
+        inputId: done.input.id,
+        finishCallId: done.run.nativeCalls?.at(-1)?.callId,
+        objectiveDigest: historyContentDigest(OBJECTIVE),
+        report: REPORT,
+        evidence: EVIDENCE
+      }
+    });
+    expect(goal.authorization?.round).toBeUndefined();
+    expect(await f.events(sessionId, 'goal.updated')).toMatchObject([
+      { payload: { goalId, status: 'complete' } }
+    ]);
+    expect(await f.engine.wakeDue()).toEqual([]);
+    expect(f.sent).toHaveLength(1);
+
+    const lying = await fixture();
+    const other = await lying.launch(OBJECTIVE);
+    const forged = {
+      ...CLAIM,
+      finish: {
+        ...CLAIM.finish,
+        goalCompletion: {
+          report: REPORT,
+          evidence: [{ ...EVIDENCE[0]!, resultDigest: '0'.repeat(64) }]
+        }
+      }
+    } satisfies RoundShape;
+    expect(await lying.round(other.sessionId, other.goalId, forged)).toEqual({ rearmed: true });
+    const doubted = await lying.goalOf(other.sessionId, other.goalId);
+    expect(doubted).toMatchObject({
+      status: 'active',
+      authorization: { round: { wake: 1, outcome: 'stalled', streak: 1 } }
+    });
+    expect(doubted.completion ?? null).toBeNull();
+  });
+
+  it('judges a completion claim again when the person added something during the round', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const round = await f.woke(sessionId, goalId, CLAIM);
+    await f.send('补充：不要动迁移脚本', { sessionId, kind: 'context' });
+    expect(await f.finish(round)).toEqual({ rearmed: true });
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'active',
+      authorization: { round: { wake: 1, outcome: 'continued', streak: 1 } }
+    });
+    expect(goal.completion ?? null).toBeNull();
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 2] ${OBJECTIVE}`);
+  });
+});
+
+describe('a turn of the person while a natural goal waits', () => {
+  it('holds the goal while a plan awaits review, and resumes it after the reviewed execution', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const plan = await f.turn(
+      '梳理登录超时的处理链路',
+      { sessionId, executionOptions: { taskMode: 'plan' } },
+      { facts: { output: PLAN } }
+    );
+    expect(plan.outcome).toEqual({ rearmed: false });
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'blocked', reason: 'plan_review' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const review = await f.service.planForReview(f.scope, f.actor, sessionId);
+    expect(review).toMatchObject({
+      objective: '梳理登录超时的处理链路',
+      markdown: PLAN,
+      reference: { sourceInputId: plan.input.id, runId: plan.run.runId }
+    });
+
+    const again = await f.turn(
+      '换一种思路再梳理',
+      { sessionId, executionOptions: { taskMode: 'plan' } },
+      { facts: { output: '只改 answer。' } }
+    );
+    expect(again.outcome).toEqual({ rearmed: false });
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      revision: goal.revision,
+      status: 'paused',
+      attention: { kind: 'blocked', reason: 'plan_review' }
+    });
+
+    const latest = await f.service.planForReview(f.scope, f.actor, sessionId);
+    const reviewed = await f.turn('按此方案执行', {
+      sessionId,
+      executionOptions: { taskMode: 'execute' },
+      reviewedPlan: latest!.reference
+    });
+    expect(reviewed.outcome).toEqual({ rearmed: true });
+    expect(f.prompt()).toContain('只改 answer。');
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'active', attention: null, nextWake: f.clock.now });
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+  });
+
+  it('is neither held nor released by a plan turn that failed', async () => {
+    const running = await fixture();
+    const open = await running.launch(OBJECTIVE);
+    const first = await running.turn(
+      '梳理登录超时的处理链路',
+      { sessionId: open.sessionId, executionOptions: { taskMode: 'plan' } },
+      FAILED
+    );
+    expect(first.outcome).toEqual({ rearmed: false });
+    expect(await running.goalOf(open.sessionId, open.goalId)).toMatchObject({
+      status: 'active',
+      nextWake: running.clock.now
+    });
+    await running.round(open.sessionId, open.goalId);
+    expect(running.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+
+    const held = await fixture();
+    const waiting = await held.launch(OBJECTIVE);
+    await held.turn(
+      '梳理登录超时的处理链路',
+      { sessionId: waiting.sessionId, executionOptions: { taskMode: 'plan' } },
+      { facts: { output: PLAN } }
+    );
+    const goal = await held.goalOf(waiting.sessionId, waiting.goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      attention: { kind: 'blocked', reason: 'plan_review' }
+    });
+    const retry = await held.turn(
+      '换一种思路再梳理',
+      { sessionId: waiting.sessionId, executionOptions: { taskMode: 'plan' } },
+      FAILED
+    );
+    expect(retry.outcome).toEqual({ rearmed: false });
+    expect(await held.goalOf(waiting.sessionId, waiting.goalId)).toMatchObject({
+      revision: goal.revision,
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'blocked', reason: 'plan_review' }
+    });
+    expect(await held.engine.wakeDue()).toEqual([]);
+  });
+
+  it('waits while the person must answer a question their own turn asked', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const asked = await f.turn('看看项目', { sessionId }, { question: true });
+    expect(asked.outcome).toEqual({ rearmed: false });
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'blocked', reason: 'awaiting_answer' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const answer = await f.turn('先只读，不要改', { sessionId });
+    expect(answer.outcome).toEqual({ rearmed: true });
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'active', attention: null, nextWake: f.clock.now });
+  });
+
+  it('waits for a turn of the person that is still running, then starts once it settles', async () => {
+    const f = await fixture();
+    const busy = await f.turn('先看一眼项目', {}, { live: true });
+    const { sessionId, goalId } = await f.launch(OBJECTIVE, { sessionId: busy.sessionId });
+    expect(await f.engine.wakeDue()).toEqual([{ goalId, outcome: 'waiting_for_idle' }]);
+    let goal = await f.goalOf(sessionId, goalId);
+    expect(goal.status).toBe('active');
+    expect(goal.nextWake).toEqual(new Date(f.clock.now.getTime() + 30_000));
+    expect(await f.engine.wakeDue()).toEqual([]);
+    expect(f.sent).toHaveLength(1);
+    expect(await f.finish(busy)).toEqual({ rearmed: true });
+    goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'active', nextWake: f.clock.now });
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+  });
+
+  it('holds the goal for a plan the assistant proposed, until the person reviewed it', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const first = await f.turn('修复登录超时', { sessionId }, { handoff: PROPOSAL });
+    expect(await f.handoff(first)).toBe('queued');
+    const input = (await f.inputs(sessionId)).at(-1)!;
+    expect(input.actorId).toBe('task-handoff');
+    const plan: Turn = {
+      sessionId,
+      input,
+      run: f.facts(input, { facts: { runRole: 'continuation', output: PLAN } })
+    };
+    expect(await f.finish(plan)).toEqual({ rearmed: false });
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'blocked', reason: 'plan_review' }
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const review = await f.service.planForReview(f.scope, f.actor, sessionId);
+    expect(review).toMatchObject({
+      objective: PROPOSAL.task,
+      markdown: PLAN,
+      reference: { sourceInputId: input.id, runId: plan.run.runId }
+    });
+    const reviewed = await f.turn('按此方案执行', {
+      sessionId,
+      executionOptions: { taskMode: 'execute' },
+      reviewedPlan: review!.reference
+    });
+    expect(reviewed.outcome).toEqual({ rearmed: true });
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      status: 'active',
+      attention: null,
+      nextWake: f.clock.now
+    });
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+  });
+});
+
+describe('stopping the session', () => {
+  it('pauses natural goals and leaves budgeted ones alone', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const later = new Date(f.clock.now.getTime() + 60_000);
+    const budgeted = await f.engine.createGoal(f.scope, sessionId, {
+      actor: f.actor,
+      goalId: newEntityId(),
+      objective: '另一项有上限的续行',
+      now: f.clock.now,
+      nextWake: later,
+      stopEpoch: 0,
+      quota: { maxWakes: 2 }
+    });
+    await f.engine.pauseForStop(f.scope, sessionId);
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      status: 'paused',
+      attention: null,
+      nextWake: null
+    });
+    expect(await f.goalOf(sessionId, budgeted.id)).toMatchObject({
+      status: 'active',
+      nextWake: later
+    });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const resumed = await f.resume(sessionId, goalId);
+    expect(resumed).toMatchObject({ status: 'active', nextWake: f.clock.now });
+  });
+
+  it('waits through a session pause for an explicit continue', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const before = (await f.store.getSession(f.scope, sessionId))!;
+    expect(
+      await f.store.bumpStopEpoch(f.scope, sessionId, before.stopEpoch, f.clock.now, true)
+    ).toMatchObject({ outcome: 'bumped' });
+    expect(await f.engine.wakeDue()).toEqual([{ goalId, outcome: 'skipped_lifecycle' }]);
+    const goal = await f.goalOf(sessionId, goalId);
+    expect(goal).toMatchObject({ status: 'paused', attention: null, nextWake: null });
+    await expect(
+      f.engine.controlGoal(f.scope, f.actor, sessionId, goalId, {
+        expectedRevision: goal.revision,
+        status: 'active'
+      })
+    ).rejects.toMatchObject({
+      code: 'goal_authorization_required',
+      message: '会话已暂停，请先继续会话。'
+    });
+    const paused = (await f.store.getSession(f.scope, sessionId))!;
+    expect(
+      await f.store.bumpStopEpoch(f.scope, sessionId, paused.stopEpoch, f.clock.now, false)
+    ).toMatchObject({ outcome: 'bumped' });
+    expect(await f.engine.wakeDue()).toEqual([]);
+    const resumed = await f.resume(sessionId, goalId);
+    expect(resumed).toMatchObject({
+      status: 'active',
+      nextWake: f.clock.now,
+      stopEpoch: paused.stopEpoch + 1
+    });
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 1] ${OBJECTIVE}`);
+  });
+});

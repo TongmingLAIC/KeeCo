@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-device-execution
-      name: '@keeco/plugins/computer'

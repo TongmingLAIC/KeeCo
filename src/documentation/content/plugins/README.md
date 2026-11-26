@@ -2,7 +2,7 @@
 
 - 状态：现行
 - 代码：`plugins/`（外部插件工程）、`plugins/spec/`（公开 schema）、`plugins/tools/`（独立校验与一致性工具）、`backend/cmd/tlaic-plugin`（生产准入 CLI）
-- 上位文档：`docs/architecture/README.md`（架构总纲与约束）、`docs/architecture/harness.md`（Harness 内核）；反向调用见 [Host 回调](./host-callbacks.md)
+- 运行机制见[插件运行模式](./runtime-modes.md)，宿主服务调用见 [Host 回调](./host-callbacks.md)，发布与安装见 [Plugin Release bundles](./release-bundles.md)。
 
 一个插件 = **一份 manifest 声明它实现哪个合同、用哪种协议到达** + **一个实现该合同方法的进程**。Host 不关心实现语言、部署形态或产品名；它只做准入、编译、调用。
 
@@ -12,7 +12,7 @@
 
 发行打包、签名、可移植闭包和 Host 离线制品存储见 [Release bundles](./release-bundles.md)。包校验与企业准入分别处理，离线包本身不授予安装或激活权限。
 
-2026-09-05 更新：外层 planner 的 actions 模式、orchestrator 的安全就绪集合调度、skill 主资源加载及各合同的实际消费位置，可查阅仓库内的 `docs/architecture/harness.md`（内部架构文档不发布到文档中心）。工具产品的操作流程归本插件的 description/schema、技能资源或显式 workflow 所有，不修改通用协调提示词。
+工具产品通过本插件的 description/schema、技能资源或显式 workflow 定义操作流程。通用协调提示词由宿主维护。
 
 ## 目录布局
 
@@ -127,7 +127,7 @@ descriptor（`mcp/<key>.json`）声明 `type: "streamable-http"`、`url`、`tool
 ```
 
 - `hostToken` 是短期能力凭据，用于回调 Host（见 [Host 回调](./host-callbacks.md)）。插件不得缓存超过其有效期。
-- `grants` 中显式带 `contract` 的资源限制只传给对应合同；未带 `contract` 的旧限制继续传递。限制不授予新权限，插件仍须使用受限身份访问资源。知识库选择示例见仓库内的 `docs/architecture/knowledge-harness.md`。HTTP 调用使用相同的限制路由规则。
+- `grants` 中显式带 `contract` 的资源限制只传给对应合同；未带 `contract` 的旧限制继续传递。资源访问仍受已有授权约束，插件须使用受限身份。HTTP 调用使用相同的限制路由规则。
 - MCP 连接本身还必须使用部署 Bearer：API 进程配置 `CORDIS_PLUGIN_MCP_HOST_TOKENS=<exact-installation-handle>=<token>[,...]`，插件进程配置相同的 `CORDIS_PLUGIN_MCP_HOST_TOKEN=<token>`。这与 `_meta.tlaic.hostToken` 的短期回调能力是两类凭据；缺任一精确部署凭据时 Host 不建立 MCP 会话。
 - 进度通知由 Host 映射为合同状态；插件不要在结果里塞进度文字。
 - schema：`plugins/spec/mcp.schema.json`。
@@ -193,7 +193,7 @@ go -C backend generate ./internal/harness/contract/idl
 3. 用任意 HTTP 框架实现 `POST /cordis/v1/planner/<method>`：解 `cordis.plugin.invoke/v1` 信封 → 执行 → 回 `cordis.plugin.result/v1` 或 `cordis.plugin.error/v1`。
 4. 把 request/response schema 放进 `schemas/`，更新 `assets[]` 的 digest 与 descriptor 的 `inputSchemaDigest/outputSchemaDigest`。
 5. `tlaic-plugin validate` 通过；`conformance http` 对着本地进程通过。
-6. 组合根可把精确部署安装选择经过 Admission → `compiler/planner` → `transport/http` 编译进 Profile。市场安装后的 opaque installation 与 activation projection 到该选择的生产解析路径仍待迁移，当前不能承诺上传安装后自动进入 Agent turn；见架构总纲 `docs/architecture/README.md`。
+6. 组合根可把精确部署安装选择经过 Admission → `compiler/planner` → `transport/http` 编译进 Profile。发布、安装和激活各有独立的宿主状态，详见 [Host intake and recovery](./release-bundles.md#host-intake-and-recovery)。
 
 ## 迁移状态
 

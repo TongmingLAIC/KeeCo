@@ -1,0 +1,932 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: github
+  version: 1.0.0
+  icon: icon.svg
+  title: GitHub
+  references:
+    - label: KeeCo · GitHub
+      url: https://github.com/TongmingLAIC/KeeCo
+    - label: GitHub REST API
+      url: https://docs.github.com/rest
+  description: 连接你的代码托管账号，浏览仓库与版本，按需授权分支同步、推送和合并请求。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      title: GitHub
+      description: Browse repositories and releases, and authorize sync, push and pull request operations.
+  tags:
+    zh-CN:
+      - 代码托管
+      - 仓库同步
+    en:
+      - Code hosting
+      - Repository sync
+spec:
+  patches:
+    insert:
+      - id: keeco-connectors-github
+        name: '@keeco/plugins/github'
+  connections:
+    github:
+      title: GitHub
+      appTypes:
+        - product
+        - enterprise
+        - personal
+      clientTypes:
+        - public
+        - confidential
+      authMethods:
+        - device-code
+        - oauth-pkce
+        - secret-input
+      scopes:
+        repo:
+          title: 仓库（含私有仓库读写）
+          dataClasses:
+            - external-write
+        read:user:
+          title: 读取用户资料
+          dataClasses:
+            - personal-read
+        read:org:
+          title: 读取组织信息
+          dataClasses:
+            - enterprise-read
+        workflow:
+          title: 工作流文件读写
+          dataClasses:
+            - external-write
+      endpoints:
+        authorize: https://github.com/login/oauth/authorize
+        token: https://github.com/login/oauth/access_token
+        deviceCode: https://github.com/login/device/code
+        origins:
+          - https://github.com
+          - https://api.github.com
+  operations:
+    github.clone-jobs:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查看仓库克隆任务
+      description: 查看仓库克隆任务
+      connector: github
+      operation: clone-jobs
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.clone-jobs
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: clone-jobs
+          connection: github
+    github.clone-status:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查询克隆进度
+      description: 查询克隆进度
+      connector: github
+      operation: clone-status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.clone-status
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: clone-status
+          connection: github
+    github.cancel-clone:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 停止仓库克隆
+      description: 停止仓库克隆
+      connector: github
+      operation: cancel-clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/github.cancel-clone
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: cancel-clone
+          connection: github
+    github.review-clone-recovery:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 检查保留的仓库下载
+      description: 检查保留的仓库下载
+      connector: github
+      operation: review-clone-recovery
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.cancel-clone
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: review-clone-recovery
+          connection: github
+    github.recover-clone:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 从已有下载恢复项目
+      description: 从已有下载恢复项目
+      connector: github
+      operation: recover-clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/github.recover-clone
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: recover-clone
+          connection: github
+    github.verify-push:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 核验推送的远端提交
+      description: 核验推送的远端提交
+      connector: github
+      operation: verify-push
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.verify-push
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: verify-push
+          connection: github
+    github.push-review:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 审阅待推送提交
+      description: 审阅待推送提交
+      connector: github
+      operation: push-review
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.push-review
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: push-review
+          connection: github
+    github.push:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 推送已审阅提交
+      description: 推送已审阅提交
+      connector: github
+      operation: push
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/github.push
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: push
+          connection: github
+    github.push-submissions:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查询自己的推送记录
+      description: 查询自己的推送记录
+      connector: github
+      operation: push-submissions
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.push-submissions
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: push-submissions
+          connection: github
+    github.integrate-review:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 审阅远端合入
+      description: 审阅远端合入
+      connector: github
+      operation: integrate-review
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.integrate-review
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: integrate-review
+          connection: github
+    github.integrate:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 合入已审阅远端提交
+      description: 合入已审阅远端提交
+      connector: github
+      operation: integrate
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/github.integrate
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: integrate
+          connection: github
+    github.fetch:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 获取远端分支更新
+      description: 获取远端分支更新
+      connector: github
+      operation: fetch
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/github.fetch
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: fetch
+          connection: github
+    github.compare:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 审阅获取的文件变更
+      description: 审阅获取的文件变更
+      connector: github
+      operation: compare
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.compare
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: compare
+          connection: github
+    github.compare-file:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取已审阅文件差异
+      description: 读取已审阅文件差异
+      connector: github
+      operation: compare-file
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.compare-file
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: compare-file
+          connection: github
+    github.pull-requests:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取合并请求列表
+      description: 读取合并请求列表
+      connector: github
+      operation: pull-requests
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-requests
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: pull-requests
+          connection: github
+    github.pull-request:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取合并请求详情
+      description: 读取合并请求详情
+      connector: github
+      operation: pull-request
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-request
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: pull-request
+          connection: github
+    github.pull-files:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取合并请求文件差异
+      description: 读取合并请求文件差异
+      connector: github
+      operation: pull-files
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-files
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: pull-files
+          connection: github
+    github.create-pull:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 创建合并请求
+      description: 创建合并请求
+      connector: github
+      operation: create-pull
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/github.create-pull
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: create-pull
+          connection: github
+    github.pull-submissions:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查询自己的合并请求提交记录
+      description: 查询自己的合并请求提交记录
+      connector: github
+      operation: pull-submissions
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-submissions
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: pull-submissions
+          connection: github
+    github.clone:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 克隆仓库到已选择的本机目录
+      description: 克隆仓库到已选择的本机目录
+      connector: github
+      operation: clone
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/github.clone
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: clone
+          connection: github
+    github.clone-project:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.1.0
+      title: 从仓库创建项目
+      description: 从仓库创建项目
+      connector: github
+      operation: clone-project
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/github.clone-project
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: clone-project
+          connection: github
+    github.repositories:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取可访问的仓库
+      description: 读取可访问的仓库
+      connector: github
+      operation: repositories
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.repositories
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: repositories
+          connection: github
+    github.repository:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取仓库信息
+      description: 读取仓库信息
+      connector: github
+      operation: repository
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-submissions
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: repository
+          connection: github
+    github.branches:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 读取仓库分支
+      description: 读取仓库分支
+      connector: github
+      operation: branches
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: branches
+          connection: github
+    github.tags:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查看版本标签
+      description: 查看版本标签
+      connector: github
+      operation: tags
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: tags
+          connection: github
+    github.releases:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 1.0.0
+      title: 查看发布版本
+      description: 查看发布版本
+      connector: github
+      operation: releases
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        legacy.github:
+          resourceType: legacy.github
+          action: releases
+          connection: github
+    github-repository.repositories:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取可访问的仓库
+      description: 读取可访问的仓库
+      connector: github-repository
+      operation: repositories
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.repositories
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: repositories
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.repository:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取仓库信息
+      description: 读取仓库信息
+      connector: github-repository
+      operation: repository
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-submissions
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: repository
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.branches:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取仓库分支
+      description: 读取仓库分支
+      connector: github-repository
+      operation: branches
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: branches
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.tags:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 查看版本标签
+      description: 查看版本标签
+      connector: github-repository
+      operation: tags
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: tags
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.releases:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 查看发布版本
+      description: 查看发布版本
+      connector: github-repository
+      operation: releases
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.branches
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: releases
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.pull-requests:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取合并请求列表
+      description: 读取合并请求列表
+      connector: github-repository
+      operation: pull-requests
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-requests
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: pull-requests
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.pull-request:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取合并请求详情
+      description: 读取合并请求详情
+      connector: github-repository
+      operation: pull-request
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-request
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: pull-request
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+    github-repository.pull-files:
+      kind: connector
+      entry: keeco-connectors-github
+      version: 2.0.0
+      title: 读取合并请求文件差异
+      description: 读取合并请求文件差异
+      connector: github-repository
+      operation: pull-files
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/github.pull-files
+      permissions:
+        github.repository:
+          resourceType: github.repository
+          action: pull-files
+          connection: github
+          scopeAlternatives:
+            repo:
+              - repo
+  publicActions:
+    github.repositories:
+      order: 1
+      implementations:
+        - github-repository.repositories
+      metadata:
+        i18n:
+          en:
+            title: List repositories
+            description: List repositories
+    github.repository:
+      order: 2
+      implementations:
+        - github-repository.repository
+      metadata:
+        i18n:
+          en:
+            title: Inspect a repository
+            description: Inspect a repository
+    github.branches:
+      order: 3
+      implementations:
+        - github-repository.branches
+      metadata:
+        i18n:
+          en:
+            title: List branches
+            description: List branches
+    github.tags:
+      order: 4
+      implementations:
+        - github-repository.tags
+      metadata:
+        i18n:
+          en:
+            title: List tags
+            description: List tags
+    github.releases:
+      order: 5
+      implementations:
+        - github-repository.releases
+      metadata:
+        i18n:
+          en:
+            title: Read releases
+            description: Read releases
+    github.clone:
+      order: 6
+      metadata:
+        i18n:
+          en:
+            title: Clone to a folder
+            description: Clone to a folder
+    github.clone-project:
+      order: 7
+      metadata:
+        i18n:
+          en:
+            title: Clone into a project
+            description: Clone into a project
+    github.clone-jobs:
+      order: 8
+      metadata:
+        i18n:
+          en:
+            title: List clone jobs
+            description: List clone jobs
+    github.clone-status:
+      order: 9
+      metadata:
+        i18n:
+          en:
+            title: Check progress
+            description: Check progress
+    github.cancel-clone:
+      order: 10
+      metadata:
+        i18n:
+          en:
+            title: Cancel a clone
+            description: Cancel a clone
+    github.review-clone-recovery:
+      order: 11
+      metadata:
+        i18n:
+          en:
+            title: Inspect a retained download
+            description: Inspect a retained download
+    github.recover-clone:
+      order: 12
+      metadata:
+        i18n:
+          en:
+            title: Recover a project
+            description: Recover a project
+    github.fetch:
+      order: 13
+      metadata:
+        i18n:
+          en:
+            title: Fetch a branch
+            description: Fetch a branch
+    github.compare:
+      order: 14
+      metadata:
+        i18n:
+          en:
+            title: Compare changes
+            description: Compare changes
+    github.compare-file:
+      order: 15
+      metadata:
+        i18n:
+          en:
+            title: Read a file diff
+            description: Read a file diff
+    github.integrate-review:
+      order: 16
+      metadata:
+        i18n:
+          en:
+            title: Review an integration
+            description: Review an integration
+    github.integrate:
+      order: 17
+      metadata:
+        i18n:
+          en:
+            title: Integrate reviewed commits
+            description: Integrate reviewed commits
+    github.push-review:
+      order: 18
+      metadata:
+        i18n:
+          en:
+            title: Review outgoing commits
+            description: Review outgoing commits
+    github.push:
+      order: 19
+      metadata:
+        i18n:
+          en:
+            title: Push reviewed commits
+            description: Push reviewed commits
+    github.push-submissions:
+      order: 20
+      metadata:
+        i18n:
+          en:
+            title: List push records
+            description: List push records
+    github.verify-push:
+      order: 21
+      metadata:
+        i18n:
+          en:
+            title: Verify a push
+            description: Verify a push
+    github.pull-requests:
+      order: 22
+      implementations:
+        - github-repository.pull-requests
+      metadata:
+        i18n:
+          en:
+            title: List pull requests
+            description: List pull requests
+    github.pull-request:
+      order: 23
+      implementations:
+        - github-repository.pull-request
+      metadata:
+        i18n:
+          en:
+            title: Read a pull request
+            description: Read a pull request
+    github.pull-files:
+      order: 24
+      implementations:
+        - github-repository.pull-files
+      metadata:
+        i18n:
+          en:
+            title: Review changed files
+            description: Review changed files
+    github.create-pull:
+      order: 25
+      metadata:
+        i18n:
+          en:
+            title: Create a pull request
+            description: Create a pull request
+    github.pull-submissions:
+      order: 26
+      metadata:
+        i18n:
+          en:
+            title: List submitted requests
+            description: List submitted requests
+  operationGroups:
+    browse:
+      order: 1
+      title: 仓库与版本
+      description: 浏览账号可访问的仓库、分支、版本标签和发布说明。
+      metadata:
+        i18n:
+          en:
+            title: Repositories and releases
+            description: Browse accessible repositories, branches, tags and release notes.
+      operations:
+        - github.repositories
+        - github.repository
+        - github.branches
+        - github.tags
+        - github.releases
+    clone:
+      order: 2
+      title: 克隆与恢复
+      description: 在支持克隆的宿主上下载到选定目录或新项目，查看进度或恢复下载。
+      metadata:
+        i18n:
+          en:
+            title: Clone and recover
+            description: On hosts with Git cloning, download to a selected folder or project and manage progress.
+      operations:
+        - github.clone
+        - github.clone-project
+        - github.clone-jobs
+        - github.clone-status
+        - github.cancel-clone
+        - github.review-clone-recovery
+        - github.recover-clone
+    sync:
+      order: 3
+      title: 分支同步
+      description: 在已关联的本地项目中获取更新、检查差异并合入已审阅的提交。
+      metadata:
+        i18n:
+          en:
+            title: Branch synchronization
+            description: Fetch, compare and integrate reviewed commits in a linked local project.
+      operations:
+        - github.fetch
+        - github.compare
+        - github.compare-file
+        - github.integrate-review
+        - github.integrate
+    push:
+      order: 4
+      title: 提交推送
+      description: 为项目选择可写账号后，审阅待推送提交并核对远端结果。
+      metadata:
+        i18n:
+          en:
+            title: Push commits
+            description: Choose an account with write access to review outgoing commits, push and verify the result.
+      operations:
+        - github.push-review
+        - github.push
+        - github.push-submissions
+        - github.verify-push
+    pulls:
+      order: 5
+      title: 合并请求
+      description: 查看请求和文件差异，创建请求并跟踪提交记录。
+      metadata:
+        i18n:
+          en:
+            title: Pull requests
+            description: Read requests and file changes, create a request and track submissions.
+      operations:
+        - github.pull-requests
+        - github.pull-request
+        - github.pull-files
+        - github.create-pull
+        - github.pull-submissions

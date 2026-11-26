@@ -1,6 +1,6 @@
 import { lazy } from 'react';
+import { McpManagementContentContext } from '@keeco/shared/pluginUI/catalogManagement';
 import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { ApplicationUIProvider } from './plugins/runtime';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
@@ -25,6 +25,8 @@ const OfficeBytesPreview = lazy(() =>
   }))
 );
 
+const McpManagementContent = lazy(() => import('./pages/McpManagementContent'));
+
 setClientApp('app');
 setupI18n();
 initFrontendTelemetry('app');
@@ -39,9 +41,11 @@ function startApplication() {
     <QueryClientProvider client={queryClient}>
       <BrandingProvider app="app">
         <AuthProvider>
-          <ApplicationUIProvider synchronize={!readHostBridge()?.companionWindow}>
+          <ApplicationUIProvider synchronize>
             <OfficePreviewContext.Provider value={OfficeBytesPreview}>
-              <RouterProvider router={router} />
+              <McpManagementContentContext.Provider value={McpManagementContent}>
+                <RouterProvider router={router} />
+              </McpManagementContentContext.Provider>
             </OfficePreviewContext.Provider>
           </ApplicationUIProvider>
         </AuthProvider>

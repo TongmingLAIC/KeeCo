@@ -4,7 +4,9 @@
  * and decorations are separate shapes, because filling a box replaces all of its paragraphs. */
 import { NO_FILL, linear, shape, solid, connector, text, wave, lines } from './deck-kit.mjs';
 
-const WHITE = (alpha) => ({ color: 'FFFFFF', alpha });
+// Impress clips the end of translucent, letter-spaced runs when exporting to PDF.
+// An opaque tint keeps the full label visible on the gradient.
+export const lightLabelColor = 'E9EEF5';
 /** roundRect's adjustment is a share of the shorter side, at most one half. */
 export const radius = (pt, w, h) => [
   ['adj', Math.min(50000, Math.round((pt / Math.min(w, h)) * 100000))]
@@ -130,11 +132,11 @@ export function coverArt(part, deck, { mirror = false, top = false } = {}) {
 }
 
 /** A letter-spaced English line above a title. */
-export function kicker(part, deck, wording, box, color = WHITE(0.8)) {
+function kicker(part, deck, wording, box) {
   return text(part, {
     ...box,
     name: '引导语',
-    text: [{ runs: wording, size: 11, spc: 4, ...color }],
+    text: [{ runs: wording, size: 11, spc: 4, color: lightLabelColor }],
     type: deck.type
   });
 }
@@ -542,7 +544,7 @@ export function coverPage(deck, subtitle, credit) {
         w: 540,
         h: lines(12),
         anchor: 't',
-        text: [{ runs: credit, size: 12, ...white(0.84), spc: 0.5 }],
+        text: [{ runs: credit, size: 12, color: lightLabelColor, spc: 0.5 }],
         type: deck.type
       });
     }
@@ -572,7 +574,7 @@ export function contentsPage(deck, items, box) {
         y: 258,
         w: 200,
         h: 22,
-        text: [{ runs: 'CONTENTS', size: 11, spc: 5, ...white(0.8) }],
+        text: [{ runs: 'CONTENTS', size: 11, spc: 5, color: lightLabelColor }],
         type: deck.type
       });
       contents(part, deck, items, box);

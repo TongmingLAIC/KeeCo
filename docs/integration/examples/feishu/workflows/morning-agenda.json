@@ -3,7 +3,7 @@
   "kind": "Workflow",
   "metadata": {
     "key": "morning-agenda",
-    "name": "生成今日日程简报",
+    "name": "提取会议标题",
     "description": "从传入的当天日程提取会议标题，保留输入顺序。",
     "tags": []
   },

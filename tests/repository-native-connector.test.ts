@@ -1,9 +1,23 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { ConnectionsHost, ConnectionInvokeError, type ConnectorExec } from '@keeco/connections';
-import { createGithubProviderPlugin } from '../packages/plugins/src/modules/connectors/github/provider.js';
-import { createGiteeProviderPlugin } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
+import { createGithubProviderPlugin } from '../packages/plugins/src/modules/github/provider.js';
+import { createGiteeProviderPlugin } from '../packages/plugins/src/modules/gitee/provider.js';
+import { createRepositoryHostingConnector } from '../packages/repository-hosting/src/repository-hosting.js';
+import {
+  repositoryCloneJobOperations,
+  repositoryCloneRecoveryOperations
+} from '../packages/repository-hosting/src/repository-clone-jobs.js';
+import {
+  repositoryPushOperations,
+  repositoryFetchOperation,
+  repositoryIntegrationOperations,
+  repositoryComparisonOperations
+} from '../packages/repository-hosting/src/repository-pushing.js';
+import { repositoryWriteOperations } from '../packages/repository-hosting/src/repository-create.js';
+import { shippedDeclaration } from '../packages/plugins/src/composition/host-bundle.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -12,6 +26,32 @@ afterEach(async () => {
 
 for (const provider of ['github', 'gitee'] as const) {
   describe(`${provider} native repository protocol`, () => {
+    it('ships input declarations matching the host operations, including their descriptions', async () => {
+      // Inspect declarations only; no account, network request or clone is used.
+      const neverInvoke = async (): Promise<never> => {
+        throw new Error('Declaration inspection must not execute a repository operation');
+      };
+      const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
+        clone: neverInvoke,
+        cloneProject: neverInvoke
+      });
+      const declared = shippedDeclaration(provider)?.capabilities ?? [];
+      for (const operation of [
+        ...adapter.operations.filter((operation) =>
+          ['clone', 'clone-project'].includes(operation.id)
+        ),
+        ...repositoryCloneJobOperations,
+        ...repositoryCloneRecoveryOperations,
+        ...repositoryPushOperations,
+        repositoryFetchOperation,
+        ...repositoryIntegrationOperations,
+        ...repositoryComparisonOperations,
+        ...repositoryWriteOperations
+      ]) {
+        const capability = declared.find((entry) => entry.id === `${provider}.${operation.id}`);
+        expect(capability?.input, operation.id).toEqual(operation.inputSchema);
+      }
+    });
     const origin = provider === 'github' ? 'https://api.github.com' : 'https://gitee.com';
     const prefix = provider === 'github' ? '' : '/api/v5';
     const repository = {

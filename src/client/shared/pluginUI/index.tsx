@@ -1,3 +1,4 @@
+import { isPermissionSlot } from './permissionControl';
 import { Service, Context } from '@keeco/cordis';
 import { createContext, lazy, type ComponentType } from 'react';
 export {
@@ -10,6 +11,7 @@ import type {
   SlotName,
   SlotMap,
   SlotOwner,
+  SlotPresentation,
   SlotRegistration,
   SlotSource
 } from '@keeco/client-ui';
@@ -98,6 +100,11 @@ export class UISurfaceRegistry extends Service {
         kind: 'keyed',
         scope: 'root'
       }).handle,
+      'permission.records': this.core.declare({
+        name: 'permission.records',
+        kind: 'keyed',
+        scope: 'session-maybe'
+      }).handle,
       'plugin.model': this.core.declare({ name: 'plugin.model', kind: 'keyed', scope: 'root' })
         .handle,
       'project.panel': this.core.declare({ name: 'project.panel', kind: 'list', scope: 'root' })
@@ -106,6 +113,14 @@ export class UISurfaceRegistry extends Service {
         name: 'resource.viewer',
         kind: 'keyed',
         scope: 'session'
+      }).handle,
+      'session.call': this.core.declare({ name: 'session.call', kind: 'list', scope: 'session' })
+        .handle,
+      'home.panel': this.core.declare({
+        name: 'home.panel',
+        kind: 'list',
+        scope: 'root',
+        presentation: true
       }).handle
     };
     this.core.subscribe(() => {
@@ -185,6 +200,7 @@ export class UISurfaceRegistry extends Service {
     return pending.dispose;
   }
   register(ctx: Context, entry: UIContribution) {
+    if (isPermissionSlot(entry.slot)) throw new Error('Reserved permission slot');
     if (
       entry.contractVersion !== 1 ||
       !entry.pluginKey ||
@@ -225,19 +241,32 @@ export class UISurfaceRegistry extends Service {
     options: SlotRegistration<N>,
     load: () => Promise<ComponentType<SlotOwner<N>>>
   ) {
+    if (isPermissionSlot(options?.name)) throw new Error('Reserved permission slot');
     const kind = this.core.kind(options?.name);
     if (!kind) throw new Error(`Slot is not declared: ${options?.name}`);
+    const presentation = options.presentation as SlotPresentation | undefined;
+    // A getter is first read by the host; a fixed title must name the contribution from the start.
+    const validPresentation =
+      presentation === undefined ||
+      (typeof presentation === 'object' &&
+        presentation !== null &&
+        (typeof presentation.title === 'function' ||
+          (typeof presentation.title === 'string' && Boolean(presentation.title.trim()))) &&
+        (presentation.description === undefined || typeof presentation.description === 'string') &&
+        Object.keys(presentation).every((key) => key === 'title' || key === 'description'));
     if (
       typeof load !== 'function' ||
       (options.matches !== undefined && typeof options.matches !== 'function') ||
       Object.keys(options).some(
-        (key) => !['name', 'id', 'key', 'order', 'priority', 'matches'].includes(key)
+        (key) =>
+          !['name', 'id', 'key', 'order', 'priority', 'matches', 'presentation'].includes(key)
       ) ||
       (kind === 'list' &&
         (typeof options.id !== 'string' || !options.id || options.key !== undefined)) ||
       (kind === 'keyed' &&
         (typeof options.key !== 'string' || !options.key || options.id !== undefined)) ||
-      (kind === 'single' && (options.id !== undefined || options.key !== undefined))
+      (kind === 'single' && (options.id !== undefined || options.key !== undefined)) ||
+      !validPresentation
     )
       throw new Error('Invalid slot registration contract');
     const lifetime = new AbortController();
@@ -274,6 +303,7 @@ export class UISurfaceRegistry extends Service {
         order: options.order ?? 0,
         legacy: false,
         source: binding.source,
+        presentation,
         value: binding,
         onRemove: () => lifetime.abort()
       })
@@ -301,6 +331,7 @@ class SlotService extends Service<SlotSource> implements Slots {
     kind: SlotMap[N]['kind'];
     scope: SlotMap[N]['scope'];
   }) {
+    if (isPermissionSlot(definition.name)) throw new Error('Reserved permission slot');
     return this.ctx.effect(() => {
       const declaration = this.registry.core.declare(definition);
       this.registry.hostSlots[definition.name] = declaration.handle;

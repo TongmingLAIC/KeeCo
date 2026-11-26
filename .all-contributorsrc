@@ -1,0 +1,218 @@
+{
+  "projectName": "KeeCo",
+  "projectOwner": "TongmingLAIC",
+  "repoType": "github",
+  "repoHost": "https://github.com",
+  "files": ["README.md", "README.zh-CN.md"],
+  "imageSize": 80,
+  "contributorsPerLine": 7,
+  "contributorsSortAlphabetically": false,
+  "linkToUsage": false,
+  "commit": false,
+  "commitConvention": "angular",
+  "commitType": "docs",
+  "skipCi": false,
+  "badgeTemplate": "[![All Contributors](https://img.shields.io/badge/all_contributors-<%= contributors.length %>-orange.svg?style=flat-square)](#contributors)",
+  "contributors": [
+    {
+      "login": "zjp-CN",
+      "name": "zjp-CN",
+      "avatar_url": "https://avatars.githubusercontent.com/u/25300418?v=4",
+      "profile": "https://github.com/zjp-CN",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/efabbd3811719eaced6c3281ab9afa68bdc80dfa"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/efabbd3811719eaced6c3281ab9afa68bdc80dfa"
+        }
+      ]
+    },
+    {
+      "login": "zhpeng24-tsinghua",
+      "name": "zhpeng24-tsinghua",
+      "avatar_url": "https://avatars.githubusercontent.com/u/103248962?v=4",
+      "profile": "https://github.com/zhpeng24-tsinghua",
+      "contributions": [
+        {
+          "type": "doc",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/ce4149eb1ec7014958ebc01c39ec17ab27cb1d74"
+        },
+        {
+          "type": "infra",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/ce4149eb1ec7014958ebc01c39ec17ab27cb1d74"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/ce4149eb1ec7014958ebc01c39ec17ab27cb1d74"
+        }
+      ]
+    },
+    {
+      "login": "chinrw",
+      "name": "chinrw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/16910912?v=4",
+      "profile": "https://github.com/chinrw",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/3b6ec598a8a12011c421e30557dd1ed23bdf2932"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/3b6ec598a8a12011c421e30557dd1ed23bdf2932"
+        }
+      ]
+    },
+    {
+      "login": "jxxralf",
+      "name": "jxxralf",
+      "avatar_url": "https://avatars.githubusercontent.com/u/106021140?v=4",
+      "profile": "https://github.com/jxxralf",
+      "contributions": [
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/018975259f8723fde1bf161a947e5d4451ceabd1"
+        }
+      ]
+    },
+    {
+      "login": "wangmiao0668000666",
+      "name": "wangmiao0668000666",
+      "avatar_url": "https://avatars.githubusercontent.com/u/290215524?v=4",
+      "profile": "https://github.com/wangmiao0668000666",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/13496783aa744c0d826f2da084002a5e8b2d889c"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/13496783aa744c0d826f2da084002a5e8b2d889c"
+        }
+      ]
+    },
+    {
+      "login": "ralf003",
+      "name": "ralf003",
+      "avatar_url": "https://avatars.githubusercontent.com/u/206904126?v=4",
+      "profile": "https://github.com/ralf003",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/1de2e011c76e2f2cfd859790636590f85ab59132"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/1de2e011c76e2f2cfd859790636590f85ab59132"
+        }
+      ]
+    },
+    {
+      "login": "110013873",
+      "name": "110013873",
+      "avatar_url": "https://avatars.githubusercontent.com/u/44796129?v=4",
+      "profile": "https://github.com/110013873",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/66b4c842983b37b43da589d00982dbdd773f2b19"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/66b4c842983b37b43da589d00982dbdd773f2b19"
+        }
+      ]
+    },
+    {
+      "login": "Cosica",
+      "name": "Cosica",
+      "avatar_url": "https://avatars.githubusercontent.com/u/63365345?v=4",
+      "profile": "https://github.com/Cosica",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/6f64e7127d1ed11fea59f17693be858f1fd1b45a"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/6f64e7127d1ed11fea59f17693be858f1fd1b45a"
+        }
+      ]
+    },
+    {
+      "login": "xialonglee",
+      "name": "xialonglee",
+      "avatar_url": "https://avatars.githubusercontent.com/u/22994703?v=4",
+      "profile": "https://github.com/xialonglee",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/d9f21b2fde97f208fcbe6dc984808989db29c2b3"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/d9f21b2fde97f208fcbe6dc984808989db29c2b3"
+        }
+      ]
+    },
+    {
+      "login": "zhangguiping-xydt",
+      "name": "zhangguiping-xydt",
+      "avatar_url": "https://avatars.githubusercontent.com/u/275915537?v=4",
+      "profile": "https://github.com/zhangguiping-xydt",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/7365277b74c51177c7c9d074275017decb8301a0"
+        }
+      ]
+    },
+    {
+      "login": "zhpeng24",
+      "name": "zhpeng24",
+      "avatar_url": "https://avatars.githubusercontent.com/u/37097636?v=4",
+      "profile": "https://github.com/zhpeng24",
+      "contributions": [
+        {
+          "type": "doc",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/329cb2b6d4ae6e288b34bacf09f426c4b1d35b74"
+        },
+        {
+          "type": "tool",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/329cb2b6d4ae6e288b34bacf09f426c4b1d35b74"
+        }
+      ]
+    },
+    {
+      "login": "jokemanfire",
+      "name": "jokemanfire",
+      "avatar_url": "https://avatars.githubusercontent.com/u/26783504?v=4",
+      "profile": "https://github.com/jokemanfire",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/cd64c0d51de86fd92fc0db748bba52d254e7b6aa"
+        },
+        {
+          "type": "test",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/cd64c0d51de86fd92fc0db748bba52d254e7b6aa"
+        }
+      ]
+    },
+    {
+      "login": "tangluxin",
+      "name": "tangluxin",
+      "avatar_url": "https://avatars.githubusercontent.com/u/19270720?v=4",
+      "profile": "https://github.com/tangluxin",
+      "contributions": [
+        {
+          "type": "code",
+          "url": "https://github.com/TongmingLAIC/KeeCo/commit/7682e7bb47fc17b7fc011d91d6c1793bcccc5716"
+        }
+      ]
+    }
+  ]
+}

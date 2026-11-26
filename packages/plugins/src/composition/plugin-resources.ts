@@ -17,7 +17,6 @@ import {
 import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AgentPublicationSource } from '../modules/agents/publication.js';
-import { AppStoreError } from '@keeco/plugin-platform/resources';
 import { FeishuCalendarSource } from '../modules/feishu/calendar-source.js';
 import type { Pool } from 'pg';
 import {
@@ -27,7 +26,9 @@ import {
   type ExternalPublicationStore,
   type ExternalContentScanner,
   type ExternalPublicationOptions,
+  AppStoreError,
   AppStoreManagementService,
+  sameOwner,
   PgAppStoreCatalog,
   PgAppStoreInstallations,
   SqliteAppStoreCatalog,
@@ -187,6 +188,19 @@ export function pluginResourceRegistration(
             }
           },
           host: {
+            onOperationQueued(operation) {
+              if (disposed || operation.phase !== 'pending') return;
+              for (const consumer of [skillHost, agentHost, feishuHost]) {
+                if (
+                  consumer &&
+                  sameOwner(consumer.host.owner, operation.owner) &&
+                  consumer.host.target.kind === operation.target?.kind &&
+                  consumer.host.target.host === operation.target.host &&
+                  consumer.host.target.hostId === operation.target.hostId
+                )
+                  consumer.wake();
+              }
+            },
             resolve: async (owner, host) =>
               [skillHost, agentHost, feishuHost]
                 .filter((consumer) => !!consumer)

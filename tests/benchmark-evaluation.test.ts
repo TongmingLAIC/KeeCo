@@ -2,6 +2,17 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { evaluationDigest as digest } from '@keeco/evaluation';
 import { evaluationFixture } from './evaluation-fixture.js';
+
+it('stops a recovered benchmark from returning after its owner disables it', async () => {
+  const fixture = await evaluationFixture();
+  const earlier = { ...fixture.contribution, pin: { ...fixture.contribution.pin, version: '0' } };
+  const recovery = Promise.withResolvers<typeof earlier>();
+  fixture.registry.setRecovery(() => recovery.promise);
+  const lookup = fixture.registry.ensure(earlier.key, earlier.pin);
+  fixture.disable();
+  recovery.resolve(earlier);
+  await expect(lookup).rejects.toThrow('benchmark_disabled');
+});
 it('pins contributions, prevents conflicting owners, and old disposal cannot disable the new version', async () => {
   const f = await evaluationFixture();
   expect(() =>

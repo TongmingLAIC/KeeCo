@@ -4165,7 +4165,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     _ = evaluate("document.querySelector('.home-mobile-header-button').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.workspace-mobile-sidebar')?.textContent.includes('移动端验收项目')")
     _ = evaluate("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-name')).find(node => node.textContent.includes('移动端验收项目')).click(); return JSON.stringify({ok:true})")
-    try waitFor("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-item')).some(node => node.textContent.includes('移动端验收项目') && node.querySelector('.sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && node.textContent.includes('暂无会话'))")
+    try waitFor("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-item')).some(node => node.textContent.includes('移动端验收项目') && node.querySelector('.sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && !node.querySelector('.sess-project-children'))")
     capture("project-sidebar")
     _ = evaluate("document.querySelector('.mobile-menu-heading button').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x === 0")

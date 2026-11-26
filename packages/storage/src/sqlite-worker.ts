@@ -1,6 +1,6 @@
 /** Only this dedicated thread imports DatabaseSync. Never imported by the API. */
 import { parentPort, workerData } from 'node:worker_threads';
-import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync, backup, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
 import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
 import { SqliteStatements } from './sqlite-statements.js';
@@ -8,6 +8,14 @@ import { SqliteStatements } from './sqlite-statements.js';
 const port = parentPort!;
 let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
 let statements: SqliteStatements | undefined;
+let totalChangesStmt: StatementSync | undefined;
+
+function totalChanges(): number {
+  return Number((totalChangesStmt!.get() as { changes: number | bigint }).changes);
+}
+// Compiled once: the read-only mode check runs before every transaction, and a
+// prepared PRAGMA reads live connection state on each step.
+let queryOnlyProbe: StatementSync | undefined;
 try {
   for (const path of [workerData.path, `${workerData.path}.owner`]) {
     closeSync(openSync(path, 'a', 0o600));
@@ -34,6 +42,8 @@ try {
   chmodSync(workerData.path, 0o600);
   chmodSync(`${workerData.path}.owner`, 0o600);
   statements = new SqliteStatements((sql) => db!.prepare(sql));
+  totalChangesStmt = db!.prepare('SELECT total_changes() AS changes');
+  queryOnlyProbe = db.prepare('PRAGMA query_only');
   port.postMessage({ ready: true });
 } catch (error) {
   db?.close();
@@ -137,7 +147,7 @@ port.on(
           // query_only forbids acquiring a write transaction even for SELECTs.
           // Keep one consistent snapshot and all final predicates; SQLite itself
           // still rejects every write while the owner has selected read-only mode.
-          const readOnly = Number(db!.prepare('PRAGMA query_only').get()?.['query_only']) === 1;
+          const readOnly = Number(queryOnlyProbe!.get()?.['query_only']) === 1;
           db!.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
         }
         const results = [];
@@ -155,6 +165,12 @@ port.on(
           const params = statement.params ?? [];
           if (prepared.columns().length) {
             const rows = [];
+            // Column-name accounting is per statement, not per row. Key bytes
+            // come from the first materialized row's own keys — metadata
+            // objects from columns() are not the wire keys (duplicate column
+            // names already collapsed there) — and every row of one statement
+            // carries the identical key set.
+            let keyBytes = -1;
             // Exact int64 reads (R22): SQLite INTEGER columns can hold values
             // beyond the JS safe-integer range — SQL expressions like
             // revision+1 or MAX(seq) can produce them even when every writer
@@ -174,17 +190,20 @@ port.on(
                   (row as Record<string, unknown>)[key] = Number(value);
                 }
               }
+              if (keyBytes < 0)
+                keyBytes = Object.keys(row).reduce(
+                  (sum, key) => sum + Buffer.byteLength(JSON.stringify(key)) + 2,
+                  0
+                );
               // Structured-clone transports BLOBs as bytes, not JSON arrays of
               // decimal integers. Charging their JSON expansion rejects valid
               // Office archives far below the bounded 16 MiB result budget.
-              bytes += 2;
-              for (const [key, value] of Object.entries(row)) {
-                bytes += Buffer.byteLength(JSON.stringify(key)) + 2;
+              bytes += 2 + keyBytes;
+              for (const value of Object.values(row))
                 bytes +=
                   value instanceof Uint8Array
                     ? value.byteLength
                     : Buffer.byteLength(JSON.stringify(value));
-              }
               if (rows.length >= 10_000 || bytes > 16 * 1024 * 1024)
                 throw Error('sqlite_result_limit');
               rows.push(row);
@@ -206,7 +225,7 @@ port.on(
         // no await before COMMIT; a later revoke cannot undo an accepted commit.
         assertLifecycle();
         if (request.transaction) db!.exec('COMMIT');
-        port.postMessage({ id: request.id, result: results });
+        port.postMessage({ id: request.id, result: results, totalChanges: totalChanges() });
       } catch (error) {
         if (request.transaction)
           try {
@@ -215,10 +234,18 @@ port.on(
             /* preserve original failure */
           }
         const message = error instanceof Error ? error.message : 'sqlite_query_failed';
+        let changes: number | undefined;
+        if (!request.close)
+          try {
+            changes = totalChanges();
+          } catch {
+            // A closed database cannot report changes. Preserve the original error.
+          }
         port.postMessage({
           id: request.id,
           error: message,
-          code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query')
+          code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query'),
+          totalChanges: changes
         });
       }
     });

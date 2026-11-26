@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: zcode
+  version: 0.1.0
+  title: ZCode
+  references:
+    - label: ZCode · GitHub
+      url: https://github.com/zai-org/ZCode
+  description: 辅助编码、项目开发与问题排查
+  icon: icon.png
+  source: https://zcode.z.ai/
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: zcode
+    keeco.dev/catalog-order: '4'
+    keeco.dev/connection-protocol: ZCode App Server
+  i18n:
+    en:
+      title: ZCode
+      description: Develop projects, write code and troubleshoot issues.
+spec:
+  patches:
+    insert:
+      - id: keeco-zcode-connection
+        name: '@keeco/plugins/zcode'
+  platforms: [macos]
+  operations:
+    external.zcode.run:
+      kind: session
+      entry: keeco-zcode-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 ZCode 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.zcode
+          action: external.zcode.run
+    external.zcode.status:
+      kind: session
+      entry: keeco-zcode-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 ZCode 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.zcode
+          action: external.zcode.status
+    external.zcode.reconcile:
+      kind: session
+      entry: keeco-zcode-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 ZCode 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.zcode
+          action: external.zcode.reconcile

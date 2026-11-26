@@ -4,7 +4,10 @@ import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { ApiError } from '@keeco/shared/api';
 import { Pin } from 'lucide-react';
 import { getSessionDetail } from './sessionApi';
 import { useSessionPins } from './sessionOrganization';
@@ -16,83 +19,91 @@ export function PinnedSessions({
   heading,
   activeId,
   reload,
-  search,
   onOpen
 }: {
   heading?: string;
   activeId: string | null;
   reload: number;
-  search: string;
   onOpen: () => void;
 }) {
   useInterfaceLanguage();
   const pins = useSessionPins();
-  const [rows, setRows] = useState<Record<string, SessionSummary | null | undefined>>({});
-  const [retry, setRetry] = useState(0);
+  const [rows, setRows] = useState<Record<string, { session?: SessionSummary; failed?: boolean }>>(
+    {}
+  );
+  const batch = useRef<AbortController | null>(null);
+  const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    // Refreshes (tab focus, metadata changes) must keep rendered rows in
-    // place: clearing here flashed every pin back to a placeholder on each
-    // refocus. The parent keys this section by identity, so a remount is the
-    // only reset needed; refetches merge into the existing rows instead.
-    // Pins are resolved independently of the paginated recent list, including older sessions.
-    void Promise.all(
-      pins.ids.map(async (id) => {
+
+  async function read(ids: string[], signal: AbortSignal) {
+    await Promise.all(
+      ids.map(async (id) => {
         try {
-          const detail = await getSessionDetail(id);
-          if (active) setRows((rows) => ({ ...rows, [id]: detail.session }));
-        } catch {
-          if (active) setRows((rows) => ({ ...rows, [id]: null }));
+          const { session } = await getSessionDetail(id, signal);
+          if (!signal.aborted) setRows((current) => ({ ...current, [id]: { session } }));
+        } catch (cause) {
+          if (signal.aborted) return;
+          const transient =
+            cause instanceof TypeError ||
+            (cause instanceof ApiError &&
+              ([0, 408, 429].includes(cause.status) || cause.status >= 500));
+          setRows((current) => ({
+            ...current,
+            [id]: transient ? { ...current[id], failed: true } : { failed: true }
+          }));
         }
       })
     );
-    return () => {
-      active = false;
-    };
-  }, [pins.ids, pins.identity, reload, retry]);
-  if (!pins.ids.length) return null;
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    batch.current = controller;
+    setReading(true);
+    setRows((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => pins.ids.includes(id)))
+    );
+    void read(pins.ids, controller.signal).finally(() => {
+      if (!controller.signal.aborted) setReading(false);
+    });
+    return () => controller.abort();
+  }, [pins.ids, pins.identity, reload]);
+
+  const visiblePins = pins.ids.filter((id) => !rows[id]?.session?.externalHistoryOnly);
+  const failed = visiblePins.filter((id) => rows[id]?.failed);
+  const unavailable = failed.filter((id) => !rows[id]?.session);
+  const retry = async () => {
+    const signal = batch.current?.signal;
+    if (!signal || signal.aborted || reading) return;
+    setReading(true);
+    try {
+      await read(failed, signal);
+    } finally {
+      if (!signal.aborted) setReading(false);
+    }
+  };
+
+  if (!visiblePins.length) return null;
   return (
     <section className="sess-project-nav" aria-label={interfaceCopy('置顶会话')}>
       <div className="sess-project-heading">
         <h2>{heading ?? interfaceCopy('置顶会话')}</h2>
       </div>
-      {pins.ids.map((id) => {
-        const session = rows[id];
-        if (!session)
-          return (
-            <div className="sess-muted sess-project-empty" key={id}>
-              {session === null ? (
-                <>
-                  {interfaceCopy('会话暂不可用')}{' '}
-                  <ControlButton
-                    className="sess-text-button"
-                    onClick={() => setRetry((value) => value + 1)}
-                  >
-                    {interfaceCopy('重试')}
-                  </ControlButton>
-                  <ControlButton
-                    className="sess-text-button"
-                    onClick={() => {
-                      try {
-                        pins.toggle(id);
-                      } catch (cause) {
-                        setError((cause as Error).message);
-                      }
-                    }}
-                  >
-                    {interfaceCopy('取消置顶')}
-                  </ControlButton>
-                </>
-              ) : (
-                <StatusNotice as="span" tone="info" role="status">
-                  {interfaceCopy('读取置顶会话…')}
-                </StatusNotice>
-              )}
-            </div>
-          );
-        if (search && !session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
-          return null;
+      {failed.length > 0 && (
+        <LoadFailure
+          title={interfaceCopy('置顶会话暂不可用')}
+          onRetry={retry}
+          isFetching={reading}
+        />
+      )}
+      {visiblePins.some((id) => !rows[id]) && (
+        <StatusNotice as="p" tone="loading" role="status" className="sess-project-empty">
+          {interfaceCopy('读取置顶会话…')}
+        </StatusNotice>
+      )}
+      {visiblePins.map((id) => {
+        const session = rows[id]?.session;
+        if (!session) return null;
         return (
           <SessionProjectMenu key={id} session={session}>
             <SidebarLink
@@ -115,6 +126,31 @@ export function PinnedSessions({
           </SessionProjectMenu>
         );
       })}
+      {unavailable.length > 0 && (
+        <Disclosure className="sess-unavailable-pins">
+          <Disclosure.Summary>{interfaceCopy('管理无法读取的置顶会话')}</Disclosure.Summary>
+          <ul>
+            {unavailable.map((id) => (
+              <li key={id}>
+                <span>{id}</span>{' '}
+                <ControlButton
+                  className="sess-text-button"
+                  onClick={() => {
+                    try {
+                      pins.toggle(id);
+                      setError('');
+                    } catch (cause) {
+                      setError((cause as Error).message);
+                    }
+                  }}
+                >
+                  {interfaceCopy('取消置顶')}
+                </ControlButton>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
       {error ? (
         <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
           {error}

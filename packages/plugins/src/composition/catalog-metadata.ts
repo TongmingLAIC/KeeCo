@@ -1,3 +1,10 @@
+import tencent_meeting from '../modules/tencent-meeting/catalog-metadata.json' with { type: 'json' };
+import gitee from '../modules/gitee/catalog-metadata.json' with { type: 'json' };
+import github from '../modules/github/catalog-metadata.json' with { type: 'json' };
+import wecom from '../modules/wecom/catalog-metadata.json' with { type: 'json' };
+import wechat from '../modules/wechat/catalog-metadata.json' with { type: 'json' };
+import dingtalk from '../modules/dingtalk/catalog-metadata.json' with { type: 'json' };
+import telegram from '../modules/telegram/catalog-metadata.json' with { type: 'json' };
 import appweave from '../modules/appweave/catalog-metadata.json' with { type: 'json' };
 import authoring from '../modules/authoring/catalog-metadata.json' with { type: 'json' };
 import automation from '../modules/automation/catalog-metadata.json' with { type: 'json' };
@@ -18,7 +25,7 @@ import interactions from '../modules/interactions/catalog-metadata.json' with { 
 import klein from '../modules/klein/catalog-metadata.json' with { type: 'json' };
 import knowledge from '../modules/knowledge/catalog-metadata.json' with { type: 'json' };
 import knowledge_subscription from '../modules/knowledge-subscription/catalog-metadata.json' with { type: 'json' };
-import lingji_community from '../modules/lingji-community/catalog-metadata.json' with { type: 'json' };
+import linkee_community from '../modules/linkee-community/catalog-metadata.json' with { type: 'json' };
 import meeting from '../modules/meeting/catalog-metadata.json' with { type: 'json' };
 import meeting_agenda from '../modules/meeting-agenda/catalog-metadata.json' with { type: 'json' };
 import memory from '../modules/memory/catalog-metadata.json' with { type: 'json' };
@@ -50,7 +57,15 @@ export const pluginCatalogMetadata = new Map<
       coding,
       computer,
       connections,
+      wecom,
+      wechat,
+      dingtalk,
+      telegram,
+
       connectors,
+      github,
+      gitee,
+      tencent_meeting,
       conversion,
       credentials,
       data,
@@ -63,7 +78,7 @@ export const pluginCatalogMetadata = new Map<
       klein,
       knowledge,
       knowledge_subscription,
-      lingji_community,
+      linkee_community,
       meeting,
       meeting_agenda,
       memory,

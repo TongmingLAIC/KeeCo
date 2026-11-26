@@ -126,6 +126,15 @@ describe('WP06 input mapping: one action set across forms (A25/A07/A27)', () => 
     expect(out).toMatchObject({ refused: { code: 'coordinate_out_of_bounds' } });
   });
 
+  it('refuses a non-finite coordinate before creating a semantic action', () => {
+    const out = mapClientInput(
+      { type: 'pointer', action: 'click', x: NaN, y: 0 },
+      context(),
+      initialMappingState()
+    );
+    expect(out).toMatchObject({ refused: { code: 'coordinate_out_of_bounds' } });
+  });
+
   it('maps Chinese IME: keys during composition are consumed, commit lands whole (A07)', () => {
     const state = initialMappingState();
     const ctx = context();

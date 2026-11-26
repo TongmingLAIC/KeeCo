@@ -1,5 +1,5 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { TencentConnectionDialog as ConnectionDialog } from '../../connections/tencent-meeting/client/dialog';
+import { TencentConnectionDialog as ConnectionDialog } from '../../tencent-meeting/client/dialog';
 export function TencentConnectionDialog(
   props: Omit<Parameters<typeof ConnectionDialog>[0], 'onSync' | 'onSelectCalendar'>
 ) {

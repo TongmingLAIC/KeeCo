@@ -28,6 +28,7 @@ export const OFFICE_COMMITTED_RECEIPT_OPERATIONS = [
   'compose',
   'export',
   'undo',
+  'redo',
   'render',
   'startgeneration',
   'generatepage',
@@ -144,7 +145,7 @@ export async function verifyOfficeUndoRevisions(
   actor: DocumentActor,
   documents: Pick<DocumentStore, 'readRevisionMetadata'>
 ): Promise<boolean> {
-  if (parsed.invocation.operation !== 'undo') return true;
+  if (!['undo', 'redo'].includes(String(parsed.invocation.operation))) return true;
   const documentId = String(parsed.result.documentId);
   const baseVersion = Number(parsed.result.version) - 1;
   const targetVersion = Number(parsed.result.restoredVersion);
@@ -350,7 +351,7 @@ export function createOfficeEvidenceAuthorizer(
         throw new Error('office_history_metadata_incomplete');
       const undoProofs = new Map<(typeof selected)[number], boolean>();
       for (const parsed of selected)
-        if (parsed?.invocation.operation === 'undo')
+        if (parsed && ['undo', 'redo'].includes(String(parsed.invocation.operation)))
           undoProofs.set(parsed, await verifyOfficeUndoRevisions(parsed, actor, documents));
       let index = 0;
       const results = selected.map((parsed, position) => {
@@ -364,7 +365,7 @@ export function createOfficeEvidenceAuthorizer(
           source.version === parsed.result.version &&
           source.digest === parsed.result.digest &&
           ((!scopes.length &&
-            !['open', 'export', 'undo'].includes(String(parsed.invocation.operation))) ||
+            !['open', 'export', 'undo', 'redo'].includes(String(parsed.invocation.operation))) ||
             source.format === parsed.result.format)
         );
       });

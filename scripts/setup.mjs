@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFile,
   mkdir,
@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { checkoutProfile } from './checkout-profile.ts';
 
@@ -106,7 +107,25 @@ else if (postgres) {
   }
 }
 
+installGitHooks();
 if (!flags.includes('--config-only')) installChromium();
+
+/**
+ * Point this checkout at the committed hooks so a commit cannot leave the
+ * tracked build receipts stale. Best-effort: a checkout without git history, a
+ * CI run or a sandboxed filesystem simply keeps the default hooks directory.
+ */
+function installGitHooks() {
+  if (process.env.CI) return;
+  try {
+    const directory = dirname(fileURLToPath(import.meta.url));
+    execFileSync(process.execPath, [join(directory, 'install-git-hooks.mjs')], {
+      stdio: 'inherit'
+    });
+  } catch (error) {
+    console.warn(`Skipped installing git hooks: ${error.message}`);
+  }
+}
 
 function installChromium() {
   // The browser panel's Playwright provider refuses sessions until the pinned

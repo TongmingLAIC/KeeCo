@@ -5,7 +5,7 @@
  * Provenance: packages/model-adapters/upstream/omniroute.json and LICENSE.omniroute.
  * KeeCo: portable imports; no application state, network, or global fetch patch.
  */
-const DEFAULT_MAX_TOKENS = 64000;
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 const DEFAULT_MIN_TOKENS = 32000;
 
 export interface AdjustMaxTokensOptions {
@@ -24,13 +24,14 @@ export interface AdjustMaxTokensOptions {
  */
 export function adjustMaxTokens(body: any, options: AdjustMaxTokensOptions = {}) {
   const requestedMaxTokens = body.max_tokens ?? body.max_completion_tokens;
-  let maxTokens = requestedMaxTokens || DEFAULT_MAX_TOKENS;
   const hasExplicitCap = typeof requestedMaxTokens === 'number' && requestedMaxTokens > 0;
+  if (!hasExplicitCap) return DEFAULT_MAX_TOKENS;
+  let maxTokens = requestedMaxTokens;
 
   // Auto-increase for tool calling to prevent truncated arguments
   // Tool calls with large content (like writing files) need more tokens
   if (
-    !(options.honorExplicitCap && hasExplicitCap) &&
+    !options.honorExplicitCap &&
     body.tools &&
     Array.isArray(body.tools) &&
     body.tools.length > 0

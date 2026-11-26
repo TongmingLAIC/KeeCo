@@ -45,6 +45,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
         (row) =>
           (row.status === 'uploading' || row.status === 'verifying') && row.updatedAt < before
       )
+      .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || a.id.localeCompare(b.id))
       .slice(0, limit)
       .map(clone);
   }
@@ -70,6 +71,15 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
   async get(tenantId: string, id: string): Promise<ArtifactRecord | null> {
     const record = this.records.get(id);
     return record && record.tenantId === tenantId ? clone(record) : null;
+  }
+
+  async getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]> {
+    const found: ArtifactRecord[] = [];
+    for (const id of new Set(ids)) {
+      const record = this.records.get(id);
+      if (record && record.tenantId === tenantId) found.push(clone(record));
+    }
+    return found;
   }
 
   async findById(id: string): Promise<ArtifactRecord | null> {

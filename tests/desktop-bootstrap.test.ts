@@ -413,7 +413,7 @@ describe('desktop settings', () => {
   });
 });
 
-it('persists companion preferences with the existing local data root and language', async () => {
+it('persists the legacy notification pause with the existing local data root and language', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-companion-settings-'));
   try {
     const file = join(root, 'desktop-settings.json');
@@ -421,14 +421,20 @@ it('persists companion preferences with the existing local data root and languag
       v: 1 as const,
       dataRoot: root,
       language: 'en-US' as const,
-      companion: { enabled: false, quiet: true, anchor: { x: -920, y: 420 } }
+      companion: { quiet: true }
     };
     await writeDesktopSettings(file, settings, process.platform);
     expect(await readDesktopSettings(file)).toEqual(settings);
+    // Preferences of the retired companion window are ignored, not treated as a corrupt record.
     await writeFile(
       file,
-      JSON.stringify({ ...settings, companion: { enabled: true, anchor: { x: 'bad', y: 0 } } })
+      JSON.stringify({
+        ...settings,
+        companion: { enabled: true, quiet: true, anchor: { x: -920, y: 420 } }
+      })
     );
+    expect((await readDesktopSettings(file)).companion).toEqual({ quiet: true });
+    await writeFile(file, JSON.stringify({ ...settings, companion: { quiet: 'bad' } }));
     expect((await readDesktopSettings(file)).companion).toBeUndefined();
     expect((await readDesktopSettings(file)).dataRoot).toBe(root);
   } finally {

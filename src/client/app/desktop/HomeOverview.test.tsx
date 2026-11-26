@@ -290,7 +290,7 @@ it('keeps independent sections usable when agenda fails and retries it', async (
   expect(screen.getByRole('button', { name: '新增待办' })).toBeTruthy();
   fail = false;
   fireEvent.click(
-    within(screen.getByText('日程读取失败').closest('p')!).getByRole('button', { name: '重试' })
+    within(screen.getByText('日程读取失败').closest('[role="alert"]')!).getByRole('button', { name: '重试' })
   );
   await waitFor(() => expect(screen.queryByText('日程读取失败')).toBeNull());
 });
@@ -395,7 +395,7 @@ it('recovers a failed attention read on the home page without losing a manual ta
   expect(screen.getByRole('checkbox', { name: '已保存的待办' })).toBeTruthy();
   const draft = screen.getByRole('textbox', { name: '原有输入框' }) as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: '待发送内容' } });
-  fireEvent.click(within(warning.closest('p')!).getByRole('button', { name: '重试' }));
+  fireEvent.click(within(warning.closest('[role="alert"]')!).getByRole('button', { name: '重试' }));
   await waitFor(() => expect(screen.queryByText('待处理事项加载失败')).toBeNull());
   expect(draft.value).toBe('待发送内容');
   expect(screen.getByRole('checkbox', { name: '已保存的待办' })).toBeTruthy();
@@ -436,7 +436,7 @@ it('retries incomplete attention without scan progress or a false empty state', 
   expect(screen.queryByRole('button', { name: '查看进度' })).toBeNull();
   const draft = screen.getByRole('textbox', { name: '原有输入框' }) as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: '保留草稿' } });
-  fireEvent.click(within(warning.closest('p')!).getByRole('button', { name: '重试' }));
+  fireEvent.click(within(warning.closest('[role="alert"]')!).getByRole('button', { name: '重试' }));
   await screen.findByRole('article', { name: '恢复后的问题' });
   expect(screen.queryByText('部分待处理事项未能加载')).toBeNull();
   expect(draft.value).toBe('保留草稿');

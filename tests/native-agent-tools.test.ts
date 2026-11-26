@@ -1136,4 +1136,70 @@ describe('native finalization contract', () => {
         .map((c) => c.status)
     ).toEqual(['failed', 'succeeded']);
   });
+
+  it('rebuilds toolIndex, capabilityCache and invokeTool lookup when an owned tool disposes', async () => {
+    const disposeCallbacks: Array<() => void> = [];
+    const { store, service, target } = setup(
+      {
+        id: 'dispose-index',
+        async generate() {
+          return { content: 'done', toolCalls: [] };
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        coreToolIds: [],
+        contributions: [
+          {
+            id: 'fixture.disposable',
+            description: 'Disposable tool',
+            sideEffect: 'none',
+            schema: z.strictObject({ value: z.string() }),
+            lifecycle: {
+              active: true,
+              onDispose(callback: () => void) {
+                disposeCallbacks.push(callback);
+                return () => {};
+              }
+            },
+            async run(input) {
+              return { echoed: input['value'] };
+            }
+          }
+        ]
+      }
+    );
+    try {
+      const submitted = await service.submit(
+        { idempotencyKey: 'dispose-tool', prompt: 'run', tools: ['fixture.disposable'] },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('submit failed');
+      const run = (await store.getRun(submitted.run.id))!;
+      expect(target.canExecute('fixture.disposable')).toBe(true);
+      const capability = target.describeCapability('fixture.disposable')!;
+      expect(capability.id).toBe('fixture.disposable');
+      (capability.inputSchema as Record<string, unknown>)['tampered'] = true;
+      expect(
+        (target.describeCapability('fixture.disposable')!.inputSchema as Record<string, unknown>)[
+          'tampered'
+        ]
+      ).toBeUndefined();
+      expect(target.toolSpecs().map((spec) => spec.id)).toContain('fixture.disposable');
+      await expect(target.invokeTool('fixture.disposable', { value: 'ok' }, run)).resolves.toEqual({
+        echoed: 'ok'
+      });
+
+      for (const dispose of disposeCallbacks) dispose();
+
+      expect(target.canExecute('fixture.disposable')).toBe(false);
+      expect(target.describeCapability('fixture.disposable')).toBeNull();
+      expect(target.toolSpecs().map((spec) => spec.id)).not.toContain('fixture.disposable');
+      await expect(target.invokeTool('fixture.disposable', { value: 'ok' }, run)).rejects.toThrow(
+        'native_tool_not_found:fixture.disposable'
+      );
+    } finally {
+      await target.close();
+    }
+  });
 });

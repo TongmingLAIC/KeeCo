@@ -489,8 +489,8 @@ acceptance: try {
           app.getAppPath() + '/dist/system-audio.js'
         );
         const { installSessionGuards } = load(app.getAppPath() + '/dist/window-security.js');
-        const main = BrowserWindow.getAllWindows().find(
-          (w) => !w.webContents.getURL().includes('/companion-widget')
+        const main = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().startsWith(origin)
         );
         globalThis.captureAudit = [];
         const target = session.defaultSession;
@@ -955,12 +955,12 @@ acceptance: try {
   if (nativeAudio && backgroundRecovery) {
     const beforeReload = await meeting();
     playback?.kill();
-    await host.evaluate(({ BrowserWindow }) => {
-      const main = BrowserWindow.getAllWindows().find(
-        (w) => !w.webContents.getURL().includes('/companion-widget')
+    await host.evaluate(({ BrowserWindow }, origin) => {
+      const main = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().startsWith(origin)
       );
       main.once('will-prevent-unload', (event) => event.preventDefault());
-    });
+    }, origin);
     page.once('dialog', (dialog) => void dialog.accept().catch(() => {}));
     await page.reload();
     await strip.getByRole('button', { name: '继续录音', exact: true }).waitFor();

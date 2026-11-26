@@ -47,6 +47,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
     if (!upstream && name !== 'appweave.tasks.list')
       upstream = await loadUpstream(await ensureToolchain(configuration, signal));
     let value;
+    let stopped = false;
     if (name === 'appweave.setup') value = { ready: true, upstreamCommit: upstream.commit };
     else if (name === 'appweave.capture' || preparers[name]) {
       const [kind, prepare] = preparers[name] ?? ['capture', null];
@@ -64,12 +65,19 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           const detail = prepare
             ? await prepare(upstream, store, task, args, call, configuration)
             : await capture(upstream, join(store.directory(task.id), 'evidence'), args, call);
-          await check();
-          value = store.update(
-            task.id,
-            ['capture', 'database'].includes(kind) ? 'done' : 'waiting_agent',
-            detail
-          );
+          if (detail?.stoppedEarly) {
+            // A recording the user stopped is complete with what it recorded. The stopped call
+            // still fails for the host, so the result is read back through tasks.list.
+            stopped = true;
+            value = store.update(task.id, 'done', detail);
+          } else {
+            await check();
+            value = store.update(
+              task.id,
+              ['capture', 'database'].includes(kind) ? 'done' : 'waiting_agent',
+              detail
+            );
+          }
         } catch (error) {
           store.update(task.id, 'failed', { code: 'appweave_prepare_failed' });
           throw error;
@@ -253,7 +261,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
         value = { ...exported, package: undefined, artifact };
       } else throw Error('appweave_unknown_tool');
     }
-    await check();
+    if (!stopped) await check();
     return {
       content: [{ type: 'text', text: JSON.stringify(value) }],
       structuredContent: { result: value }

@@ -180,3 +180,85 @@ it('retains edited outline fields after a failed save', async () => {
     '继续保留的主题'
   );
 });
+
+it('submits a full version-pinned presentation outline when appending another use of a prototype', async () => {
+  const run = vi.fn(async () => true);
+  const close = vi.fn();
+  const template: OfficeGeneration = {
+    ...generation,
+    format: 'pptx',
+    designMode: 'preserveTemplate',
+    pages: [
+      {
+        title: '已确认',
+        purpose: '说明结论',
+        status: 'completed',
+        templateSlideId: 'cover',
+        slideId: 'cover'
+      },
+      {
+        title: '进度',
+        purpose: '说明指标',
+        status: 'pending',
+        templateSlideId: 'metrics',
+        slideId: 'metrics'
+      }
+    ]
+  };
+  const makeSession = (version: number) =>
+    ({
+      ...session(run),
+      document: {
+        documentId: 'deck',
+        version,
+        digest: String(version).repeat(64),
+        result: {
+          inspect: {
+            slides: [
+              { slideId: 'metrics', elements: [{ text: '经营指标' }] },
+              { slideId: 'cover', elements: [{ text: '封面' }] }
+            ]
+          }
+        }
+      }
+    }) as unknown as OfficeSession;
+  const view = render(
+    <OfficeOutlineEditor session={makeSession(3)} generation={template} onClose={close} />
+  );
+  expect(
+    (screen.getByRole('textbox', { name: '大纲第 1 页主题' }) as HTMLInputElement).disabled
+  ).toBe(true);
+  expect(
+    (screen.getByRole('textbox', { name: '大纲第 1 页目标' }) as HTMLTextAreaElement).disabled
+  ).toBe(true);
+  expect(
+    (screen.getByRole('combobox', { name: '大纲第 1 页模板' }) as HTMLInputElement).disabled
+  ).toBe(true);
+  expect(screen.queryByRole('button', { name: '移除大纲第 1 页' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '增加内容页' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '大纲第 3 页主题' }), {
+    target: { value: '新增指标' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '大纲第 3 页目标' }), {
+    target: { value: '解释区域差异' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '上移大纲第 3 页' }));
+  view.rerender(
+    <OfficeOutlineEditor session={makeSession(4)} generation={template} onClose={close} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存大纲' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(run).toHaveBeenCalledWith('updateoutline', {
+    baseVersion: 3,
+    baseDigest: '3'.repeat(64),
+    outline: {
+      title: '报告',
+      designMode: 'preserveTemplate',
+      pages: [
+        { title: '已确认', purpose: '说明结论', templateSlideId: 'cover' },
+        { title: '新增指标', purpose: '解释区域差异', templateSlideId: 'metrics' },
+        { title: '进度', purpose: '说明指标', templateSlideId: 'metrics' }
+      ]
+    }
+  });
+});

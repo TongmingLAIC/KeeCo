@@ -4,8 +4,9 @@ import { SessionPluginReference } from '@keeco/components/advanced/SessionPlugin
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginIdentityIcon } from '../../plugins/catalog/PluginIdentityIcon';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { pluginMentionRanges } from './pluginMentionRanges';
+import { SessionMessagePluginReferences } from './SessionMessagePluginReferences';
 import './sessionMessageApplications.css';
 
 /** Historical presentation only: no catalogue requests and no executable grants. */
@@ -56,53 +57,45 @@ export function SessionMessagePluginText({ value, text }: { value: unknown; text
       </>
     );
   if (!result.data.length) return text;
-  const plugins = result.data;
+  const plugins = result.data.map((row, index) => ({
+    index,
+    info: {
+      name: row.name,
+      mark: row.product ? <PluginIdentityIcon product={row.product} /> : undefined,
+      version: row.version,
+      summary: row.product?.summary,
+      publisher: row.product?.publisher,
+      capabilities: row.operations.map((operation, index) => ({
+        id: String(index),
+        name: operation
+      }))
+    }
+  }));
   const ranges = pluginMentionRanges(
     text,
-    plugins.map((row) => row.name)
+    plugins.map(({ info }) => info.name)
   );
-  function mention(index: number, label: string) {
-    const row = plugins[index]!;
-    return (
-      <SessionPluginReference
-        key={index}
-        history
-        label={label}
-        info={{
-          name: row.name,
-          mark: row.product ? <PluginIdentityIcon product={row.product} /> : undefined,
-          version: row.version,
-          summary: row.product?.summary,
-          publisher: row.product?.publisher,
-          capabilities: row.operations.map((operation, index) => ({
-            id: String(index),
-            name: operation
-          }))
-        }}
-      />
-    );
-  }
+  const mentioned = new Set(ranges.map(({ index }) => index));
+  const prefixed = plugins.filter(({ index }) => !mentioned.has(index));
   const content: ReactNode[] = [];
-  plugins.forEach((row, index) => {
-    if (!ranges.some((range) => range.index === index))
-      content.push(
-        <Fragment key={'prefix' + index}>
-          {mention(index, row.name.startsWith('@') ? row.name : '@' + row.name)}{' '}
-        </Fragment>
-      );
-  });
   let offset = 0;
   for (const range of ranges) {
     content.push(
       text.slice(offset, range.start),
-      mention(range.index, text.slice(range.start, range.end))
+      <SessionPluginReference
+        key={range.index}
+        history
+        label={text.slice(range.start, range.end)}
+        info={plugins[range.index]!.info}
+      />
     );
     offset = range.end;
   }
+  content.push(text.slice(offset));
+  if (!prefixed.length) return <>{content}</>;
   return (
-    <>
-      {content}
-      {text.slice(offset)}
-    </>
+    <SessionMessagePluginReferences references={prefixed} allReferences={plugins}>
+      {text && <div className="session-message-plugin-body">{content}</div>}
+    </SessionMessagePluginReferences>
   );
 }

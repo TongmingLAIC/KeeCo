@@ -1,6 +1,7 @@
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { providerError } from './errors.js';
 import { versionedBase } from './http.js';
@@ -10,6 +11,7 @@ import {
   classifyFinishReason,
   hasObjectArguments,
   settleTurn,
+  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -22,7 +24,24 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
+// Responses-compatible servers may send no call id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and the
+// next request replays it.
+const newCallId = () => `call_${newEntityId()}`;
+
+/** `call_id` names the call; the item `id` stands in when a server sends only that. */
+function wireCallId(item: Record<string, unknown>): string {
+  return (
+    (typeof item['call_id'] === 'string' && item['call_id'].trim() && item['call_id']) ||
+    (typeof item['id'] === 'string' && item['id'].trim() && item['id']) ||
+    ''
+  );
+}
+
+function parseResponsesBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string
+): ProviderTurn {
   const output = asArray(body['output']) ?? [];
   let content = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
@@ -38,13 +57,9 @@ function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
       )
     );
     if (type === 'function_call') {
-      const id =
-        (typeof item['call_id'] === 'string' && item['call_id']) ||
-        (typeof item['id'] === 'string' && item['id']) ||
-        '';
-      if (typeof item['name'] === 'string' && id)
+      if (typeof item['name'] === 'string')
         toolCalls.push({
-          id,
+          id: callId(wireCallId(item)),
           name: item['name'] as string,
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : '{}'
         });
@@ -90,13 +105,15 @@ function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
 
 async function consumeResponsesSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string
 ): Promise<ProviderTurn> {
   let content = '';
-  const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  const calls = new Map<number, { wire: string; id: string; name: string; arguments: string }>();
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
+  const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
@@ -122,16 +139,17 @@ async function consumeResponsesSse(
       ordered &&= payload.output_index === nextIndex && typeof item?.type === 'string';
       nextIndex++;
       if (item && item['type'] === 'function_call') {
+        const wire = wireCallId(item);
         const call = {
-          id:
-            (typeof item['call_id'] === 'string' && (item['call_id'] as string)) ||
-            (typeof item['id'] === 'string' && (item['id'] as string)) ||
-            '',
+          wire,
+          id: wire ? callId(wire) : '',
           name: typeof item['name'] === 'string' ? (item['name'] as string) : '',
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : ''
         };
+        if (!call.id || streamedCallIds.has(call.id)) ordered = false;
+        if (call.id) streamedCallIds.add(call.id);
         calls.set(index, call);
-        if (typeof item.id === 'string' && item.id && item.call_id === call.id)
+        if (typeof item.id === 'string' && item.id && item.call_id === wire)
           itemIds.set(index, item.id);
         if (call.id && call.name)
           onDelta?.({
@@ -154,14 +172,21 @@ async function consumeResponsesSse(
         item.status === 'completed' &&
         itemIds.has(index) &&
         item.id === itemIds.get(index) &&
-        item.call_id === call.id &&
+        item.call_id === call.wire &&
         item.name === call.name &&
         typeof item.arguments === 'string' &&
         (!call.arguments || call.arguments === item.arguments) &&
         hasObjectArguments(item.arguments)
       ) {
         call.arguments = item.arguments;
-        onDelta?.({ toolCallComplete: { index, ...call } });
+        onDelta?.({
+          toolCallComplete: {
+            index,
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments
+          }
+        });
       }
       itemIds.delete(index);
       continue;
@@ -169,7 +194,7 @@ async function consumeResponsesSse(
     if (type === 'response.function_call_arguments.delta' && typeof payload['delta'] === 'string') {
       const index =
         typeof payload['output_index'] === 'number' ? (payload['output_index'] as number) : 0;
-      const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
+      const current = calls.get(index) ?? { wire: '', id: '', name: '', arguments: '' };
       if (payload.output_index !== index || payload.item_id !== itemIds.get(index))
         itemIds.delete(index);
       current.arguments += payload['delta'] as string;
@@ -191,7 +216,8 @@ async function consumeResponsesSse(
       );
     if (type === 'response.completed' || type === 'response.incomplete') {
       const nested = parseResponsesBody(
-        type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response
+        type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response,
+        callId
       );
       const settledUsage = nested.usage ?? usage;
       return settleTurn({
@@ -203,7 +229,9 @@ async function consumeResponsesSse(
       });
     }
   }
-  const toolCalls = [...calls.values()].filter((call) => call.id && call.name);
+  const toolCalls = [...calls.values()]
+    .filter((call) => call.id && call.name)
+    .map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
   return settleTurn(
     {
       content: content || null,
@@ -228,6 +256,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const callId = toolCallIds(rendered.transcript, newCallId);
     const body: Record<string, unknown> = {
       ...responsesInput(rendered, this.options.model),
       stream: request.stream === true
@@ -239,8 +268,8 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: parseResponsesBody,
-      consumeSse: consumeResponsesSse
+      parseJson: (response) => parseResponsesBody(response, callId),
+      consumeSse: (frames, onDelta) => consumeResponsesSse(frames, onDelta, callId)
     });
   }
 }

@@ -25,6 +25,59 @@
         "offset": {
           "type": "integer",
           "minimum": 0
+        },
+        "query": {
+          "type": "object",
+          "description": "Filter tools and interfaces before paging. pathContains matches the request path, nameContains the generated tool name.",
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+            },
+            "pathContains": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "nameContains": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "compiler": {
+          "type": "object",
+          "description": "Upstream interface compiler options for sources the static analyzer cannot resolve on its own.",
+          "properties": {
+            "origin": {
+              "type": "string",
+              "pattern": "^https?://[^/?#]+$",
+              "description": "Origin that absolute source URLs must match."
+            },
+            "descriptorBase": {
+              "type": "string",
+              "pattern": "^/[^/?#\\\\]*$",
+              "description": "Same-origin base path for SDK request descriptors."
+            },
+            "routeMap": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "description": "Project-relative JSON file that maps named routes to paths."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [],
@@ -35,7 +88,8 @@
       "properties": {
         "resourceId": {
           "type": "string",
-          "format": "uuid"
+          "format": "uuid",
+          "description": "Optional. The session tab to observe. Omit it when the session has a single open website tab."
         },
         "nodeId": {
           "type": "string",
@@ -150,7 +204,38 @@
           }
         }
       },
-      "required": ["resourceId", "nodeId"],
+      "required": ["nodeId"],
+      "additionalProperties": false
+    },
+    "klein.validate": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Authorized local project ID. Omit to use the current session project."
+        },
+        "workflowDirectory": {
+          "type": "string",
+          "description": "Project-relative directory containing workflow.json, catalog.json and evidence/. Defaults to the project root."
+        },
+        "workflow": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "catalog": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "proposal": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "klein.compile": {

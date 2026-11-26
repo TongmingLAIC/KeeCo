@@ -3,8 +3,19 @@
   "compilerOptions": {
     "composite": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "paths": {
+      "@keeco/permission-control-policy": [
+        "../plugins/src/modules/permission-control/policy/src/index.ts"
+      ]
+    }
   },
-  "include": ["src/**/*.ts"],
-  "references": []
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../plugins/src/modules/permission-control/policy"
+    }
+  ]
 }

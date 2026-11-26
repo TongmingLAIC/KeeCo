@@ -44,7 +44,11 @@ export function useKnowledgeSessionOptions(
           add(
             knowledge.selection!,
             knowledge.selection!.operations.filter(
-              (id) => id === 'knowledge.brief' || id === 'knowledge.video'
+              (id) =>
+                id === 'knowledge.brief' ||
+                id === 'knowledge.video' ||
+                id === 'knowledge.speech.get' ||
+                id === 'knowledge.speech.save'
             ),
             { planId: plan.id }
           )

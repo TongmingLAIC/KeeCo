@@ -117,7 +117,7 @@
   height: 100%;
   flex: 1;
 }
-.files-workbench-content > .sess-tabs,
+.files-workbench-content > .workspace-tabs-slot .sess-tabs,
 .files-workbench-browser {
   height: 100%;
 }

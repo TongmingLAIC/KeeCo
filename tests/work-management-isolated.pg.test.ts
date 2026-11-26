@@ -258,6 +258,12 @@ suite('project/session management through real permissions and MCP in an isolate
       await switchProjects('enable');
       run.input.approvalMode = 'on_demand';
       await pool.query('UPDATE agent_runs SET input=$2 WHERE id=$1', [run.id, run.input]);
+      await expect(call('project.create', { name: '待确认' })).rejects.toThrow(
+        'capability_permission_denied'
+      );
+      expect(await call('project.search', query)).toMatchObject({ projects: [] });
+      run.input.approvalMode = 'full_access';
+      await pool.query('UPDATE agent_runs SET input=$2 WHERE id=$1', [run.id, run.input]);
       const createKey = newEntityId();
       const creates = await Promise.all([
         call('project.create', { name: '发布计划', description: '准备演示和文档' }, createKey),

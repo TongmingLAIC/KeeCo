@@ -5,7 +5,14 @@ import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
-import { asArray, asRecord, classifyGeminiFinish, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  classifyGeminiFinish,
+  providerToolCallId,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import { geminiTools, joinedInstructions, toGeminiContents } from './transcript.js';
 import type {
@@ -22,17 +29,16 @@ function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
   const parts = asArray(content?.['parts']) ?? [];
   let text = '';
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
-  let callIndex = 0;
+
   for (const raw of parts) {
     const part = asRecord(raw);
     if (!part) continue;
     if (typeof part['text'] === 'string') text += part['text'];
     const fn = asRecord(part['functionCall']);
-    if (fn && typeof fn['name'] === 'string') {
-      callIndex += 1;
+    if (fn) {
       toolCalls.push({
-        id: `gemini_call_${callIndex}`,
-        name: fn['name'] as string,
+        id: providerToolCallId(fn.id),
+        name: typeof fn.name === 'string' ? fn.name : '',
         arguments: JSON.stringify(fn['args'] ?? {})
       });
     }
@@ -70,53 +76,50 @@ async function consumeGeminiSse(
 ): Promise<ProviderTurn> {
   let text = '';
   const media: import('@keeco/agent-protocol').ModelContentPart[] = [];
-  const toolCalls: { id: string; name: string; arguments: string }[] = [];
+  const callsById = new Map<string, ProviderTurn['toolCalls'][number]>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'gemini');
-  let callIndex = 0;
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
     if (!payload) continue;
     usage = usageFromUnknown(payload['usageMetadata'], 'gemini') ?? usage;
+    if (!asRecord(asArray(payload.candidates)?.[0])) continue;
     try {
       const parsed = parseGeminiBody(payload);
       const emitted = parsed.contentParts?.filter((part) => part.type !== 'text') ?? [];
       media.push(...emitted);
       if (emitted.length) onMediaProgress?.();
       if (parsed.content) {
-        const piece = parsed.content.startsWith(text)
-          ? parsed.content.slice(text.length)
-          : parsed.content;
-        if (piece) {
-          text = parsed.content.startsWith(text) ? parsed.content : text + piece;
-          onDelta?.({ text: piece });
-        } else text = parsed.content;
+        // Chunks are deltas. One may start with the text received so far when a
+        // token repeats, so appending is the only reading that never drops text.
+        text += parsed.content;
+        onDelta?.({ text: parsed.content });
       }
       for (const call of parsed.toolCalls) {
-        if (
-          toolCalls.some(
-            (existing) => existing.name === call.name && existing.arguments === call.arguments
-          )
-        )
+        const previous = callsById.get(call.id);
+        if (previous) {
+          if (previous.name !== call.name || previous.arguments !== call.arguments)
+            throw new ProviderHttpError(
+              'provider_invalid_response',
+              200,
+              'model provider changed a tool call identity',
+              usage
+            );
           continue;
-        callIndex += 1;
-        const next = { ...call, id: call.id || `gemini_call_${callIndex}` };
-        toolCalls.push(next);
+        }
+        callsById.set(call.id, call);
         onDelta?.({
           toolCall: {
-            index: toolCalls.length - 1,
-            id: next.id,
-            name: next.name,
-            arguments: next.arguments
+            index: callsById.size - 1,
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments
           }
         });
       }
       finishRaw = geminiFinishOf(payload) ?? finishRaw;
     } catch (error) {
-      if (
-        error instanceof ProviderHttpError &&
-        (error.code === 'provider_invalid_response' || error.code === 'provider_empty_completion')
-      ) {
+      if (error instanceof ProviderHttpError && error.code === 'provider_empty_completion') {
         finishRaw = geminiFinishOf(payload) ?? finishRaw;
         continue;
       }
@@ -127,8 +130,8 @@ async function consumeGeminiSse(
     {
       content: text || null,
       ...(media.length ? { contentParts: [{ type: 'text' as const, text }, ...media] } : {}),
-      toolCalls,
-      finishReason: classifyGeminiFinish(finishRaw, toolCalls.length > 0),
+      toolCalls: [...callsById.values()],
+      finishReason: classifyGeminiFinish(finishRaw, callsById.size > 0),
       ...(usage ? { usage } : {})
     },
     undefined,

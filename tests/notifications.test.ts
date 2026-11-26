@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -48,6 +48,21 @@ function input(owner: Owner, overrides: Partial<CreateNotification> = {}): Creat
     ...overrides
   };
 }
+
+it('keeps in-memory read timestamps after same-tick creates', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const owner = newOwner();
+    const store = new InMemoryNotificationStore();
+    await store.create(input(owner));
+    const second = await store.create(input(owner));
+    const read = await store.markRead(owner.tenantId, owner.userId, second.id);
+    expect(read.readAt?.getTime()).toBeGreaterThanOrEqual(second.createdAt.getTime());
+    expect(read.updatedAt.getTime()).toBeGreaterThanOrEqual(second.createdAt.getTime());
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 function contractSuite(
   label: string,

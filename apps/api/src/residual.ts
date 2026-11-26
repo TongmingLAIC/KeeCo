@@ -14,11 +14,7 @@ import { REPLY_FEEDBACK_SOURCE } from './session-feedback.js';
 import { feedbackTable } from './feedback-store.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import {
-  CHANNEL_BINDING_CODE_TTL_MS,
-  ChannelBindingError,
-  channelBindingProvider
-} from '@keeco/identity';
+import { CHANNEL_BINDING_CODE_TTL_MS, ChannelBindingError } from '@keeco/identity';
 
 /**
  * Remaining compatibility routes. A registered handler does not establish
@@ -292,7 +288,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       });
     const body = (request.body ?? {}) as { provider?: unknown };
     const provider = typeof body['provider'] === 'string' ? body['provider'].trim() : '';
-    if (!channelBindingProvider(provider))
+    if (!provider || !/^[a-z][a-z0-9-]{0,63}$/.test(provider))
       return reply.code(400).send({
         error: { code: 'channel_binding_invalid', message: 'Provider is required.' }
       });

@@ -1,7 +1,11 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
-import type { ExternalAgentAvailability } from '@keeco/contracts';
-import { useId } from 'react';
+import { SettingsRow, SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import {
+  externalAgentDirectoryProviderSchema,
+  type ExternalAgentAvailability
+} from '@keeco/contracts';
+import { useId, useState, type ReactNode } from 'react';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
@@ -11,16 +15,22 @@ import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
+import {
+  externalAgentDisplay,
+  agentStateLabels
+} from '../../permissions/externalAgentPresentation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSource';
+import { ExternalAgentAccessDialog } from '../../permissions/ExternalAgentAccessDialog';
+import { ProjectPicker } from '../../session/ProjectControls';
 
 export function ExternalAgentDetail({
   agent,
   management,
+  hostControl,
   checking,
   error,
   onBack,
@@ -28,10 +38,13 @@ export function ExternalAgentDetail({
   onDetails,
   onStart,
   onHistory,
-  onRefresh
+  onRefresh,
+  directoryProject,
+  directorySession
 }: {
   agent: ExternalAgentAvailability;
   management: boolean;
+  hostControl?: ReactNode;
   checking: boolean;
   error?: string;
   onBack(): void;
@@ -40,8 +53,12 @@ export function ExternalAgentDetail({
   onStart(): void;
   onHistory(): void;
   onRefresh(): void;
+  directoryProject?: string | undefined;
+  directorySession?: string | undefined;
 }) {
   const enableId = useId();
+  const directoryProvider = externalAgentDirectoryProviderSchema.safeParse(agent.provider).data;
+  const [directory, setDirectory] = useState<{ projectId?: string; sessionId?: string }>();
   const modelProvider =
     agent.provider === 'deepseek-harness' ||
     agent.provider === 'openclaw' ||
@@ -54,7 +71,7 @@ export function ExternalAgentDetail({
   const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
   const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
   const canEnable =
-    agent.installed && agent.state !== 'unsupported' && agent.state !== 'not-installed';
+    agent.installed && !['unsupported', 'disabled', 'not-installed'].includes(agent.state);
   const setting = useQuery({
     queryKey: key,
     enabled: canEnable,
@@ -65,6 +82,7 @@ export function ExternalAgentDetail({
       apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: key });
+      window.dispatchEvent(new Event('keeco:external-agents-changed'));
       onRefresh();
     }
   });
@@ -79,6 +97,7 @@ export function ExternalAgentDetail({
               {agent.message}
             </StatusNotice>
           )}
+          {hostControl && <SettingsRow label={copy('宿主插件')}>{hostControl}</SettingsRow>}
           {modelProvider && (
             <SettingsSection title={copy('模型设置')}>
               <ExternalAgentModelSource
@@ -88,19 +107,49 @@ export function ExternalAgentDetail({
               />
             </SettingsSection>
           )}
+          {directoryProvider && agent.installed && (
+            <SettingsSection title={copy('项目目录授权')}>
+              <SettingsRow label={copy('项目文件夹')}>
+                <ProjectPicker
+                  projectId={directoryProject ?? null}
+                  allowCreate={false}
+                  onSelect={(project) => {
+                    if (project) setDirectory({ projectId: project.id });
+                  }}
+                />
+                {directoryProject && (
+                  <Button onClick={() => setDirectory({ projectId: directoryProject })}>
+                    {copy('管理目录授权')}
+                  </Button>
+                )}
+              </SettingsRow>
+              {directorySession && (
+                <SettingsRow label={copy('原会话目录')}>
+                  <Button onClick={() => setDirectory({ sessionId: directorySession })}>
+                    {copy('管理目录授权')}
+                  </Button>
+                </SettingsRow>
+              )}
+              {directory && (
+                <ExternalAgentAccessDialog
+                  key={directory.projectId ?? directory.sessionId}
+                  provider={directoryProvider}
+                  name={externalAgentDisplay(agent).name}
+                  project={directory}
+                  onClose={() => setDirectory(undefined)}
+                />
+              )}
+            </SettingsSection>
+          )}
           {(setting.isError || toggle.isError) && (
             <SettingsSection>
-              <ContentState
-                tone="error"
-                title={copy('智能体设置更新失败')}
-                actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
-              />
+              <LoadFailure title={copy('智能体设置更新失败')} onRetry={setting.refetch} />
             </SettingsSection>
           )}
         </>
       )
     });
-  else if (agent.installed)
+  else if (agent.installed && agent.state !== 'disabled')
     sections.push({
       key: 'history',
       children: (
@@ -116,10 +165,10 @@ export function ExternalAgentDetail({
         onBack={onBack}
         backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
         backInlineLabel={copy(management ? '智能体设置' : '智能体')}
-        name={agent.name}
+        name={externalAgentDisplay(agent).name}
         publisher={copy('本机外部智能体')}
-        description={copy(agentDescriptions[agent.provider])}
-        icon={<img src={externalAgentIcons[agent.provider]} alt="" />}
+        description={externalAgentDisplay(agent).description}
+        icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
         actions={
           <>
             {canEnable && (
@@ -157,6 +206,7 @@ export function ExternalAgentDetail({
         }
         sections={sections}
         factsHeading={copy('关于')}
+        references={agent.references}
         facts={[
           { label: copy('运行位置'), value: copy('本机') },
           ...(agent.connectionProtocol
@@ -216,6 +266,7 @@ export function ExternalAgentListSwitch({
       apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: key });
+      window.dispatchEvent(new Event('keeco:external-agents-changed'));
       onChanged();
     }
   });

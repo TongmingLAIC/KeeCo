@@ -6,6 +6,7 @@ import {
   closingPage,
   contentsPage,
   coverPage,
+  lightLabelColor,
   number,
   pageTitle,
   radius,
@@ -127,7 +128,13 @@ deck.pages = [
         ),
         shadow: { blur: 22, dist: 7, alpha: 0.2, color: p.primary }
       });
-      caption(part, deck, '客户目标', { x: 514, y: 126, w: 368 }, { ...WHITE(0.8), spc: 2 });
+      caption(
+        part,
+        deck,
+        '客户目标',
+        { x: 514, y: 126, w: 368 },
+        { color: lightLabelColor, spc: 2 }
+      );
       text(part, {
         name: 'Body 客户目标',
         ph: 'body',
@@ -322,7 +329,13 @@ deck.pages = [
         ),
         shadow: { blur: 24, dist: 8, alpha: 0.22, color: p.primary }
       });
-      caption(part, deck, '建议结论', { x: 80, y: 130, w: 352 }, { ...WHITE(0.8), spc: 2 });
+      caption(
+        part,
+        deck,
+        '建议结论',
+        { x: 80, y: 130, w: 352 },
+        { color: lightLabelColor, spc: 2 }
+      );
       text(part, {
         name: 'Body 建议结论',
         ph: 'body',

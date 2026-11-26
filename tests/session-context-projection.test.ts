@@ -1154,3 +1154,57 @@ it('retains the original human brief after a failed writing Run for a continue r
     '预算5000元，文号办字〔2026〕12号'
   );
 });
+
+it('reads conversation history through the detail ceiling so a large execution binding cannot break it', async () => {
+  // A broad tool catalog puts a ~250 KiB executionBinding.tools into every
+  // input's authority_ceiling. When loadInputs hydrated the full ceiling for a
+  // whole session it exceeded the owner's 16 MiB per-result budget, so every
+  // delivery failed with sqlite_result_limit. The conversation projection reads
+  // only `trigger`, which the detail projection still carries.
+  const c = ctx();
+  const first = await submit(c, '先记录一个普通问题。');
+  if (!first.ok) throw new Error('setup failed');
+  await settleRun(c, first.sessionId, 'run-1', '收到。');
+
+  // A bulky ceiling whose only fact the projection cares about is `trigger`.
+  const bulkyTools = Array.from({ length: 400 }, (_, index) => ({
+    capability: `catalog.tool.${index}`,
+    capabilityVersion: '1.0.0',
+    display: {
+      name: `tool-${index}`,
+      description: 'x'.repeat(512),
+      i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { name: '工具' } } }
+    }
+  }));
+  const greeting = await c.service.submit(
+    { tenantId: TENANT, workspaceId: WORKSPACE },
+    {
+      type: 'service',
+      id: first.sessionId,
+      authorityCeiling: {
+        tenantId: TENANT,
+        workspaceId: WORKSPACE,
+        trigger: 'companion-greeting',
+        greetingAfterInputSeq: 1,
+        onBehalfOf: { userId: actor.id, source: 'http-session' },
+        executionBinding: { tools: bulkyTools }
+      }
+    },
+    {
+      sessionId: first.sessionId,
+      submissionToken: 'bulky-greeting',
+      kind: 'advance',
+      text: '内部问候，不应出现在用户历史里'
+    }
+  );
+  if (!greeting.ok) throw new Error('greeting not accepted');
+  await settleRun(c, first.sessionId, 'run-2', '后来呢？');
+  await c.projection.advance(scope, first.sessionId);
+
+  // The greeting stays excluded even though the ceiling now rides through the
+  // detail projection instead of the full one — `trigger` survives the trim.
+  const history = await c.context.buildSnapshot(scope, first.sessionId);
+  const text = history.sections.map((section) => section.text).join('\n');
+  expect(text).toContain('后来呢？');
+  expect(text).not.toContain('内部问候，不应出现在用户历史里');
+});

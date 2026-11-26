@@ -29,6 +29,8 @@ export class SessionPreviewPoll {
     const known = this.tails.get(sessionId);
     if (known) {
       known.touched = Date.now();
+      this.tails.delete(sessionId);
+      this.tails.set(sessionId, known);
       return known;
     }
     if (this.tails.size >= 128) this.remove(this.tails.keys().next().value!);

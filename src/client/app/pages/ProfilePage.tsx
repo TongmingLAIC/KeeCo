@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PersonalModelSettings } from './PersonalModelSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
@@ -10,10 +11,13 @@ import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
-import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
-import type { TableProps } from '@keeco/components/basic';
+import { Alert, App, Button, Skeleton, Spin } from '@keeco/components/basic';
+import { ProfilePageHeader } from './ProfilePageHeader';
 import {
+  Activity,
   Bot,
+  CalendarDays,
+  ChartNoAxesColumn,
   ChevronRight,
   Copy,
   Download,
@@ -21,12 +25,14 @@ import {
   LineChart,
   Mail,
   ReceiptText,
+  RefreshCw,
+  Table2,
   Server,
   ShieldCheck,
   Users,
   WalletCards
 } from 'lucide-react';
-import { useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useState, useId, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
@@ -51,7 +57,6 @@ import {
 } from '@keeco/shared/hooks';
 import { NameAvatar, QueryState } from '@keeco/components/basic';
 import {
-  DataTable,
   UsageInsightBoard,
   buildUsageCallVolumeQueryParams,
   formatBillingPeriodRange,
@@ -102,7 +107,6 @@ interface NavGroup {
 interface BillingDetailRow {
   key: string;
   label: string;
-  period: string;
   requestCount: number;
   promptTokens: number;
   completionTokens: number;
@@ -226,7 +230,7 @@ export default function ProfilePage() {
         sectionContent={
           <>
             <ProfileDeviceConnections />
-            <ProfileDevicesSection collapsible />
+            {!localOwner && <ProfileDevicesSection />}
           </>
         }
       />
@@ -265,17 +269,25 @@ export default function ProfilePage() {
           currentSection={section}
           sectionContent={
             <section className="profile-single-page">
-              <ProfileSectionIntro
-                title="API Keys"
-                description={interfaceCopy('本机通过设备授权使用企业资源，无需复制企业 API Key。')}
-              />
-              <StatusNotice as="p" tone="neutral">
-                {interfaceCopy('当前客户端尚未提供供其他本地智能体框架连接的模型代理与访问密钥。')}
-              </StatusNotice>
-              <Link className="profile-link" to="/profile">
-                {interfaceCopy('查看企业与资源 ')}
-                <ChevronRight size={14} aria-hidden />
-              </Link>
+              <ProfilePageHeader title="API Keys" />
+              <div className="profile-report-card profile-local-key-card">
+                <span className="profile-local-key-icon" aria-hidden>
+                  <KeyRound size={24} />
+                </span>
+                <div>
+                  <h2>{interfaceCopy('设备授权')}</h2>
+                  <p>{interfaceCopy('本机通过设备授权使用企业资源，无需复制企业 API Key。')}</p>
+                  <StatusNotice as="p" tone="neutral">
+                    {interfaceCopy(
+                      '当前客户端尚未提供供其他本地智能体框架连接的模型代理与访问密钥。'
+                    )}
+                  </StatusNotice>
+                </div>
+                <Link className="profile-action-link" to="/profile">
+                  {interfaceCopy('查看企业与资源 ')}
+                  <ChevronRight size={14} aria-hidden />
+                </Link>
+              </div>
             </section>
           }
         />
@@ -346,98 +358,6 @@ function ProfileAccountPage() {
       callVolumeQuery.data?.billingPeriod,
       callVolumeQuery.data?.trend
     ]
-  );
-  const billingColumns = useMemo<TableProps<BillingDetailRow>['columns']>(
-    () => [
-      {
-        title: interfaceCopy('模型'),
-        dataIndex: 'label',
-        key: 'label',
-        width: 220,
-        render: (value: string) => <strong>{value}</strong>
-      },
-      {
-        title: interfaceCopy('账期'),
-        dataIndex: 'period',
-        key: 'period',
-        width: 120
-      },
-      {
-        title: interfaceCopy('请求数'),
-        dataIndex: 'requestCount',
-        key: 'requestCount',
-        width: 100,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: interfaceCopy('输入 Token'),
-        dataIndex: 'promptTokens',
-        key: 'promptTokens',
-        width: 120,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: interfaceCopy('输出 Token'),
-        dataIndex: 'completionTokens',
-        key: 'completionTokens',
-        width: 120,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: <span title="缓存命中已包含在输入 Token 中，不重复计入合计">隐式缓存命中</span>,
-        dataIndex: 'implicitCacheHitTokens',
-        key: 'implicitCacheHitTokens',
-        width: 110,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: interfaceCopy('显式缓存读取'),
-        dataIndex: 'explicitCacheReadTokens',
-        key: 'explicitCacheReadTokens',
-        width: 110,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: interfaceCopy('显式缓存创建'),
-        dataIndex: 'explicitCacheCreateTokens',
-        key: 'explicitCacheCreateTokens',
-        width: 110,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: interfaceCopy('合计 Token'),
-        dataIndex: 'totalTokens',
-        key: 'totalTokens',
-        width: 120,
-        align: 'right',
-        className: 'profile-number-cell',
-        render: (value: number) => value.toLocaleString(interfaceLocale())
-      },
-      {
-        title: <span title="按人民币分分摊汇总尾差；悬停金额可查看精确费用">费用</span>,
-        dataIndex: 'cost',
-        key: 'cost',
-        width: 140,
-        align: 'right',
-        className: 'profile-number-cell profile-cost-cell',
-        render: (value: string, row: BillingDetailRow) => (
-          <span title={row.exactCost ? `精确费用：￥${row.exactCost}` : undefined}>{value}</span>
-        )
-      }
-    ],
-    [interfaceLanguage]
   );
   const fetchExportInsight = useCallback(
     async (period: UsageCallVolumePeriod, date: Date): Promise<UsageInsightExportPayload> => {
@@ -552,8 +472,6 @@ function ProfileAccountPage() {
     isOverviewSection && callVolumeQuery.isLoading && !callVolumeQuery.data;
   const usedTokens = usageSummary?.totals.totalTokens ?? 0;
   const usedCostCents = usageSummary?.totals.costCents ?? 0;
-  const tokenQuotaDetail = '成员额度按企业分别展示';
-  const costQuotaDetail = '成员额度按企业分别展示';
   const usageTrend = usageDetail?.trend ?? [];
   const accountQuotas = (
     <AccountQuotaSummary
@@ -571,11 +489,6 @@ function ProfileAccountPage() {
   const monthlyRequestCountText = usageUnavailable
     ? '—'
     : monthlyRequestCount.toLocaleString(interfaceLocale());
-  const requestCountDetail = usageUnavailable
-    ? '用量加载失败'
-    : monthlyRequestCount > 0
-      ? '本结算周期累计'
-      : '暂无请求';
   const averageCostCents =
     monthlyRequestCount > 0 ? Math.round(usedCostCents / monthlyRequestCount) : 0;
   const averageCostLabel = usageUnavailable
@@ -594,41 +507,47 @@ function ProfileAccountPage() {
   const apiKeyBreakdown = [...(overviewInsightUsage?.byApiKey ?? [])].sort(
     (a, b) => b.requestCount - a.requestCount || b.totalTokens - a.totalTokens
   );
-  const billingDetailRows = buildBillingDetailRows(
-    usageDetail?.byModel,
-    usagePeriodKey,
-    usageSummary?.billingPeriod
-  );
+  const billingDetailRows = buildBillingDetailRows(usageDetail?.byModel);
   const modelDetails = (
-    <Panel className="profile-billing-list-panel" title="本结算周期模型明细">
+    <Panel
+      icon={Table2}
+      className="profile-billing-list-panel"
+      title={interfaceCopy('本结算周期模型明细')}
+      extra={
+        <span className="profile-panel-meta">
+          {formatBillingPeriod(usagePeriodKey, usageSummary?.billingPeriod)}
+        </span>
+      }
+    >
       {detailUsageUnavailable ? (
-        <PanelQueryAlert
-          message="用量加载失败"
+        <LoadFailure
+          title="用量加载失败"
           description="当前无法读取本结算周期账单明细，请稍后重试。"
-          onRetry={() => void usageDetailQuery.refetch()}
+          onRetry={usageDetailQuery.refetch}
         />
       ) : usageDetailQuery.isLoading && !usageDetailQuery.data ? (
         <Spin aria-label="正在读取模型明细" />
       ) : billingDetailRows.length > 0 ? (
-        <div className="profile-billing-table-wrap">
-          <DataTable<BillingDetailRow>
-            rowKey="key"
-            className="profile-billing-detail-table"
-            columns={billingColumns}
-            dataSource={[
-              ...billingDetailRows,
-              ...buildBillingDetailRows(
-                usageSummary?.totals
-                  ? [{ ...usageSummary.totals, id: 'usage:total', label: '合计' }]
-                  : [],
-                usagePeriodKey,
-                usageSummary?.billingPeriod
-              )
-            ]}
-            pagination={false}
-            scroll={{ x: 1040 }}
-          />
-        </div>
+        <table className="profile-model-table" aria-label={interfaceCopy('本结算周期模型明细')}>
+          <thead>
+            <tr>
+              <th scope="col">{interfaceCopy('模型')}</th>
+              <th scope="col">{interfaceCopy('请求数')}</th>
+              <th scope="col">{interfaceCopy('合计 Token')}</th>
+              <th scope="col">{interfaceCopy('费用')}</th>
+            </tr>
+          </thead>
+          {[
+            ...billingDetailRows,
+            ...buildBillingDetailRows(
+              usageSummary?.totals
+                ? [{ ...usageSummary.totals, id: 'usage:total', label: interfaceCopy('合计') }]
+                : []
+            )
+          ].map((row) => (
+            <ModelDetailRow key={row.key} row={row} />
+          ))}
+        </table>
       ) : (
         <EmptyFeatureState
           compact
@@ -667,12 +586,15 @@ function ProfileAccountPage() {
   const agentCountText = breakdownUsageUnavailable
     ? '—'
     : overviewBreakdownLoading
-      ? '加载中'
+      ? interfaceCopy('加载中')
       : agentBreakdown.length > 0
-        ? `${agentBreakdown.length} 个`
-        : '暂无调用';
+        ? agentBreakdown.length.toLocaleString(interfaceLocale())
+        : interfaceCopy('暂无调用');
   const topAgent =
-    agentBreakdown[0]?.label ?? (overviewBreakdownLoading ? '正在分析调用分布' : '暂无智能体调用');
+    agentBreakdown[0]?.label ??
+    (overviewBreakdownLoading
+      ? interfaceCopy('正在分析调用分布')
+      : interfaceCopy('暂无智能体调用'));
   const usageInsightTotals = overviewInsightUsage?.totals;
   const usageInsightTrendLoaded = Boolean(callVolumeQuery.data);
   const usageInsightSuccessCount = callVolumeTrend.reduce(
@@ -718,24 +640,25 @@ function ProfileAccountPage() {
     switch (currentSection) {
       case 'token':
         return (
-          <section className="profile-single-page profile-token-page">
-            <ProfileSectionIntro
+          <section className="profile-single-page profile-usage-page profile-token-page">
+            <ProfilePageHeader
               title={interfaceCopy('Token 用量')}
-              meta="本结算周期"
               action={
                 <>
-                  <Link className="profile-link" to="/profile/insights">
+                  <Link className="profile-action-link" to="/profile/insights">
+                    <LineChart size={15} aria-hidden />
                     {interfaceCopy('用量洞察')}
                   </Link>
                   <Button
-                    type="text"
+                    variant="outlined"
+                    icon={<RefreshCw size={15} aria-hidden />}
                     loading={usageDetailQuery.isFetching}
                     onClick={retryBootstrapQueries}
                   >
-                    刷新
+                    {interfaceCopy('刷新')}
                   </Button>
-                  <Link className="profile-link" to="/profile/billing">
-                    费用账单 <ChevronRight size={14} aria-hidden />
+                  <Link className="profile-action-link" to="/profile/billing">
+                    {interfaceCopy('费用账单')} <ChevronRight size={14} aria-hidden />
                   </Link>
                 </>
               }
@@ -745,38 +668,35 @@ function ProfileAccountPage() {
               className="profile-token-summary-grid"
               aria-label={interfaceCopy('Token 用量关键指标')}
             >
-              <ProfileMetricTile
-                icon={LineChart}
+              <UsageMetric
+                icon={ChartNoAxesColumn}
                 label={interfaceCopy('本周期 Token')}
                 value={usageUnavailable ? '—' : formatTokens(usedTokens)}
-                detail={tokenQuotaDetail}
               />
-              <ProfileMetricTile
-                icon={Bot}
+              <UsageMetric
+                icon={Activity}
                 label={interfaceCopy('本周期请求')}
-                value={usageUnavailable ? monthlyRequestCountText : `${monthlyRequestCountText} 次`}
-                detail={requestCountDetail}
+                value={monthlyRequestCountText}
               />
-              <ProfileMetricTile
-                icon={WalletCards}
+              <UsageMetric
+                icon={ReceiptText}
                 label={interfaceCopy('已计费用')}
                 value={usageUnavailable ? '—' : formatCost(usedCostCents)}
-                detail={costQuotaDetail}
               />
-              <ProfileMetricTile
+              <UsageMetric
                 icon={Bot}
-                label={interfaceCopy('调用智能体')}
+                label={interfaceCopy('已调用智能体')}
                 value={agentCountText}
                 detail={topAgent}
               />
             </section>
 
-            <Panel title={interfaceCopy('我的成员额度')}>{accountQuotas}</Panel>
             <section
               className="profile-token-dashboard-grid"
               aria-label={interfaceCopy('Token 用量图表')}
             >
               <Panel
+                icon={LineChart}
                 className="profile-token-trend-panel"
                 title={interfaceCopy('Token 趋势')}
                 extra={<span className="profile-panel-meta">{interfaceCopy('按天')}</span>}
@@ -788,18 +708,13 @@ function ProfileAccountPage() {
                   formatDate={formatMonthDay}
                   isLoading={usageDetailQuery.isLoading && !usageDetailQuery.data}
                   error={usageDetailQuery.error ?? null}
-                  onRetry={() => void usageDetailQuery.refetch()}
+                  onRetry={usageDetailQuery.refetch}
                 />
               </Panel>
               <Panel
+                icon={ChartNoAxesColumn}
                 className="profile-token-breakdown-panel"
                 title={interfaceCopy('智能体用量排行')}
-                extra={
-                  <Link className="profile-link" to="/profile/billing">
-                    {interfaceCopy('费用 ')}
-                    <ChevronRight size={14} aria-hidden />
-                  </Link>
-                }
               >
                 <AppUsageBreakdownChart
                   items={agentBreakdown}
@@ -807,70 +722,79 @@ function ProfileAccountPage() {
                   formatCost={formatCostByCurrency}
                   isLoading={usageDetailQuery.isLoading && !usageDetailQuery.data}
                   error={usageDetailQuery.error ?? null}
-                  onRetry={() => void usageDetailQuery.refetch()}
+                  onRetry={usageDetailQuery.refetch}
                 />
               </Panel>
             </section>
+            <Panel icon={WalletCards} title={interfaceCopy('我的成员额度')}>
+              {accountQuotas}
+            </Panel>
             {modelDetails}
           </section>
         );
       case 'billing':
         return (
           <section
-            className="profile-single-page profile-billing-page"
+            className="profile-single-page profile-usage-page profile-billing-page"
             aria-label={interfaceCopy('费用账单')}
           >
-            <ProfileSectionIntro
+            <ProfilePageHeader
               title={interfaceCopy('费用账单')}
-              meta="成员额度按企业分别展示"
               action={
                 <>
                   <Button
-                    type="text"
+                    variant="outlined"
+                    icon={<RefreshCw size={15} aria-hidden />}
                     loading={usageDetailQuery.isFetching}
                     onClick={retryBootstrapQueries}
                   >
-                    刷新
+                    {interfaceCopy('刷新')}
                   </Button>
-                  <Link className="profile-link" to="/profile/token">
-                    Token 用量 <ChevronRight size={14} aria-hidden />
+                  <Link className="profile-action-link" to="/profile/token">
+                    {interfaceCopy('Token 用量')} <ChevronRight size={14} aria-hidden />
                   </Link>
                 </>
               }
             />
-            <Panel className="profile-billing-hero-panel" title={interfaceCopy('费用概览')}>
-              <div className="profile-billing-hero-grid">
-                <div className="profile-billing-primary">
-                  <span>本结算周期费用（含税）</span>
-                  <strong>{usageUnavailable ? '—' : formatCost(usedCostCents)}</strong>
-                  <small>{costQuotaDetail}</small>
-                </div>
-                <div
-                  className="profile-billing-stat-strip"
-                  aria-label={interfaceCopy('费用关键指标')}
-                >
-                  <BillingStat
-                    icon={LineChart}
-                    label={interfaceCopy('本周期请求')}
-                    value={monthlyRequestCountText}
-                    detail={requestCountDetail}
-                  />
-                  <BillingStat
-                    icon={WalletCards}
-                    label={interfaceCopy('平均单次')}
-                    value={averageCostLabel}
-                    detail={usageUnavailable ? '用量恢复后显示' : '按本结算周期请求估算'}
-                  />
-                </div>
+            <Panel
+              className="profile-billing-hero-panel"
+              extra={
+                <span className="profile-period">
+                  <CalendarDays size={14} aria-hidden />
+                  {formatBillingPeriod(usagePeriodKey, usageSummary?.billingPeriod)}
+                </span>
+              }
+              title={interfaceCopy('费用概览')}
+            >
+              <div className="profile-billing-hero-grid" aria-label={interfaceCopy('费用关键指标')}>
+                <UsageMetric
+                  icon={ReceiptText}
+                  label={interfaceCopy('本结算周期费用（含税）')}
+                  value={usageUnavailable ? '—' : formatCost(usedCostCents)}
+                />
+                <UsageMetric
+                  icon={Activity}
+                  label={interfaceCopy('本周期请求')}
+                  value={monthlyRequestCountText}
+                />
+                <UsageMetric
+                  icon={WalletCards}
+                  label={interfaceCopy('平均单次')}
+                  value={averageCostLabel}
+                  detail={interfaceCopy('按本结算周期请求估算')}
+                />
               </div>
             </Panel>
 
-            <Panel title={interfaceCopy('我的成员额度')}>{accountQuotas}</Panel>
             <section
               className="profile-billing-dashboard-grid"
               aria-label={interfaceCopy('账单维度分析')}
             >
-              <Panel className="profile-billing-trend-panel" title={interfaceCopy('费用趋势')}>
+              <Panel
+                icon={LineChart}
+                className="profile-billing-trend-panel"
+                title={interfaceCopy('费用趋势')}
+              >
                 <AppUsageMetricTrendChart
                   items={usageTrend}
                   metric="cost"
@@ -880,11 +804,15 @@ function ProfileAccountPage() {
                   emptyDescription="暂无费用趋势"
                   isLoading={usageDetailQuery.isLoading && !usageDetailQuery.data}
                   error={usageDetailQuery.error ?? null}
-                  onRetry={() => void usageDetailQuery.refetch()}
+                  onRetry={usageDetailQuery.refetch}
                 />
               </Panel>
 
-              <Panel className="profile-billing-rank-panel" title={interfaceCopy('智能体费用分布')}>
+              <Panel
+                icon={ChartNoAxesColumn}
+                className="profile-billing-rank-panel"
+                title={interfaceCopy('智能体费用分布')}
+              >
                 <AppUsageBreakdownChart
                   items={agentBreakdown}
                   formatTokens={formatTokens}
@@ -893,12 +821,14 @@ function ProfileAccountPage() {
                   valueLabel="费用"
                   isLoading={usageDetailQuery.isLoading && !usageDetailQuery.data}
                   error={usageDetailQuery.error ?? null}
-                  onRetry={() => void usageDetailQuery.refetch()}
+                  onRetry={usageDetailQuery.refetch}
                 />
               </Panel>
-
-              {modelDetails}
             </section>
+            {modelDetails}
+            <Panel icon={WalletCards} title={interfaceCopy('我的成员额度')}>
+              {accountQuotas}
+            </Panel>
           </section>
         );
       case 'model-access':
@@ -911,7 +841,7 @@ function ProfileAccountPage() {
         return (
           <>
             <ProfileDeviceConnections />
-            <ProfileDevicesSection collapsible />
+            <ProfileDevicesSection />
           </>
         );
       case 'api-keys':
@@ -972,7 +902,11 @@ function ProfileAccountPage() {
               className="profile-overview-main-grid"
               aria-label={interfaceCopy('个人中心模块')}
             >
-              <Panel className="profile-usage-insight-panel" title={interfaceCopy('用量洞察')}>
+              <Panel
+                plain
+                className="profile-usage-insight-panel"
+                title={interfaceCopy('用量洞察')}
+              >
                 <UsageInsightBoard
                   subject={{
                     scope: 'self',
@@ -993,26 +927,26 @@ function ProfileAccountPage() {
                   onAnchorDateChange={changeUsageInsightAnchorDate}
                   isLoading={callVolumeQuery.isLoading && !callVolumeQuery.data}
                   error={callVolumeQuery.error ?? null}
-                  onRetry={() => void callVolumeQuery.refetch()}
+                  onRetry={callVolumeQuery.refetch}
                   chartType="bar"
                   breakdown={agentBreakdown}
                   breakdownTitle="智能体分布"
                   breakdownLoading={callVolumeQuery.isLoading && !callVolumeQuery.data}
                   breakdownError={callVolumeQuery.error ?? null}
                   breakdownEmptyDescription="暂无智能体调用分布"
-                  onBreakdownRetry={() => void callVolumeQuery.refetch()}
+                  onBreakdownRetry={callVolumeQuery.refetch}
                   modelBreakdown={modelBreakdown}
                   modelBreakdownTitle="模型用量"
                   modelBreakdownLoading={callVolumeQuery.isLoading && !callVolumeQuery.data}
                   modelBreakdownError={callVolumeQuery.error ?? null}
                   modelBreakdownEmptyDescription="暂无模型调用数据"
-                  onModelBreakdownRetry={() => void callVolumeQuery.refetch()}
+                  onModelBreakdownRetry={callVolumeQuery.refetch}
                   apiKeyBreakdown={apiKeyBreakdown}
                   apiKeyBreakdownTitle="API Key 用量"
                   apiKeyBreakdownLoading={callVolumeQuery.isLoading && !callVolumeQuery.data}
                   apiKeyBreakdownError={callVolumeQuery.error ?? null}
                   apiKeyBreakdownEmptyDescription="暂无 API Key 调用数据"
-                  onApiKeyBreakdownRetry={() => void callVolumeQuery.refetch()}
+                  onApiKeyBreakdownRetry={callVolumeQuery.refetch}
                   fetchExportInsight={fetchExportInsight}
                   detailAction={
                     <Link to={usageInsightDetailRoute}>
@@ -1089,7 +1023,7 @@ function ProfilePageLayout({
   );
 }
 
-function BillingStat({
+function UsageMetric({
   icon: Icon,
   label,
   value,
@@ -1098,32 +1032,79 @@ function BillingStat({
   icon: IconComponent;
   label: string;
   value: string;
-  detail: string;
+  detail?: string;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   return (
-    <div className="profile-billing-stat">
-      <span>
-        <Icon size={17} aria-hidden />
+    <div className="profile-usage-metric">
+      <span className="profile-metric-label">
+        <Icon size={16} aria-hidden />
+        {label}
       </span>
-      <div>
-        <small>{label}</small>
-        <strong>{value}</strong>
-        <em>{detail}</em>
-      </div>
+      <strong>{value}</strong>
+      {detail && <small>{detail}</small>}
     </div>
+  );
+}
+
+function ModelDetailRow({ row }: { row: BillingDetailRow }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const number = (value: number) => value.toLocaleString(interfaceLocale());
+  const details = [
+    [interfaceCopy('输入 Token'), number(row.promptTokens)],
+    [interfaceCopy('输出 Token'), number(row.completionTokens)],
+    [interfaceCopy('隐式缓存命中'), number(row.implicitCacheHitTokens)],
+    [interfaceCopy('显式缓存读取'), number(row.explicitCacheReadTokens)],
+    [interfaceCopy('显式缓存创建'), number(row.explicitCacheCreateTokens)]
+  ];
+  if (row.exactCost !== undefined) details.push([interfaceCopy('精确费用'), `￥${row.exactCost}`]);
+  return (
+    <tbody>
+      <tr>
+        <th scope="row">
+          <ControlButton aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            <ChevronRight size={14} aria-hidden />
+            {row.label}
+          </ControlButton>
+        </th>
+        <td>{number(row.requestCount)}</td>
+        <td>{number(row.totalTokens)}</td>
+        <td>{row.cost}</td>
+      </tr>
+      <tr id={id} hidden={!open}>
+        <td colSpan={4}>
+          <dl className="profile-model-breakdown">
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="profile-model-note">
+            {interfaceCopy('缓存命中已包含在输入 Token 中，不重复计入合计。')}
+          </p>
+          {row.exactCost !== undefined && (
+            <p className="profile-model-note">{interfaceCopy('费用按人民币分分摊汇总尾差。')}</p>
+          )}
+        </td>
+      </tr>
+    </tbody>
   );
 }
 
 function Panel({
   id,
+  plain = false,
+  icon: Icon,
   title,
   extra,
   className,
   children
 }: {
   id?: string;
+  plain?: boolean;
+  icon?: IconComponent;
   title: string;
   extra?: ReactNode;
   className?: string;
@@ -1132,76 +1113,19 @@ function Panel({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <section className={`profile-panel ${className ?? ''}`} id={id}>
+    <section
+      className={`${plain ? 'profile-panel' : 'profile-report-card'} ${className ?? ''}`}
+      id={id}
+    >
       <div className="profile-panel-heading">
-        <h2>{title}</h2>
+        <h2>
+          {Icon && <Icon size={17} aria-hidden />}
+          {title}
+        </h2>
         {extra}
       </div>
       {children}
     </section>
-  );
-}
-
-function ProfileSectionIntro({
-  title,
-  meta,
-  action
-}: {
-  title: string;
-  description?: string;
-  meta?: string;
-  action?: ReactNode;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const settings = useSettingsLayout();
-  if (settings && !meta && !action) return null;
-  return (
-    <header className="profile-section-intro">
-      {!settings && (
-        <div>
-          <h1>{title}</h1>
-        </div>
-      )}
-      {(meta || action) && (
-        <div className="profile-section-intro-aside">
-          {meta && <span>{meta}</span>}
-          {action}
-        </div>
-      )}
-    </header>
-  );
-}
-
-function ProfileMetricTile({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  percent
-}: {
-  icon: IconComponent;
-  label: string;
-  value: string;
-  detail: string;
-  percent?: number;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <article className="profile-metric-tile">
-      <span className="profile-metric-tile-icon">
-        <Icon size={18} aria-hidden />
-      </span>
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-        <small>{detail}</small>
-        {typeof percent === 'number' && (
-          <Progress percent={percent} showInfo={false} size="small" />
-        )}
-      </div>
-    </article>
   );
 }
 
@@ -1217,34 +1141,6 @@ function ProfilePostcardField({ icon: Icon, value }: { icon: IconComponent; valu
         <strong>{value}</strong>
       </div>
     </div>
-  );
-}
-
-function PanelQueryAlert({
-  message,
-  description,
-  onRetry
-}: {
-  message: string;
-  description: string;
-  onRetry: () => void;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <Alert
-      type="error"
-      showIcon
-      title={message}
-      description={
-        <div className="profile-panel-alert-body">
-          <span>{description}</span>
-          <Button size="small" onClick={onRetry}>
-            {interfaceCopy('重试')}
-          </Button>
-        </div>
-      }
-    />
   );
 }
 
@@ -1273,12 +1169,7 @@ function EmptyFeatureState({
   );
 }
 
-function buildBillingDetailRows(
-  breakdown: UsageBreakdown[] | undefined,
-  month: string,
-  billingPeriod?: UsageBillingPeriod
-) {
-  const period = formatBillingPeriod(month, billingPeriod);
+function buildBillingDetailRows(breakdown: UsageBreakdown[] | undefined) {
   return (breakdown ?? [])
     .filter((item) => item.costCents > 0 || item.totalTokens > 0 || item.requestCount > 0)
     .slice()
@@ -1288,7 +1179,6 @@ function buildBillingDetailRows(
       return {
         key: item.id || item.label || `billing-row-${index}`,
         label: item.label || item.id || interfaceCopy('未记录模型'),
-        period,
         requestCount: item.requestCount,
         promptTokens: item.promptTokens,
         completionTokens: item.completionTokens,

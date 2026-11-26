@@ -2,16 +2,24 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: var(--keeco-space-1);
 }
-.speech-composer-actions .speech-composer-action {
-  display: inline-flex;
+
+.speech-composer-menu {
+  width: 176px;
+  max-width: calc(100vw - 32px);
+}
+
+.speech-composer-menu-label {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--keeco-space-1);
-  min-height: 36px;
-  white-space: nowrap;
+  gap: var(--keeco-space-3);
+  min-height: 28px;
 }
+
+.speech-composer-menu-label > svg {
+  flex: none;
+}
+
 .speech-input-notice {
   max-width: min(320px, calc(100vw - 48px));
   color: var(--keeco-color-text-body);
@@ -29,13 +37,4 @@
   position: absolute;
   right: 48px;
   bottom: 40px;
-}
-@container agent-composer (max-width: 560px) {
-  .speech-composer-action-label {
-    display: none;
-  }
-  .speech-composer-actions .speech-composer-action {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }

@@ -82,3 +82,39 @@ it('keeps inbound/outbound sharing separate and scopes connection checks to thei
     client.clear();
   }
 });
+
+it.each([
+  { listener: 'listening', label: '我的工作电脑', status: '附近设备连接已开启' },
+  { listener: 'off', label: undefined, status: '附近设备连接已关闭' },
+  { listener: 'unavailable', label: undefined, status: '附近设备连接暂不可用' }
+])(
+  'shows the real local identity and $listener listener in the account card',
+  async ({ listener, label, status }) => {
+    api.mockResolvedValue({
+      available: true,
+      listener,
+      defaultDeviceLabel: '这台平板',
+      device: label ? { label } : null,
+      pairs: []
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <LocalPeerConnections showCurrentDevice />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    try {
+      expect(await screen.findByRole('heading', { name: label ?? '这台平板' })).toBeTruthy();
+      expect(screen.getByText(status)).toBeTruthy();
+      expect(screen.getByRole('button', { name: '连接设备' })).toBeTruthy();
+      expect(
+        within(screen.getByRole('region', { name: '其他设备' })).getByText('还没有连接其他设备')
+      ).toBeTruthy();
+    } finally {
+      view.unmount();
+      client.clear();
+    }
+  }
+);
