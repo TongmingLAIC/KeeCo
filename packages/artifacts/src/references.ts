@@ -72,11 +72,14 @@ export class InMemoryArtifactReferenceIndex implements ArtifactReferenceIndex {
   }
 
   retain(input: ArtifactRetainInput): Promise<void> {
-    this.records.set(this.key(input.tenantId, input.referenceId), {
-      ...input,
-      createdAt: input.createdAt ?? new Date(),
-      expiresAt: input.expiresAt ?? null
-    });
+    this.records.set(
+      this.key(input.tenantId, input.referenceId),
+      structuredClone({
+        ...input,
+        createdAt: input.createdAt ?? new Date(),
+        expiresAt: input.expiresAt ?? null
+      })
+    );
     return Promise.resolve();
   }
 
@@ -95,8 +98,10 @@ export class InMemoryArtifactReferenceIndex implements ArtifactReferenceIndex {
 
   list(tenantId: string, artifactId: string): Promise<ArtifactReferenceRecord[]> {
     return Promise.resolve(
-      [...this.records.values()].filter(
-        (record) => record.tenantId === tenantId && record.artifactId === artifactId
+      structuredClone(
+        [...this.records.values()].filter(
+          (record) => record.tenantId === tenantId && record.artifactId === artifactId
+        )
       )
     );
   }

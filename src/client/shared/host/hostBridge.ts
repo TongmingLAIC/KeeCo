@@ -1,10 +1,4 @@
-import type {
-  DesktopLocalFiles,
-  DesktopCompanionCommand,
-  DesktopCompanionHitRegions,
-  DesktopCompanionState,
-  DesktopCompanionMenuAction
-} from '@keeco/contracts';
+import type { DesktopLocalFiles } from '@keeco/contracts';
 /**
  * Structural view of the desktop host bridge (`window.keecoHost`).
  *
@@ -50,11 +44,6 @@ export interface HostBridge {
   readonly localFiles?: DesktopLocalFiles;
   acquireCaptureWakeLock?(): Promise<number>;
   releaseCaptureWakeLock?(id: number): Promise<void>;
-  getCompanion?(): Promise<DesktopCompanionState>;
-  controlCompanion?(command: DesktopCompanionCommand): Promise<DesktopCompanionState>;
-  showCompanionMenu?(): Promise<DesktopCompanionMenuAction | null>;
-  setCompanionHitRegions?(regions: DesktopCompanionHitRegions): Promise<void>;
-  onCompanion?(listener: (state: DesktopCompanionState) => void): () => void;
   getCacheStorage?(): Promise<{
     httpBytes: number;
     codeBytes: number | null;
@@ -73,7 +62,6 @@ export interface HostBridge {
   installUpdate?(): Promise<DesktopUpdateState>;
   onUpdate?(listener: (state: DesktopUpdateState) => void): () => void;
   readonly version: 1;
-  readonly companionWindow?: boolean;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void

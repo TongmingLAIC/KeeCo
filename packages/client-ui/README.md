@@ -6,13 +6,23 @@
 
 当前公开宿主位置：
 
-| 名称               | 类型  | 输入                                                                                      |
-| ------------------ | ----- | ----------------------------------------------------------------------------------------- |
-| `project.panel`    | list  | `project.id`、`active`、可选浏览回调                                                      |
-| `resource.viewer`  | keyed | 会话资源 ID、固定版本、描述、只读读取能力与通用预览 fallback；宿主以文件类型作为 key      |
-| `composer.actions` | list  | 当前输入位置的 `scopeKey`、草稿值、更新回调、禁用状态及可执行操作；插件不可提交或授权会话 |
-| `plugin.settings`  | keyed | 设置位置的 `scopeKey` 和用途；只挂载已激活插件的设置视图                                  |
-| `plugin.model`     | keyed | 模型能力、当前值与更新回调、可选目录和禁用原因；模型调用仍由既有网关授权                  |
+| 名称               | 类型  | 输入                                                                                          |
+| ------------------ | ----- | --------------------------------------------------------------------------------------------- |
+| `home.panel`       | list  | 首页的 `scopeKey` 和可见状态 `active`；插件用 `presentation.title` 命名面板，收藏后出现在首页 |
+| `project.panel`    | list  | `project.id`、`active`、可选浏览回调                                                          |
+| `resource.viewer`  | keyed | 会话资源 ID、固定版本、描述、只读读取能力与通用预览 fallback；宿主以文件类型作为 key          |
+| `composer.actions` | list  | 当前输入位置的 `scopeKey`、草稿值、更新回调、禁用状态及可执行操作；插件不可提交或授权会话     |
+| `plugin.settings`  | keyed | 设置位置的 `scopeKey` 和用途；只挂载已激活插件的设置视图                                      |
+| `plugin.model`     | keyed | 模型能力、当前值与更新回调、可选目录和禁用原因；模型调用仍由既有网关授权                      |
+
+首页面板在能力中的插件被收藏后出现在首页。插件提供稳定的 `id` 和展示标题，宿主按收藏顺序绘制卡片外框和标题，插件负责正文。取消收藏、停用或卸载会从首页移除面板；再次收藏并激活后恢复。标题可使用函数返回当前界面语言的文案，面板在 `active` 为 `false` 时应暂停轮询。
+
+```ts
+ctx.slots.register(
+  { name: 'home.panel', id: 'example.tasks', presentation: { title: '团队任务' } },
+  async () => (await import('./TeamTasks')).TeamTasks
+);
+```
 
 语音与录制使用既有 `keeco.meeting` 安装身份统一装配，不改变会议、附件或语音服务的持久化标识。插件声明 `recording.controls`、`recording.transcript`、`recording.workspace` 三个 keyed 插槽，通过 `meeting` key 渲染会话控制条、转写和记录标签页。录音租约由常驻运行时持有，关闭面板不结束录音；停用插件仍等待录音保存与释放。
 

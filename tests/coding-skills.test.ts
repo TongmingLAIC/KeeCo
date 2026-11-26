@@ -159,3 +159,77 @@ it('materializes only after read authorization and withholds results if access i
     await fiber.dispose();
   }
 });
+
+it('skips SQLite writes and revision bumps for unchanged, archived or user-owned shipped keys', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { SqliteDatabase } = await import('@keeco/storage/local');
+  const { SqliteSkillStore, SkillError, upsertInstructionSkill } = await import('@keeco/skills');
+  const root = await mkdtemp(join(tmpdir(), 'keeco-builtin-skill-rev-'));
+  const db = await SqliteDatabase.open(join(root, 'skills.sqlite'));
+  try {
+    const service = new SkillService(await SqliteSkillStore.open(db));
+    const tenantId = newEntityId();
+    const revisionOf = async () =>
+      Number(
+        (await db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId]))
+          .rows[0]?.['revision'] ?? 0
+      );
+    const input = {
+      tenantId,
+      actor: CODING_SKILL_ACTOR,
+      key: 'builtin.coding.rev-check',
+      name: '规范核验',
+      description: '保持只读幂等',
+      instruction: '第一版指令'
+    };
+    const created = await upsertInstructionSkill(service, input);
+    const afterCreate = await revisionOf();
+    expect(afterCreate).toBeGreaterThan(0);
+
+    await upsertInstructionSkill(service, input);
+    expect(await revisionOf()).toBe(afterCreate);
+
+    // Extra existing locales/fields preserved by mergeAssetLocalization must not trigger rewrites.
+    await service.updateProfile({
+      tenantId,
+      skillId: created.id,
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Spec Check' } } }
+    });
+    const afterExtraLocale = await revisionOf();
+    await upsertInstructionSkill(service, input);
+    expect(await revisionOf()).toBe(afterExtraLocale);
+
+    await service.updateProfile({ tenantId, skillId: created.id, name: '人工漂移名称' });
+    const afterProfileDrift = await revisionOf();
+    const reconciled = await upsertInstructionSkill(service, input);
+    expect(reconciled.name).toBe('规范核验');
+    const afterReconcile = await revisionOf();
+    expect(afterReconcile).toBeGreaterThan(afterProfileDrift);
+
+    await service.archiveSkill(tenantId, created.id);
+    const afterArchive = await revisionOf();
+    const archivedAttempt = upsertInstructionSkill(service, input);
+    await expect(archivedAttempt).rejects.toBeInstanceOf(SkillError);
+    await expect(archivedAttempt).rejects.toMatchObject({ code: 'skill_key_conflict' });
+    expect(await revisionOf()).toBe(afterArchive);
+
+    const foreignKey = 'builtin.coding.foreign-key';
+    await service.createFromInstruction({
+      tenantId,
+      actor: newEntityId(),
+      key: foreignKey,
+      name: '用户技能',
+      instruction: '用户指令'
+    });
+    const afterForeign = await revisionOf();
+    await expect(
+      upsertInstructionSkill(service, { ...input, key: foreignKey })
+    ).rejects.toMatchObject({ code: 'skill_key_conflict' });
+    expect(await revisionOf()).toBe(afterForeign);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -27,7 +27,10 @@
  */
 export { SqliteRunStore } from './store/sqlite.js';
 export { RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements } from './store/sqlite-schema.js';
-export type { SqliteSessionLedgerQueries } from './store/sqlite-session-ledger.js';
+export type {
+  SessionRunRevalidation,
+  SqliteSessionLedgerQueries
+} from './store/sqlite-session-ledger.js';
 export { PgMirroringSessionLedgerQueries } from './store/sqlite-session-ledger.js';
 export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
 export {
@@ -55,6 +58,7 @@ export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
 export * from './store/session-authorization.js';
 export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
+export { releasedRunSql, sentNowInputSql } from './store/queue-position.js';
 export * from './execution/model.js';
 export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';

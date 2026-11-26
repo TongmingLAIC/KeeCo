@@ -2,6 +2,10 @@
   min-width: 0;
 }
 
+.model-settings-page > .tm-option-pills {
+  margin-bottom: var(--keeco-space-5);
+}
+
 .model-settings-page .personal-model-default-row {
   padding-block: var(--keeco-space-4);
   border-bottom: 0;
@@ -120,6 +124,9 @@
 }
 .model-settings-dialog .model-setup-form {
   margin-top: var(--keeco-space-4);
+}
+.model-settings-dialog .model-setup-actions > .model-settings-delete {
+  margin-inline-end: auto;
 }
 .model-settings-page .personal-provider-cards {
   display: grid;

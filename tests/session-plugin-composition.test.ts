@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import type { SessionOwnershipRecord } from '@keeco/harness';
 import {
   AgentRunBridge,
@@ -357,15 +357,9 @@ it.each(['cordis', 'connector'] as const)(
                 },
                 { global: true }
               );
-              (
-                ctx.get('sessionCapabilities') as {
-                  register(
-                    ctx: import('@keeco/cordis').Context,
-                    ids: string[],
-                    options?: { initiallyVisible: readonly string[] }
-                  ): void;
-                }
-              ).register(ctx, [capability.id], { initiallyVisible: [capability.id] });
+              const port = ctx.get('sessionCapabilities');
+              assert(port, 'Expected an injected Session capability registry');
+              port.register(ctx, [capability.id], { initiallyVisible: [capability.id] });
             }
           }
         })
@@ -433,14 +427,17 @@ it.each(['cordis', 'connector'] as const)(
         expect(modules.map((ctx) => ctx.get('sessionPrivate'))).toEqual(['A', 'B']);
         expect(generation.internalContext().get('sessionPrivate')).toBeUndefined();
         const beforeWithdrawal = await assemble(selected);
-        const port = modules[0]!.get('sessionCapabilities');
+        const [firstModule, secondModule] = modules;
+        assert(firstModule && secondModule, 'Expected both Session module contexts');
+        const port = firstModule.get('sessionCapabilities');
+        assert(port, 'Expected an injected Session capability registry');
         expect(Object.keys(port)).toEqual(['register']);
-        expect(() => port.register(modules[1], [capability.id])).toThrow('owner_mismatch');
+        expect(() => port.register(secondModule, [capability.id])).toThrow('owner_mismatch');
         await selected.dispose();
         await expect(beforeWithdrawal.validate!()).rejects.toThrow('withdrawn');
-        expect(() => port.register(modules[0], [capability.id])).toThrow('owner_mismatch');
-        expect(modules[0]!.root.get('sessionPrivate')).toBeUndefined();
-        expect(modules[1]!.root.get('sessionPrivate')).toBe('B');
+        expect(() => port.register(firstModule, [capability.id])).toThrow('owner_mismatch');
+        expect(firstModule.root.get('sessionPrivate')).toBeUndefined();
+        expect(secondModule.root.get('sessionPrivate')).toBe('B');
         expect(tools.schemas(selected.agent).map((tool) => tool.name)).not.toContain(capability.id);
         const remaining = await assemble(second);
         expect(remaining.sections.find((row) => row.name === 'session-only')?.text).toBe('B');
@@ -523,7 +520,9 @@ it('mounts only the requested default installation and shares concurrent loads i
       inject: ['sessionCapabilities', 'systemPrompt'],
       apply(ctx: Context) {
         ctx.systemPrompt.section({ name: entry.name, text: entry.name, order: 10 });
-        ctx.get('sessionCapabilities').register(ctx, [entry.id]);
+        const port = ctx.get('sessionCapabilities');
+        assert(port, 'Expected an injected Session capability registry');
+        port.register(ctx, [entry.id]);
       }
     }
   }));

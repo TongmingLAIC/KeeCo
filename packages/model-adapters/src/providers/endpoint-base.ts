@@ -1,4 +1,4 @@
-const VERSION_SEGMENT = /\/v\d+[a-z]*$/i;
+const VERSION_SEGMENT = /\/v\d+(?:[a-z]+\d*)?$/i;
 
 export function versionedBase(baseUrl: string, fallback = '/v1'): string {
   const trimmed = baseUrl.replace(/\/+$/, '');

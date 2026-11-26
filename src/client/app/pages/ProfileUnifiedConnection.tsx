@@ -107,7 +107,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
     );
   const cloud = query.data.mode === 'cloud';
   const current = query.data.connections.filter((connection) => connection.state !== 'revoked');
-  const history = query.data.connections.filter((connection) => connection.state === 'revoked');
   const renderConnection = (connection: AccountConnectionView['connections'][number]) => {
     const details = (
       <>
@@ -158,7 +157,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
               </StatusNotice>
             </div>
             <Button
-              type="text"
+              variant="outlined"
               aria-expanded={expanded === connection.id}
               onClick={() => setExpanded(expanded === connection.id ? null : connection.id)}
             >
@@ -217,7 +216,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
               )}
               {summary && connection.state !== 'revoked' && (
                 <Button
-                  type="text"
+                  variant="outlined"
                   onClick={() => {
                     setNotice('');
                     setError('');
@@ -377,15 +376,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
       {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}
       {summary && current.map(renderConnection)}
-      {history.length > 0 && (
-        <Disclosure className="account-connection-history">
-          <Disclosure.Summary>
-            {interfaceCopy('已撤销的设备 · ')}
-            {history.length}
-          </Disclosure.Summary>
-          {history.map(renderConnection)}
-        </Disclosure>
-      )}
       <Modal
         title={interfaceCopy('撤销连接')}
         open={revokeId !== null}
@@ -428,7 +418,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
       </Modal>
       <LocalDeviceAuthorization
         open={open}
-        initialOrigin={query.data.connections[0]?.baseUrl ?? ''}
+        initialOrigin={current[0]?.baseUrl ?? ''}
         onClose={() => setOpen(false)}
         onConnected={() => {
           setOpen(false);

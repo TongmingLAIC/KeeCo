@@ -1,0 +1,64 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: workbuddy
+  version: 0.1.0
+  title: WorkBuddy
+  description: 处理文件、整理资料与协助办公
+  icon: icon.png
+  source: https://www.workbuddy.ai/
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: workbuddy
+    keeco.dev/catalog-order: '5'
+    keeco.dev/connection-protocol: WorkBuddy ACP / A2A
+    keeco.dev/native-protocol: ACP · Streamable HTTP
+    keeco.dev/configured-protocol: A2A · stdio
+  i18n:
+    en:
+      title: WorkBuddy
+      description: Work with files, organize information and collaborate on office tasks.
+spec:
+  patches:
+    insert:
+      - id: keeco-workbuddy-connection
+        name: '@keeco/plugins/workbuddy'
+  platforms: [macos]
+  operations:
+    external.workbuddy.run:
+      kind: session
+      entry: keeco-workbuddy-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 WorkBuddy 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.workbuddy
+          action: external.workbuddy.run
+    external.workbuddy.status:
+      kind: session
+      entry: keeco-workbuddy-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 WorkBuddy 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.workbuddy
+          action: external.workbuddy.status
+    external.workbuddy.reconcile:
+      kind: session
+      entry: keeco-workbuddy-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 WorkBuddy 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.workbuddy
+          action: external.workbuddy.reconcile

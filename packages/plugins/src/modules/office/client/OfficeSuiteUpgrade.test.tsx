@@ -61,6 +61,25 @@ it('shows the actual per-page process, completed preview and pending work', () =
   expect(screen.queryByRole('button', { name: '打开第 2 页' })).toBeNull();
 });
 
+it('confirms the whole-document restore and uses the recorded pre-generation version', async () => {
+  const restore = vi.fn(async () => true);
+  const view = render(
+    <OfficeGenerationProgress generation={{ ...generation, baseVersion: 4 }} onRestore={restore} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '撤回到生成前' }));
+  expect(screen.getByRole('dialog').textContent).toContain('手动修改');
+  expect(restore).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '撤回' }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith(4));
+  view.rerender(
+    <OfficeGenerationProgress
+      generation={{ ...generation, baseVersion: 4, status: 'completed' }}
+      onRestore={restore}
+    />
+  );
+  expect(screen.queryByRole('button', { name: '撤回到生成前' })).toBeNull();
+});
+
 it('never invents completion from malformed or inconsistent generation receipts', () => {
   expect(
     officeGenerationReceipt({ documentId: 'doc', generation: { ...generation, completedPages: 2 } })

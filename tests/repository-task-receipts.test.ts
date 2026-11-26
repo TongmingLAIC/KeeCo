@@ -1,3 +1,4 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -9,12 +10,11 @@ import {
   type ExecutionTarget,
   type ModelClient
 } from '@keeco/agent-runtime';
+import { ConnectionsService, ConnectorInvokeError } from '@keeco/connections';
 import {
-  ConnectionsService,
-  ConnectorInvokeError,
   createRepositoryHostingConnector,
   type RepositoryPushHost
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { ConnectorToolTarget, resolveSessionConnectors } from '@keeco/execution-plane';
 import type { ExecutionReceipt, RepositoryProvider } from '@keeco/contracts';
@@ -60,7 +60,7 @@ for (const provider of ['github', 'gitee'] as const) {
       const unavailable = async (): Promise<never> => {
         throw Error('Unexpected operation');
       };
-      const adapter = createRepositoryHostingConnector(provider, {
+      const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
         push: {
           review: unavailable,
           push: unavailable,
@@ -238,7 +238,7 @@ for (const provider of ['github', 'gitee'] as const satisfies readonly Repositor
     it.each(['pending', 'unknown', 'rejected', 'succeeded'])(
       `${provider} ${operation} %s cannot become a retryable failed write`,
       (status) => {
-        const adapter = createRepositoryHostingConnector(provider);
+        const adapter = createRepositoryHostingConnector(repositoryProtocol(provider));
         const failure = adapter.resultFailure!(operation, {
           submission: { status, pull: { number: 1 } }
         });
@@ -251,7 +251,7 @@ for (const provider of ['github', 'gitee'] as const satisfies readonly Repositor
     );
   }
   it(`${provider} treats missing or invalid integration evidence as unconfirmed`, () => {
-    const adapter = createRepositoryHostingConnector(provider);
+    const adapter = createRepositoryHostingConnector(repositoryProtocol(provider));
     for (const result of [undefined, null, {}, { state: 'unrecognized' }])
       expect(adapter.resultFailure!('integrate', { result })).toMatchObject({
         code: 'repository_integration_unconfirmed',

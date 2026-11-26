@@ -1,13 +1,14 @@
+import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
+export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
+import { applicationEventHeaders } from '@keeco/channels';
+import { feishuMessagingApplication } from './messaging.js';
 import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
-  channelCapabilities,
   splitChannelText,
-  validateFeishuCardV2,
   validateChannelContent,
   type ChannelContent,
-  type FeishuCardV2,
   type OutboundReceipt,
   type OutboundDelivery,
   type ChannelCredentialsView,
@@ -402,7 +403,11 @@ function assertFeishuDeliveryBinding(
 /** All generated cards use the current JSON 2.0 envelope and behaviors. */
 export function renderFeishuCard(content: ChannelContent): FeishuCardV2 {
   content = validateChannelContent(content);
-  if (content.type === 'card') return validateFeishuCardV2(content.card);
+  if (content.type === 'card') {
+    if (content.format !== 'feishu-card-2.0')
+      throw new ChannelError('channel_outbound_invalid', 'Unsupported native card format.');
+    return validateFeishuCardV2(content.card);
+  }
   if (content.type === 'text') throw new Error('invalid_request');
   return validateFeishuCardV2({
     schema: '2.0',
@@ -545,7 +550,8 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
   }
   return {
     provider: 'feishu',
-    capabilities: channelCapabilities('feishu'),
+    application: feishuMessagingApplication,
+    capabilities: feishuMessagingApplication.capabilities,
     sender: {
       async update(delivery) {
         await deliver(delivery, async (view, selected, request) => {
@@ -571,6 +577,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
         headers: ChannelEventHeaders,
         body: Buffer
       ): Promise<ChannelDecodeOutcome> {
+        headers = applicationEventHeaders(headers, feishuMessagingApplication.webhook);
         const view = await credentials.resolve('feishu');
         if (view === null)
           throw new ChannelError(

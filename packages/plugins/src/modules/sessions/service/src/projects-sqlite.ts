@@ -15,6 +15,7 @@ import {
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
 import { ProjectError } from './project-errors.js';
 import type { ProjectRepository, ProjectActor } from './project-store.js';
+import { listedSessionSql } from './catalog-listing-sqlite.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
 export type { ProjectRepository } from './project-store.js';
@@ -48,6 +49,10 @@ const claimedOwners = `WITH RECURSIVE claimed(id,depth) AS (
   SELECT h.old_account_id,c.depth+1 FROM identity_account_id_history h
   JOIN claimed c ON h.new_account_id=c.id WHERE c.depth<16
 ) SELECT id FROM claimed`;
+const listedProjectSessionsSql = `FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+  WHERE ps.project_id=p.id AND ps.tenant_id=p.tenant_id AND s.lifecycle<>'tombstoned'
+    AND s.owner_type='human' AND s.owner_id=p.owner_user_id AND ${listedSessionSql}`;
+const listedProjectSql = `(p.external_history=0 OR p.revision>1 OR EXISTS (SELECT 1 ${listedProjectSessionsSql}))`;
 
 /** SQLite repository for the same project routes and WorkManagement plugin. */
 export class SqliteProjects implements ProjectRepository {
@@ -94,6 +99,9 @@ export class SqliteProjects implements ProjectRepository {
       {
         sql: 'ALTER TABLE projects ADD COLUMN appearance TEXT CHECK(appearance IS NULL OR json_valid(appearance))'
       }
+    ]);
+    await database.migrate('project-external-history', 1, [
+      { sql: 'ALTER TABLE projects ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
     ]);
     return new SqliteProjects(database);
   }
@@ -152,9 +160,9 @@ export class SqliteProjects implements ProjectRepository {
     const account = ownership.id;
     return (
       await this.database.query(
-        `SELECT p.*,(SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
-      WHERE ps.project_id=p.id AND s.lifecycle<>'tombstoned' AND s.owner_type='human' AND s.owner_id=p.owner_user_id) AS session_count
-      FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${ownership.column} IN (${ownership.aliases}) ${id ? 'AND p.id=?' : ''} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
+        `SELECT p.*,(SELECT count(*) ${listedProjectSessionsSql}) AS session_count
+      FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${ownership.column} IN (${ownership.aliases})
+      ${id ? 'AND p.id=?' : `AND ${listedProjectSql}`} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
         [actor.tenantId, actor.userId, account, ...(id ? [id] : [])]
       )
     ).rows;
@@ -203,6 +211,18 @@ export class SqliteProjects implements ProjectRepository {
         throw new ProjectError('project_conflict', '项目已更改，请刷新后重试。');
       throw error;
     }
+  }
+  async search(actor: ProjectActor, query: string, take: number) {
+    const ownership = await this.ownership(actor);
+    const result = await this.database.query(
+      `SELECT p.* FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=?
+        AND p.${ownership.column} IN (${ownership.aliases})
+        AND ${listedProjectSql}
+        AND (?='' OR instr(lower(p.name || ' ' || p.description),?)>0)
+        ORDER BY p.updated_at DESC,p.id LIMIT ?`,
+      [actor.tenantId, actor.userId, ownership.id, query, query, take]
+    );
+    return result.rows.map(view);
   }
   async list(actor: ProjectActor) {
     return { available: true, projects: (await this.rows(actor)).map(view) };
@@ -359,6 +379,11 @@ export class SqliteProjects implements ProjectRepository {
           )
         );
         const versions = ['local_code_files', 'project_files'].filter((table) => tables.has(table));
+        const grantProjectColumn =
+          tables.has('external_project_grants') &&
+          (await this.database.query('PRAGMA table_info(external_project_grants)')).rows.some(
+            (column) => column.name === 'project_id'
+          );
         // Advance both stores together so an old editor cannot write through a changed root,
         // even when a same-named file has identical bytes in both directories.
         const maximum = versions.length
@@ -409,8 +434,12 @@ export class SqliteProjects implements ProjectRepository {
             ...(tables.has('external_project_grants')
               ? [
                   {
-                    sql: "UPDATE external_project_grants SET state='revoked',decided_at=? WHERE session_id IN (SELECT session_id FROM project_sessions WHERE project_id=?) AND state<>'revoked'",
-                    params: [new Date().toISOString(), id]
+                    sql: `UPDATE external_project_grants SET state='revoked',decided_at=?
+                      WHERE state<>'revoked' AND (
+                        session_id IN (SELECT session_id FROM project_sessions WHERE project_id=?)
+                        ${grantProjectColumn ? 'OR project_id=?' : ''}
+                      )`,
+                    params: [new Date().toISOString(), id, ...(grantProjectColumn ? [id] : [])]
                   }
                 ]
               : [])
@@ -521,7 +550,7 @@ export class SqliteProjects implements ProjectRepository {
         JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
         JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
           AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
-        WHERE s.lifecycle<>'tombstoned' AND (json_extract(o.request,'$.beforeMillis') IS NULL OR
+        WHERE s.lifecycle<>'tombstoned' AND ${listedSessionSql} AND (json_extract(o.request,'$.beforeMillis') IS NULL OR
           s.updated_at<json_extract(o.request,'$.beforeMillis') OR
           (s.updated_at=json_extract(o.request,'$.beforeMillis') AND s.id<json_extract(o.request,'$.before.id')))
       ) SELECT q.group_index,a.group_index AS allowed,r.id,r.project_id,r.title,r.lifecycle,r.revision,r.updated_at
@@ -552,7 +581,8 @@ export class SqliteProjects implements ProjectRepository {
       await this.database.query(
         `SELECT s.id,s.title,s.lifecycle,s.revision,s.updated_at FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
       JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
-      WHERE ps.tenant_id=? AND ps.project_id=? AND s.lifecycle<>'tombstoned' ORDER BY s.updated_at DESC,s.id LIMIT 200`,
+      WHERE ps.tenant_id=? AND ps.project_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
+      ORDER BY s.updated_at DESC,s.id LIMIT 200`,
         [actor.userId, actor.tenantId, id]
       )
     ).rows.map((r) => ({

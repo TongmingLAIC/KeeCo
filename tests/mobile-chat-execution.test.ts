@@ -1461,84 +1461,52 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
 });
 
 describe('shared Harness mobile controls', () => {
-  it('persists a pending human completion event across restart and applies its exact answer', async () => {
+  it('retires completion/recovery preferences and finishes without creating a loop decision', async () => {
     await withFile(async (path) => {
       let engine = await freshChatHost(path, Date.now());
       let sessionId = '';
-      let pending: Record<string, unknown> = {};
       try {
         await ok(engine.host, 'owner.bootstrap', null);
         await configureModel(engine.host);
         expect(
-          await ok(engine.host, 'decision.account.preferences.set', {
+          await raw(engine.host, 'decision.account.preferences.set', {
             completion: 'human',
             recovery: 'automatic',
             revision: 0
           })
-        ).toMatchObject({ completion: 'human', revision: 1 });
+        ).toMatchObject({ ok: false });
         engine.http.enqueue({
           kind: 'sse',
           mode: 'auto',
-          chunks: [deltaChunk('Protocol completion for review.'), finishChunk()]
+          chunks: [deltaChunk('Protocol completion without loop review.'), finishChunk()]
         });
         const draft = await ok(engine.host, 'session.draft.create', null);
         const submitted = await ok(engine.host, 'session.input.submit', {
           submissionToken: draft['submissionToken'],
           kind: 'advance',
-          text: 'Controlled human completion regression.'
+          text: 'Complete this ordinary response.'
         });
         sessionId = String(submitted['sessionId']);
-        await waitFor(async () => {
-          const response = await ok(engine.host, 'decision.list', { sessionId });
-          pending =
-            (response['items'] as Record<string, unknown>[]).find(
-              (row) => row['status'] === 'pending'
-            ) ?? {};
-          return typeof pending['id'] === 'string';
-        }, 'human decision pending');
-        const page = await pollEvents(engine.host, sessionId);
-        expect(page.events.some((event) => event['type'] === 'decision.requested')).toBe(true);
-        expect(settledPayloads(page)).toEqual([]);
-        const wrong = await ok(engine.host, 'decision.answer', {
-          sessionId,
-          decisionId: pending['id'],
-          digest: 'f'.repeat(64),
-          choice: 'complete'
-        });
-        expect(wrong).toMatchObject({ ok: false, status: 409 });
-        expect(engine.http.opened).toHaveLength(1);
-        await engine.close();
-        engine = await freshChatHost(path, Date.now());
-        await ok(engine.host, 'owner.bootstrap', null);
-        const restored = await ok(engine.host, 'decision.list', { sessionId });
-        expect(restored['items']).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ id: pending['id'], status: 'pending' })
-          ])
-        );
-        expect(engine.http.opened).toHaveLength(0);
-        expect(
-          await ok(engine.host, 'decision.answer', {
-            sessionId,
-            decisionId: pending['id'],
-            digest: pending['digest'],
-            choice: 'complete'
-          })
-        ).toMatchObject({ accepted: true });
         await waitFor(
           async () =>
             settledPayloads(await pollEvents(engine.host, sessionId)).some(
               (row) => row['status'] === 'succeeded'
             ),
-          'answered completion settlement'
+          'ordinary completion settlement'
         );
-        expect(engine.http.opened).toHaveLength(0);
+        const page = await pollEvents(engine.host, sessionId);
+        expect(page.events.some((event) => event['type'] === 'decision.requested')).toBe(false);
         const completed = await ok(engine.host, 'decision.list', { sessionId });
-        expect(completed['items']).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ id: pending['id'], status: 'consumed' })
-          ])
-        );
+        expect(completed['items']).toEqual([]);
+        expect(completed['automatic']).toEqual([]);
+        expect(engine.http.opened).toHaveLength(1);
+        await engine.close();
+        engine = await freshChatHost(path, Date.now());
+        await ok(engine.host, 'owner.bootstrap', null);
+        const restored = await ok(engine.host, 'decision.list', { sessionId });
+        expect(restored['items']).toEqual([]);
+        expect(restored['automatic']).toEqual([]);
+        expect(engine.http.opened).toHaveLength(0);
       } finally {
         await engine.close();
       }
@@ -1828,3 +1796,40 @@ it.each(['approved', 'rejected'] as const)(
   },
   60_000
 );
+
+it('carries the queue controls and their anchor through the trusted chat entry', async () => {
+  await withFile(async (path) => {
+    const engine = await freshChatHost(path, Date.now());
+    try {
+      await ok(engine.host, 'owner.bootstrap', { userAgent: 'phase5d-queue-controls' });
+      const control = {
+        sessionId: '0199f0b6-0000-7000-8000-000000000000',
+        controlToken: 'queue-control-00000001',
+        inputId: 'queued-input',
+        expectedControlRevision: 0
+      };
+      // Validation lets each control through to the domain, which answers for
+      // the session that does not exist.
+      for (const payload of [
+        { ...control, action: 'send_queued' },
+        { ...control, action: 'reorder_queued', beforeInputId: null },
+        { ...control, action: 'reorder_queued', beforeInputId: 'later-input' }
+      ]) {
+        const settlement = (await raw(engine.host, 'session.control', payload)) as Settlement;
+        expect(settlement, JSON.stringify(payload)).toMatchObject({ ok: true });
+        expect(settlement.result).toMatchObject({ ok: false, code: 'session_not_found' });
+      }
+      // A field outside the control contract never reaches the domain.
+      const foreign = (await raw(engine.host, 'session.control', {
+        ...control,
+        action: 'reorder_queued',
+        beforeInputId: null,
+        position: 1
+      })) as Settlement;
+      expect(foreign.ok).toBe(false);
+      expect(foreign.failure?.code).toBe('trusted_payload_invalid');
+    } finally {
+      await engine.close();
+    }
+  });
+});

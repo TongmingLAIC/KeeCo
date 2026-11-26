@@ -1,8 +1,8 @@
 import type { NativeModelCall, NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
 import { newEntityId } from '@keeco/ids';
 import {
+  applyOutputAllowance,
   DEFAULT_TIMEOUT_MS,
-  resolveAnthropicRequestLimit,
   executeNativeModel,
   lookupProtocol,
   validateEmbeddingInput,
@@ -12,6 +12,7 @@ import {
   ProviderHttpError,
   ProviderOutputLimitError,
   isLanguageProtocol,
+  resolveAnthropicRequestLimit,
   translateProtocolRequest,
   translateProtocolResult,
   type NativeReceipt
@@ -154,15 +155,9 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     const graph = await readProtocolRouteGraph(graphs, selected);
     const graphSnapshot = JSON.stringify(graph);
     const candidates = scheduler.order(
-      (
-        await nativeRouteCandidates(
-          deps.store,
-          selected,
-          input.request,
-          graph,
-          deps.structuredGeneration
-        )
-      ).filter((binding) => deps.acceptsRoute?.(binding) ?? true),
+      (await nativeRouteCandidates(deps.store, selected, input.request, graph)).filter(
+        (binding) => deps.acceptsRoute?.(binding) ?? true
+      ),
       graph
     );
     const logicalRequestId = deps.logicalRequestId ?? newEntityId();
@@ -175,8 +170,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       const translatedRequest = translateProtocolRequest(
         input.request,
         binding.route.protocol,
-        binding.route.upstreamModelId,
-        deps.structuredGeneration
+        binding.route.upstreamModelId
       );
       const translated = translatedRequest !== input.request;
       let wire = translatedRequest;
@@ -193,20 +187,19 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         });
       try {
         if (
-          deps.structuredGeneration &&
-          wire.protocol === 'anthropic.messages' &&
-          !(wire.body instanceof FormData) &&
-          wire.body.max_tokens === undefined
+          isLanguageProtocol(wire.protocol) &&
+          (wire.operation === undefined || ['inference', 'stream'].includes(wire.operation)) &&
+          !(wire.body instanceof FormData)
         ) {
-          let maximum = binding.model.maxOutputTokens;
-          if (maximum === null) {
-            await validateNativeBinding(deps.store, deps.policy, principal, binding);
-            await input.request.validateInput?.(input.request.signal);
-            const provider = await currentProviderOrFail(
-              (id) => deps.store.getProvider(binding.provider.tenantId, id),
-              binding
-            );
-            maximum = await resolveAnthropicRequestLimit(
+          let capacity = binding.model.maxOutputTokens;
+          if (
+            wire.protocol === 'anthropic.messages' &&
+            wire.body.max_tokens === undefined &&
+            capacity === null
+          ) {
+            await input.request.validateInput?.(wire.signal);
+            const provider = await currentRouteProvider(binding);
+            capacity = await resolveAnthropicRequestLimit(
               {
                 baseUrl: provider.baseUrl,
                 model: binding.route.upstreamModelId,
@@ -217,7 +210,13 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
               deps.fetchImpl
             );
           }
-          wire = { ...wire, body: { ...wire.body, max_tokens: maximum } };
+          wire = {
+            ...wire,
+            body: applyOutputAllowance(wire.protocol, wire.body, {
+              capacity,
+              baseUrl: binding.provider.baseUrl
+            })
+          };
         }
         wire = ceiling?.apply(wire) ?? wire;
         try {
@@ -266,6 +265,26 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     }
     throw new CatalogError('model_route_unavailable', 503, 'No route is available');
 
+    async function currentRouteProvider(binding: AuthorizedNativeBinding) {
+      await validateNativeBinding(
+        deps.store,
+        deps.policy,
+        principal,
+        binding,
+        graph?.routing?.requiredTags
+      );
+      if (JSON.stringify(await readProtocolRouteGraph(graphs, binding)) !== graphSnapshot)
+        throw new CatalogError(
+          'model_revision_drift',
+          409,
+          'Model routing policy changed before dispatch'
+        );
+      return currentProviderOrFail(
+        (id) => deps.store.getProvider(binding.provider.tenantId, id),
+        binding
+      );
+    }
+
     async function execute(
       binding: AuthorizedNativeBinding,
       wireRequest: NativeModelRequest,
@@ -312,23 +331,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         : undefined;
       deps.onAttempt?.();
       const validate = async () => {
-        await validateNativeBinding(
-          deps.store,
-          deps.policy,
-          principal,
-          binding,
-          graph?.routing?.requiredTags
-        );
-        if (JSON.stringify(await readProtocolRouteGraph(graphs, binding)) !== graphSnapshot)
-          throw new CatalogError(
-            'model_revision_drift',
-            409,
-            'Model routing policy changed before dispatch'
-          );
-        const current = await currentProviderOrFail(
-          (id) => deps.store.getProvider(binding.provider.tenantId, id),
-          binding
-        );
+        const current = await currentRouteProvider(binding);
         if (current.credentialRef !== provider.credentialRef)
           throw new Error('provider_credential_changed');
       };

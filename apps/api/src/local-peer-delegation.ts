@@ -197,10 +197,7 @@ export class LocalPeerDelegation {
       },
       prepare: async (order, input) => {
         const binding = bindingOf(order.authorityCeiling)!;
-        if (
-          !(await this.live(binding)) ||
-          order.hardDeadline <= Date.parse(await options.peer.trust.time())
-        )
+        if (!(await this.live(binding)) || (await this.deadlineExpired(order.hardDeadline)))
           return null;
         const requested = ceiling.parse(binding.sourceCeiling).capabilities;
         if (
@@ -214,6 +211,16 @@ export class LocalPeerDelegation {
           requested.some((c) => !this.options.capabilityAvailable!(c))
         )
           throw new PeerTrustError('peer_task_tools_pending', 503);
+        const assertPreparationAuthority = async () => {
+          const current = await options.inbox.getOrder(order.tenantId, order.orderKey);
+          if (
+            !(await this.live(binding)) ||
+            !current ||
+            !['received', 'accepted'].includes(current.state) ||
+            (await this.deadlineExpired(current.hardDeadline))
+          )
+            throw new PeerTrustError('peer_task_authority_revoked');
+        };
         const materials = [];
         for (const [index, item] of materialRefs.parse(order.materials ?? []).entries()) {
           const files = this.options.files?.();
@@ -221,23 +228,13 @@ export class LocalPeerDelegation {
             throw new PeerTrustError('peer_material_pending', 503);
           const actor = await this.live(binding);
           if (!actor) throw new PeerTrustError('peer_task_authority_revoked');
-          const assertMaterial = async () => {
-            const current = await options.inbox.getOrder(order.tenantId, order.orderKey);
-            if (
-              !(await this.live(binding)) ||
-              !current ||
-              !['received', 'accepted'].includes(current.state) ||
-              current.hardDeadline <= Date.now()
-            )
-              throw new PeerTrustError('peer_task_authority_revoked');
-          };
           const result = await files.receiveDelegation(
             {
               actor,
               sessionId: order.sessionRef,
               requestKey: `${order.orderKey}:material:${index}`,
               signal: AbortSignal.timeout(4000),
-              assert: assertMaterial
+              assert: assertPreparationAuthority
             },
             binding.pairingId,
             item,
@@ -250,7 +247,7 @@ export class LocalPeerDelegation {
               actor,
               result.material.attachmentId,
               item.digest,
-              assertMaterial
+              assertPreparationAuthority
             )
           });
         }
@@ -264,21 +261,11 @@ export class LocalPeerDelegation {
           const actor = await this.live(binding);
           if (!actor || !this.options.continuation)
             throw new PeerTrustError('peer_material_pending', 503);
-          const assertContinuation = async () => {
-            const current = await options.inbox.getOrder(order.tenantId, order.orderKey);
-            if (
-              !(await this.live(binding)) ||
-              !current ||
-              !['received', 'accepted'].includes(current.state) ||
-              current.hardDeadline <= Date.now()
-            )
-              throw new PeerTrustError('peer_task_authority_revoked');
-          };
           const prepared = await this.options.continuation(
             actor,
             binding.pairingId,
             reference,
-            assertContinuation
+            assertPreparationAuthority
           );
           const snapshot = prepared.snapshot;
           if (prepared.materials.length && !this.options.readMaterial)
@@ -290,7 +277,7 @@ export class LocalPeerDelegation {
                 actor,
                 material.attachmentId,
                 material.digest,
-                assertContinuation
+                assertPreparationAuthority
               )
             });
           context = { ...(context as object), inputs: { sealedRunContinuation: snapshot } };
@@ -390,8 +377,7 @@ export class LocalPeerDelegation {
         const binding = bindingOf(order?.authorityCeiling);
         if (
           binding &&
-          (!(await this.live(binding)) ||
-            order!.hardDeadline <= Date.parse(await options.peer.trust.time()))
+          (!(await this.live(binding)) || (await this.deadlineExpired(order!.hardDeadline)))
         ) {
           await native.cancel(id);
           await options.convergeStop(id);
@@ -414,8 +400,18 @@ export class LocalPeerDelegation {
       authorityFence: this.authorityFence,
       selfAuthority: () => this.selfAuthority,
       budget: options.budget,
+      now: () => new Date(options.peer.trust.sampleNowMs()),
       ...(options.retentionMs === undefined ? {} : { retentionMs: options.retentionMs })
     });
+  }
+
+  private async deadlineExpired(deadline: number | string): Promise<boolean> {
+    const trust = this.options.peer.trust;
+    const trustTime = await trust.trustTime();
+    const at = typeof deadline === 'number' ? deadline : Date.parse(deadline);
+    if (at > Date.parse(trustTime.effective)) return false;
+    await trust.checkpointExpiries([new Date(at).toISOString()], trustTime);
+    return true;
   }
 
   private async live(binding: Binding): Promise<Actor | null> {
@@ -433,7 +429,7 @@ export class LocalPeerDelegation {
         grant.action !== 'task.execute' ||
         grant.revoked ||
         grant.revision !== binding.revision ||
-        grant.expiresAt <= (await this.options.peer.trust.time()) ||
+        (await this.deadlineExpired(grant.expiresAt)) ||
         canonicalJson(grant.execution) !== canonicalJson(binding.limits)
       )
         return null;
@@ -494,7 +490,7 @@ export class LocalPeerDelegation {
     if (
       effective &&
       (!(await this.live(effective)) ||
-        (order ?? pending)!.hardDeadline <= Date.parse(await this.options.peer.trust.time()))
+        (await this.deadlineExpired((order ?? pending)!.hardDeadline)))
     )
       throw new PeerTrustError('peer_task_authority_revoked');
     const bound = order ?? pending;
@@ -595,7 +591,13 @@ export class LocalPeerDelegation {
           previous.sourceDigest !== input.identity.orderDigest)
       )
         throw new PeerTrustError('peer_task_order_conflict', 409);
-      const time = Date.parse(await this.options.peer.trust.time());
+      const trust = this.options.peer.trust;
+      const sampled = await trust.time();
+      const time = Date.parse(sampled);
+      if (Date.parse(grant.expiresAt) <= time) {
+        await trust.checkpointExpiries?.([grant.expiresAt], sampled);
+        throw new PeerTrustError('peer_task_authority_revoked');
+      }
       if (
         !existing &&
         (input.payload.hardDeadline > time + limits.runDeadlineMs ||
@@ -631,12 +633,19 @@ export class LocalPeerDelegation {
               input.payload.sessionRef
             )
           : null;
+      const intakeTrustTime = await trust.trustTime();
+      const intakeNowMs = Date.parse(intakeTrustTime.effective);
+      if (input.payload.hardDeadline <= intakeNowMs)
+        await trust.checkpointExpiries(
+          [new Date(input.payload.hardDeadline).toISOString()],
+          intakeTrustTime
+        );
       let reserved = false;
       if (
         !existing &&
         !barred &&
         authority?.verdict === 'current' &&
-        input.payload.hardDeadline > time
+        input.payload.hardDeadline > intakeNowMs
       ) {
         if (
           !(await this.options.budget.reserve({
@@ -674,6 +683,15 @@ export class LocalPeerDelegation {
         );
         if (!detached) await this.options.budget.settle(budgetReference, 0);
       }
+      const receivedAt = await trust.trustTime();
+      if (
+        input.payload.hardDeadline <= Date.parse(receivedAt.effective) ||
+        (result.kind === 'rejected' && result.receipt.rejectReason === 'hard_deadline_passed')
+      )
+        await trust.checkpointExpiries(
+          [new Date(input.payload.hardDeadline).toISOString()],
+          receivedAt
+        );
       return 'receipt' in result
         ? { ...result, receipt: wireReceipt(result.receipt, input.identity.orderKey) }
         : result;
@@ -714,15 +732,21 @@ export class LocalPeerDelegation {
         } while (Date.now() <= until);
         const approvals = (await this.options.approvals?.listApprovals(order.runId)) ?? [];
         const legacy = await this.options.runs.listCalls(order.runId);
-        const approvalNow = Date.parse(await this.options.peer.trust.time());
+        const trust = this.options.peer.trust;
+        const sampled = await trust.time();
+        const approvalNow = Date.parse(sampled);
+        const orderLive = order.hardDeadline > approvalNow;
+        const expired = orderLive ? [] : [new Date(order.hardDeadline).toISOString()];
         const pending = [
           ...approvals
-            .filter(
-              (a) =>
-                a.status === 'pending' &&
-                order.hardDeadline > approvalNow &&
-                (!a.expiresAt || Date.parse(a.expiresAt) > approvalNow)
-            )
+            .filter((a) => {
+              if (a.status !== 'pending') return false;
+              if (a.expiresAt && Date.parse(a.expiresAt) <= approvalNow) {
+                expired.push(a.expiresAt);
+                return false;
+              }
+              return orderLive;
+            })
             .map((a) => ({
               callId: a.callId,
               toolName: a.toolName,
@@ -733,7 +757,7 @@ export class LocalPeerDelegation {
               ).toISOString()
             })),
           ...legacy
-            .filter((c) => c.approval?.status === 'pending' && order.hardDeadline > approvalNow)
+            .filter((c) => c.approval?.status === 'pending' && orderLive)
             .map((c) => ({
               callId: c.id,
               toolName: c.capabilityId,
@@ -742,6 +766,7 @@ export class LocalPeerDelegation {
               expiresAt: new Date(order.hardDeadline).toISOString()
             }))
         ];
+        if (expired.length) await trust.checkpointExpiries?.(expired, sampled);
         const result = {
           ...page,
           events: page.events.map((e) => ({
@@ -844,7 +869,18 @@ export class LocalPeerDelegation {
           renew.extendedDeadline > Date.parse(grant.expiresAt)
         )
           throw new PeerTrustError('peer_task_deadline_exceeds_grant');
+        const trust = this.options.peer.trust;
+        await trust.trustTime();
         const result = await this.service.renew(actor.tenantId, key, renew);
+        if (
+          result.outcome === 'rejected' &&
+          result.reason === 'expired' &&
+          result.receipt?.hardDeadline != null
+        )
+          await trust.checkpointExpiries(
+            [new Date(result.receipt.hardDeadline).toISOString()],
+            await trust.trustTime()
+          );
         return {
           ...result,
           receipt: result.receipt ? wireReceipt(result.receipt, input.orderKey) : null
@@ -1033,12 +1069,13 @@ export class LocalPeerDelegation {
                 ) !== JSON.stringify(predecessor) ||
                 !grant ||
                 grant.revoked ||
-                Date.parse(grant.expiresAt) <= Date.now() ||
                 grant.action !== 'resource.sync' ||
                 !grant.sync?.includeContent ||
                 grant.sync.resourceKind !== 'session' ||
                 !grant.sync.resourceIds.includes(predecessor.sourceSessionId)
               )
+                throw new PeerTrustError('run_continuation_history_not_authorized');
+              if (await this.deadlineExpired(grant.expiresAt))
                 throw new PeerTrustError('run_continuation_history_not_authorized');
             }
           }

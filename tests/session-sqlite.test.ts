@@ -653,8 +653,8 @@ describe('restart re-entrancy', () => {
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
   });
 
-  it('refuses to reopen a v6 sessions database with the v5 runtime', async () => {
-    await database.migrate('sessions', 6, [
+  it('refuses to reopen a v8 sessions database with the v7 runtime', async () => {
+    await database.migrate('sessions', 8, [
       { sql: 'CREATE TABLE future_session_data(id TEXT PRIMARY KEY)' }
     ]);
     await database.close();

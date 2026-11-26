@@ -28,6 +28,7 @@ export class PgMcpIntentStore implements McpIntentStore {
       cancelRequested: false,
       result: null,
       failure: null,
+      failureDetail: null,
       updatedAt: input.createdAt
     };
     const added = await this.pool.query<{ facts: McpIntent }>(
@@ -75,7 +76,9 @@ export class PgMcpIntentStore implements McpIntentStore {
   }
   async update(
     id: string,
-    patch: Partial<Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure'>>
+    patch: Partial<
+      Pick<McpIntent, 'state' | 'cancelRequested' | 'result' | 'failure' | 'failureDetail'>
+    >
   ) {
     const result = await this.pool.query<{ facts: McpIntent }>(
       'UPDATE mcp_intents SET facts=facts || $2::jsonb WHERE id=$1 RETURNING facts',

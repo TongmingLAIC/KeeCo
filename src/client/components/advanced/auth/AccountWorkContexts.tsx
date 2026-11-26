@@ -1,8 +1,8 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Building2, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Button } from '@keeco/components/basic/index';
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '@keeco/shared/api/endpoints';
 import { useAuth } from '@keeco/shared/auth/useCurrentUser';
@@ -27,7 +27,10 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
       aria-label={interfaceCopy('企业与团队')}
     >
       <div className="settings-detail-heading">
-        <h2>{interfaceCopy('企业与团队')}</h2>
+        <h2>
+          <Building2 size={19} aria-hidden />
+          {interfaceCopy('企业与团队')}
+        </h2>
         {action}
       </div>
       {contexts.isLoading ? (
@@ -36,12 +39,7 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
         </StatusNotice>
       ) : null}
       {contexts.isError ? (
-        <StatusNotice as="p" tone="error" className="settings-detail-help" role="alert">
-          {interfaceCopy('企业与团队读取失败。')}
-          <Button type="text" onClick={() => void contexts.refetch()}>
-            {interfaceCopy('重试')}
-          </Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('企业与团队读取失败。')} onRetry={contexts.refetch} />
       ) : null}
       {!contexts.isError &&
         contexts.data?.contexts
@@ -59,7 +57,9 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
                   <small>{context.teams.map((team) => team.name).join('、')}</small>
                 ) : null}
               </div>
-              <span className="settings-status">{interfaceCopy(stateLabels[context.state])}</span>
+              <span className="settings-status" data-state={context.state}>
+                {interfaceCopy(stateLabels[context.state])}
+              </span>
             </div>
           ))}
       {!contexts.isError &&

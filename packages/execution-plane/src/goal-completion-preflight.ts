@@ -23,7 +23,8 @@ export function createGoalCompletionPreflight(options: {
     const scope = { tenantId: run.tenantId };
     const [input] = await options.admission.listInputs(scope, context.sessionId, {
       afterSeq: context.answeringInputSeq - 1,
-      limit: 1
+      limit: 1,
+      withAuthorityCeiling: true
     });
     const claim = input?.claim as { claimedByRun?: unknown } | undefined;
     const fence =

@@ -206,13 +206,13 @@ export function registerCompanionSettingsRoutes(
         if (error instanceof z.ZodError)
           return reply
             .code(400)
-            .send({ error: { code: 'invalid_request', message: '请检查常驻会话设置。' } });
+            .send({ error: { code: 'invalid_request', message: '请检查 Kee 设置。' } });
         if (!(error instanceof CompanionSettingsError)) throw error;
         const messages: Record<string, string> = {
           authentication_required: '请先完成身份验证。',
           companion_settings_conflict: '设置已在其他位置修改，请重新读取后再保存。',
-          companion_settings_corrupt: '常驻会话设置读取失败，原记录已保留。',
-          companion_runtime_not_connected: '此宿主尚未接通常驻会话运行，配置未启用。',
+          companion_settings_corrupt: 'Kee 设置读取失败，原记录已保留。',
+          companion_runtime_not_connected: '此宿主尚未接通 Kee 的任务执行，配置未启用。',
           companion_information_denied: '所选信息来源的授权已失效。',
           companion_information_required: '请选择获准的信息来源。',
           companion_model_unavailable: '所选模型当前不可用。',
@@ -223,7 +223,7 @@ export function registerCompanionSettingsRoutes(
         return reply.code(error.status).send({
           error: {
             code: error.code,
-            message: messages[error.code] ?? '常驻会话设置暂不可用。'
+            message: messages[error.code] ?? 'Kee 设置暂不可用。'
           }
         });
       }

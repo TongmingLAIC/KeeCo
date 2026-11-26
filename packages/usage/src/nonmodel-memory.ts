@@ -150,9 +150,17 @@ export class NonModelMemoryLedger implements NonModelUsageStore {
       claimDue: async (limit, now, leaseMs) => {
         validateClaim(limit, now, leaseMs);
         const result: UsageOutboxEntry<NonModelUsageEvent>[] = [];
-        for (const [id, row] of this.nonModelRows) {
-          if (row.recordedAt !== null || row.nextAttemptAt > now || result.length >= limit)
-            continue;
+        const due = [...this.nonModelRows]
+          .filter(([, row]) => row.recordedAt === null && row.nextAttemptAt <= now)
+          .sort(([, left], [, right]) => {
+            if (left.nextAttemptAt !== right.nextAttemptAt)
+              return left.nextAttemptAt < right.nextAttemptAt ? -1 : 1;
+            if (left.event.tenantId !== right.event.tenantId)
+              return left.event.tenantId < right.event.tenantId ? -1 : 1;
+            return left.event.id < right.event.id ? -1 : Number(left.event.id !== right.event.id);
+          })
+          .slice(0, limit);
+        for (const [id, row] of due) {
           row.leaseToken = randomUUID();
           row.nextAttemptAt = new Date(Date.parse(now) + leaseMs).toISOString();
           result.push({

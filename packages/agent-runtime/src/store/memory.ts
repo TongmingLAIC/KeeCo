@@ -59,7 +59,8 @@ import {
   decideCallApproval,
   checkApprovalModeChange,
   reconcileCallApproval,
-  reconcilePendingCallApproval,
+  recheckUnstartedCallApproval,
+  shouldRecheckCallApproval,
   type ApprovalModeChange,
   type ApprovalModeChangeResult,
   type ApprovalDecisionInput,
@@ -845,13 +846,15 @@ export class InMemoryRunStore implements RunStore {
         )
           continue;
         if (
-          call.approval?.status === 'pending' &&
+          shouldRecheckCallApproval(call) &&
           input.recheckApproval &&
-          reconcilePendingCallApproval(run, call, await input.recheckApproval(run, call), input.now)
+          recheckUnstartedCallApproval(run, call, await input.recheckApproval(run, call), input.now)
         ) {
           this.emit(
             run.id,
-            'call.approval_decided',
+            call.approval?.status === 'pending'
+              ? 'call.approval_requested'
+              : 'call.approval_decided',
             { callId: call.id, ...call.approval },
             input.now
           );

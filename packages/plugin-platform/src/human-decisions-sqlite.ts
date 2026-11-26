@@ -10,8 +10,7 @@ import {
   decisionRequestDigest,
   AGENT_COMPLETION_DECISION,
   AGENT_RECOVERY_DECISION,
-  type HumanDecisionProvider,
-  type DecisionPolicy
+  type HumanDecisionProvider
 } from '@keeco/harness/portable';
 import type { HumanDecisionView, HumanDecisionPreferences } from '@keeco/contracts';
 import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
@@ -65,61 +64,68 @@ export class HumanDecisions {
   }
 
   async initialize(): Promise<void> {
-    await this.rawDb.transaction([
-      {
-        sql: `CREATE TABLE IF NOT EXISTS automatic_decision_history (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, account_id TEXT NOT NULL, point TEXT NOT NULL, choice TEXT, status TEXT NOT NULL, requested_at TEXT NOT NULL)`
-      },
-      {
-        sql: `CREATE INDEX IF NOT EXISTS automatic_decision_session ON automatic_decision_history(session_id, account_id, requested_at)`
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS account_decision_preferences (account_id TEXT PRIMARY KEY, completion TEXT NOT NULL, recovery TEXT NOT NULL, revision INTEGER NOT NULL)`
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS human_decision_preferences (
+    const expiryIndex = {
+      sql: 'CREATE INDEX IF NOT EXISTS human_decision_status_expiry ON human_decision_requests(status, expires_at)'
+    };
+    await this.rawDb.coordinate('human-decisions:initialize', async () => {
+      await this.rawDb.transaction([
+        {
+          sql: `CREATE TABLE IF NOT EXISTS automatic_decision_history (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, account_id TEXT NOT NULL, point TEXT NOT NULL, choice TEXT, status TEXT NOT NULL, requested_at TEXT NOT NULL)`
+        },
+        {
+          sql: `CREATE INDEX IF NOT EXISTS automatic_decision_session ON automatic_decision_history(session_id, account_id, requested_at)`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS account_decision_preferences (account_id TEXT PRIMARY KEY, completion TEXT NOT NULL, recovery TEXT NOT NULL, revision INTEGER NOT NULL)`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS human_decision_preferences (
         session_id TEXT PRIMARY KEY, completion TEXT NOT NULL, recovery TEXT NOT NULL, revision INTEGER NOT NULL)`
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS human_decision_requests (
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS human_decision_requests (
         id TEXT PRIMARY KEY, run_id TEXT NOT NULL, runtime_session_id TEXT NOT NULL, session_id TEXT,
         account_id TEXT NOT NULL, point TEXT NOT NULL, digest TEXT NOT NULL, request_json TEXT NOT NULL,
         candidates TEXT NOT NULL, input_seq INTEGER NOT NULL, status TEXT NOT NULL,
         requested_at TEXT NOT NULL, expires_at TEXT NOT NULL, choice TEXT, answered_at TEXT, answered_by TEXT)`
-      },
-      {
-        sql: 'CREATE INDEX IF NOT EXISTS human_decision_run ON human_decision_requests(run_id,status)'
-      },
-      {
-        sql: 'CREATE INDEX IF NOT EXISTS human_decision_session ON human_decision_requests(session_id,requested_at)'
-      }
-    ]);
-    if (!this.rawDb.migrate) throw new Error('decision_owner_migration_unavailable');
-    await migrateLocalOwnerTables(
-      {
-        query: this.rawDb.query.bind(this.rawDb),
-        coordinate: this.rawDb.coordinate.bind(this.rawDb),
-        migrate: this.rawDb.migrate.bind(this.rawDb)
-      },
-      'human_decisions',
-      [
-        {
-          table: 'automatic_decision_history',
-          legacyColumn: 'account_id',
-          ownerColumn: 'owner_id'
         },
         {
-          table: 'account_decision_preferences',
-          legacyColumn: 'account_id',
-          ownerColumn: 'owner_id'
+          sql: 'CREATE INDEX IF NOT EXISTS human_decision_run ON human_decision_requests(run_id,status)'
         },
-        { table: 'human_decision_requests', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-      ]
-    );
-    await this.rawDb.migrate('human-decision-owner-answers', 1, [
-      {
-        sql: `UPDATE human_decision_requests SET answered_by=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=answered_by) WHERE answered_by IN (SELECT account_id FROM host_owner_legacy_accounts)`
-      }
-    ]);
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS human_decision_session ON human_decision_requests(session_id,requested_at)'
+        }
+      ]);
+      if (typeof this.rawDb.migrate !== 'function')
+        throw new Error('decision_owner_migration_unavailable');
+      await migrateLocalOwnerTables(
+        {
+          query: this.rawDb.query.bind(this.rawDb),
+          coordinate: this.rawDb.coordinate.bind(this.rawDb),
+          migrate: this.rawDb.migrate.bind(this.rawDb)
+        },
+        'human_decisions',
+        [
+          {
+            table: 'automatic_decision_history',
+            legacyColumn: 'account_id',
+            ownerColumn: 'owner_id'
+          },
+          {
+            table: 'account_decision_preferences',
+            legacyColumn: 'account_id',
+            ownerColumn: 'owner_id'
+          },
+          { table: 'human_decision_requests', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+        ]
+      );
+      await this.rawDb.migrate('human-decision-owner-answers', 1, [
+        {
+          sql: `UPDATE human_decision_requests SET answered_by=(SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=answered_by) WHERE answered_by IN (SELECT account_id FROM host_owner_legacy_accounts)`
+        }
+      ]);
+      await this.rawDb.migrate('human-decisions', 1, [expiryIndex]);
+    });
   }
 
   private async subjectFor(tenantId: string, userId: string): Promise<string> {
@@ -298,29 +304,8 @@ export class HumanDecisions {
     );
   }
 
-  async setup(agent: Agent, runId: string): Promise<void> {
-    const candidate = await this.runs.getRun(runId);
-    if (!candidate?.input.sessionContext || candidate.input.principal?.subject.kind !== 'user')
-      return;
-    const run = await this.activeRun(runId);
-    const sessionId = run.input.sessionContext?.sessionId;
-    if (!sessionId) return;
-    const preferences = await this.preferences(sessionId);
-    const policies: Record<string, DecisionPolicy> = {};
-    for (const [point, mode] of [
-      [AGENT_COMPLETION_DECISION, preferences.completion],
-      [AGENT_RECOVERY_DECISION, preferences.recovery]
-    ])
-      if (mode === 'human')
-        policies[point!] = {
-          version: `human-${preferences.revision}`,
-          provider: { id: this.provider.id, version: this.provider.version },
-          mode: 'enforce',
-          timeoutMs: 5000,
-          maxContinuations: 10
-        };
-    agent.ctx.get('decision')?.configureSession(agent.session, policies);
-  }
+  /** Retired preferences never configure new runs. Historical waits remain recoverable. */
+  async setup(_agent: Agent, _runId: string): Promise<void> {}
 
   private async inputSeq(runId: string): Promise<number> {
     return Number(

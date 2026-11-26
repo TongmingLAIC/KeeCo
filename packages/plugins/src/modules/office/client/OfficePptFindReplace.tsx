@@ -6,6 +6,7 @@ import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Replace, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
+import { countMatches } from './officePptFind';
 import type { OfficeSession } from './useOfficeSession';
 
 type FindScope = 'deck' | 'slide';
@@ -18,40 +19,6 @@ function storedScope(): FindScope {
   } catch {
     return 'deck';
   }
-}
-
-/**
- * Search counts must match the kernel's searchDeckText exactly: non-overlapping
- * indexOf occurrences over each paragraph's text, restricted to shapes the
- * kernel reports as editableVerified. A mismatch makes the kernel reject the
- * whole transact with textPreconditionFailed, so the UI counts the same way
- * before offering "replace all".
- */
-interface DeckSearch {
-  matchCount: number;
-  unsafe: boolean;
-}
-
-function countMatches(slides: OfficeSlide[], find: string): DeckSearch {
-  if (!find || /[\r\n]/u.test(find)) return { matchCount: 0, unsafe: false };
-  let matchCount = 0;
-  let unsafe = false;
-  for (const slide of slides) {
-    for (const element of slide.elements) {
-      const replaceable = element.kind === 'shape' && element.capability === 'editableVerified';
-      for (const paragraph of element.paragraphs) {
-        let cursor = 0;
-        while (cursor <= paragraph.text.length - find.length) {
-          const index = paragraph.text.indexOf(find, cursor);
-          if (index < 0) break;
-          matchCount += 1;
-          if (!replaceable) unsafe = true;
-          cursor = index + find.length;
-        }
-      }
-    }
-  }
-  return { matchCount, unsafe };
 }
 
 export function OfficePptFindReplace({
@@ -68,12 +35,14 @@ export function OfficePptFindReplace({
   const [scope, setScope] = useState<FindScope>(storedScope);
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
-  const slides = inspect?.slides ?? [];
+  const slides = useMemo(() => inspect?.slides ?? [], [inspect?.slides]);
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
-  const scopeSlides =
-    scope === 'slide' ? slides.filter((item) => item.slideId === slide.slideId) : slides;
+  const scopeSlides = useMemo(
+    () => (scope === 'slide' ? slides.filter((item) => item.slideId === slide.slideId) : slides),
+    [slides, scope, slide.slideId]
+  );
   const search = useMemo(() => countMatches(scopeSlides, query), [scopeSlides, query]);
   const tooLong = [...query].length > 256;
   const disabled = locked || session.dirty || !search.matchCount || search.unsafe || tooLong;

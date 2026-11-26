@@ -16,13 +16,51 @@ const empty = z.strictObject({});
  * input through this schema instead of casting — the narrow `MemoryWriteTarget`
  * port type is built field by field, never asserted from a raw record.
  */
-export const memoryWriteToolSchema = z.strictObject({
-  intent: z.enum(['explicit', 'preference']).default('explicit'),
-  scope: z.enum(['global', 'team', 'personal', 'project', 'agent']).default('personal'),
-  scopeId: z.string().optional(),
-  text: z.string().max(1_000_000).optional(),
-  forget: z.boolean().default(false)
-});
+export const memoryWriteToolSchema = z
+  .strictObject({
+    intent: z
+      .enum(['explicit', 'preference'])
+      .describe('explicit saves something the user stated; preference saves a standing preference.')
+      .default('explicit'),
+    scope: z
+      .enum(['global', 'team', 'personal', 'project', 'agent'])
+      .describe(
+        'Destination memory scope; write destinations are listed in keeco.memory-write-policy.'
+      )
+      .default('personal'),
+    scopeId: z
+      .string()
+      .describe('Identifies the scope when the policy lists several; otherwise omit.')
+      .optional(),
+    text: z
+      .string()
+      .max(1_000_000)
+      .describe('The Markdown memory to save. Required unless forget is true.')
+      .optional(),
+    forget: z
+      .boolean()
+      .describe(
+        'Remove the memory of the selected scope instead of saving; requires intent=explicit.'
+      )
+      .default(false)
+  })
+  .superRefine((value, ctx) => {
+    // Mirrors the memory port's refusals (memory_text_required,
+    // explicit_forget_required) so an invalid write fails with a readable field
+    // violation before dispatch.
+    if (value.text === undefined && value.forget !== true)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['text'],
+        message: 'Supply the memory text, or set forget=true to remove matching memories.'
+      });
+    if (value.forget === true && value.intent === 'preference')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['intent'],
+        message: 'Forgetting requires intent=explicit.'
+      });
+  });
 
 /**
  * Memory tools stay behind the resource owner: every read re-resolves the

@@ -17,8 +17,7 @@
   white-space: nowrap;
 }
 
-.product-tag[data-kind='lingji'],
-.product-tag[data-kind='lingji-zone'] {
+.product-tag[data-kind='linkee'] {
   background: var(--keeco-color-primary-soft);
   color: var(--keeco-color-primary-on-soft);
 }

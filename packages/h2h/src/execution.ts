@@ -110,7 +110,7 @@ export class CompanionExecution {
     } catch {
       throw new SessionError(
         'goal_authorization_required',
-        '请先在常驻会话设置中启用任务执行和持续推进，再创建或恢复目标。'
+        '请先在 Kee 设置中启用任务执行和持续推进，再创建或恢复目标。'
       );
     }
   }

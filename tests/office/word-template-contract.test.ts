@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { SqliteDatabase } from '@keeco/storage';
-import { ComputeHost, OfficeService } from '@keeco/office';
+import { builtinTemplateManifest, ComputeHost, OfficeService } from '@keeco/office';
 import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,
@@ -138,6 +138,75 @@ it('protects explicit Word template structure atomically while allowing text edi
       }
     })) as { documentId: string };
     expect((await catalog.readUse(actor, flexible.documentId))?.editingContract).toBeUndefined();
+  } finally {
+    await compute.dispose();
+  }
+}, 60_000);
+
+it('lets a model extend a document started from a shipped blank template unless the template is locked', async () => {
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const catalog = memoryOfficeTemplateCatalog({ manifestOf: builtinTemplateManifest });
+  const shipped = (await catalog.list(actor, { format: 'docx', kind: 'template' })).find(
+    (item) => item.key === 'builtin.office.template.project-minutes.docx'
+  )!;
+  const resolved = await catalog.resolve(actor, { templateId: shipped.templateId });
+  expect(resolved.preserveStructure).toBe(false);
+  // A template someone saved keeps its structure until the caller releases it.
+  const own = await catalog.save({
+    actor,
+    key: 'own-minutes',
+    name: '本单位纪要',
+    format: 'docx',
+    kind: 'template',
+    bytes: resolved.bytes
+  });
+  expect(
+    (await catalog.resolve(actor, { templateId: own.templateId })).preserveStructure
+  ).toBeUndefined();
+  const store = new InMemoryDocumentStore();
+  const compute = new ComputeHost();
+  const service = new OfficeService({
+    store,
+    templates: catalog,
+    compute: (job, signal) => compute.run(job, signal),
+    installationAuthorizer: { authorize: async () => true },
+    attachments: {
+      read: async () => {
+        throw new Error('unexpected read');
+      },
+      publish: async () => ({ id: newEntityId(), name: 'minutes.docx' })
+    }
+  });
+  let call = 0;
+  const invoke = (operation: string, args: unknown) =>
+    service.invokeWithContext(
+      { actor, source: 'model', installationId: 'test', callId: `call-${++call}`, turnId: 'run' },
+      operation,
+      JSON.stringify(args),
+      `call-${call}`
+    );
+  const start = async (templateId: string, preserveStructure?: boolean) =>
+    (await invoke('create', {
+      format: 'docx',
+      title: '项目周会',
+      template: { templateId, ...(preserveStructure === undefined ? {} : { preserveStructure }) }
+    })) as Promise<{ documentId: string; version: number; digest: string }>;
+  const extend = (document: { documentId: string; version: number; digest: string }) =>
+    invoke('transact', {
+      documentId: document.documentId,
+      baseVersion: document.version,
+      baseDigest: document.digest,
+      commands: [{ type: 'insertParagraph', text: '多出来的一条待办' }]
+    });
+  try {
+    const blank = await start(shipped.templateId);
+    await extend(blank);
+    expect((await catalog.readUse(actor, blank.documentId))?.editingContract).toBeUndefined();
+    expect((await store.readDocument(actor, blank.documentId, 0)).version).toBe(2);
+    const locked = await start(shipped.templateId, true);
+    await expect(extend(locked)).rejects.toThrow('保留模板结构');
+    const saved = await start(own.templateId);
+    await expect(extend(saved)).rejects.toThrow('保留模板结构');
   } finally {
     await compute.dispose();
   }

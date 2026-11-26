@@ -50,30 +50,6 @@
     "tags": ["渠道", "连接"],
     "english": ["Channel registry", "Register, replace and revoke channel adapters."]
   },
-  "wecom-channel": {
-    "name": "企业微信渠道",
-    "summary": "接收并发送已授权的企业微信消息。",
-    "tags": ["渠道", "企业微信"],
-    "english": ["WeCom channel", "Receive and send authorized WeCom messages."]
-  },
-  "wechat-channel": {
-    "name": "微信渠道",
-    "summary": "提供已配置微信公众号的消息适配。",
-    "tags": ["渠道", "微信"],
-    "english": ["WeChat channel", "Adapt messages for configured WeChat official accounts."]
-  },
-  "dingtalk-channel": {
-    "name": "钉钉渠道",
-    "summary": "发送已授权的钉钉消息。",
-    "tags": ["渠道", "钉钉"],
-    "english": ["DingTalk channel", "Send authorized DingTalk messages."]
-  },
-  "telegram-channel": {
-    "name": "Telegram 渠道",
-    "summary": "提供已配置的 Telegram 消息适配。",
-    "tags": ["渠道", "Telegram"],
-    "english": ["Telegram channel", "Adapt messages for configured Telegram connections."]
-  },
   "channels": {
     "name": "渠道运行",
     "summary": "承载渠道入口、发送与持久恢复扫描。",

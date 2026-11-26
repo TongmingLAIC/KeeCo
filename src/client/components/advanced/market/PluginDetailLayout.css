@@ -109,6 +109,17 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.plugin-detail-references {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plugin-detail-references a {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}
 .plugin-detail-reading[hidden],
 .plugin-detail-management[hidden] {
   display: none;

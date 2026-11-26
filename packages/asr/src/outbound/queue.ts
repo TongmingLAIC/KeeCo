@@ -9,7 +9,7 @@ import type { AsrEvent } from '../types.js';
  */
 export class AsrEventQueue {
   private readonly buffer: AsrEvent[] = [];
-  private waiting: ((result: IteratorResult<AsrEvent>) => void) | null = null;
+  private readonly waiting: ((result: IteratorResult<AsrEvent>) => void)[] = [];
   private ended = false;
 
   constructor(private readonly capacity = 64) {}
@@ -17,9 +17,8 @@ export class AsrEventQueue {
   /** Never blocks; drops when full or after end (legacy emit semantics). */
   push(event: AsrEvent): void {
     if (this.ended) return;
-    if (this.waiting) {
-      const resolve = this.waiting;
-      this.waiting = null;
+    const resolve = this.waiting.shift();
+    if (resolve) {
       resolve({ value: event, done: false });
       return;
     }
@@ -31,9 +30,7 @@ export class AsrEventQueue {
   end(): void {
     if (this.ended) return;
     this.ended = true;
-    if (this.waiting) {
-      const resolve = this.waiting;
-      this.waiting = null;
+    for (const resolve of this.waiting.splice(0)) {
       resolve({ value: undefined, done: true });
     }
   }
@@ -44,7 +41,7 @@ export class AsrEventQueue {
       if (buffered !== undefined) return Promise.resolve({ value: buffered, done: false });
       if (this.ended) return Promise.resolve({ value: undefined, done: true });
       return new Promise<IteratorResult<AsrEvent>>((resolve) => {
-        this.waiting = resolve;
+        this.waiting.push(resolve);
       });
     };
     return { [Symbol.asyncIterator]: () => ({ next }) };

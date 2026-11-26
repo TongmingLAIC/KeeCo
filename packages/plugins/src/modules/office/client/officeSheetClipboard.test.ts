@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { prepareSheetClipboard } from './officeSheetClipboard';
-import { parseSheetClipboard } from './officeSheetEditing';
+import { parseSheetClipboard, sheetPaste } from './officeSheetEditing';
 vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice: vi.fn() }));
 export function clipboardDocument(): OfficeDocument {
   return {
@@ -31,6 +31,13 @@ export function clipboardDocument(): OfficeDocument {
 }
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.restoreAllMocks());
+it('rejects oversized clipboard ranges with the cell-limit message', () => {
+  expect(() => parseSheetClipboard('x\n'.repeat(200_000))).toThrow('一次最多粘贴 5000 个单元格。');
+  expect(() => parseSheetClipboard('x\t'.repeat(4999) + 'x\ny')).toThrow(
+    '一次最多粘贴 5000 个单元格。'
+  );
+  expect(parseSheetClipboard('x\n'.repeat(5000))).toHaveLength(5000);
+});
 it('copies all four window intersections at one revision and overlays captured drafts', async () => {
   const document = clipboardDocument();
   vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => ({
@@ -135,4 +142,26 @@ it('rejects truncated cell contents and oversize copies before touching the clip
   expect(() =>
     prepareSheetClipboard(document, 's1', 'A1', { 'cell:s1:A1': 'x'.repeat(8 * 1024 * 1024) })
   ).toThrow('8 MB');
+});
+
+it('preserves line endings inside quoted cells, handles CRLF/CR row terminators, and keeps a final quoted empty row', () => {
+  expect(parseSheetClipboard('"line 1\r\nline 2\rline 3"\tcell\r\n""')).toEqual([
+    ['line 1\r\nline 2\rline 3', 'cell'],
+    ['', '']
+  ]);
+  expect(parseSheetClipboard('a\tb\r\nc\td\r\n')).toEqual([
+    ['a', 'b'],
+    ['c', 'd']
+  ]);
+  expect(parseSheetClipboard('a\rb\r')).toEqual([['a'], ['b']]);
+  expect(parseSheetClipboard('a\rb')).toEqual([['a'], ['b']]);
+  expect(parseSheetClipboard('"ends with CR\r"\r\n')).toEqual([['ends with CR\r']]);
+  expect(sheetPaste('s1', 'A1', '"line 1\r\nline 2\rline 3"\r\n""').command).toMatchObject({
+    range: 'A1:A2',
+    values: [['line 1\r\nline 2\rline 3'], ['']]
+  });
+  expect(sheetPaste('s1', 'A1', '12345678901234.5\r\n1').command).toMatchObject({
+    range: 'A1:A2',
+    values: [[12345678901234.5], [1]]
+  });
 });

@@ -12,18 +12,27 @@ const id = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/);
-const resource = z.object({ approvalCode: id, instanceCode: id }).strict();
+const resource = z
+  .object({
+    approvalCode: id.describe('审批定义 code，标识一类审批流程。'),
+    instanceCode: id.describe('审批实例 code，标识一次具体申请。')
+  })
+  .strict();
 const taskInput = resource
-  .extend({ taskId: id, comment: z.string().max(4000).optional() })
+  .extend({
+    taskId: id.describe('审批任务 ID，来自读取审批实例结果。'),
+    comment: z.string().max(4000).optional().describe('审批意见（可选）。')
+  })
   .strict();
 const commentInput = resource
   .extend({
-    commentId: id,
+    commentId: id.describe('要修改的评论 ID，来自评论读取结果。'),
     text: z
       .string()
       .min(1)
       .max(4000)
       .refine((text) => text.trim().length > 0)
+      .describe('新的评论文本。')
   })
   .strict();
 const action = z.enum(['approve-task', 'reject-task']);

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
 import { Button } from '@keeco/components/basic';
+import { pluginReferencesSchema, type PluginReference } from '@keeco/contracts';
 import { ChevronLeft, Settings2 } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MarketDetailBack } from './MarketDetailBack';
@@ -67,6 +68,7 @@ export function PluginDetailLayout({
   backLabel,
   actions,
   facts = [],
+  references,
   factsHeading,
   factsRef,
   sections = [],
@@ -88,6 +90,7 @@ export function PluginDetailLayout({
   factsHeading?: string;
   factsRef?: Ref<HTMLElement>;
   facts?: { label: string; value: ReactNode }[];
+  references?: PluginReference[] | undefined;
   sections?: PluginDetailSection[];
   management?: ReactNode;
   showcase?: ReactNode;
@@ -104,6 +107,7 @@ export function PluginDetailLayout({
     agent: ['智能体', '智能体详情', '智能体详情正文']
   } as const;
   const [kind, detailTitle, bodyTitle] = labels[resourceKind];
+  const links = references && pluginReferencesSchema.safeParse(references).data;
   const [managing, setManaging] = useState(false);
   const [visited, setVisited] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -198,13 +202,13 @@ export function PluginDetailLayout({
             {section.children}
           </section>
         ))}
-        {facts.length > 0 && (
+        {(facts.length > 0 || !!links?.length) && (
           <footer
             className="plugin-detail-metadata"
             ref={factsRef}
             tabIndex={factsRef ? -1 : undefined}
           >
-            {factsHeading && <h2>{factsHeading}</h2>}
+            {(factsHeading || !!links?.length) && <h2>{factsHeading ?? interfaceCopy('关于')}</h2>}
             <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
               {facts.map(({ label, value }) => (
                 <div key={label}>
@@ -212,6 +216,22 @@ export function PluginDetailLayout({
                   <dd>{value ?? interfaceCopy('未提供')}</dd>
                 </div>
               ))}
+              {!!links?.length && (
+                <div>
+                  <dt>{interfaceCopy('相关链接')}</dt>
+                  <dd>
+                    <ul className="plugin-detail-references">
+                      {links.map(({ url, label }, index) => (
+                        <li key={index}>
+                          <a href={url} target="_blank" rel="noopener noreferrer">
+                            {label ?? url}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
             </dl>
           </footer>
         )}

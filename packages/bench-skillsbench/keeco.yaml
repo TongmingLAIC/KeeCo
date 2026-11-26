@@ -2,13 +2,19 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: bench-skillsbench
+  version: 0.1.0
   icon: icon.svg
-  displayName: SkillsBench 评测
-  summary: 在 KeeCo 创建与优化任务内执行 SkillsBench 原生任务和评分器。
+  title: SkillsBench 评测
+  references:
+    - label: SkillsBench · GitHub
+      url: https://github.com/benchflow-ai/skillsbench
+    - label: BenchFlow · GitHub
+      url: https://github.com/benchflow-ai/benchflow
+  description: 宿主配置并启用 SkillsBench 后，可在创建与优化任务中运行评测和评分器。
   i18n:
     en:
-      displayName: SkillsBench evaluation
-      summary: Use SkillsBench tasks for skill development and independent validation.
+      title: SkillsBench evaluation
+      description: Run evaluations and graders during skill development once the host has configured and enabled SkillsBench.
   tags:
     zh-CN:
       - 评测

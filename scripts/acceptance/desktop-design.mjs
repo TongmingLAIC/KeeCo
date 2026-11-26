@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, innerHeight */
+/* global document, innerWidth, innerHeight */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
@@ -48,34 +48,6 @@ async function settledBox(locator, matches, description) {
     await new Promise((done) => setTimeout(done, 50));
   }
   assert.fail(`${description}: ${JSON.stringify(box)}`);
-}
-async function verifyCompanion(page, evidence, report) {
-  const widget = page
-    .context()
-    .pages()
-    .find((candidate) => candidate.url().endsWith('/companion-widget'));
-  assert.ok(widget, 'The desktop companion is unavailable');
-  const avatar = widget.getByRole('button', { name: 'Open KeeCo conversation', exact: true });
-  await avatar.waitFor({ state: 'visible' });
-  await avatar.hover();
-  const status = widget.getByLabel('KeeCo status', { exact: true });
-  await status.getByText('No running conversations', { exact: true }).waitFor({ state: 'visible' });
-  await status
-    .getByRole('button', { name: /View to-dos\. Loaded items: \d+/ })
-    .waitFor({ state: 'visible' });
-  const fills = await avatar.evaluate((button) =>
-    [button, document.documentElement, document.body, document.getElementById('root')].map(
-      (element) => getComputedStyle(element).backgroundColor
-    )
-  );
-  assert.deepEqual(fills, Array(4).fill('rgba(0, 0, 0, 0)'));
-  await widget.screenshot({
-    path: join(evidence, 'companion-hover-en.png'),
-    omitBackground: true,
-    animations: 'disabled'
-  });
-  report.screenshots.push('companion-hover-en.png');
-  report.design.checks.push('companion_follows_language_and_hover_has_no_button_fill');
 }
 
 async function eventAfter(request, id, check) {
@@ -347,7 +319,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     .waitFor({ state: 'visible' });
   report.design.checks.push('legacy_advanced_settings_route');
   await navigate(page, origin, '/settings#settings-home-layout');
-  await page.getByRole('combobox', { name: '首页应用', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('combobox', { name: '首页布局', exact: true }).waitFor({ state: 'visible' });
   assert.equal(new URL(page.url()).hash, '#settings-home-layout');
   report.design.checks.push('legacy_settings_anchor_route');
   await navigate(page, origin, '/settings?section=appearance');
@@ -361,7 +333,6 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await page.getByRole('option', { name: /16 px/ }).click();
   await capture(page, evidence, report, 'appearance-dark-en');
   report.design.checks.push('appearance_language_theme_font_save');
-  await verifyCompanion(page, evidence, report);
   return {
     previewFile,
     event: (await request('/api/v1/meeting-agenda')).events.find((item) => item.id === saved.id)

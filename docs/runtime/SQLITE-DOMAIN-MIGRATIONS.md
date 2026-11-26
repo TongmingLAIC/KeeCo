@@ -46,7 +46,7 @@
    （如 `agent-runtime` 头注列出 `0002/0146/…/0261` 的镜像关系）。
 4. 表的 DDL 唯一所有权：一个表只允许一个域 CREATE；跨域需要列变更时走属主域的新版本，
    不在消费方域里 ALTER。
-5. CI 的 `local-sqlite` job（`.github/workflows/check.yml`）在无 PostgreSQL 服务下验证
+5. CI 的 `local-sqlite` job（`.github/workflows/verify.yml`）在无 PostgreSQL 服务下验证
    本地存储与 host 契约；SQLite 侧行为改动应能在该 job 的测试清单中体现。
 
 ## 为什么不是文件树迁移

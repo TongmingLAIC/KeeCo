@@ -968,15 +968,15 @@ export async function openTrustedChatServices(
       const inputs = await admission.listInputs(scope, input.sessionId, {
         pendingOnly: input.pendingOnly === true,
         afterSeq: Math.max(input.afterInputSeq ?? 0, current.access.historyFromInputSeq - 1, 0),
-        limit
+        limit,
+        withAuthorityCeiling: true
       });
-      // lastTaskMode reads the LAST input's authority ceiling — the same
-      // desktop derivation (the mode the next send continues from).
       const lastAuthorityInput = (
         await admission.listInputs(scope, input.sessionId, {
           afterSeq: record.nextInputSeq - 2,
           historyFromInputSeq: current.access.historyFromInputSeq,
-          limit: 1
+          limit: 1,
+          withAuthorityCeiling: true
         })
       )[0];
       const taskModeOf = (ceiling: unknown) =>
@@ -990,7 +990,14 @@ export async function openTrustedChatServices(
       return {
         session: {
           id: record.id,
-          lastTaskMode: taskModeOf(lastAuthorityInput?.authorityCeiling) ?? null,
+          // The mode the next send continues from — the same desktop derivation.
+          lastTaskMode: lastAuthorityInput
+            ? ((await service.turnTaskMode(
+                scope,
+                lastAuthorityInput,
+                current.access.historyFromInputSeq
+              )) ?? null)
+            : null,
           sessionPreset: await recordedSessionPreset(
             admission,
             record,
@@ -1424,13 +1431,15 @@ export function buildTrustedChatEntries(
       'action',
       'expectedControlRevision',
       'inputId',
+      'targetRunId',
       'text',
-      'scope'
+      'scope',
+      'beforeInputId'
     ];
     for (const key of Object.keys(raw)) {
       if (!allowed.includes(key)) {
         failInvalid(
-          'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/text/scope'
+          'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
         );
       }
     }
@@ -1440,9 +1449,19 @@ export function buildTrustedChatEntries(
     const action = optionalString(raw, 'action');
     if (
       action === undefined ||
-      !['stop', 'continue', 'cancel_queued', 'edit_queued'].includes(action)
+      ![
+        'stop',
+        'continue',
+        'cancel_queued',
+        'edit_queued',
+        'steer_queued',
+        'send_queued',
+        'reorder_queued'
+      ].includes(action)
     ) {
-      failInvalid('session.control action must be stop, continue, cancel_queued or edit_queued');
+      failInvalid(
+        'session.control action must be stop, continue, cancel_queued, edit_queued, steer_queued, send_queued or reorder_queued'
+      );
     }
     const expectedControlRevision = raw['expectedControlRevision'];
     if (
@@ -1456,6 +1475,17 @@ export function buildTrustedChatEntries(
     if (inputId !== undefined && !TOKEN_PATTERN.test(inputId)) {
       failInvalid('session.control inputId must be a bounded id string');
     }
+    const targetRunId = optionalString(raw, 'targetRunId');
+    if (
+      action === 'steer_queued' &&
+      (!targetRunId ||
+        !TOKEN_PATTERN.test(targetRunId) ||
+        !inputId ||
+        expectedControlRevision == null)
+    )
+      failInvalid(
+        'session.control steer_queued requires inputId, targetRunId and expectedControlRevision'
+      );
     const text = optionalString(raw, 'text');
     if (text !== undefined && (text.trim().length === 0 || text.length > TEXT_MAX)) {
       failInvalid('session.control text must be 1..100000 characters when present');
@@ -1470,15 +1500,30 @@ export function buildTrustedChatEntries(
     if (action === 'edit_queued' && text === undefined) {
       failInvalid('session.control requires text for edit_queued');
     }
+    if (
+      (action === 'send_queued' || action === 'reorder_queued') &&
+      (!inputId || expectedControlRevision == null)
+    )
+      failInvalid(`session.control ${action} requires inputId and expectedControlRevision`);
+    // Omitted or null both mean the end of the queue.
+    const beforeInputId = optionalString(raw, 'beforeInputId');
+    if (
+      action === 'reorder_queued' &&
+      beforeInputId !== undefined &&
+      !TOKEN_PATTERN.test(beforeInputId)
+    )
+      failInvalid('session.control beforeInputId must be a bounded id string or null');
     const { tenantId, actor } = await requireActor();
     const result = await services().service.control({ tenantId }, actor, sessionId, {
       controlToken,
-      action: action as 'stop' | 'continue' | 'cancel_queued' | 'edit_queued',
+      action: action as Parameters<SessionService['control']>[3]['action'],
       ...(expectedControlRevision !== undefined && expectedControlRevision !== null
         ? { expectedControlRevision: expectedControlRevision as number }
         : {}),
       ...(inputId ? { inputId } : {}),
+      ...(targetRunId ? { targetRunId } : {}),
       ...(text ? { text } : {}),
+      ...(action === 'reorder_queued' ? { beforeInputId: beforeInputId ?? null } : {}),
       ...(scope ? { scope: scope as 'session' | 'run' } : {})
     });
     if (!result.ok) {

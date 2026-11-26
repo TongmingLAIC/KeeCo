@@ -42,4 +42,36 @@ export function registerKnowledgePlanRoutes(
     options,
     (request) => plans.save(owner(request.localActor), request.body, request.params.id)
   );
+  app.get('/api/v1/knowledge-subscription/speech-prefs', options, (request) =>
+    plans.speechPrefs(owner(request.localActor))
+  );
+  app.post('/api/v1/knowledge-subscription/speech-prefs', options, (request) =>
+    plans.saveSpeechPrefs(owner(request.localActor), request.body)
+  );
+  app.get('/api/v1/knowledge-subscription/speech-defaults', options, () => plans.speechDefaults());
+}
+
+/** Authorized TTS model list for the plugin page voice picker. */
+export function registerKnowledgeTtsModelsRoute(
+  app: FastifyInstance,
+  ttsModels: (actor: LocalActor) => Promise<
+    Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
+  >
+) {
+  app.get('/api/v1/knowledge-subscription/tts-models', {
+    errorHandler(error, request, reply) {
+      if (!(error instanceof KnowledgeSubscriptionError)) throw error;
+      return reply.code(error.statusCode).send({
+        error: {
+          code: 'knowledge_subscription_request',
+          message: error.message,
+          requestId: request.id
+        }
+      });
+    }
+  }, async (request) => {
+    const actor = request.localActor;
+    if (!actor?.ownerId) throw new KnowledgeSubscriptionError('请先登录。', 401);
+    return { models: await ttsModels(actor) };
+  });
 }

@@ -126,6 +126,7 @@ export interface SubmissionResolver {
   resolveForSubmission(input: {
     /** Trusted execution lane may forbid discovery from expanding its tool ceiling. */
     readonly includeConnectionTools?: boolean;
+    readonly onDemandPluginContext?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
@@ -223,6 +224,7 @@ export interface SubmissionContext {
   readonly sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
   /** Host-only admission constraint; never parsed from a user/model request. */
   readonly includeConnectionTools?: boolean;
+  readonly onDemandPluginContext?: boolean;
   /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
   readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;

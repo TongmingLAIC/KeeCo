@@ -516,7 +516,7 @@ declare module '@keeco/cordis' {
     /**
      * Handle one failed model-request attempt before the loop retries or closes
      * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
-     * when it owns recovery, or calls `next()` to delegate. The default
+     * when it owns recovery, within the route's retry limit, or calls `next()` to delegate. The default
      * `undefined` leaves the failure terminal.
      * @param payload.agent - the agent whose request failed.
      * @param payload.turn - the turn containing the failed request.

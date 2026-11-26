@@ -47,9 +47,40 @@ export function OfficeSuiteToolbar({
       session.error
     )
       return;
-    const timer = window.setTimeout(() => void session.save(), 1200);
-    return () => window.clearTimeout(timer);
-  }, [section, autoSave, session.staged, session.dirty, session.recovered, locked, session.error]);
+    let timer: number;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const input = document.activeElement;
+        // A paused spreadsheet edit may contain an incomplete formula or IME input.
+        // Keep the recovery draft, but wait for Enter/Tab/blur before autosaving it.
+        if (
+          session.document?.format === 'xlsx' &&
+          input instanceof HTMLElement &&
+          input.matches('input, textarea') &&
+          input.closest('.office-grid-editor') &&
+          (input.closest('[data-editing="true"]') || input.closest('.office-formula-bar'))
+        )
+          return;
+        void session.save();
+      }, 1200);
+    };
+    schedule();
+    document.addEventListener('focusout', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('focusout', schedule);
+    };
+  }, [
+    section,
+    autoSave,
+    session.staged,
+    session.dirty,
+    session.recovered,
+    locked,
+    session.error,
+    session.document?.format
+  ]);
   const saveStatus = session.uncertain
     ? interfaceCopy('待确认保存结果')
     : session.conflict

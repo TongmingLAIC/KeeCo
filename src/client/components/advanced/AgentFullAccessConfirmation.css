@@ -1,0 +1,22 @@
+.agent-home-full-access-content {
+  display: grid;
+  gap: 16px;
+}
+
+.agent-home-full-access-warning {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  color: var(--app-danger, #dc2626);
+  background: color-mix(in srgb, var(--app-danger, #dc2626) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-danger, #dc2626) 18%, transparent);
+  border-radius: 10px;
+}
+
+.agent-home-full-access-warning p {
+  margin: 0;
+  color: var(--app-text, #334155);
+  font-size: var(--keeco-font-body);
+  line-height: 1.65;
+}

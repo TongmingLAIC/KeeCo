@@ -1,3 +1,4 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -14,11 +15,11 @@ import {
   ConnectorRegistry,
   EgressService,
   SqliteConnectionCoreStore,
-  createRepositoryReadConnector,
   createSecretInputAuthMethod
 } from '@keeco/connections';
-import { githubProviderDefinition } from '../packages/plugins/src/modules/connectors/github/provider.js';
-import { giteeProviderDefinition } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
+import { createRepositoryReadConnector } from '@keeco/repository-hosting';
+import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
+import { giteeProviderDefinition } from '../packages/plugins/src/modules/gitee/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -99,7 +100,7 @@ for (const provider of ['github', 'gitee'] as const) {
           }
         }
       });
-      registry.connector(createRepositoryReadConnector(provider));
+      registry.connector(createRepositoryReadConnector(repositoryProtocol(provider)));
       registry.authMethod(createSecretInputAuthMethod());
       const hostFacts: HostFacts = {
         profile: 'desktop',

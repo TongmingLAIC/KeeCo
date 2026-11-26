@@ -1,15 +1,21 @@
 import type { TableQueryParams } from '@keeco/shared/api/types';
+import type { RequestOptions } from './client';
 
-export function asQuery(params?: object) {
-  return params as Record<string, string | number | boolean | undefined | null> | undefined;
+type Query = NonNullable<RequestOptions['query']>;
+type QueryFields<T> = { [Key in keyof T]: Query[string] };
+
+export function asQuery<T extends QueryFields<T>>(params?: T): Query | undefined {
+  return params;
 }
 
-export function asTableQuery<T extends TableQueryParams>(params?: T) {
+export function asTableQuery<T extends TableQueryParams & QueryFields<T>>(
+  params?: T
+): Query | undefined {
   if (!params) return undefined;
   const { page, pageSize, ...filters } = params;
-  return asQuery({
+  return {
     ...filters,
     limit: pageSize,
     offset: pageSize && page ? (page - 1) * pageSize : undefined
-  });
+  };
 }

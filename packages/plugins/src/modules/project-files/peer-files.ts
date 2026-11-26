@@ -528,7 +528,7 @@ export class PeerFiles implements PeerFilePort {
       r.manifest.resourceId !== grant.scope.projectId ||
       !inside(grant.scope.pathPrefix, r.manifest.path) ||
       r.state !== 'verified' ||
-      r.expiresAt <= (await this.options.peer.trust.time())
+      (await this.deadlineExpired(r.expiresAt))
     )
       throw new PeerTrustError('peer_resource_denied');
     if (path === '/v1/files/status')
@@ -537,6 +537,14 @@ export class PeerFiles implements PeerFilePort {
       return this.options.transfers.readChunk(actor.ownerId, r.id, Number(i.index));
     throw new PeerTrustError('peer_operation_unavailable', 404);
   }
+  private async deadlineExpired(deadline: string): Promise<boolean> {
+    const trust = this.options.peer.trust;
+    const now = await trust.time();
+    if (Date.parse(deadline) > Date.parse(now)) return false;
+    await trust.checkpointExpiries?.([deadline], now);
+    return true;
+  }
+
   private async snapshot(
     actor: Actor,
     grant: PeerGrant,
@@ -568,12 +576,15 @@ export class PeerFiles implements PeerFilePort {
     if (existing) {
       if (existing.manifest.path !== filePath || existing.grantId !== grant.id)
         throw new PeerTrustError('peer_transfer_conflict', 409);
-      if (existing.state === 'verified')
+      if (existing.state === 'verified') {
+        if (await this.deadlineExpired(existing.expiresAt))
+          throw new PeerTrustError('peer_resource_denied');
         return {
           transferId: existing.id,
           manifest: existing.manifest,
           expiresAt: existing.expiresAt
         };
+      }
       if (existing.state === 'aborted') throw new PeerTrustError('peer_resource_denied');
     }
     const source = await files.readBytes(
@@ -640,7 +651,7 @@ export class PeerFiles implements PeerFilePort {
         grant.revoked ||
         grant.action !== 'project.files.read' ||
         !grant.scope ||
-        grant.expiresAt <= (await this.options.peer.trust.time())
+        (await this.deadlineExpired(grant.expiresAt))
       )
         throw new PeerTrustError('peer_resource_denied');
       return { pair, grant };

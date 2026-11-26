@@ -22,13 +22,22 @@ export interface SyncReplicaStream {
 export class SqliteSyncReplicas {
   constructor(readonly database: SessionSqliteDatabase) {}
   async initialize() {
-    await applyDomainMigrations(this.database, 'sync-replicas', [
-      {
-        version: 1,
-        statements: [
+    await this.database.coordinate('sync-replicas:initialize', async () => {
+      const current = Number(
+        (
+          await this.database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+            'sync-replicas'
+          ])
+        ).rows[0]?.['version'] ?? 0
+      );
+      if (current <= 2)
+        await applyDomainMigrations(this.database, 'sync-replicas', [
           {
-            script: true,
-            sql: `
+            version: 1,
+            statements: [
+              {
+                script: true,
+                sql: `
       CREATE TABLE sync_replica_streams (
         id TEXT PRIMARY KEY, account_id TEXT NOT NULL, source_device_id TEXT NOT NULL, grant_id TEXT NOT NULL,
         resource_kind TEXT NOT NULL, cursor TEXT, snapshot_cursor TEXT, snapshot_id TEXT,
@@ -39,25 +48,32 @@ export class SqliteSyncReplicas {
         version TEXT NOT NULL, body TEXT, deleted INTEGER NOT NULL, staging INTEGER NOT NULL,
         PRIMARY KEY(stream_id,resource_id,staging));
     `
-          }
-        ]
-      },
-      {
-        version: 2,
-        statements: [
+              }
+            ]
+          },
           {
-            sql: `CREATE TABLE sync_independent_imports (
+            version: 2,
+            statements: [
+              {
+                sql: `CREATE TABLE sync_independent_imports (
         account_id TEXT NOT NULL, source_key TEXT NOT NULL, resource_id TEXT NOT NULL,
         source_device_id TEXT NOT NULL, source_resource_id TEXT NOT NULL, source_version TEXT NOT NULL,
         source_digest TEXT NOT NULL, resource_kind TEXT NOT NULL, PRIMARY KEY(account_id,source_key))`
+              }
+            ]
           }
-        ]
-      }
-    ]);
-    await migrateLocalOwnerTables(this.database, 'sync_replicas', [
-      { table: 'sync_replica_streams', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
-      { table: 'sync_independent_imports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
+        ]);
+      await migrateLocalOwnerTables(this.database, 'sync_replicas', [
+        { table: 'sync_replica_streams', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
+        { table: 'sync_independent_imports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
+      ]);
+      // The local-owner rebuild records existing indexes in its v1 receipt.
+      await this.database.migrate('sync-replicas', 3, [
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS sync_replica_streams_expires_idx ON sync_replica_streams(expires_at)'
+        }
+      ]);
+    });
   }
   async get(
     ownerId: string,

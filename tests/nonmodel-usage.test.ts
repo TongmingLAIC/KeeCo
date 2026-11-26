@@ -42,6 +42,18 @@ function flaky(store: NonModelUsageStore, state: { down: boolean }): NonModelUsa
 }
 
 describe('non-model facts on the existing usage authority', () => {
+  it('claims the earliest due non-model fact ahead of a rescheduled earlier insertion', async () => {
+    const store = new InMemoryUsageStore();
+    const outbox = store.nonModelOutbox();
+    const delayed = '2026-09-19T05:00:10.000Z';
+    await outbox.enqueue(fact({ id: 'rescheduled', requestId: 'first' }), at);
+    const [claim] = await outbox.claimDue(1, at, 10);
+    if (!claim) throw new Error('Expected the originally queued fact');
+    await outbox.markFailed(claim.id, 1, 'record_failed', delayed, claim.leaseToken);
+    await outbox.enqueue(fact({ id: 'waiting', requestId: 'second' }), at);
+    const [due] = await outbox.claimDue(1, delayed, 10);
+    expect(due?.event.id).toBe('waiting');
+  });
   it('records real request/byte facts, keeps subject kind, and never invents model pricing', async () => {
     const store = new InMemoryUsageStore();
     await store.recordNonModel(fact());

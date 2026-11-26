@@ -213,9 +213,6 @@
   margin: 0;
   flex: 1 1 240px;
 }
-.account-connection-history {
-  margin-top: 16px;
-}
 .account-connection summary {
   cursor: pointer;
 }
@@ -300,28 +297,152 @@
   border-bottom: 0;
 }
 
-.native-link-shortcut {
+.profile-device-connections {
+  display: grid;
+  align-content: start;
+  width: 100%;
+  gap: var(--keeco-space-3);
+}
+.profile-device-connections .native-link-shortcut {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
-  padding-block: var(--keeco-space-3);
-  color: inherit;
+  min-width: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-heading);
   text-decoration: none;
 }
-.native-link-shortcut span {
+.native-link-shortcut > strong {
   flex: 1;
+  min-width: 0;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
 }
-.native-link-shortcut:hover span {
-  text-decoration: underline;
+.native-link-icon,
+.profile-peer-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
 }
-
-@media (max-width: 767px) {
-  .profile-device-connections .local-peer {
-    margin-block: var(--keeco-space-4);
+.native-link-shortcut > svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.profile-device-connections .native-link-shortcut:hover {
+  border-color: var(--keeco-color-primary);
+  color: var(--keeco-color-primary-on-soft);
+}
+.native-link-shortcut:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.profile-device-connections .local-peer {
+  gap: var(--keeco-space-4);
+}
+.profile-peer-current {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-3) var(--keeco-space-4);
+  padding: var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 45%,
+    var(--keeco-color-bg-container)
+  );
+}
+.profile-peer-icon {
+  width: 44px;
+  height: 44px;
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.profile-peer-current-identity {
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.profile-peer-current h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  overflow-wrap: anywhere;
+}
+.profile-peer-current small,
+.profile-peer-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.profile-peer-current small {
+  margin-top: var(--keeco-space-1);
+  font-size: inherit;
+}
+.profile-peer-current small svg {
+  flex: none;
+}
+.profile-device-connections .plugin-account-box {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.profile-device-connections
+  .plugin-account-box
+  > :is(article, .profile-peer-empty, .plugin-connection-message),
+.profile-device-connections .local-peer-settings {
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.profile-device-connections
+  .plugin-account-box
+  > :is(.profile-peer-empty, .plugin-connection-message) {
+  margin: 0;
+  min-height: 60px;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+}
+.profile-device-connections .plugin-connection-disclosure > .keeco-disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-1);
+}
+.profile-device-connections .keeco-disclosure-summary {
+  padding-inline-start: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+}
+.profile-device-connections .local-peer-device-details {
+  padding-inline: var(--keeco-space-4);
+  overflow-wrap: anywhere;
+}
+.profile-device-connections .local-peer-settings > article {
+  border-top: 1px solid var(--keeco-color-split);
+}
+@container connection-sources (max-width: 420px) {
+  .profile-peer-current {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--keeco-space-4);
   }
-  .profile-device-connections .native-link-shortcut {
-    min-height: 52px;
-    gap: var(--keeco-space-3);
-    border-top: 1px solid var(--keeco-color-split);
+  .profile-peer-current > button {
+    grid-column: 2;
+    justify-self: start;
   }
 }

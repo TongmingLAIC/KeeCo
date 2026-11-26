@@ -29,6 +29,7 @@ import type {
   TrustedServicePin
 } from '@keeco/plugin-platform';
 import { StandardPluginError, trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
+import { shippedBundleReferences } from '@keeco/plugins/composition';
 import {
   DataAnswerLedger,
   DataPublications,
@@ -163,7 +164,7 @@ export async function mountLocalDataChat(options: {
     catalog: ModelCatalogStore;
     credentials: ProviderCredentialResolver;
   } | null>;
-  plugin?: DataPluginPort;
+  plugin?: DataPluginPort & { context(actor: StandardActor): Promise<DataPluginBinding | null> };
 }) {
   const { app, db, runs } = options;
   const incarnation = newEntityId();
@@ -686,7 +687,11 @@ export async function mountLocalDataChat(options: {
     options.publishCapabilities(enabled ? target : null);
     published = enabled;
   };
-  const selected = async (principal: ExecutionPrincipal, selection: SessionPluginSelection) => {
+  const selected = async (
+    principal: ExecutionPrincipal,
+    selection: SessionPluginSelection,
+    metadataOnly = false
+  ) => {
     if (
       !isDataSelection(selection) ||
       ('config' in selection && selection.config && Object.keys(selection.config).length)
@@ -699,7 +704,10 @@ export async function mountLocalDataChat(options: {
     )
       throw new Error('data_operation_invalid');
     const actor = actorOf(principal);
-    const application = await resolvePlugin(actor);
+    const application = metadataOnly
+      ? await options.plugin?.context(actor)
+      : await resolvePlugin(actor);
+    if (!application) throw new Error('data_plugin_unavailable');
     publish(true);
     const who = await validActor(actor);
     if (!who) throw new Error('data_account_unavailable');
@@ -1244,8 +1252,12 @@ export async function mountLocalDataChat(options: {
     format: 'legacy',
     listCalls: (runId) => runs.listCalls(runId)
   });
-  const compose = async (principal: ExecutionPrincipal, selection: SessionPluginSelection) => {
-    const entry = await selected(principal, selection);
+  const compose = async (
+    principal: ExecutionPrincipal,
+    selection: SessionPluginSelection,
+    metadataOnly = false
+  ) => {
+    const entry = await selected(principal, selection, metadataOnly);
     const pin = dataPluginContextOf(entry)!;
     return {
       composition: [entry],
@@ -1274,13 +1286,23 @@ export async function mountLocalDataChat(options: {
     };
   };
   const defaultSessionPlugins = async (
-    principal: ExecutionPrincipal
+    principal: ExecutionPrincipal,
+    metadataOnly = false
   ): Promise<SessionPluginSelection[]> => {
     if (principal.subject.kind !== 'user') return [];
     const actor = actorOf(principal);
     if (!options.plugin) return [];
-    const application = await options.plugin.resolve(actor);
+    const application = metadataOnly
+      ? await options.plugin.context(actor)
+      : await options.plugin.resolve(actor);
     if (!application) return [];
+    if (metadataOnly)
+      return [
+        {
+          cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME },
+          operations: Object.keys(dataChatSchemas)
+        }
+      ];
     await options.plugin.assert(actor, application);
     publish(true);
     const state = await options.permissions.contextsFor(
@@ -1295,12 +1317,18 @@ export async function mountLocalDataChat(options: {
       ? [{ cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME }, operations }]
       : [];
   };
-  const catalog = async (actor: StandardActor): Promise<CordisPluginDocument[]> => {
+  const catalog = async (
+    actor: StandardActor,
+    metadataOnly = false
+  ): Promise<CordisPluginDocument[]> => {
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    const application = options.plugin ? await options.plugin.resolve(actor) : null;
-    if (application) await requirePlugin().assert(actor, application);
+    const application = options.plugin
+      ? await (metadataOnly ? options.plugin.context(actor) : options.plugin.resolve(actor))
+      : null;
+    if (application && !metadataOnly) await requirePlugin().assert(actor, application);
     const enabled = !!application;
     publish(enabled);
+    const references = shippedBundleReferences('@keeco/plugins/data');
     const selection = {
       cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME },
       operations: Object.keys(dataChatSchemas)
@@ -1311,6 +1339,7 @@ export async function mountLocalDataChat(options: {
         product: {
           sourceNamespace: 'keeco-data',
           packageKey: DATA_PACKAGE_NAME,
+          ...(references ? { references } : {}),
           ...assetLocalization({
             name: 'DataMind',
             summary: '查询文档、关系和表格，核对原文依据。',

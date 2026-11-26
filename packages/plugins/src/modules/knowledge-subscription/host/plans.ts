@@ -41,6 +41,8 @@ const columns = 'id,name,sources,focus,version';
 
 export class KnowledgeSubscriptionPlans {
   private readonly previews = new Map<string, number>();
+  /** Authorized TTS model ids; injected by the host assembly for save validation. */
+  ttsModelIds: (actor: LocalActor) => Promise<string[]> = async () => [];
   constructor(
     private db: SqliteDatabase,
     private settings: Settings,
@@ -70,6 +72,36 @@ export class KnowledgeSubscriptionPlans {
       )`
       }
     ]);
+    const speechVersion = Number(
+      (
+        await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'knowledge-subscription-speech-prefs'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    // A later version must not replay an earlier step: the migrator treats that as a downgrade.
+    if (speechVersion < 1)
+      await this.db.migrate('knowledge-subscription-speech-prefs', 1, [
+        {
+          sql: `CREATE TABLE knowledge_subscription_speech_prefs (
+        owner_id TEXT PRIMARY KEY, provider TEXT NOT NULL, model_id TEXT NOT NULL, voice TEXT NOT NULL
+      )`
+        }
+      ]);
+    if (speechVersion < 2)
+      await this.db.migrate('knowledge-subscription-speech-prefs', 2, [
+        {
+          sql: `CREATE TABLE knowledge_subscription_speech_voices (
+        owner_id TEXT NOT NULL, provider TEXT NOT NULL, model_id TEXT NOT NULL, voice TEXT NOT NULL,
+        PRIMARY KEY (owner_id, provider, model_id)
+      )`
+        },
+        {
+          sql: `INSERT INTO knowledge_subscription_speech_voices(owner_id, provider, model_id, voice)
+        SELECT owner_id, provider, model_id, voice FROM knowledge_subscription_speech_prefs
+        WHERE voice <> ''`
+        }
+      ]);
   }
 
   private async builtinSources() {
@@ -211,7 +243,7 @@ export class KnowledgeSubscriptionPlans {
           )
         ],
         ...(customSources.length ? { customSources } : {}),
-        videoAvailable: Boolean(this.settings.configuration.videoRoot),
+        videoAvailable: Boolean(this.settings.configuration.ffmpeg),
         plans: (
           await this.db.query(
             `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id`,
@@ -238,7 +270,10 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(String(row.id))
+        selection: knowledgePlanSelection(
+          String(row.id),
+          Boolean(this.settings.configuration.ffmpeg)
+        )
       }));
     });
   }
@@ -300,6 +335,111 @@ export class KnowledgeSubscriptionPlans {
       const plan = readPlan(row);
       await this.checkSources(actor.ownerId, plan.sources);
       return { plan };
+    });
+  }
+
+  /** Narration exists only for video. Without FFmpeg the speech tools are not registered. */
+  private requireVideo() {
+    if (!this.settings.configuration.ffmpeg)
+      throw new KnowledgeSubscriptionError('本机未配置 FFmpeg，视频配音不可用。', 409);
+  }
+
+  private async rememberedVoices(ownerId: string) {
+    const { rows } = await this.db.query(
+      `SELECT provider, model_id, voice FROM knowledge_subscription_speech_voices
+       WHERE owner_id=? ORDER BY provider, model_id`,
+      [ownerId]
+    );
+    return rows.map((row) => ({
+      provider: String(row.provider) as 'gateway-tts' | 'macos-speech',
+      modelId: String(row.model_id),
+      voice: String(row.voice)
+    }));
+  }
+
+  /** Per-owner video narration preferences; operator config is the fallback. */
+  speechPrefs(actor: LocalActor) {
+    this.requireVideo();
+    return this.admitted(actor, async () => {
+      const voices = await this.rememberedVoices(actor.ownerId);
+      const { rows } = await this.db.query(
+        'SELECT provider, model_id, voice FROM knowledge_subscription_speech_prefs WHERE owner_id=?',
+        [actor.ownerId]
+      );
+      const row = rows[0];
+      return row
+        ? {
+            provider: String(row.provider) as 'gateway-tts' | 'macos-speech',
+            modelId: String(row.model_id),
+            voice: String(row.voice),
+            voices
+          }
+        : null;
+    });
+  }
+
+  /** Operator-configured default speech settings for the plugin page picker. */
+  speechDefaults() {
+    const c = this.settings.configuration;
+    return {
+      provider: c.speechProvider ?? '',
+      modelId: c.speechTtsModel ?? '',
+      voice: c.speechVoice ?? '',
+      macSupported: process.platform === 'darwin'
+    };
+  }
+
+  saveSpeechPrefs(actor: LocalActor, body: unknown) {
+    this.requireVideo();
+    return this.admitted(actor, async () => {
+      const parsed = z
+        .strictObject({
+          provider: z.enum(['gateway-tts', 'macos-speech']),
+          modelId: z.string().max(128),
+          // Voice binds to the provider/model pair; switching either resets it
+          // to empty until the user picks a voice valid for the new selection.
+          voice: z.string().trim().max(64)
+        })
+        .safeParse(body);
+      if (!parsed.success)
+        throw new KnowledgeSubscriptionError('请检查语音配置的模型与音色。', 400);
+      const { provider, modelId } = parsed.data;
+      let { voice } = parsed.data;
+      if (provider === 'gateway-tts' && !isEntityId(modelId))
+        throw new KnowledgeSubscriptionError('语音模型无效，请重新选择。', 400);
+      if (provider === 'gateway-tts') {
+        // Selection, not free text: the saved model must be one the host
+        // actually resolved as an authorized openai.audio.speech route.
+        const authorized = await this.ttsModelIds(actor);
+        if (!authorized.includes(modelId))
+          throw new KnowledgeSubscriptionError(
+            '所选语音模型不可用，请从可用列表中重新选择。',
+            400
+          );
+      }
+      const remembered = (await this.rememberedVoices(actor.ownerId)).find(
+        (row) => row.provider === provider && row.modelId === modelId
+      );
+      if (!voice) voice = remembered?.voice ?? '';
+      if (!voice)
+        throw new KnowledgeSubscriptionError(
+          '该模型还没有音色。请让用户填写音色后再保存，不要沿用其他模型的音色，也不要改当前选择。',
+          400
+        );
+      await this.db.query(
+        `INSERT INTO knowledge_subscription_speech_voices(owner_id, provider, model_id, voice)
+         VALUES(?,?,?,?)
+         ON CONFLICT(owner_id, provider, model_id) DO UPDATE SET voice=excluded.voice`,
+        [actor.ownerId, provider, modelId, voice]
+      );
+      await this.db.query(
+        `INSERT INTO knowledge_subscription_speech_prefs(owner_id, provider, model_id, voice)
+         VALUES(?,?,?,?)
+         ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,
+           model_id=excluded.model_id, voice=excluded.voice`,
+        [actor.ownerId, provider, modelId, voice]
+      );
+      return { provider, modelId, voice, voices: await this.rememberedVoices(actor.ownerId) };
     });
   }
 }

@@ -17,6 +17,7 @@ const quad =
 const doc = 'M3 3H21V18C15 15 9 23 3 20Z';
 const paths: Record<string, string> = {
   rect,
+  line: 'M3 3L21 21',
   roundRect: round,
   snip1Rect: 'M3 3H15L21 9V21H3Z',
   snip2SameRect: 'M8 3H16L21 8V21H3V8Z',

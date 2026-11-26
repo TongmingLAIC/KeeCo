@@ -2,7 +2,7 @@ import { assetTagLists, localizedAssetField, tagListForLanguage } from '@keeco/c
 import { useTranslation } from 'react-i18next';
 import { assetDisplayView } from '../../../shared/assetLocalization';
 import type { PluginDisplayDocument } from './display';
-import { lingjiHostProduct } from './pluginProductTags';
+import { linkeeHostProduct } from './pluginProductTags';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 /** Lists and details consume the same localized product fields without changing its identity. */
@@ -11,7 +11,7 @@ export function usePluginProductDisplay(source: PluginDisplayDocument['product']
   const product = assetDisplayView(source, i18n.language);
   const tags = assetTagLists(source.i18n);
   const showcase =
-    source.sourceNamespace === 'bundled' ? lingjiHostProduct(source.packageKey) : undefined;
+    source.sourceNamespace === 'bundled' ? linkeeHostProduct(source.packageKey) : undefined;
   return {
     ...product,
     name: showcase ? interfaceCopy(showcase.name, {}, i18n.language) : product.name,

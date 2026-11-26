@@ -18,3 +18,75 @@
 .session-message-application-link {
   margin-inline-start: var(--keeco-space-3);
 }
+
+.session-message-plugin-references {
+  position: relative;
+}
+.session-message-plugin-strip,
+.session-message-plugin-probe {
+  display: flex;
+  gap: var(--keeco-space-1);
+  white-space: nowrap;
+}
+.session-message-plugin-strip {
+  flex-wrap: wrap;
+}
+.session-message-plugin-probe {
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.session-message-plugin-probe [data-label]::before {
+  content: attr(data-label);
+}
+.session-message-plugin-probe .session-message-plugin-more {
+  position: absolute;
+}
+.session-plugin-reference[data-history][data-grouped],
+.session-message-plugin-more {
+  box-sizing: border-box;
+  flex: none;
+  max-width: min(100%, 16em);
+  padding-block: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-pill);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-space-4);
+}
+.session-message-plugin-more {
+  background: var(--keeco-color-bg-container);
+  outline: 1px solid var(--keeco-color-border);
+  outline-offset: -1px;
+  color: var(--keeco-color-text-body);
+  font-variant-numeric: tabular-nums;
+}
+.session-message-plugin-more:is(:hover, [aria-expanded='true']) {
+  background: var(--keeco-color-bg-elevated);
+}
+.session-message-plugin-body {
+  margin-block-start: var(--keeco-space-2);
+}
+.session-message-plugin-popover .keeco-picker-popover {
+  width: min(14.5rem, calc(100vw - var(--keeco-space-6)));
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
+}
+.session-message-plugin-list {
+  padding: var(--keeco-space-2);
+  white-space: normal;
+}
+.session-message-plugin-list .session-plugin-list-title {
+  display: flex;
+  justify-content: space-between;
+  padding-inline: var(--keeco-space-2);
+  margin-block-end: var(--keeco-space-1);
+}
+.session-message-plugin-list .session-plugin-reference-list {
+  max-block-size: min(20rem, 50dvh);
+  overflow: auto;
+}
+.session-message-plugin-list .session-plugin-reference-list li + li {
+  border-block-start: 0;
+}
+.session-message-plugin-list .session-plugin-reference__row {
+  padding-block: var(--keeco-space-1);
+}

@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { AutomationResourceChoice, AutomationResourceRef } from '@keeco/automation/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -610,10 +611,7 @@ function FrequencyEditor({
           }
         />
         {scopes.isError && (
-          <StatusNotice as="div" tone="error" role="alert">
-            {interfaceCopy('记忆范围读取失败')}{' '}
-            <Button onClick={() => void scopes.refetch()}>{interfaceCopy('重试')}</Button>
-          </StatusNotice>
+          <LoadFailure title={interfaceCopy('记忆范围读取失败')} onRetry={scopes.refetch} />
         )}
       </div>
     );

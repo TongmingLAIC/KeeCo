@@ -18,6 +18,7 @@ export interface SessionSummary {
   scheduledAt?: string;
   liveRun?: { runId: string; status: string } | null;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
+  externalHistoryOnly?: boolean;
   personalCompanion?: boolean;
   projectId?: string | null;
   id: string;
@@ -85,6 +86,7 @@ export interface SessionView {
   sessionPreset?: import('@keeco/contracts').SessionPresetId;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
+  externalHistoryOnly?: boolean;
   personalCompanion?: boolean;
   projectId?: string | null;
   recovery?: SessionRecoveryView;
@@ -145,6 +147,8 @@ export interface SessionInputView {
   kind: SessionInputKind;
   text?: string;
   attachmentVersionIds?: string[];
+  /** Dispatch order among queued messages; unset ones follow their sequence. */
+  queuePosition?: number | null;
   status: SessionInputStatus;
   targetRunId: string | null;
   claim: unknown;

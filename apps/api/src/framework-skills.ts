@@ -460,7 +460,8 @@ export class FrameworkSkills {
     const entry = prefix + 'SKILL.md';
     const component =
       declared ??
-      release.components.find((c) => c.kind === 'bundle-host' && c.assetPaths.includes(entry));
+      (!release.manifestIndex &&
+        release.components.find((c) => c.kind === 'bundle-host' && c.assetPaths.includes(entry)));
     if (!component || (declared && declared.descriptor.path !== entry))
       throw new IntegrationFailure('技能版本不可用。', 404);
     return this.linkSource(

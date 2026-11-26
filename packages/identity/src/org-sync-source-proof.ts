@@ -60,7 +60,7 @@ export function parseOrgSyncSourceProof(value: unknown): OrgSyncSourceProof | nu
     return null;
   if (
     row['version'] !== 'keeco-org-source-v1' ||
-    !['feishu', 'dingtalk'].includes(String(row['provider'])) ||
+    !/^[a-z][a-z0-9-]{0,63}$/.test(String(row['provider'])) ||
     ['tenantId', 'externalOrgId', 'authority', 'reference'].some(
       (key) => !String(row[key]).trim() || String(row[key]).length > 512
     ) ||

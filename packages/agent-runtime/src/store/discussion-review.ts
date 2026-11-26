@@ -10,7 +10,7 @@ export function discussionReviewGuard(
   principal: SubmitRunInput['principal'] | undefined,
   binding: SubmitRunInput['binding'] | undefined,
   key: string,
-  context: RunSessionContext | undefined
+  context: Omit<RunSessionContext, 'sections'> | undefined
 ) {
   const ref = context?.discussionReview;
   if (!ref) return;

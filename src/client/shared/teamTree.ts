@@ -14,10 +14,31 @@ export function buildTeamTree(teams: TeamGovernanceNode[]): TeamTreeNode[] {
   for (const team of teams) {
     nodes.set(team.id, { ...team });
   }
-  const roots: TeamTreeNode[] = [];
+  const parents = new Map<string, TeamTreeNode>();
   for (const node of nodes.values()) {
     const parent = node.parentTeamId ? nodes.get(node.parentTeamId) : undefined;
-    if (parent && parent.id !== node.id) {
+    if (parent) parents.set(node.id, parent);
+  }
+  // A legacy cycle has no natural root. Cut one display edge per cycle so all
+  // teams remain reachable while preserving the parent IDs from the server.
+  const visited = new Set<string>();
+  for (const id of nodes.keys()) {
+    const path = new Set<string>();
+    let current: string | undefined = id;
+    while (current !== undefined && !visited.has(current)) {
+      if (path.has(current)) {
+        parents.delete(current);
+        break;
+      }
+      path.add(current);
+      current = parents.get(current)?.id;
+    }
+    for (const member of path) visited.add(member);
+  }
+  const roots: TeamTreeNode[] = [];
+  for (const node of nodes.values()) {
+    const parent = parents.get(node.id);
+    if (parent) {
       (parent.children ??= []).push(node);
     } else {
       roots.push(node);

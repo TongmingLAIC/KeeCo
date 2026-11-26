@@ -7,7 +7,6 @@
 !.dockerignore
 !tsconfig.json
 !tsconfig.base.json
-!release-manifest.json
 !apps
 !packages
 !src
@@ -20,6 +19,7 @@ scripts/*
 !scripts/build-plugin-bundles.mjs
 !scripts/check-container.mjs
 !scripts/prepare-terminal-runtime.mjs
+!scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
 !deploy
 deploy/*
@@ -30,6 +30,8 @@ deploy/*
 **/node_modules
 **/dist
 !vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist
+# The sealed AppWeave engine stack ships with the desktop backend only (vendor/appweave/PROVENANCE.md).
+vendor/appweave/*.tar.gz
 **/.docusaurus
 **/.git
 **/.local

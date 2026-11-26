@@ -803,3 +803,203 @@ it('keeps transient delivery retry backoff and input identity after recreating t
     blockedReason: 'delivery_attempt_7:delivery_unavailable'
   });
 });
+
+describePg('queued input append', () => {
+  it('retains the input identity and attachments while atomically targeting the next model call', async () => {
+    const c = await ctx();
+    const sessionId = await acceptedSession(c);
+    const runId = newEntityId();
+    await insertRun(c.pool, runId, 'running');
+    await c.store.bindRun(scope, { sessionId, runId, runRole: 'root' }, new Date());
+    const queued = await c.admission.accept(
+      acceptInput(await newToken(c), {
+        sessionId,
+        kind: 'queue',
+        content: 'next model call',
+        attachmentVersionIds: ['attachment']
+      })
+    );
+    if (queued.outcome !== 'accepted') throw new Error(queued.outcome);
+    const before = await c.admission.getInput(scope, sessionId, queued.inputId);
+    const intent = {
+      controlToken: 'append-queued-pg',
+      sessionId,
+      tenantId: TENANT,
+      actorType: actor.type,
+      actorId: actor.id,
+      action: 'steer_queued' as const,
+      inputId: queued.inputId,
+      targetRunId: runId,
+      steerAuthorityCeiling: {},
+      expectedControlRevision: (await c.store.getSession(scope, sessionId))!.controlRevision,
+      scope: 'session' as const,
+      now: new Date()
+    };
+    const result = await c.admission.applyControl(intent);
+    expect(result).toMatchObject({ outcome: 'steered', runId, runIds: [] });
+    expect(await c.admission.applyControl(intent)).toEqual(result);
+    expect(await c.admission.getInput(scope, sessionId, queued.inputId)).toMatchObject({
+      ...before,
+      kind: 'steer',
+      status: 'accepted',
+      targetRunId: runId,
+      authorityCeiling: {},
+      updatedAt: expect.any(Date)
+    });
+  });
+
+  it('sends a message now, moves messages by hand and releases only that message from a held queue', async () => {
+    const c = await ctx();
+    const sessionId = await acceptedSession(c);
+    const runId = newEntityId();
+    await insertRun(c.pool, runId, 'running');
+    await c.store.bindRun(scope, { sessionId, runId, runRole: 'root' }, new Date());
+    const queued = ['first', 'send now', 'last'].map((text) => ({ text }));
+    const accepted = [];
+    for (const content of queued)
+      accepted.push(
+        await c.admission.accept(
+          acceptInput(await newToken(c), { sessionId, kind: 'queue', content })
+        )
+      );
+    if (accepted.some((result) => result.outcome !== 'accepted')) throw new Error('queue failed');
+    const ids = accepted.map((result) => (result.outcome === 'accepted' ? result.inputId : ''));
+    const control = {
+      sessionId,
+      tenantId: TENANT,
+      actorType: actor.type,
+      actorId: actor.id,
+      scope: 'session' as const,
+      now: new Date()
+    };
+    const claim = async () => {
+      const claimed = await c.admission.claimNextQueued(
+        scope,
+        sessionId,
+        'run-next',
+        'resume:test',
+        new Date()
+      );
+      if (!claimed) return null;
+      await c.admission.markInputEvidence(
+        scope,
+        sessionId,
+        claimed.input.id,
+        'runtime_received',
+        {},
+        new Date()
+      );
+      return claimed.input.content;
+    };
+    // Send now: the running task yields and the message takes the lead.
+    const sent = await c.admission.applyControl({
+      ...control,
+      controlToken: 'send-now-pg',
+      action: 'send_queued',
+      inputId: ids[1]!,
+      targetRunId: runId,
+      expectedControlRevision: (await c.store.getSession(scope, sessionId))!.controlRevision
+    });
+    expect(sent).toMatchObject({
+      outcome: 'promoted',
+      runId,
+      runIds: [runId],
+      dispatchPaused: false
+    });
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'send-now-pg',
+        action: 'send_queued',
+        inputId: ids[1]!,
+        targetRunId: runId,
+        expectedControlRevision: (await c.store.getSession(scope, sessionId))!.controlRevision - 1
+      })
+    ).toEqual(sent);
+    expect(await c.admission.getInput(scope, sessionId, ids[1]!)).toMatchObject({
+      status: 'queued',
+      queuePosition: -1
+    });
+    // Another task than the one the user saw is never interrupted.
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'other-task',
+        action: 'send_queued',
+        inputId: ids[2]!,
+        targetRunId: newEntityId(),
+        expectedControlRevision: sent.controlRevision
+      })
+    ).toMatchObject({ outcome: 'send_target_settled' });
+    // Moving by hand: the last message passes the first; the one sent now keeps the lead.
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'move-pg',
+        action: 'reorder_queued',
+        inputId: ids[2]!,
+        beforeInputId: ids[0],
+        expectedControlRevision: sent.controlRevision
+      })
+    ).toMatchObject({ outcome: 'reordered', runIds: [] });
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'missing-anchor',
+        action: 'reorder_queued',
+        inputId: ids[0]!,
+        beforeInputId: newEntityId(),
+        expectedControlRevision: sent.controlRevision + 1
+      })
+    ).toMatchObject({ outcome: 'not_queued' });
+    await c.pool.query(`UPDATE agent_runs SET status = 'succeeded' WHERE id = $1`, [runId]);
+    expect([await claim(), await claim(), await claim(), await claim()]).toEqual([
+      { text: 'send now' },
+      { text: 'last' },
+      { text: 'first' },
+      null
+    ]);
+    // A held queue releases only the message sent now.
+    const held = await c.admission.accept(
+      acceptInput(await newToken(c), { sessionId, kind: 'queue', content: 'held' })
+    );
+    const released = await c.admission.accept(
+      acceptInput(await newToken(c), { sessionId, kind: 'queue', content: 'send while held' })
+    );
+    if (held.outcome !== 'accepted' || released.outcome !== 'accepted')
+      throw new Error('queue failed');
+    const stopped = await c.admission.applyControl({
+      ...control,
+      controlToken: 'hold-pg',
+      action: 'stop',
+      inputId: null,
+      expectedControlRevision: (await c.store.getSession(scope, sessionId))!.controlRevision
+    });
+    expect(stopped).toMatchObject({ outcome: 'target_settled', dispatchPaused: true });
+    expect(await claim()).toBeNull();
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'send-held-pg',
+        action: 'send_queued',
+        inputId: released.inputId,
+        expectedControlRevision: stopped.controlRevision
+      })
+    ).toMatchObject({ outcome: 'promoted', runIds: [], dispatchPaused: true });
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'reorder-while-promoted-pg',
+        action: 'reorder_queued',
+        inputId: released.inputId,
+        expectedControlRevision: stopped.controlRevision + 1
+      })
+    ).toMatchObject({ outcome: 'not_queued', controlRevision: stopped.controlRevision + 1 });
+    expect(await claim()).toEqual('send while held');
+    // Everything else keeps waiting for an explicit continue.
+    expect(await claim()).toBeNull();
+    expect(await c.admission.getInput(scope, sessionId, held.inputId)).toMatchObject({
+      status: 'queued'
+    });
+  });
+});

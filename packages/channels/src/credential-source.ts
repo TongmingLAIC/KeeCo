@@ -8,7 +8,7 @@ import {
   type CredentialStore,
   type OpenedCredential
 } from '@keeco/credentials';
-import { ChannelError, CHANNEL_PROVIDERS, channelProviderFromName } from './types.js';
+import { ChannelError, channelProviderFromName } from './types.js';
 import type { ChannelCredentialsReader } from './credentials.js';
 import {
   CHANNEL_CREDENTIAL_INSTALLATION,
@@ -24,7 +24,8 @@ import {
 export class ChannelCredentialSource implements CredentialStore {
   constructor(
     private readonly records: CredentialStore | null,
-    private readonly legacy: ChannelCredentialsReader | null
+    private readonly legacy: ChannelCredentialsReader | null,
+    private readonly providers: readonly string[] = []
   ) {}
 
   prepareRecord(tenantId: string, key: CredentialKey, payload: unknown) {
@@ -36,7 +37,7 @@ export class ChannelCredentialSource implements CredentialStore {
   async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
     const stored = await this.sealed(() => this.records!.readRecord(tenantId, key), undefined);
     if (stored !== undefined) return stored;
-    const opened = await this.openLegacy(key);
+    const opened = await this.openLegacy(key, tenantId);
     return opened?.tenantId === tenantId ? opened.payload : undefined;
   }
 
@@ -46,7 +47,7 @@ export class ChannelCredentialSource implements CredentialStore {
       writable: false
     });
     if (stored.configured) return { configured: true, writable: this.records !== null };
-    const opened = await this.openLegacy(key);
+    const opened = await this.openLegacy(key, tenantId);
     return {
       configured: opened?.tenantId === tenantId,
       writable: this.records !== null
@@ -56,10 +57,10 @@ export class ChannelCredentialSource implements CredentialStore {
   async listRecords(tenantId: string): Promise<readonly CredentialRecordEntry[]> {
     const listed = [...(await this.sealed(() => this.records!.listRecords(tenantId), []))];
     const seen = new Set(listed.map((entry) => entry.key));
-    for (const provider of CHANNEL_PROVIDERS) {
+    for (const provider of this.providers) {
       const key = channelCredentialKey(provider);
       if (seen.has(key)) continue;
-      const opened = await this.openLegacy(key);
+      const opened = await this.openLegacy(key, tenantId);
       if (opened?.tenantId === tenantId) listed.push({ key });
     }
     return listed.sort((left, right) => left.key.localeCompare(right.key));
@@ -105,12 +106,18 @@ export class ChannelCredentialSource implements CredentialStore {
     return this.openLegacy(key);
   }
 
-  private async openLegacy(key: CredentialKey): Promise<OpenedCredential | undefined> {
+  private async openLegacy(
+    key: CredentialKey,
+    tenantId?: string
+  ): Promise<OpenedCredential | undefined> {
     if (credentialKeyId(key) !== CHANNEL_CREDENTIAL_INSTALLATION || !this.legacy) return undefined;
     const provider = channelProviderFromName(credentialKeyScope(key));
-    if (!provider) return undefined;
+    if (!provider || !this.providers.includes(provider)) return undefined;
     try {
-      const view = await this.legacy.resolve(provider);
+      const view = await this.legacy.resolve(
+        provider,
+        tenantId === undefined ? undefined : { tenantId }
+      );
       if (!view) return undefined;
       return { tenantId: view.tenantId, payload: channelGrantFromView(view) };
     } catch (error) {

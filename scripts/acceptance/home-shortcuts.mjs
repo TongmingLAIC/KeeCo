@@ -112,13 +112,16 @@ try {
   await page.screenshot({ path: join(evidence, 'default-desktop.png') });
   report.checks.push('default home displays welcome without app content or shortcuts');
   await page.goto(origin + '/settings?section=appearance');
-  await choose('首页应用', '资料');
-  await choose('首页应用', '日程');
-  await choose('首页应用', '待办');
+  await choose('首页布局', '资料');
+  await choose('首页布局', '日程');
+  await choose('首页布局', '待办');
+  await choose('首页布局', '自动化任务概览');
   await page.reload();
-  await page.getByRole('combobox', { name: '首页应用' }).waitFor();
+  await page.getByRole('combobox', { name: '首页布局' }).waitFor();
   await page.screenshot({ path: join(evidence, 'settings-desktop.png') });
   await openHome();
+  const panel = page.getByRole('region', { name: '自动化任务概览', exact: true });
+  await panel.getByRole('link', { name: '新建任务' }).waitFor();
   const shortcuts = page.getByRole('navigation', { name: '首页应用' });
   assert.equal(await shortcuts.getByRole('link').count(), 3);
   assert.equal(
@@ -141,6 +144,7 @@ try {
   await choose('应用排列方式', '列表');
   await openHome();
   await page.locator('.home-shortcuts-list').waitFor();
+  await page.locator('.home-panels-list').waitFor();
   await page.screenshot({ path: join(evidence, 'list-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
@@ -148,17 +152,19 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: join(evidence, 'list-mobile.png') });
   await page.goto(origin + '/settings?section=appearance');
-  await page.getByRole('combobox', { name: '首页应用' }).scrollIntoViewIfNeeded();
+  await page.getByRole('combobox', { name: '首页布局' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(evidence, 'settings-mobile.png') });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await choose('首页应用', '资料');
-  await choose('首页应用', '日程');
-  await choose('首页应用', '待办');
+  await choose('首页布局', '资料');
+  await choose('首页布局', '日程');
+  await choose('首页布局', '待办');
+  await choose('首页布局', '自动化任务概览');
   await openHome();
   assert.equal(await page.getByRole('navigation', { name: '首页应用' }).count(), 0);
   await page.reload();
   await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
   assert.equal(await page.getByRole('navigation', { name: '首页应用' }).count(), 0);
+  assert.equal(await panel.count(), 0);
   await page.screenshot({ path: join(evidence, 'default-mobile.png') });
   report.checks.push(
     'list layout persists; 390px settings and shortcuts fit; clearing restores welcome after reload'

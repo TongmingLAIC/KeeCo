@@ -79,7 +79,7 @@ const checked = (element: HTMLElement) => (element as HTMLInputElement).checked;
 const on = (element: HTMLElement) =>
   (element as HTMLButtonElement).getAttribute('aria-checked') === 'true';
 
-it('adds every model switched on with what KeeCo already knows about it', async () => {
+it('adds every switched-on model with only what its directory reported', async () => {
   const { onClose } = mount();
   // A preset service decides its own interface format.
   expect(screen.queryByRole('radio')).toBeNull();
@@ -97,11 +97,11 @@ it('adds every model switched on with what KeeCo already knows about it', async 
       name: 'kimi-k3',
       protocol: 'openai.chat',
       modelTypes: ['text'],
-      modelFeatures: ['tools', 'reasoning'],
-      contextLength: 1048576,
-      protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
+      modelFeatures: []
     })
   );
+  expect(first).not.toHaveProperty('contextLength');
+  expect(first).not.toHaveProperty('protocolCapabilities');
   // An unknown model gets what its directory reported and no claimed capability.
   expect(second).toEqual(
     expect.objectContaining({
@@ -117,11 +117,9 @@ it('adds every model switched on with what KeeCo already knows about it', async 
 it('stores the fields typed over the recommendation and leaves the rest recommended', async () => {
   const { onClose } = mount();
   fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'kimi-k3' } });
-  await waitFor(() =>
-    expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).placeholder).toBe('1048576')
-  );
+  expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).placeholder).toBe('');
   fireEvent.change(screen.getByLabelText('上下文窗口'), { target: { value: '999999' } });
-  expect(checked(advanced('图片理解'))).toBe(true);
+  expect(checked(advanced('图片理解'))).toBe(false);
   fireEvent.click(advanced('图片理解'));
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
   await waitFor(() =>
@@ -129,7 +127,7 @@ it('stores the fields typed over the recommendation and leaves the rest recommen
       expect.objectContaining({
         upstreamModelId: 'kimi-k3',
         contextLength: 999999,
-        protocolCapabilities: { 'openai.chat': { inputModalities: ['text'] } }
+        protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
       })
     )
   );

@@ -1,3 +1,4 @@
+import { feishuCredentialAuthorization } from '../../feishu/src/client/credentialAuthorization';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,7 +8,7 @@ vi.mock('@keeco/plugins/connections/client/connectionAttempt', async (original) 
   ...(await original<object>()),
   beginConnectionAttempt: vi.fn()
 }));
-import { CredentialReferenceField, FeishuSourceAccount } from './CredentialReferenceField';
+import { CredentialReferenceField, CredentialSourceAccount } from './CredentialReferenceField';
 vi.mock('@keeco/shared/api/pluginResources', () => ({
   pluginResourcesApi: {
     credentialOptions: vi.fn(),
@@ -35,8 +36,9 @@ function mount(value: string | null = null, account: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (disabled = false, itemId = 'item') => (
     <QueryClientProvider client={client}>
-      <FeishuSourceAccount.Provider value={account}>
+      <CredentialSourceAccount.Provider value={account}>
         <CredentialReferenceField
+          authorization={feishuCredentialAuthorization}
           itemId={itemId}
           configurationKey="credential"
           label="服务凭据"
@@ -47,7 +49,7 @@ function mount(value: string | null = null, account: string | null = null) {
           onChange={onChange}
           onBusyChange={onBusyChange}
         />
-      </FeishuSourceAccount.Provider>
+      </CredentialSourceAccount.Provider>
     </QueryClientProvider>
   );
   const view = render(tree());

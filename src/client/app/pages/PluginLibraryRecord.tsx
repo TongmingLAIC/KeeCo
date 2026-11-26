@@ -1,3 +1,4 @@
+import { PluginOnlineConfiguration } from '../plugins/catalog/PluginOnlineConfiguration';
 import { PluginMemberTags } from './PluginMemberTags';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import {
@@ -37,8 +38,14 @@ import { PluginDocumentation } from './PluginDocumentation';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
+import { isPluginReferenceUrl } from '@keeco/contracts';
 import type { PluginInstallControl } from './pluginEnablement';
-import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
+import {
+  packagePurpose,
+  pluginCatalogLabels,
+  pluginCatalogPlacement,
+  pluginPurposes
+} from './pluginDirectory';
 import {
   activePackageInstall,
   packageExamples,
@@ -55,6 +62,7 @@ import {
 
 export function PluginLibraryRecord({
   pkg,
+  updateAvailable = false,
   installations,
   management,
   category,
@@ -68,6 +76,7 @@ export function PluginLibraryRecord({
   busy
 }: {
   pkg: PluginPackage;
+  updateAvailable?: boolean;
   installations: CatalogInstall[];
   management: boolean;
   category: CatalogCategory;
@@ -109,9 +118,9 @@ export function PluginLibraryRecord({
     pkg,
     serverIds: servers.map((s) => s.key),
     matchingIds: matching.map((row) => row.installation.id),
-    installed: installations.length > 0,
+    installed: !!pkg.platformState || installations.length > 0,
     enabledId: enabled?.installation.id,
-    active: !!active,
+    active: pkg.platformState === 'active' || !!active,
     localOwner: user?.kind === 'local-owner',
     management,
     manageAccounts: accountManagement,
@@ -125,9 +134,10 @@ export function PluginLibraryRecord({
     (!!pkg.declaredConnections?.length || !!servicePanel || !!detail.accountLayout);
   const { hash } = useLocation();
   const [showDetails, setShowDetails] = useState(accountPage && hash === '#runtime-modules');
+  const source = localText(pkg.source, language);
   const facts = [
     ...(category === 'plugins'
-      ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
+      ? [{ label: copy('分区'), value: copy(pluginCatalogLabels[pluginCatalogPlacement(pkg)]) }]
       : []),
     { label: copy(!accountPage && category === 'plugins' ? '用途' : '类别'), value: categoryLabel },
     ...((!accountPage || pkg.localizedTags) && keywords.length
@@ -136,12 +146,26 @@ export function PluginLibraryRecord({
     ...(pkg.publisher
       ? [{ label: copy(accountPage ? '开发者' : '发布者'), value: pkg.publisher }]
       : []),
+    ...(source
+      ? [
+          {
+            label: copy('来源'),
+            value: isPluginReferenceUrl(source) ? (
+              <a href={source} target="_blank" rel="noopener noreferrer">
+                {source}
+              </a>
+            ) : (
+              source
+            )
+          }
+        ]
+      : []),
     ...(!accountPage || pkg.originalVersion
       ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
       : [])
   ];
   const mark = <PluginMark pkg={pkg} />;
-  const install = (
+  const install = !pkg.platformState && (
     <Button
       type="primary"
       icon={<Download size={16} />}
@@ -151,7 +175,6 @@ export function PluginLibraryRecord({
       {copy('安装插件')}
     </Button>
   );
-  const status = <PluginCatalogStatus state={catalogStatus(installations, pkg)} />;
   const skills = pluginMembers(pkg, 'skills');
   const agents = pluginMembers(pkg, 'agents');
   const listedServers = servers.filter((s) => !detail.representedServers?.includes(s.key));
@@ -162,6 +185,12 @@ export function PluginLibraryRecord({
   );
   const sections: PluginDetailSection[] = [];
   const accounts =
+    (pkg.onlineConfigurationKey && pkg.configurationTenantId ? (
+      <PluginOnlineConfiguration
+        configurationKey={pkg.onlineConfigurationKey}
+        tenantId={pkg.configurationTenantId}
+      />
+    ) : null) ||
     detail.accounts ||
     (pkg.declaredConnections?.length ? (
       <DeclaredPluginConnections
@@ -230,15 +259,27 @@ export function PluginLibraryRecord({
   );
   if (setupNotice) sections.push({ key: 'host-setup', children: setupNotice });
   const enablePrompt = detail.enablePrompt;
+  const headerEnablement =
+    !management && !detail.ownsLifecycle && !enablePrompt && installations.length === 1
+      ? enablement
+      : undefined;
+  const statusState = catalogStatus(installations, pkg);
+  const status =
+    headerEnablement &&
+    (statusState === 'active' || statusState === 'installed_disabled') ? null : (
+      <PluginCatalogStatus state={statusState} />
+    );
+  const updateStatus = updateAvailable && <PluginCatalogStatus state="update-available" />;
   const installControls = !detail.ownsLifecycle && installations.length > 0 && (
     <StandardPluginManagement
       packageKey={pkg.packageKey}
       packageId={pkg.packageId}
+      updateAvailable={updateAvailable}
       {...(pkg.hostRequirement ? { unavailableDigest: pkg.digest } : {})}
       headerActions={headerActions}
       enablePrompt={enablePrompt}
       hideRemove={category === 'plugins' && (!management || accountPage)}
-      hideToggle={!management && !!enablement && !enablePrompt && installations.length === 1}
+      hideToggle={!!headerEnablement}
       showConnectionEditors={false}
     />
   );
@@ -493,6 +534,7 @@ export function PluginLibraryRecord({
   );
   const openDetails = () =>
     accountPage && secondarySections.length ? setShowDetails(true) : factsRef.current?.focus();
+  const showMoreActions = accountPage || !!detail.menuLinks?.length;
   const moreActions = (
     <PluginMarketActions
       triggerRef={moreButton}
@@ -501,6 +543,7 @@ export function PluginLibraryRecord({
       installations={installations}
       busy={busy}
       onDetail={openDetails}
+      menuLinks={detail.menuLinks}
     />
   );
   const description = detail.description ?? summary;
@@ -510,12 +553,15 @@ export function PluginLibraryRecord({
         <PluginDetailLayout
           name={name}
           titleTags={
-            !accountPage && (
-              <>
-                <ProductTags tags={packageProductTags(pkg, category)} />
-                {status}
-              </>
-            )
+            <>
+              {!accountPage && (
+                <>
+                  <ProductTags tags={packageProductTags(pkg, category)} />
+                  {status}
+                </>
+              )}
+              {updateStatus}
+            </>
           }
           icon={mark}
           publisher={accountPage ? undefined : pkg.publisher}
@@ -524,14 +570,15 @@ export function PluginLibraryRecord({
           backInlineLabel={copy(labels.name)}
           description={description !== name ? description : undefined}
           facts={facts}
+          references={pkg.references}
           factsRef={factsRef}
           factsHeading={copy('关于')}
           actions={
             installations.length ? (
               <>
-                {enablement && !enablePrompt && installations.length === 1 && (
+                {headerEnablement && (
                   <PluginEnableSwitch
-                    row={enablement}
+                    row={headerEnablement}
                     name={name}
                     busy={busy}
                     onChange={onSetEnabled}
@@ -557,11 +604,11 @@ export function PluginLibraryRecord({
                     )}
               </>
             ) : detail.ownsLifecycle || servicePanel ? (
-              accountPage && moreActions
+              showMoreActions && moreActions
             ) : (
               <>
                 {install}
-                {accountPage && moreActions}
+                {showMoreActions && moreActions}
               </>
             )
           }
@@ -587,8 +634,14 @@ export function PluginLibraryRecord({
         onBack={onBack}
         backLabel={copy(category === 'plugins' ? '返回插件详情' : labels.settings)}
         backInlineLabel={category === 'plugins' ? name : copy(labels.settings)}
-        titleTags={!accountPage && status}
+        titleTags={
+          <>
+            {!accountPage && status}
+            {updateStatus}
+          </>
+        }
         facts={accountPage ? facts : []}
+        references={accountPage ? pkg.references : undefined}
         factsRef={factsRef}
         factsHeading={copy('关于')}
         description={description}
@@ -606,7 +659,7 @@ export function PluginLibraryRecord({
               </Button>
             )}
             {!detail.ownsLifecycle && !servicePanel && !installations.length && install}
-            {accountPage && moreActions}
+            {showMoreActions && moreActions}
           </>
         }
       >

@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: device-link
+  version: 1.0.0
   icon: icon.svg
-  displayName: KeeCo 设备连接
-  summary: 配对 KeeCo 设备并管理设备间的连接。
+  title: KeeCo 设备连接
+  description: 配对 KeeCo 设备并管理设备间的连接。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: KeeCo device connections
-      summary: Pair KeeCo devices and manage connections between them.
+      title: KeeCo device connections
+      description: Pair KeeCo devices and manage connections between them.
   tags:
     zh-CN:
       - 设备配对
@@ -19,6 +20,10 @@ metadata:
       - Device pairing
       - Connections
 spec:
+  patches:
+    insert:
+      - id: keeco-device-link
+        name: '@keeco/plugins/device-link'
   platforms: [windows, macos, linux, ios, android, web]
   operations:
     device-link.renew-certificate:
@@ -406,12 +411,12 @@ spec:
     pair:
       order: 1
       title: 设备配对
-      summary: 选择设备、交换邀请并确认连接。
+      description: 选择设备、交换邀请并确认连接。
       metadata:
         i18n:
           en:
             title: Pair devices
-            summary: Choose a device, exchange invitations and approve a connection.
+            description: Choose a device, exchange invitations and approve a connection.
       operations:
         - device-link.prepare
         - device-link.invite
@@ -424,12 +429,12 @@ spec:
     resources:
       order: 2
       title: 资源与会话授权
-      summary: 为配对设备选择资源、会话和操作，并可随时撤销授权。
+      description: 为配对设备选择资源、会话和操作，并可随时撤销授权。
       metadata:
         i18n:
           en:
             title: Resource and session access
-            summary: Choose resources, sessions and operations to share with a paired device.
+            description: Choose resources, sessions and operations to share with a paired device.
       operations:
         - device-link.sync-resources
         - device-link.sessions-list
@@ -439,12 +444,12 @@ spec:
     network:
       order: 3
       title: 网络与诊断
-      summary: 管理监听网络、设备证书、直连及中继，检查连接状态。
+      description: 管理监听网络、设备证书、直连及中继，检查连接状态。
       metadata:
         i18n:
           en:
             title: Network and diagnostics
-            summary: Configure network access, certificates and routes, and check connectivity.
+            description: Configure network access, certificates and routes, and check connectivity.
       operations:
         - device-link.status
         - device-link.configure

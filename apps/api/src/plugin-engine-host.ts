@@ -60,7 +60,8 @@ export class PluginEngineHost {
           invocationId: input.invocation.callId,
           runId: input.invocation.runId,
           signal: input.signal,
-          assertCurrent: check
+          assertCurrent: check,
+          ...(input.revoked ? { revoked: input.revoked } : {})
         })
       );
       await check();
@@ -79,7 +80,8 @@ export class PluginEngineHost {
         invocationId: input.invocation.callId,
         runId: input.invocation.runId,
         signal: input.signal,
-        assertCurrent
+        assertCurrent,
+        ...(input.revoked ? { revoked: input.revoked } : {})
       });
       await assertCurrent();
       return result;

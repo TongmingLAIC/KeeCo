@@ -1,9 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Bot, ChevronRight } from 'lucide-react';
-import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import type { AuthUser } from '@keeco/shared/auth/AuthContext';
-import { Button, ListItemButton } from '@keeco/components/basic';
-import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InlineTabs } from '@keeco/components/basic/InlineTabs';
@@ -31,13 +29,24 @@ const labels: Record<string, string> = {
 
 export const memberStatusLabel = (status: string) => interfaceCopy(labels[status] ?? '状态未知');
 
+/** States after which a member's assignment receives no further update. */
+const ended = new Set(['settled', 'failed', 'canceled', 'cancelled', 'invalid']);
+
 export interface MemberActivityRow {
   key: string;
   name: string;
   source: string;
   task: string;
   status: string;
+  /** When the latest assignment was created and, once it is over, last updated. */
+  startedAt?: number;
+  endedAt?: number;
 }
+
+const timeOf = (value: unknown): number | undefined => {
+  const ms = Date.parse(String(value ?? ''));
+  return Number.isFinite(ms) ? ms : undefined;
+};
 
 export function memberActivityRows(
   members: readonly SessionAgentMember[],
@@ -87,12 +96,18 @@ export function memberActivityRows(
   const rows = new Map<string, MemberActivityRow>();
   for (const member of members) {
     const key = member.participantKey ?? member.item.itemId;
+    const facts = record(member.item.payload);
     rows.set(key, {
       key,
       name: names.get(member)!,
       task: member.task,
       status: member.state,
-      source: rows.get(key)?.source ?? origin(member)
+      source: rows.get(key)?.source ?? origin(member),
+      ...(timeOf(facts?.createdAt) ? { startedAt: timeOf(facts?.createdAt) } : {}),
+      // The last update is the end only once nothing more will arrive for the assignment.
+      ...(ended.has(member.state) && timeOf(facts?.updatedAt)
+        ? { endedAt: timeOf(facts?.updatedAt) }
+        : {})
     });
   }
   return [...rows.values()];
@@ -133,130 +148,6 @@ export function MemberJoinCard({ row, onOpen }: { row: MemberActivityRow; onOpen
         <ChevronRight size={15} className="sess-file-chevron" aria-hidden />
       </span>
     </ConversationContentButton>
-  );
-}
-
-export default function CollaborationActivity({
-  rows,
-  onOpen,
-  onLoadOlder
-}: {
-  rows: readonly MemberActivityRow[];
-  onOpen: OpenMember;
-  onLoadOlder?: (() => void) | undefined;
-}) {
-  useInterfaceLanguage();
-  const [open, setOpen] = useState(false);
-  const rosterId = useId();
-  const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
-  const firstRow = useRef<HTMLButtonElement>(null);
-  const focusList = useRef(false);
-  const focusFirstRow = useCallback(() => {
-    const row = firstRow.current;
-    if (row && focusList.current) {
-      row.focus();
-      focusList.current = row.ownerDocument.activeElement !== row;
-    }
-  }, []);
-  const attachFirstRow = useCallback(
-    (row: HTMLButtonElement | null) => {
-      firstRow.current = row;
-      if (open) focusFirstRow();
-    },
-    [open, focusFirstRow]
-  );
-  if (!rows.length) return null;
-  const list = (
-    <PickerPopoverDialog
-      className="sess-member-roster"
-      id={rosterId}
-      aria-label={interfaceCopy('参与智能体')}
-      onDismiss={() => {
-        setOpen(false);
-        trigger.current?.focus();
-      }}
-    >
-      <ul aria-label={interfaceCopy('参与智能体')}>
-        {rows.map(({ key, name, task, status, source }, index) => (
-          <li key={key}>
-            <ListItemButton
-              variant="navigation"
-              ref={index === 0 ? attachFirstRow : undefined}
-              onClick={() => {
-                setOpen(false);
-                onOpen(key, name);
-              }}
-              aria-label={interfaceCopy('查看{{v0}}的会话', { v0: name })}
-            >
-              <span className="sess-member-row">
-                <Bot size={16} aria-hidden />
-                <span className="sess-member-copy">
-                  <span className="sess-member-byline">
-                    <strong>{name}</strong>
-                    <span className="sess-member-source" title={source}>
-                      {source}
-                    </span>
-                  </span>
-                  <span className="sess-member-task" title={task}>
-                    {task}
-                  </span>
-                </span>
-                <span className="sess-member-status" data-status={status}>
-                  {memberStatusLabel(status)}
-                </span>
-                <ChevronRight size={14} aria-hidden />
-              </span>
-            </ListItemButton>
-          </li>
-        ))}
-      </ul>
-      {onLoadOlder && (
-        <Button size="small" onClick={onLoadOlder}>
-          {interfaceCopy('加载更早记录')}
-        </Button>
-      )}
-    </PickerPopoverDialog>
-  );
-  return (
-    <div className="sess-member-count">
-      <PickerPopover
-        open={open}
-        onOpenChange={(visible) => {
-          if (!visible) focusList.current = false;
-          setOpen(visible);
-        }}
-        overlaySize="standard"
-        placement="topLeft"
-        afterOpenChange={(visible) => {
-          if (visible) focusFirstRow();
-        }}
-        trigger={['hover', 'click']}
-        content={list}
-      >
-        <Button
-          size="small"
-          aria-label={interfaceCopy('参与智能体 {{v0}}', { v0: rows.length })}
-          ref={trigger}
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          aria-controls={open ? rosterId : undefined}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setOpen(false);
-            if (['ArrowDown', 'Enter', ' '].includes(e.key)) {
-              e.preventDefault();
-              if (open) firstRow.current?.focus();
-              else {
-                focusList.current = true;
-                setOpen(true);
-              }
-            }
-          }}
-        >
-          <Bot size={16} aria-hidden />
-          <span>{rows.length}</span>
-        </Button>
-      </PickerPopover>
-    </div>
   );
 }
 

@@ -1,8 +1,9 @@
+import { LoadFailure } from '../basic/LoadFailure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
-import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
+import { Button, Empty, Spin, Typography } from '@keeco/components/basic';
 import { BarChart, LineChart } from 'echarts/charts';
 import {
   AriaComponent,
@@ -669,21 +670,11 @@ export function UsageInsightBoard({
                   <strong>{interfaceCopy('正在加载用量趋势')}</strong>
                 </div>
               ) : error ? (
-                <div className="usage-insight-chart-state">
-                  <Alert
-                    showIcon
-                    type="error"
-                    title={interfaceCopy('用量趋势加载失败')}
-                    description={normalizeInsightError(error)}
-                    action={
-                      onRetry ? (
-                        <Button size="small" onClick={onRetry}>
-                          {interfaceCopy('重试')}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </div>
+                <LoadFailure
+                  title={interfaceCopy('用量趋势加载失败')}
+                  description={normalizeInsightError(error)}
+                  onRetry={onRetry}
+                />
               ) : !hasTrendData ? (
                 <div className="usage-insight-chart-state is-empty">
                   <Empty
@@ -1311,21 +1302,11 @@ function UsageInsightBreakdown({
 
   if (error) {
     return (
-      <div className="usage-insight-chart-state">
-        <Alert
-          showIcon
-          type="error"
-          title={interfaceCopy('调用分布加载失败')}
-          description={normalizeInsightError(error)}
-          action={
-            onRetry ? (
-              <Button size="small" onClick={onRetry}>
-                {interfaceCopy('重试')}
-              </Button>
-            ) : undefined
-          }
-        />
-      </div>
+      <LoadFailure
+        title={interfaceCopy('调用分布加载失败')}
+        description={normalizeInsightError(error)}
+        onRetry={onRetry}
+      />
     );
   }
 

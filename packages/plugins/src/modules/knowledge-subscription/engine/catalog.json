@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "knowledge.brief",
-      "description": "获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 3 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。",
+      "description": "获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 5 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -28,7 +28,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 30,
-            "default": 3
+            "default": 5
           }
         },
         "required": ["request"]
@@ -42,7 +42,7 @@
     },
     {
       "name": "knowledge.video",
-      "description": "把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。用户只需说“把这份简报做成视频”。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。",
+      "description": "把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。用户只需说“把这份简报做成视频”。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。未配置 FFmpeg 时本工具直接失败；此时向用户报告失败原因并停止，不要改去生成简报或配置配音。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -153,6 +153,41 @@
           }
         },
         "required": ["listing", "name"]
+      }
+    },
+    {
+      "name": "knowledge.speech.get",
+      "description": "查看当前视频配音、每个模型已记住的音色 voices，以及可选语音模型。同一轮修改只调用一次。用户已经回答要改配音方式、语音模型或音色后，不要再次调用，也不要再问「要修改哪一项」。配音方式和模型用 session.question 的 options 让用户选择，只有音色用无 options 的提问。模型超过 5 个时 options 只放前 5 个，并请用户直接输入其余模型的名称。目标模型已在 voices 中则直接用该音色保存，不要重问。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "knowledge.speech.save",
+      "description": "保存视频配音。provider 与 modelId 必须来自 knowledge.speech.get 的可选项，不能猜测。voice 按模型记住。目标模型在 voices 里已有音色且用户没改音色时，传空字符串以恢复该音色。没有已存音色且用户还没填写时，不要调用本工具。用户跳过音色提问时不要保存。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["gateway-tts", "macos-speech"],
+            "description": "配音提供商，必须从 knowledge.speech.get 的可选项中选择"
+          },
+          "modelId": {
+            "type": "string",
+            "description": "语音合成模型标识，必须从 knowledge.speech.get 返回的 models 列表中选择"
+          },
+          "voice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "用户刚填写的音色。要恢复该模型已记住的音色时传空字符串，不要填写其他模型的音色"
+          }
+        },
+        "required": ["provider", "voice"]
       }
     }
   ]

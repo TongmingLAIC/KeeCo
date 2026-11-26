@@ -76,8 +76,18 @@ const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
 export function todoRepeatLabel(details: TodoDetails) {
   const rule = details.recurrence;
   if (!rule) return '';
-  if (rule.frequency === 'weekly' && rule.weekdays.length === 1)
-    return `每周${weekdays[rule.weekdays[0]!] ?? ''}`;
+  const weekday =
+    rule.frequency === 'weekly' && rule.weekdays.length === 1
+      ? weekdays[rule.weekdays[0]!]
+      : undefined;
+  const { interval } = rule;
+  if (interval > 1) {
+    const unit = { daily: '天', workdays: '个工作日', weekly: '周', monthly: '个月' }[
+      rule.frequency
+    ];
+    return `每 ${interval} ${unit}重复${weekday ? `（周${weekday}）` : ''}`;
+  }
+  if (weekday) return `每周${weekday}`;
   return { daily: '每天重复', workdays: '工作日重复', weekly: '每周重复', monthly: '每月重复' }[
     rule.frequency
   ];

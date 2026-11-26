@@ -1,0 +1,5 @@
+#!/bin/sh
+[ -n "$KEECO_SKIP_GENERATED_HOOKS" ] && exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 1
+[ -f scripts/git-hooks/refresh-generated.mjs ] || exit 0
+exec node scripts/git-hooks/refresh-generated.mjs

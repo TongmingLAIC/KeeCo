@@ -38,36 +38,10 @@ export function registerHumanDecisionRoutes(
         message:
           code === 'decision_input_changed'
             ? '任务输入已更新，这项决策已失效。请查看当前任务。'
-            : code === 'decision_account_policy_active'
-              ? '决策策略由账号设置管理，请前往“设置”修改任务完成与失败恢复策略。'
-              : '这项决策的状态或权限已变化，请刷新后重试。'
+            : '这项决策的状态或权限已变化，请刷新后重试。'
       }
     });
   };
-  const preferenceSchema = z.strictObject({
-    completion: z.enum(['automatic', 'human']),
-    recovery: z.enum(['automatic', 'human']),
-    revision: z.number().int().nonnegative()
-  });
-  app.get('/api/v1/account/decision-preferences', async (request, reply) => {
-    try {
-      return await decisions.readAccountPreferences(await actor(request));
-    } catch (error) {
-      return fail(reply, error);
-    }
-  });
-  app.post('/api/v1/account/decision-preferences', async (request, reply) => {
-    const parsed = preferenceSchema.safeParse(request.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: { code: 'decision_invalid_request', message: '请选择有效的决策策略。' } });
-    try {
-      return await decisions.setAccountPreferences(await actor(request), parsed.data);
-    } catch (error) {
-      return fail(reply, error);
-    }
-  });
   const base = '/api/v1/sessions/:sessionId/human-decisions';
   app.get(base, async (request, reply) => {
     try {
@@ -79,28 +53,6 @@ export function registerHumanDecisionRoutes(
         automatic: await decisions.automaticHistory(sessionId, identity),
         preferences: await decisions.preferences(sessionId)
       };
-    } catch (error) {
-      return fail(reply, error);
-    }
-  });
-  app.post(`${base}/preferences`, async (request, reply) => {
-    const parsed = z
-      .strictObject({
-        completion: z.enum(['automatic', 'human']),
-        recovery: z.enum(['automatic', 'human']),
-        revision: z.number().int().nonnegative()
-      })
-      .safeParse(request.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: { code: 'decision_invalid_request', message: '决策方式不合法。' } });
-    try {
-      return await decisions.setPreferences(
-        (request.params as { sessionId: string }).sessionId,
-        await actor(request),
-        parsed.data
-      );
     } catch (error) {
       return fail(reply, error);
     }

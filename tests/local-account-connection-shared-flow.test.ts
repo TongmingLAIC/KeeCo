@@ -530,15 +530,12 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
         expect(await invoke(second, 'account.connection.revoke', { connectionId })).toEqual({
           state: 'revoked'
         });
-        // The list reads the finished state honestly.
+        // A finished revocation stays stored for that retry, but it is not a live connection.
         const list = (await invoke(second, 'account.connection.list', null)) as Record<
           string,
           unknown
         >;
-        expect((list['connections'] as Record<string, unknown>[])[0]).toMatchObject({
-          state: 'revoked',
-          availability: 'stopped'
-        });
+        expect(list['connections']).toEqual([]);
       } finally {
         await second.close();
       }

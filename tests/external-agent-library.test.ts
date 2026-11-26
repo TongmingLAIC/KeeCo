@@ -8,6 +8,7 @@ import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/ext
 import { registerExternalAgentRoutes } from '../apps/api/src/external-agents.js';
 import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/external-agents';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
+import type { ExternalAgentLibrary } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -208,6 +209,90 @@ it('exposes metadata only to authenticated desktop users without running login o
   expect(response.statusCode).toBe(200);
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.json().state).toBe('not-found');
+});
+
+it('opens only one verified original-app session through the continuation route', async () => {
+  const app = Fastify();
+  cleanups.push(() => app.close());
+  const actor = { tenantId: newEntityId(), userId: newEntityId(), ownerId: newEntityId() };
+  app.addHook('onRequest', async (request) => {
+    if (request.headers.authorization === 'Bearer local')
+      request.localActor = actor as NonNullable<typeof request.localActor>;
+  });
+  const selected = {
+    externalRef: 'selected',
+    title: 'Continue me',
+    projectPath: '/one',
+    updatedAt: null
+  };
+  const listing = {
+    provider: 'codex',
+    state: 'ready',
+    source: 'native-protocol',
+    readOnly: true,
+    canResume: false,
+    truncated: false,
+    projects: [
+      { path: '/one', name: 'One' },
+      { path: '/two', name: 'Two' }
+    ],
+    sessions: [
+      selected,
+      { externalRef: 'untouched', title: 'Other session', projectPath: '/two', updatedAt: null },
+      { externalRef: 'no-directory', title: 'No cwd', projectPath: null, updatedAt: null }
+    ]
+  } satisfies ExternalAgentLibrary;
+  const sessionId = newEntityId();
+  const linkObservedSession = vi.fn(async () => sessionId);
+  const discovery = {
+    scan: async () => [{ provider: 'codex', installed: true, state: 'available' }]
+  } as unknown as DesktopExternalAgentDiscovery;
+  registerExternalAgentRoutes(
+    app,
+    discovery,
+    {} as CapabilityPermissions,
+    undefined,
+    { read: async () => listing },
+    { linkObservedSession }
+  );
+  const headers = { authorization: 'Bearer local', host: 'localhost', origin: 'http://localhost' };
+  const url = '/api/v1/external-agents/codex/library';
+  const open = (payload: Record<string, unknown>, origin = headers.origin) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/external-agents/codex/library/continue',
+      headers: { ...headers, origin },
+      payload
+    });
+  expect((await app.inject({ url, headers })).json()).toMatchObject(listing);
+  expect(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/external-agents/codex/catalog/sync',
+        headers,
+        payload: {}
+      })
+    ).statusCode
+  ).toBe(404);
+  expect((await open({ nativeRef: 'selected' }, 'http://foreign.invalid')).statusCode).toBe(403);
+  expect((await open({ nativeRef: 'selected', projectPath: '/caller-path' })).statusCode).toBe(400);
+  expect((await open({ nativeRef: 'unknown' })).statusCode).toBe(409);
+  expect((await open({ nativeRef: 'no-directory' })).statusCode).toBe(409);
+  expect(linkObservedSession).not.toHaveBeenCalled();
+  const response = await open({ nativeRef: 'selected' });
+  if (process.platform !== 'darwin') {
+    expect(response.statusCode).toBe(409);
+    expect(linkObservedSession).not.toHaveBeenCalled();
+  } else {
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ sessionId });
+    expect(linkObservedSession).toHaveBeenCalledExactlyOnceWith(
+      { tenantId: actor.tenantId, userId: actor.userId },
+      'codex',
+      selected
+    );
+  }
 });
 
 it('opens only the selected Claude transcript and excludes tools, reasoning, metadata and other sessions', async () => {

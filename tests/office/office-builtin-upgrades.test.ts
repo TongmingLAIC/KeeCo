@@ -100,6 +100,7 @@ it('carries individual overrides across upgrades and distinguishes explicitly co
   const catalog = memoryOfficeTemplateCatalog({ manifestOf: builtinTemplateManifest });
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const key = 'builtin.office.template.weekly.pptx';
+  const shipped = BUILTIN_CONTENT['weekly.pptx']!.pagePurposes!;
   await catalog.save({
     actor,
     key,
@@ -112,29 +113,65 @@ it('carries individual overrides across upgrades and distinguishes explicitly co
     manifest: JSON.stringify({
       format: 'pptx',
       catalog: { name: '团队周会简报' },
-      pages: weeklyTopics.map((purpose, i) => ({
+      // Shipped copy is marked as shipped. A person's label either is marked confirmed or,
+      // from before sources were recorded, carries no source at all.
+      pages: shipped.map((purpose, i) => ({
         order: i + 1,
-        purpose: i === 2 ? '客户交付复核' : purpose,
-        ...(i === 0 ? { purposeSource: 'confirmed' } : {})
+        purpose: i === 3 ? '客户交付复核' : purpose,
+        ...(i === 0 ? { purposeSource: 'confirmed' } : {}),
+        ...(i === 1 || i > 3 ? { purposeSource: 'builtin' } : {})
       }))
     })
   });
   const item = (await catalog.list(actor, { kind: 'template' })).find((row) => row.key === key)!;
   const pages = (item.manifest as { pages: { purpose: string; purposeSource: string }[] }).pages;
-  expect(pages.map((page) => page.purpose)).toEqual([
-    '封面',
-    '问题复现',
-    '客户交付复核',
-    '验收对比',
-    '复测分工',
-    '放行条件'
-  ]);
+  expect(pages.map((page) => page.purpose)).toEqual(shipped.with(3, '客户交付复核'));
   expect(pages.map((page) => page.purposeSource)).toEqual([
     'confirmed',
     'builtin',
     'confirmed',
+    'confirmed',
+    'builtin',
     'builtin',
     'builtin',
     'builtin'
   ]);
+});
+
+it('drops stored topics when a shipped deck is redesigned with another page count', async () => {
+  // The topics of a six-page deck say nothing about the pages of the eight-page deck that
+  // replaced it, even when a person had confirmed them.
+  const catalog = memoryOfficeTemplateCatalog({ manifestOf: builtinTemplateManifest });
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const key = 'builtin.office.template.weekly.pptx';
+  const saved = await catalog.save({
+    actor,
+    key,
+    name: '团队周会简报',
+    kind: 'template',
+    format: 'pptx',
+    bytes: new Uint8Array([5]),
+    manifestStatus: 'confirmed',
+    createdBy: OFFICE_TEMPLATE_ACTOR,
+    manifest: JSON.stringify({
+      format: 'pptx',
+      pages: weeklyTopics.map((purpose, i) => ({
+        order: i + 1,
+        purpose,
+        purposeSource: 'confirmed'
+      }))
+    })
+  });
+  const pages = (
+    (await catalog.list(actor, { kind: 'template' })).find((row) => row.key === key)!.manifest as {
+      pages: { purpose: string; purposeSource: string }[];
+    }
+  ).pages;
+  expect(pages.map((page) => page.purpose)).toEqual(BUILTIN_CONTENT['weekly.pptx']!.pagePurposes);
+  expect(pages.every((page) => page.purposeSource === 'builtin')).toBe(true);
+  // The person's revision is still there for the documents that were created from it.
+  expect(
+    (await catalog.resolve(actor, { templateId: saved.templateId, revisionId: saved.revisionId }))
+      .bytes
+  ).toEqual(new Uint8Array([5]));
 });

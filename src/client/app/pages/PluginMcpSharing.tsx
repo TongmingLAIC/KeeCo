@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './McpRegistry.css';
 import { memorySharingPolicy } from '@keeco/plugins/memory/client/sharingPolicy';
@@ -175,10 +176,7 @@ export function PluginMcpSharing({
   if (readOnly) {
     if (access.isError)
       return (
-        <StatusNotice as="p" tone="warning" role="alert">
-          {copy('无法读取连接配置')}{' '}
-          <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>
-        </StatusNotice>
+        <LoadFailure title={copy('无法读取连接配置')} onRetry={access.refetch} />
       );
     if (!access.data) return null;
     return (

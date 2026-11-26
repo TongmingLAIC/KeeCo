@@ -4,18 +4,23 @@ import type { ModelPatch, ProviderPatch, RoutePatch } from './port.js';
 export const applyProviderPatch = (
   record: ProviderRecord,
   patch: ProviderPatch
-): ProviderRecord => ({
-  ...record,
-  ...(patch.name !== undefined && patch.name !== null ? { name: patch.name } : {}),
-  ...(patch.baseUrl !== undefined && patch.baseUrl !== null ? { baseUrl: patch.baseUrl } : {}),
-  ...(patch.credentialRef !== undefined && patch.credentialRef !== null
-    ? { credentialRef: patch.credentialRef }
-    : {}),
-  ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
-  ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
-  ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
-  ...(patch.status !== undefined && patch.status !== null ? { status: patch.status } : {})
-});
+): ProviderRecord => {
+  const { alias: priorAlias, ...fields } = record;
+  const alias = patch.alias === undefined ? priorAlias : patch.alias;
+  return {
+    ...fields,
+    ...(alias ? { alias } : {}),
+    ...(patch.name !== undefined && patch.name !== null ? { name: patch.name } : {}),
+    ...(patch.baseUrl !== undefined && patch.baseUrl !== null ? { baseUrl: patch.baseUrl } : {}),
+    ...(patch.credentialRef !== undefined && patch.credentialRef !== null
+      ? { credentialRef: patch.credentialRef }
+      : {}),
+    ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
+    ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
+    ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
+    ...(patch.status !== undefined && patch.status !== null ? { status: patch.status } : {})
+  };
+};
 
 export const applyModelPatch = (record: ModelRecord, patch: ModelPatch): ModelRecord => ({
   ...record,

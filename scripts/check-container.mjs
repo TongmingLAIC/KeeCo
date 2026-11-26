@@ -267,6 +267,7 @@ export async function checkContextRules(repo) {
     'package.json',
     '.prettierrc.json',
     'scripts/build-plugin-bundles.mjs',
+    'scripts/reconcile-plugin-releases.mjs',
     'vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist/index.js',
     'migrations/0001_init.sql',
     'deploy/container.yaml'

@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: opencode
+  version: 0.1.0
+  title: OpenCode
+  references:
+    - label: OpenCode · GitHub
+      url: https://github.com/anomalyco/opencode
+  description: 编写代码、修改项目与运行命令
+  icon: icon.svg
+  source: https://opencode.ai/docs/
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: opencode
+    keeco.dev/catalog-order: '3'
+    keeco.dev/connection-protocol: ACP
+  i18n:
+    en:
+      title: OpenCode
+      description: Write code, edit projects and run commands.
+spec:
+  patches:
+    insert:
+      - id: keeco-opencode-connection
+        name: '@keeco/plugins/opencode'
+  platforms: [macos]
+  operations:
+    external.opencode.run:
+      kind: session
+      entry: keeco-opencode-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 OpenCode 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.opencode
+          action: external.opencode.run
+    external.opencode.status:
+      kind: session
+      entry: keeco-opencode-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 OpenCode 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.opencode
+          action: external.opencode.status
+    external.opencode.reconcile:
+      kind: session
+      entry: keeco-opencode-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 OpenCode 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.opencode
+          action: external.opencode.reconcile

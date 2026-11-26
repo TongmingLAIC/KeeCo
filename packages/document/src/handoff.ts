@@ -3,8 +3,10 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
 import {
   DocumentError,
   validActor,
+  validDocumentFormat,
   validDocumentRevision,
   validProposal,
+  validProposalStatus,
   validReceipt,
   type DocumentActor,
   type DocumentRevision,
@@ -27,7 +29,8 @@ const invalid = (): never => {
 const object = (value: unknown, keys: readonly string[]): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
   const row = value as Record<string, unknown>;
-  if (Object.keys(row).length !== keys.length || keys.some((k) => !(k in row))) return invalid();
+  if (Object.keys(row).length !== keys.length || keys.some((k) => !Object.hasOwn(row, k)))
+    return invalid();
   return row;
 };
 const bytes = (value: unknown): Uint8Array => {
@@ -68,68 +71,70 @@ export function documentHandoffState(
       'sourceName',
       'recordedAt'
     ]);
-    const content = bytes(row.content);
-    const revision = { ...row, id: documentId, content } as unknown as DocumentRevision;
+    const { version, format, sourceName, digest, recordedAt } = row;
     if (
-      !Number.isSafeInteger(revision.version) ||
-      revision.version !== revisions.length + 1 ||
-      typeof revision.digest !== 'string' ||
-      typeof revision.format !== 'string' ||
-      typeof revision.sourceName !== 'string' ||
+      version !== revisions.length + 1 ||
+      typeof digest !== 'string' ||
+      typeof format !== 'string' ||
+      !validDocumentFormat(format) ||
+      typeof sourceName !== 'string' ||
+      typeof recordedAt !== 'string' ||
+      !Number.isFinite(Date.parse(recordedAt))
+    )
+      return invalid();
+    const revision: DocumentRevision = {
+      id: documentId,
+      version,
+      content: bytes(row.content),
+      digest,
+      format,
+      sourceName
+    };
+    const previous = revisions.at(-1)?.[1];
+    if (
       !validDocumentRevision(revision) ||
-      typeof row.recordedAt !== 'string' ||
-      !Number.isFinite(Date.parse(row.recordedAt))
+      (previous?.format && previous.format !== format) ||
+      (previous?.sourceName && previous.sourceName !== sourceName)
     )
       return invalid();
-    if (
-      revisions.length &&
-      ((revisions.at(-1)![1].format !== '' && revision.format !== revisions.at(-1)![1].format) ||
-        (revisions.at(-1)![1].sourceName !== '' &&
-          revision.sourceName !== revisions.at(-1)![1].sourceName))
-    )
-      return invalid();
-    revisions.push([
-      revision.version,
-      {
-        id: documentId,
-        version: revision.version,
-        content,
-        digest: revision.digest,
-        format: revision.format,
-        sourceName: revision.sourceName
-      }
-    ]);
-    times.push([revision.version, new Date(row.recordedAt).toISOString()]);
+    revisions.push([version, revision]);
+    times.push([version, new Date(recordedAt).toISOString()]);
   }
   const seen = new Set<string>();
   const proposals = array(data.proposals, 128).map((input) => {
     const row = object(input, ['id', 'baseVersion', 'digest', 'content', 'metadata', 'status']);
-    const proposal = { ...row, content: bytes(row.content) } as unknown as DocumentProposal;
+    const { id, baseVersion, digest, metadata, status } = row;
     if (
-      typeof proposal.id !== 'string' ||
-      typeof proposal.digest !== 'string' ||
-      !Number.isSafeInteger(proposal.baseVersion) ||
-      proposal.baseVersion > revisions.length ||
-      !validProposal(proposal) ||
-      seen.has(proposal.id) ||
-      utf8ByteLength(JSON.stringify(proposal.metadata)) > 1024 * 1024
+      typeof id !== 'string' ||
+      typeof digest !== 'string' ||
+      typeof baseVersion !== 'number' ||
+      !Number.isSafeInteger(baseVersion) ||
+      baseVersion > revisions.length ||
+      !validProposalStatus(status) ||
+      seen.has(id)
     )
       return invalid();
-    seen.add(proposal.id);
-    const { id, ...stored } = proposal;
+    const proposal: DocumentProposal = {
+      id,
+      baseVersion,
+      digest,
+      status,
+      metadata,
+      content: bytes(row.content)
+    };
+    if (!validProposal(proposal) || utf8ByteLength(JSON.stringify(metadata)) > 1024 * 1024)
+      return invalid();
+    seen.add(id);
+    const { id: _id, ...stored } = proposal;
     return [id, stored];
   });
   seen.clear();
   const receipts = array(data.receipts, 256).map((input) => {
     const row = object(input, ['key', 'digest', 'response']);
-    const receipt = row as unknown as DocumentReceipt;
-    if (
-      typeof receipt.key !== 'string' ||
-      typeof receipt.digest !== 'string' ||
-      !validReceipt(receipt) ||
-      seen.has(receipt.key)
-    )
-      return invalid();
+    const { key, digest, response } = row;
+    if (typeof key !== 'string' || typeof digest !== 'string' || seen.has(key)) return invalid();
+    const receipt: DocumentReceipt = { key, digest, response };
+    if (!validReceipt(receipt)) return invalid();
     seen.add(receipt.key);
     return [receipt.key, receipt];
   });

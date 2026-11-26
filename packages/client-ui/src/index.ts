@@ -82,6 +82,49 @@ export interface ResourceViewerOwner {
   readOfficeSnapshot: ReadOfficeSnapshot;
 }
 
+/**
+ * What a conversation already knows about one tool call when its row is rendered.
+ * It carries durable facts only; a view reads anything else through its own plugin.
+ */
+export interface SessionCallOwner {
+  sessionId: string;
+  itemId: string;
+  runId?: string;
+  callId?: string;
+  /** Plugin installation recorded by the host's tool binding, when present. */
+  installationId?: string;
+  /** The recorded tool, for example `plugin.native-<installationId>`. */
+  tool?: string;
+  /** The operation inside a plugin tool, such as `run_workflow`; otherwise the tool itself. */
+  identity: string;
+  status:
+    | 'running'
+    | 'succeeded'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+    | 'unknown'
+    | 'waiting'
+    | 'superseded';
+  /** The structured result, once the call has one. */
+  result?: unknown;
+}
+
+/** What the host knows about one mounted home layout. */
+export interface HomePanelOwner {
+  /** Identifies the mounted home; a change remounts the panel and cancels its signal. */
+  scopeKey: string;
+  /** False while the home is kept out of view; a panel pauses background work until it returns. */
+  active: boolean;
+}
+
+/** How the host names a contribution where it lets people choose it. Fixed copy only. */
+export interface SlotPresentation {
+  /** A getter is read on each host render, so it can follow the interface language. */
+  title: string | (() => string);
+  description?: string;
+}
+
 /** Augment this module directly to describe additional extension points. */
 export interface SlotMap {
   'application.runtime': { kind: 'list'; scope: 'root'; owner: { scopeKey: string } };
@@ -90,20 +133,34 @@ export interface SlotMap {
   'plugin.model': { kind: 'keyed'; scope: 'root'; owner: PluginModelOwner };
   'project.panel': { kind: 'list'; scope: 'root'; owner: ProjectPanelOwner };
   'resource.viewer': { kind: 'keyed'; scope: 'session'; owner: ResourceViewerOwner };
+  /** Below a tool call's own row, where the conversation shows what the call did. */
+  'session.call': { kind: 'list'; scope: 'session'; owner: SessionCallOwner };
+  /** Shown on the home after its plugin is favorited. The host draws the frame and the title; the plugin draws the content. */
+  'home.panel': {
+    kind: 'list';
+    scope: 'root';
+    owner: HomePanelOwner;
+    presentation: SlotPresentation;
+  };
 }
 
 export type SlotName = keyof SlotMap & string;
 export type SlotOwner<N extends SlotName> = SlotMap[N]['owner'];
+/** Only positions the host offers as a choice accept presentation; elsewhere it is a contract error. */
+type SlotPresentationOf<N extends SlotName> = SlotMap[N] extends { presentation: infer P }
+  ? { presentation: P }
+  : { presentation?: never };
 export type SlotRegistration<N extends SlotName> = {
   name: N;
   order?: number;
   priority?: number;
   matches?: (props: SlotOwner<N>) => boolean;
-} & (SlotMap[N]['kind'] extends 'list'
-  ? { id: string; key?: never }
-  : SlotMap[N]['kind'] extends 'keyed'
-    ? { key: string; id?: never }
-    : { id?: never; key?: never });
+} & SlotPresentationOf<N> &
+  (SlotMap[N]['kind'] extends 'list'
+    ? { id: string; key?: never }
+    : SlotMap[N]['kind'] extends 'keyed'
+      ? { key: string; id?: never }
+      : { id?: never; key?: never });
 
 /** Only registration capabilities; components receive owner props, never the context. */
 export interface Slots {

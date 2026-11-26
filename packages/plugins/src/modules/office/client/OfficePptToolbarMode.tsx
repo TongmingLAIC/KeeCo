@@ -115,11 +115,17 @@ export function OfficePptCompactTools({
   insertContent,
   shapeAction,
   clearFormatAction,
+  formatPainterAction,
   fontTools,
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  slideSize,
+  onSlideSize,
+  locked = false,
+  onOrder,
+  orderDisabled,
   presentDisabled,
   onPresent
 }: {
@@ -127,11 +133,17 @@ export function OfficePptCompactTools({
   insertContent: ReactNode;
   shapeAction?: ReactNode;
   clearFormatAction?: ReactNode;
+  formatPainterAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
+  locked?: boolean;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -192,7 +204,9 @@ export function OfficePptCompactTools({
       </Popover>
       <div className="office-ppt-compact-history">
         {leadingActions}
-        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        {formatPainterAction ?? (
+          <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        )}
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}
@@ -239,10 +253,19 @@ export function OfficePptCompactTools({
             />
           ) : null}
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
-          <OfficePptDrawingTools fillAction={fillAction} inline />
+          <OfficePptDrawingTools
+            fillAction={fillAction}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
+            inline
+          />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />
           <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
-          <OfficePptPageSettings />
+          <OfficePptPageSettings
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            disabled={locked}
+          />
         </div>
       </OfficeToolbarPopover>
       <span className="office-ppt-compact-print">

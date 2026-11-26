@@ -1,5 +1,3 @@
-import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
-import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
 import type {
   DiscoveredProviderModel,
   ModelProtocol,
@@ -19,36 +17,20 @@ export interface RecommendedModelConfig {
 }
 
 /**
- * Bundled declarations cover the exact upstream IDs of a preset provider. A live directory
- * covers everything else and wins wherever both speak.
+ * Only the provider directory declares a model. A missing field stays unknown;
+ * a local preset table does not fill context, vision, tools, or reasoning.
  */
 export function recommendedModelConfig({
-  baseUrl,
-  upstreamModelId,
   discovered
 }: {
   baseUrl?: string;
   upstreamModelId: string;
   discovered?: DiscoveredProviderModel;
 }): RecommendedModelConfig {
-  const preset = matchSetupProvider(baseUrl);
-  const declared = preset && omniRouteModelDeclaration(preset.id, upstreamModelId);
-  const inputModalities: ModelInputModality[] = ['text'];
-  if (declared?.vision) inputModalities.push('image');
-  if (declared?.video) inputModalities.push('video');
-  if (declared?.audio) inputModalities.push('audio');
-  const modelFeatures = [
-    ...(declared?.tools ? ['tools'] : []),
-    ...(declared?.reasoning ? ['reasoning'] : [])
-  ];
-  const contextLength = discovered?.contextLength || declared?.contextLength;
   return {
     ...(discovered?.displayName ? { displayName: discovered.displayName } : {}),
-    ...(contextLength ? { contextLength } : {}),
-    ...(discovered?.maxOutputTokens ? { maxOutputTokens: discovered.maxOutputTokens } : {}),
-    // Text alone is the default every chat model has, so it is not worth storing as a declaration.
-    ...(inputModalities.length > 1 ? { inputModalities } : {}),
-    ...(modelFeatures.length ? { modelFeatures } : {})
+    ...(discovered?.contextLength ? { contextLength: discovered.contextLength } : {}),
+    ...(discovered?.maxOutputTokens ? { maxOutputTokens: discovered.maxOutputTokens } : {})
   };
 }
 

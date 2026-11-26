@@ -15,10 +15,26 @@ const requestSchema = z.object({
   language: z.enum(['zh', 'en']).default('zh'),
   query: z.string().trim().max(120).default(''),
   category: z
-    .enum(['all', 'files', 'knowledge', 'sessions', 'matters', 'memory', 'capabilities', 'other'])
+    .enum([
+      'all',
+      'files',
+      'projects',
+      'knowledge',
+      'sessions',
+      'matters',
+      'memory',
+      'capabilities',
+      'other'
+    ])
     .default('all'),
   offset: z.number().int().min(0).max(2000).default(0)
 });
+
+export type WorkspaceSearchInput = z.infer<typeof requestSchema>;
+export interface WorkspaceSearchSource {
+  category: Exclude<WorkspaceSearchCategory, 'all'>;
+  search(query: string, take: number): Promise<SearchRow[]>;
+}
 
 export type WorkspaceSearchCategory = z.infer<typeof requestSchema>['category'];
 export interface WorkspaceSearchResult {
@@ -67,6 +83,15 @@ const automationSearch = `SELECT id, 'automation'::text AS kind, definition->>'n
           AND ($3='' OR strpos(lower(COALESCE(definition->>'name','') || ' ' ||
             COALESCE(definition->>'prompt','')), $3)>0)`;
 const sources: SearchSource[] = [
+  {
+    category: 'projects',
+    sql: `SELECT id, 'project'::text AS kind, name AS title, left(description,180) AS excerpt,
+      '项目'::text AS location, updated_at,
+      CASE WHEN strpos(lower(name),$3)>0 THEN 'title' ELSE 'content' END AS matched_field
+      FROM projects WHERE tenant_id=$1 AND owner_user_id=$2 AND lifecycle<>'deleted'
+        AND ($3='' OR strpos(lower(name || ' ' || description),$3)>0)
+      ORDER BY updated_at DESC,id LIMIT $4 OFFSET $5`
+  },
   {
     category: 'files',
     sql: `
@@ -291,6 +316,8 @@ const filesWithoutDirectories = `
 function href(row: SearchRow): string {
   const id = encodeURIComponent(row.id);
   switch (row.kind) {
+    case 'project':
+      return `/projects?project=${id}`;
     case 'folder':
       return `/files?folderId=${id}`;
     case 'document':
@@ -384,7 +411,12 @@ async function searchFileObjects(
 export function registerWorkspaceSearchRoutes(
   app: FastifyInstance,
   options: {
-    pool: Pool | null;
+    pool?: Pool | null;
+    sourcesForRequest?: (
+      request: FastifyRequest,
+      actor: Actor,
+      input: WorkspaceSearchInput
+    ) => WorkspaceSearchSource[];
     contentStore?: DocumentContentStore | undefined;
     resolveActor: (request: FastifyRequest) => Actor | null;
     searchPlugins?: (
@@ -406,6 +438,26 @@ export function registerWorkspaceSearchRoutes(
       return reply
         .code(401)
         .send({ error: { code: 'authentication_required', message: '请先登录' } });
+    }
+    if (options.sourcesForRequest) {
+      const available = options.sourcesForRequest(request, actor, parsed.data);
+      const selected = available.filter(
+        (source) => parsed.data.category === 'all' || source.category === parsed.data.category
+      );
+      const limit = parsed.data.category === 'all' ? 5 : 20;
+      const offset = parsed.data.category === 'all' ? 0 : parsed.data.offset;
+      const settled = await Promise.allSettled(
+        selected.map(async (source) => ({
+          rows: await source.search(parsed.data.query.toLocaleLowerCase(), limit + offset + 1)
+        }))
+      );
+      const result = workspaceSearchResponse(selected, settled, offset, limit, request);
+      if (!selected.length && parsed.data.category !== 'all')
+        result.unavailable.push(parsed.data.category);
+      return reply.send({
+        ...result,
+        categories: [...new Set(available.map((source) => source.category))]
+      });
     }
     if (!options.pool) {
       return reply
@@ -504,43 +556,53 @@ export function registerWorkspaceSearchRoutes(
         return { rows };
       })
     );
-    const results: WorkspaceSearchResult[] = [];
-    const unavailable: WorkspaceSearchResult['category'][] = [];
-    let hasMore = false;
-    const grouped = new Map<WorkspaceSearchResult['category'], SearchRow[]>();
-    settled.forEach((outcome, index) => {
-      const category = selected[index]!.category;
-      if (outcome.status === 'rejected') {
-        request.log.error({ err: outcome.reason, category }, 'workspace search source failed');
-        unavailable.push(category);
-        return;
-      }
-      grouped.set(category, [...(grouped.get(category) ?? []), ...outcome.value.rows]);
-    });
-    for (const [category, candidates] of grouped) {
-      const unique = new Map(candidates.map((row) => [`${row.kind}:${row.id}`, row]));
-      const rows = [...unique.values()].sort(
-        (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
-      );
-      if (rows.length > offset + limit) hasMore = true;
-      for (const row of rows.slice(offset, offset + limit)) {
-        results.push({
-          id: row.id,
-          kind: row.kind,
-          category,
-          title: row.title,
-          excerpt: row.excerpt ?? '',
-          location: row.location,
-          href: href(row),
-          updatedAt: row.updated_at.toISOString(),
-          matchedField: row.matched_field
-        });
-      }
-    }
-    results.sort((a, b) => {
-      if (a.matchedField !== b.matchedField) return a.matchedField === 'title' ? -1 : 1;
-      return b.updatedAt.localeCompare(a.updatedAt);
-    });
-    return reply.send({ items: results, unavailable: [...new Set(unavailable)], hasMore });
+    return reply.send(workspaceSearchResponse(selected, settled, offset, limit, request));
   });
+}
+
+function workspaceSearchResponse(
+  selected: readonly { category: WorkspaceSearchResult['category'] }[],
+  settled: PromiseSettledResult<{ rows: SearchRow[] }>[],
+  offset: number,
+  limit: number,
+  request: FastifyRequest
+) {
+  const results: WorkspaceSearchResult[] = [];
+  const unavailable: WorkspaceSearchResult['category'][] = [];
+  let hasMore = false;
+  const grouped = new Map<WorkspaceSearchResult['category'], SearchRow[]>();
+  settled.forEach((outcome, index) => {
+    const category = selected[index]!.category;
+    if (outcome.status === 'rejected') {
+      request.log.error({ err: outcome.reason, category }, 'workspace search source failed');
+      unavailable.push(category);
+      return;
+    }
+    grouped.set(category, [...(grouped.get(category) ?? []), ...outcome.value.rows]);
+  });
+  for (const [category, candidates] of grouped) {
+    const unique = new Map(candidates.map((row) => [`${row.kind}:${row.id}`, row]));
+    const rows = [...unique.values()].sort(
+      (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
+    );
+    if (rows.length > offset + limit) hasMore = true;
+    for (const row of rows.slice(offset, offset + limit)) {
+      results.push({
+        id: row.id,
+        kind: row.kind,
+        category,
+        title: row.title,
+        excerpt: row.excerpt ?? '',
+        location: row.location,
+        href: href(row),
+        updatedAt: row.updated_at.toISOString(),
+        matchedField: row.matched_field
+      });
+    }
+  }
+  results.sort((a, b) => {
+    if (a.matchedField !== b.matchedField) return a.matchedField === 'title' ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+  return { items: results, unavailable: [...new Set(unavailable)], hasMore };
 }

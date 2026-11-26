@@ -2,10 +2,13 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import { Badge } from '@keeco/components/basic';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
+import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import './CapabilitiesWorkspace.css';
 
@@ -35,6 +38,20 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   const location = useLocation();
   const compact = useCompactViewport();
   const selected = capabilitySection(location.pathname);
+  const updates = usePluginUpdates(true);
+  const updateCount = updates.data?.packageKeys?.length ?? 0;
+  const updateLabel = updateCount
+    ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
+    : undefined;
+  const updateBadge = updateLabel && (
+    <Badge
+      className="capabilities-update-count"
+      count={updateCount}
+      size="small"
+      title={updateLabel}
+      aria-hidden
+    />
+  );
   return (
     <div className="capabilities-workspace">
       {compact ? (
@@ -48,8 +65,10 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
               key={key}
               to={key === selected?.key ? location : `/market/${key}`}
               aria-current={key === selected?.key ? 'page' : undefined}
+              aria-description={key === 'plugins' ? updateLabel : undefined}
             >
               {interfaceCopy(label)}
+              {key === 'plugins' && updateBadge}
             </Link>
           ))}
         </CatalogMobileNavigation>
@@ -57,14 +76,16 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
         <aside className="capabilities-sidebar">
           <h2>{interfaceCopy('能力')}</h2>
           <nav aria-label={interfaceCopy('能力分类')}>
-            {capabilitySections.map(({ key, label, icon: Icon }) => (
+            {capabilitySections.map(({ key, label }) => (
               <SidebarLink
                 key={key}
                 to={key === selected?.key ? location : `/market/${key}`}
                 aria-current={key === selected?.key ? 'page' : undefined}
+                aria-description={key === 'plugins' ? updateLabel : undefined}
               >
-                <Icon size={24} aria-hidden />
+                <NavigationIcon name={key} active={key === selected?.key} />
                 <span>{interfaceCopy(label)}</span>
+                {key === 'plugins' && updateBadge}
               </SidebarLink>
             ))}
           </nav>

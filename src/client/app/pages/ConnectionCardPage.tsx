@@ -3,7 +3,19 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Copy, ArrowUpRight, Monitor, ScanLine, ShieldCheck } from 'lucide-react';
+import {
+  ChevronRight,
+  Copy,
+  Building2,
+  Globe2,
+  Plus,
+  QrCode,
+  UserRoundPlus,
+  ChartNoAxesColumn,
+  Monitor,
+  ScanLine,
+  ShieldCheck
+} from 'lucide-react';
 import {
   deviceConnectionCard,
   serviceConnectionCard,
@@ -40,93 +52,117 @@ export default function ConnectionCardPage() {
   const [scan, setScan] = useState(false);
   const [notice, setNotice] = useState('');
   const cloud = account.data?.mode === 'cloud';
+  const local = account.data?.mode === 'local';
   return (
     <div className="connection-card-page">
       <div className="profile-overview-grid">
-        {cloud && (
-          <div className="profile-overview-person">
-            <header className="profile-card-person">
-              <NameAvatar fullText={user?.name || 'KeeCo'} size={64} />
-              <div className="profile-card-person-text">
-                <strong>{user?.name || 'KeeCo'}</strong>
-                <span>{user?.email || interfaceCopy('未绑定邮箱')}</span>
-              </div>
-            </header>
-            <Disclosure className="profile-card-account">
-              <Disclosure.Summary>
-                <ShieldCheck size={20} aria-hidden />
-                <span>{interfaceCopy('账号与安全')}</span>
-                <ChevronRight className="profile-card-chevron" size={18} aria-hidden />
-              </Disclosure.Summary>
-              <div className="profile-card-account-content">
-                <div className="profile-card-account-id">
-                  <span>{interfaceCopy('账号 ID')}</span>
-                  <div>
-                    <code>{user?.accountId || interfaceCopy('账号 ID 暂不可用')}</code>
-                    {user?.accountId ? (
-                      <Button
-                        type="text"
-                        aria-label={interfaceCopy('复制账号 ID')}
-                        icon={<Copy size={16} />}
-                        onClick={async () =>
-                          setNotice(
-                            (await copyTextToClipboard(user.accountId!))
-                              ? '账号 ID 已复制'
-                              : '复制失败，请重试。'
-                          )
-                        }
-                      />
-                    ) : (
-                      <Button
-                        type="text"
-                        onClick={async () => {
-                          try {
-                            await refreshUser();
-                          } catch {
-                            setNotice('账号读取失败，请重试。');
-                          }
-                        }}
-                      >
-                        {interfaceCopy('重试')}
-                      </Button>
-                    )}
-                  </div>
+        <div className="profile-overview-main">
+          {cloud && (
+            <section
+              className="profile-overview-person profile-overview-card"
+              aria-label={interfaceCopy('账号')}
+            >
+              <header className="profile-card-person">
+                <NameAvatar fullText={user?.name || 'KeeCo'} size={56} />
+                <div className="profile-card-person-text">
+                  <strong>{user?.name || 'KeeCo'}</strong>
+                  <span>{user?.email || interfaceCopy('未绑定邮箱')}</span>
                 </div>
-                {notice && (
-                  <StatusNotice as="p" tone="info" role="status">
-                    {interfaceCopy(notice)}
-                  </StatusNotice>
-                )}
-                <AccountLoginMethods />
-              </div>
-            </Disclosure>
-          </div>
-        )}
-        <div className="profile-overview-resources">
-          <section className="profile-current-device">
-            <h2>{interfaceCopy(cloud ? '设备' : '当前设备')}</h2>
+              </header>
+              <Disclosure className="profile-card-account">
+                <Disclosure.Summary>
+                  <ShieldCheck size={20} aria-hidden />
+                  <span>{interfaceCopy('账号与安全')}</span>
+                </Disclosure.Summary>
+                <div className="profile-card-account-content">
+                  <div className="profile-card-account-id">
+                    <span>{interfaceCopy('账号 ID')}</span>
+                    <div>
+                      <code>{user?.accountId || interfaceCopy('账号 ID 暂不可用')}</code>
+                      {user?.accountId ? (
+                        <Button
+                          variant="outlined"
+                          aria-label={interfaceCopy('复制账号 ID')}
+                          icon={<Copy size={16} />}
+                          onClick={async () =>
+                            setNotice(
+                              (await copyTextToClipboard(user.accountId!))
+                                ? '账号 ID 已复制'
+                                : '复制失败，请重试。'
+                            )
+                          }
+                        />
+                      ) : (
+                        <Button
+                          variant="outlined"
+                          onClick={async () => {
+                            try {
+                              await refreshUser();
+                            } catch {
+                              setNotice('账号读取失败，请重试。');
+                            }
+                          }}
+                        >
+                          {interfaceCopy('重试')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {notice && (
+                    <StatusNotice as="p" tone="info" role="status">
+                      {interfaceCopy(notice)}
+                    </StatusNotice>
+                  )}
+                  <AccountLoginMethods />
+                </div>
+              </Disclosure>
+              <Link className="profile-usage-link" to="/profile/token">
+                <ChartNoAxesColumn size={20} aria-hidden />
+                <span>{interfaceCopy('用量与账单')}</span>
+                <ChevronRight size={14} aria-hidden />
+              </Link>
+            </section>
+          )}
+          <section
+            className="profile-current-device profile-overview-card"
+            data-local={local || undefined}
+          >
             <div className="profile-current-device-row">
-              <Monitor size={26} aria-hidden />
-              <strong>
-                {cloud ? (
-                  interfaceCopy('已授权设备')
-                ) : account.data?.mode === 'local' ? (
-                  <CurrentDeviceName />
-                ) : (
-                  interfaceCopy('正在读取…')
-                )}
-              </strong>
-              <Link to={nativeLinkSettings('device-link')}>
+              <span className="profile-device-icon">
+                <Monitor size={24} aria-hidden />
+              </span>
+              <div className="profile-current-device-copy">
+                <h2>{interfaceCopy(cloud ? '设备' : '当前设备')}</h2>
+                <strong>
+                  {cloud ? (
+                    interfaceCopy('已授权设备')
+                  ) : local ? (
+                    <CurrentDeviceName />
+                  ) : (
+                    interfaceCopy(account.isError ? '暂不可用' : '正在读取…')
+                  )}
+                </strong>
+              </div>
+              <Link className="profile-action-link" to={nativeLinkSettings('device-link')}>
                 {interfaceCopy('管理设备')}
-                <ArrowUpRight size={17} aria-hidden />
+                <ChevronRight size={15} aria-hidden />
               </Link>
             </div>
           </section>
-          {account.data?.mode === 'local' && (
-            <section className="profile-card-enterprises" aria-label={interfaceCopy('企业')}>
-              <header>
-                <h2>{interfaceCopy('企业')}</h2>
-                <Link to={nativeLinkSettings('enterprise-link')}>{interfaceCopy('连接企业')}</Link>
+          {local && (
+            <section
+              className="profile-card-enterprises profile-overview-card"
+              aria-label={interfaceCopy('企业')}
+            >
+              <header className="connection-card-heading">
+                <h2>
+                  <Building2 size={19} aria-hidden />
+                  {interfaceCopy('企业')}
+                </h2>
+                <Link className="profile-action-link" to={nativeLinkSettings('enterprise-link')}>
+                  <Plus size={16} aria-hidden />
+                  {interfaceCopy('连接企业')}
+                </Link>
               </header>
               <ProfileUnifiedConnection summary />
             </section>
@@ -135,22 +171,28 @@ export default function ConnectionCardPage() {
             <AccountWorkContexts
               action={
                 canInvite && (
-                  <Button type="text" onClick={() => setInvite(true)}>
+                  <Button
+                    variant="outlined"
+                    icon={<UserRoundPlus size={16} />}
+                    onClick={() => setInvite(true)}
+                  >
                     {interfaceCopy('邀请加入企业')}
                   </Button>
                 )
               }
             />
           )}
-
-          {cloud && (
-            <Link className="profile-usage-link" to="/profile/token">
-              {interfaceCopy('用量与账单')}
-              <ArrowUpRight size={17} aria-hidden />
-            </Link>
-          )}
         </div>
-        <aside className="profile-card-code" aria-label={interfaceCopy('名片二维码')}>
+        <aside
+          className="profile-card-code profile-overview-card"
+          aria-label={interfaceCopy('名片二维码')}
+        >
+          <header className="connection-card-heading">
+            <h2>
+              <QrCode size={19} aria-hidden />
+              {interfaceCopy(cloud ? '连接 KeeCo' : local ? '连接设备' : '名片二维码')}
+            </h2>
+          </header>
           {account.isPending ? (
             <StatusNotice as="p" tone="loading" role="status">
               {interfaceCopy('正在读取名片…')}
@@ -158,26 +200,32 @@ export default function ConnectionCardPage() {
           ) : account.isError ? (
             <>
               <Alert type="error" title={interfaceCopy('名片暂不可用')} />
-              <Button type="text" onClick={() => void account.refetch()}>
+              <Button variant="outlined" onClick={() => void account.refetch()}>
                 {interfaceCopy('重试')}
               </Button>
             </>
           ) : cloud ? (
             <div className="connection-card-body">
-              <h2>{interfaceCopy('连接 KeeCo')}</h2>
               {window.location.protocol === 'https:' ? (
                 <ConnectionQRCode value={serviceConnectionCard(window.location.origin)} />
               ) : (
-                <p>{interfaceCopy('请使用 HTTPS 地址打开名片。')}</p>
+                <StatusNotice as="p" tone="warning">
+                  {interfaceCopy('请使用 HTTPS 地址打开名片。')}
+                </StatusNotice>
               )}
-              <p>{window.location.host}</p>
-              <p>{interfaceCopy('扫码后使用自己的账号登录。')}</p>
+              <div className="connection-card-host">
+                <Globe2 size={15} aria-hidden />
+                <span>{window.location.host}</span>
+              </div>
+              {window.location.protocol === 'https:' && (
+                <p>{interfaceCopy('扫码后使用自己的账号登录。')}</p>
+              )}
             </div>
           ) : (
             <LocalConnectionCard account={account.data} />
           )}
           <div className="profile-card-scan-action">
-            <Button type="text" icon={<ScanLine size={20} />} onClick={() => setScan(true)}>
+            <Button variant="outlined" icon={<ScanLine size={20} />} onClick={() => setScan(true)}>
               {interfaceCopy(nativeCodeScanner() ? '扫一扫' : '输入连接码')}
             </Button>
           </div>
@@ -289,7 +337,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
     return (
       <>
         <Alert type="error" title={interfaceCopy('设备连接暂不可用')} />
-        <Button type="text" onClick={() => void status.refetch()}>
+        <Button variant="outlined" onClick={() => void status.refetch()}>
           {interfaceCopy('重试')}
         </Button>
       </>
@@ -320,10 +368,10 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
         </StatusNotice>
       )}
       <div className="connection-card-body">
-        <h2>{interfaceCopy('连接设备')}</h2>
         {!pairing && (
           <Button
-            type="text"
+            type="primary"
+            icon={<Plus size={17} />}
             onClick={() => {
               setPairing(true);
               void issue();
@@ -358,13 +406,11 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
           </StatusNotice>
         ) : null}
         {data.listener === 'listening' && !latestRequest && issued && !expires && (
-          <>
-            <p>{interfaceCopy('连接同一个 Wi-Fi，扫码后在本机确认。')}</p>
-          </>
+          <p>{interfaceCopy('连接同一个 Wi-Fi，扫码后在本机确认。')}</p>
         )}
         {issued && !expires && (
           <Button
-            type="text"
+            variant="outlined"
             aria-label={interfaceCopy('复制连接码')}
             title={interfaceCopy('复制连接码')}
             icon={<Copy size={15} />}
@@ -381,7 +427,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
         )}
         {error && !busy && (
           <Button
-            type="text"
+            variant="outlined"
             onClick={() => {
               renewed.current = undefined;
               void issue();
@@ -413,7 +459,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
               {interfaceCopy('一致，允许连接')}
             </Button>
             <Button
-              type="text"
+              variant="outlined"
               disabled={busy}
               onClick={() =>
                 void run(async () => {

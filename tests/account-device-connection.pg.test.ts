@@ -430,9 +430,7 @@ it('refuses pairing through retired entry points while each plugin is stopped an
       (await send('/api/v1/account/connection/' + original.id + '/revoke', {})).json().state
     ).toBe('revoked');
     expect((await identity(credential())).statusCode).toBe(401);
-    expect((await send('/api/v1/account/connection')).json().connections).toContainEqual(
-      expect.objectContaining({ id: original.id, state: 'revoked' })
-    );
+    expect((await send('/api/v1/account/connection')).json().connections).toEqual([]);
   });
 }, 120000);
 
@@ -551,9 +549,7 @@ it(
           })
         ).statusCode
       ).toBe(403);
-      expect((await send('/api/v1/account/connection')).json().connections[0].state).toBe(
-        'revoked'
-      );
+      expect((await send('/api/v1/account/connection')).json().connections).toEqual([]);
     }),
   60_000
 );
@@ -618,9 +614,7 @@ it(
         )
       ).rows[0];
       expect(row.blocked_at).not.toBeNull();
-      expect((await send('/api/v1/account/connection')).json().connections[0].state).toBe(
-        'revoked'
-      );
+      expect((await send('/api/v1/account/connection')).json().connections).toEqual([]);
     }),
   60_000
 );
@@ -670,9 +664,7 @@ it(
           })
         ).statusCode
       ).toBe(401);
-      expect((await send('/api/v1/account/connection')).json().connections[0].state).toBe(
-        'revoked'
-      );
+      expect((await send('/api/v1/account/connection')).json().connections).toEqual([]);
     }),
   60_000
 );

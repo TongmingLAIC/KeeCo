@@ -4,4 +4,4 @@ export {
   CommunityPluginDirectory,
   useCommunityConnection,
   hubNames
-} from '@keeco/plugins/lingji-community/client';
+} from '@keeco/plugins/linkee-community/client';

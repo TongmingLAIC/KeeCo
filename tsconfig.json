@@ -2,6 +2,9 @@
   "files": [],
   "references": [
     {
+      "path": "./packages/plugins/src/modules/permission-control/policy"
+    },
+    {
       "path": "./packages/files"
     },
     {
@@ -89,7 +92,7 @@
       "path": "./packages/channels"
     },
     {
-      "path": "packages/plugins/src/modules/credentials/service"
+      "path": "packages/credentials"
     },
     {
       "path": "./packages/config"
@@ -218,7 +221,7 @@
       "path": "./packages/plugins/src/modules/authoring/authoring-guidance"
     },
     {
-      "path": "packages/plugins/src/modules/connections/service"
+      "path": "packages/connections"
     },
     {
       "path": "./packages/plugin-metadata"

@@ -109,20 +109,12 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
       this.standardTransitionLocks.delete(key);
     }
   }
+  async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
+    return read(this.standardSnapshot(tenantId));
+  }
   async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
     // No awaits: clone, callback and commit form one synchronous atomic section.
-    const state = structuredClone(this.standard.get(tenantId) ?? emptyStandardState());
-    state.packages = structuredClone(
-      [...this.packages.values()].filter(
-        (row) =>
-          row.tenantId === tenantId && ['agent-plugins', 'bundle'].includes(row.sourceNamespace)
-      )
-    );
-    state.installations = structuredClone(
-      [...this.installations.values()].filter(
-        (row) => row.tenantId === tenantId && state.packages.some((pkg) => pkg.id === row.packageId)
-      )
-    );
+    const state = this.standardSnapshot(tenantId);
     const result = mutate(state);
     const output = structuredClone(result);
     const committed = structuredClone(state);
@@ -139,6 +131,21 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
     for (const row of committed.installations) this.installations.set(row.id, row);
     this.standard.set(tenantId, committed);
     return output;
+  }
+  private standardSnapshot(tenantId: string): StandardState {
+    const state = structuredClone(this.standard.get(tenantId) ?? emptyStandardState());
+    state.packages = structuredClone(
+      [...this.packages.values()].filter(
+        (row) =>
+          row.tenantId === tenantId && ['agent-plugins', 'bundle', 'keeco-manifest'].includes(row.sourceNamespace)
+      )
+    );
+    state.installations = structuredClone(
+      [...this.installations.values()].filter(
+        (row) => row.tenantId === tenantId && state.packages.some((pkg) => pkg.id === row.packageId)
+      )
+    );
+    return state;
   }
   private readonly packages = new Map<string, PluginPackageRecord>();
   private readonly installations = new Map<string, PluginInstallationRecord>();

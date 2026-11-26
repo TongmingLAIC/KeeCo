@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
@@ -77,6 +77,47 @@ function mount(reload: number) {
     </MemoryRouter>
   );
 }
+
+it('uses distinct project icons for expanded and collapsed rows', async () => {
+  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
+  mount(0);
+
+  expect(await screen.findByText('会话一')).toBeTruthy();
+  const projectLink = screen.getByRole('link', { name: '示例项目' });
+  const projectSymbol = () => projectLink.querySelector('svg.keeco-project-icon');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('expanded');
+  fireEvent.click(screen.getByRole('button', { name: '收起项目 示例项目' }));
+  expect(
+    screen.getByRole('button', { name: '展开项目 示例项目' }).getAttribute('aria-expanded')
+  ).toBe('false');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('collapsed');
+
+  fireEvent.click(screen.getByRole('button', { name: '展开项目 示例项目' }));
+  expect(await screen.findByText('会话一')).toBeTruthy();
+});
+
+it('keeps the full preview name and distinguishes the project mark from the folder path', async () => {
+  const name = '用于确认长项目名称可以在右侧项目预览中完整查看的示例项目';
+  const projectPath = '/workspace/example';
+  projectApiMock.listProjects.mockResolvedValue({
+    available: true,
+    projects: [{ ...project, name, externalAgent: { provider: 'codex', projectPath } }]
+  });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([]));
+  mount(0);
+
+  fireEvent.mouseEnter(await screen.findByRole('link', { name }));
+  const source = await screen.findByRole('group', { name: '来源：Codex' });
+  const heading = source.closest<HTMLElement>('.sess-project-preview-heading')!;
+  expect(within(heading).getByTitle(name).textContent).toBe(name);
+  expect(heading.querySelector('svg.keeco-project-icon')).toBeTruthy();
+  expect(within(heading).getByTitle('Codex')).toBeTruthy();
+  expect(screen.queryByText('Codex')).toBeNull();
+  expect(
+    screen.getByText(projectPath).parentElement?.querySelector('svg.lucide-folder')
+  ).toBeTruthy();
+});
 
 it('keeps loaded project sessions and their pagination button steady across reloads', async () => {
   projectApiMock.listProjects.mockResolvedValue({

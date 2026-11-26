@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './SessionSkillInstall.css';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -381,16 +382,10 @@ function SkillSearch({
         </Button>
       </form>
       {sources.isError && (
-        <ContentState
-          title={sources.error.message}
-          actions={<Button onClick={() => void sources.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={sources.error.message} onRetry={sources.refetch} />
       )}
       {github.isError && (
-        <ContentState
-          title={github.error.message}
-          actions={<Button onClick={() => void github.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={github.error.message} onRetry={github.refetch} />
       )}
       {github.data && (
         <>
@@ -416,10 +411,7 @@ function SkillSearch({
         </>
       )}
       {result.isError && (
-        <ContentState
-          title={result.error.message}
-          actions={<Button onClick={() => void result.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={result.error.message} onRetry={result.refetch} />
       )}
       {result.data && (
         <>

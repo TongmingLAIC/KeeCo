@@ -185,6 +185,8 @@ export function toAnthropicMessages(transcript: DriverTranscriptEntry[]): unknow
           name: call.name,
           input: parseToolArguments(call.arguments)
         });
+      // We cannot replay unsigned thinking as a Messages content block.
+      if (!content.length && !entry.content && entry.reasoning) continue;
       messages.push({ role: 'assistant', content: content.length ? content : entry.content });
       continue;
     }
@@ -264,7 +266,7 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
       for (const call of replayToolCalls(transcript, i, entry)) {
         names.set(call.id, call.name);
         parts.push({
-          functionCall: { name: call.name, args: parseToolArguments(call.arguments) }
+          functionCall: { id: call.id, name: call.name, args: parseToolArguments(call.arguments) }
         });
       }
       contents.push({ role: 'model', parts: parts.length ? parts : [{ text: entry.content }] });
@@ -276,6 +278,7 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
       parts: [
         {
           functionResponse: {
+            ...(entry.toolCallId ? { id: entry.toolCallId } : {}),
             name,
             response: { content: entry.content }
           }

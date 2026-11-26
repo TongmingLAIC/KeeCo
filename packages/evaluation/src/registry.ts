@@ -30,10 +30,15 @@ export class BenchmarkRegistry {
     return [...this.current.values()];
   }
   async ensure(key: string, pin: BenchmarkPin) {
-    if (!this.current.has(key)) throw new EvaluationError('benchmark_disabled');
+    const active = this.current.get(key);
+    if (!active) throw new EvaluationError('benchmark_disabled');
+    if (active.pin.plugin !== pin.plugin)
+      throw new EvaluationError('benchmark_version_unavailable');
     const digest = evaluationDigest(pin);
     if (!this.versions.has(digest) && this.recovery) {
       const restored = await this.recovery(key, pin);
+      if (this.current.get(key)?.pin.plugin !== active.pin.plugin)
+        throw new EvaluationError('benchmark_disabled');
       if (restored.key !== key || evaluationDigest(restored.pin) !== digest)
         throw new EvaluationError('benchmark_version_unavailable');
       this.versions.set(digest, restored);

@@ -12,7 +12,12 @@ const identifier = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/);
-const selectionSchema = z.object({ documentId: identifier, blockId: identifier }).strict();
+const selectionSchema = z
+  .object({
+    documentId: identifier.describe('文档 ID，来自文档读取结果。'),
+    blockId: identifier.describe('要替换的文本块 ID，来自文档读取结果。')
+  })
+  .strict();
 // Feishu documents this limit in UTF-16 code units; Zod's character count alone
 // is insufficient for supplementary Unicode characters.
 const inputSchema = selectionSchema
@@ -21,6 +26,7 @@ const inputSchema = selectionSchema
       .string()
       .max(100_000)
       .refine((text) => text.length <= 100_000)
+      .describe('替换后的完整块文本（最多 100000 个字符）。')
   })
   .strict();
 const executionToken = z

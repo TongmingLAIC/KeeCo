@@ -1,3 +1,7 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { EditorTabAction } from '@keeco/components/advanced/EditorTabStrip';
+import { useOverflowScroll } from '@keeco/components/advanced/useOverflowScroll';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   createContext,
   useContext,
@@ -68,4 +72,47 @@ export function OfficePptToolbarFrame({
 
 export function OfficePptStandaloneInsert({ children }: { children: ReactNode }) {
   return useOfficePptToolbarWidth() >= 680 ? <>{children}</> : null;
+}
+
+/** Keep all start commands reachable using the same gestures as the status row. */
+export function OfficePptStartToolbar({ children }: { children: ReactNode }) {
+  const { ref, edges, nudge } = useOverflowScroll<HTMLDivElement>();
+  return (
+    <div className="office-ppt-start-scroll">
+      {edges.overflow && (
+        <EditorTabAction
+          htmlType="button"
+          className="office-ppt-toolbar-scroll"
+          color="primary"
+          data-hidden={!edges.start || undefined}
+          tabIndex={!edges.start ? -1 : undefined}
+          aria-label={interfaceCopy('向左滚动开始工具栏')}
+          onClick={() => nudge(-1)}
+        >
+          <ChevronLeft size={16} aria-hidden />
+        </EditorTabAction>
+      )}
+      <div
+        ref={ref}
+        className="office-ppt-start-toolbar"
+        role="toolbar"
+        aria-label={interfaceCopy('幻灯片版式与排布')}
+      >
+        {children}
+      </div>
+      {edges.overflow && (
+        <EditorTabAction
+          htmlType="button"
+          className="office-ppt-toolbar-scroll"
+          color="primary"
+          data-hidden={!edges.end || undefined}
+          tabIndex={!edges.end ? -1 : undefined}
+          aria-label={interfaceCopy('向右滚动开始工具栏')}
+          onClick={() => nudge(1)}
+        >
+          <ChevronRight size={16} aria-hidden />
+        </EditorTabAction>
+      )}
+    </div>
+  );
 }

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
@@ -86,7 +86,16 @@ it.each(['desktop', 'mobile'] as const)(
         });
         expect(response.statusCode, response.body).toBe(200);
       };
+      const warnings = vi.spyOn(host.app.log, 'warn');
       await setEnabled(false);
+      if (hostProfile === 'desktop') {
+        // Exercise the real background timer against this isolated disabled installation.
+        await new Promise((resolve) => setTimeout(resolve, 15_100));
+        expect(
+          warnings.mock.calls.filter((call) => call.includes('todo reminder delivery failed'))
+        ).toEqual([]);
+      }
+      warnings.mockRestore();
       expect((await update(false, 2)).statusCode).toBe(409);
       expect((await get('/api/v1/personal-todos')).statusCode).toBe(409);
       expect(

@@ -1,8 +1,9 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { Badge } from '@keeco/components/basic';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { Badge, Tooltip } from '@keeco/components/basic';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 
 import type { LinkProps } from 'react-router-dom';
 
@@ -19,24 +20,26 @@ export function WorkspaceCapabilityMenu({
   state?: LinkProps['state'];
 }) {
   useInterfaceLanguage();
+  const label = interfaceCopy('能力');
+  const updatesLabel = updateCount
+    ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
+    : undefined;
   return (
-    <SidebarLink
-      kind="rail"
-      to={to}
-      state={state}
-      aria-label={interfaceCopy('能力')}
-      aria-current={active ? 'page' : undefined}
+    <Tooltip
+      {...workspaceRailTooltipProps}
+      title={updatesLabel ? `${label} · ${updatesLabel}` : label}
     >
-      <Badge
-        count={updateCount}
-        size="small"
-        title={
-          updateCount ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount }) : undefined
-        }
+      <SidebarLink
+        kind="rail"
+        to={to}
+        state={state}
+        aria-label={label}
+        aria-current={active ? 'page' : undefined}
       >
-        <spectrumIcons.application size={24} aria-hidden />
-      </Badge>
-      <span>{interfaceCopy('能力')}</span>
-    </SidebarLink>
+        <Badge count={updateCount} size="small" title={false}>
+          <NavigationIcon name="capabilities" active={active} />
+        </Badge>
+      </SidebarLink>
+    </Tooltip>
   );
 }

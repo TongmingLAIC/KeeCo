@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { ManagedConnection } from '@keeco/contracts';
 import { Badge, NameAvatar, Switch } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { Check, ShieldCheck, UserRound } from 'lucide-react';
+import { Check, ShieldCheck } from 'lucide-react';
 
 const badgeStatus = {
   active: 'success',
@@ -13,21 +13,14 @@ const badgeStatus = {
   revoked: 'default'
 } as const;
 
-const accountPrefixes: Record<string, string | undefined> = {
-  github: 'GitHub · ',
-  gitee: 'Gitee · '
-};
-
-export function serviceAccountName(label: string, connector: string) {
-  const prefix = accountPrefixes[connector];
-  const value = (prefix && label.startsWith(prefix) ? label.slice(prefix.length) : label).trim();
-  if (/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(value)) return value;
-  if (connector.startsWith('tencent-meeting')) return interfaceCopy('腾讯会议账号');
-  return prefix?.split(' ·')[0] || interfaceCopy('我的账号');
+export function serviceAccountName(label: string, _connector: string) {
+  const value = label.trim();
+  return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(value) ? value : interfaceCopy('我的账号');
 }
 
 export function ServiceAccountRow({
   connection,
+  displayName,
   statusLabel,
   ownership,
   method,
@@ -36,6 +29,7 @@ export function ServiceAccountRow({
   children
 }: {
   connection: ManagedConnection;
+  displayName?: string;
   statusLabel: string;
   ownership: string;
   method: string;
@@ -45,17 +39,11 @@ export function ServiceAccountRow({
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const name = serviceAccountName(connection.accountLabel, connection.connectorId);
+  const name = displayName ?? serviceAccountName(connection.accountLabel, connection.connectorId);
   return (
     <li className="service-account">
       <div className="service-account-identity">
-        {name === interfaceCopy('腾讯会议账号') ? (
-          <span className="service-account-avatar">
-            <UserRound size={20} aria-hidden />
-          </span>
-        ) : (
-          <NameAvatar fullText={name} size={40} aria-hidden />
-        )}
+        <NameAvatar fullText={name} size={40} aria-hidden />
         <div className="service-account-name">
           <div className="service-account-title">
             <strong>{name}</strong>

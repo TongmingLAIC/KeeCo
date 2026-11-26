@@ -1,145 +1,265 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '@keeco/components/basic';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { MultilineInput } from '@keeco/components/basic/TextFields';
-import { SaveButton } from '@keeco/components/basic/Controls';
-import { useState } from 'react';
-import { ListOrdered, Paperclip, Pencil, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowUpFromLine, GripVertical, Pencil, Trash2 } from 'lucide-react';
 import type { SessionInputView } from './types';
+import { SessionAttachmentGroup } from './SessionAttachment';
 
-function QueueRow({
-  input,
-  position,
-  onWithdraw,
-  onEdit,
-  readOnly = false,
-  canWithdraw = !readOnly
-}: {
-  input: SessionInputView;
-  position: number;
-  onWithdraw: (inputId: string) => Promise<void>;
-  onEdit: (inputId: string, text: string) => Promise<void>;
-  readOnly?: boolean;
-  canWithdraw?: boolean;
-}) {
-  useInterfaceLanguage();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState('');
+const QUEUED_DELIVERY_BACKOFF = /^delivery_attempt_\d+:delivery_unavailable$/;
+
+function textOf(input: SessionInputView): string {
+  return input.text ?? interfaceCopy('排队输入 #{{v0}}', { v0: input.inputSeq });
+}
+
+/** One row action at a time; a refusal keeps the row and states the reason. */
+function useRowAction(disabled: boolean) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const act = async (operation: () => Promise<void>) => {
+  const inFlight = useRef(false);
+  const run = async (operation: () => Promise<void>) => {
+    if (inFlight.current || disabled) return;
+    inFlight.current = true;
     setPending(true);
     setError('');
     try {
       await operation();
-      setEditing(false);
-    } catch {
-      setError(interfaceCopy('操作未完成，消息可能已开始执行。请刷新后重试。'));
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : interfaceCopy('操作未完成，消息可能已开始执行。请刷新后重试。')
+      );
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   };
+  return { pending, error, run };
+}
+
+function QueueAttachments({ input }: { input: SessionInputView }) {
+  if (!input.attachmentVersionIds?.length) return null;
   return (
-    <li className="sess-queue-row" data-status={input.status} data-editing={editing || undefined}>
-      <span className="sess-queue-index" aria-hidden>
-        {position}
-      </span>
-      {editing ? (
-        <form
-          className="sess-queue-editor"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (text.trim() && !pending) void act(() => onEdit(input.id, text.trim()));
+    <span className="sess-queue-files">
+      <SessionAttachmentGroup ids={input.attachmentVersionIds} />
+    </span>
+  );
+}
+
+function RowError({ error }: { error: string }) {
+  if (!error) return null;
+  return (
+    <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
+      {error}
+    </StatusNotice>
+  );
+}
+
+interface QueuedRowProps {
+  input: SessionInputView;
+  sortable: boolean;
+  /** Another queue operation is in flight, so this row only waits. */
+  disabled: boolean;
+  readOnly: boolean;
+  canWithdraw: boolean;
+  editingHere: boolean;
+  dragging: boolean;
+  dropTarget: boolean;
+  /** A queued message is being dragged, so this row is a move target. */
+  reordering: boolean;
+  onSendNow?: (inputId: string) => Promise<void>;
+  onEdit?: (inputId: string) => void;
+  onWithdraw: (inputId: string) => Promise<void>;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onDragStart: (inputId: string) => void;
+  onDragEnd: () => void;
+  onDragOver: (inputId: string) => void;
+  onDragLeave: () => void;
+  onDrop: (inputId: string) => void;
+}
+
+function QueuedRow({
+  input,
+  sortable,
+  disabled,
+  readOnly,
+  canWithdraw,
+  editingHere,
+  dragging,
+  dropTarget,
+  reordering,
+  onSendNow,
+  onEdit,
+  onWithdraw,
+  onMoveUp,
+  onMoveDown,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDragLeave,
+  onDrop
+}: QueuedRowProps) {
+  const { pending, error, run } = useRowAction(disabled);
+  // A row being edited in the composer, or already moving, keeps its place.
+  const locked = pending || disabled || editingHere || dragging;
+  const text = textOf(input);
+  const backoff =
+    input.status === 'queued' && QUEUED_DELIVERY_BACKOFF.test(input.blockedReason ?? '');
+  return (
+    <li
+      className="sess-queue-row"
+      data-input-id={input.id}
+      data-status={input.status}
+      data-dragging={dragging || undefined}
+      data-drop-target={dropTarget || undefined}
+      onDragOver={(event) => {
+        if (!reordering) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDragOver(input.id);
+      }}
+      onDragLeave={(event) => {
+        // Moving into a child also leaves the row; the pointer is still over it.
+        if (reordering && !event.currentTarget.contains(event.relatedTarget as Node | null))
+          onDragLeave();
+      }}
+      onDrop={(event) => {
+        if (!reordering) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDrop(input.id);
+      }}
+    >
+      {sortable ? (
+        <IconButton
+          htmlType="button"
+          icon={<GripVertical size={16} aria-hidden />}
+          className="sess-queue-grip"
+          draggable={!locked}
+          label={interfaceCopy('拖拽排序')}
+          title={interfaceCopy('拖拽排序')}
+          disabled={locked}
+          onDragStart={(event) => {
+            const transfer = event.dataTransfer;
+            if (transfer) {
+              const row = event.currentTarget.closest<HTMLElement>('.sess-queue-row');
+              transfer.effectAllowed = 'move';
+              transfer.setData('text/plain', input.id);
+              // Only the grip starts the drag; the row is what the pointer carries.
+              if (row) transfer.setDragImage(row, 16, row.offsetHeight / 2);
+            }
+            onDragStart(input.id);
           }}
-        >
-          <MultilineInput
-            aria-label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setEditing(false);
-            }}
-            disabled={pending}
-            maxLength={100_000}
-            autoFocus
-          />
-          <div className="sess-queue-actions">
+          onDragEnd={onDragEnd}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            if (event.key === 'ArrowUp') onMoveUp();
+            else onMoveDown();
+          }}
+        />
+      ) : null}
+      <span className="sess-queue-content" title={text}>
+        <span className="sess-queue-text">{text}</span>
+        {backoff ? (
+          <StatusNotice as="span" tone="warning" className="sess-queue-status" role="status">
+            {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
+          </StatusNotice>
+        ) : null}
+        <QueueAttachments input={input} />
+      </span>
+      {editingHere ? (
+        <span className="sess-queue-editing" role="status">
+          <Pencil size={14} aria-hidden />
+          {interfaceCopy('正在下方编辑')}
+        </span>
+      ) : (
+        <span className="sess-queue-actions">
+          {onSendNow ? (
             <ControlButton
               htmlType="button"
-              className="sess-dock-button"
-              disabled={pending}
-              onClick={() => setEditing(false)}
+              size="small"
+              variant="filled"
+              className="sess-queue-send"
+              disabled={locked}
+              loading={pending}
+              title={interfaceCopy('停止当前任务，立即发送这条消息')}
+              onClick={() => void run(() => onSendNow(input.id))}
+              icon={<ArrowUpFromLine size={14} aria-hidden />}
             >
-              {interfaceCopy('取消')}
+              {interfaceCopy('立即')}
             </ControlButton>
-            <SaveButton
-              htmlType="submit"
-
-              variant="solid"
-              disabled={pending || !text.trim()}
-            >
-              {interfaceCopy('保存')}
-            </SaveButton>
-          </div>
-        </form>
-      ) : (
-        <>
-          <div className="sess-queue-body">
-            <span className="sess-queue-text">
-              {input.text ?? interfaceCopy('排队输入 #{{v0}}', { v0: input.inputSeq })}
-            </span>
-            {input.status === 'queued' &&
-            /^delivery_attempt_\d+:delivery_unavailable$/.test(input.blockedReason ?? '') ? (
-              <StatusNotice as="small" tone="warning" className="sess-queue-meta" role="status">
-                {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
-              </StatusNotice>
-            ) : null}
-            {input.attachmentVersionIds?.length ? (
-              <small className="sess-queue-meta">
-                <Paperclip size={11} aria-hidden /> {input.attachmentVersionIds.length}{' '}
-                {interfaceCopy(' 个附件')}
-              </small>
-            ) : null}
-          </div>
-          {(!readOnly || canWithdraw) && (
-            <div className="sess-queue-actions">
-              {!readOnly && input.status === 'queued' && (
-                <IconButton
-                  htmlType="button"
-                  label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
-                  title={interfaceCopy('编辑')}
-                  disabled={pending || input.text === undefined}
-                  onClick={() => {
-                    setText(input.text ?? '');
-                    setEditing(true);
-                    setError('');
-                  }}
-                  size="small"
-                  icon={<Pencil size={13} aria-hidden />}
-                />
-              )}
-              {canWithdraw && (
-                <ConfirmActionButton
-                  htmlType="button"
-                  aria-label={interfaceCopy('删除排队消息 {{v0}}', { v0: input.inputSeq })}
-                  title={interfaceCopy('删除')}
-                  disabled={pending}
-                  onConfirm={() => act(() => onWithdraw(input.id))}
-                  size="small"
-                  icon={<X size={14} aria-hidden />}
-                />
-              )}
-            </div>
-          )}
-        </>
+          ) : null}
+          {!readOnly && input.status === 'queued' && onEdit ? (
+            <IconButton
+              htmlType="button"
+              label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
+              title={interfaceCopy('编辑')}
+              disabled={locked || input.text === undefined}
+              onClick={() => onEdit(input.id)}
+              icon={<Pencil size={16} aria-hidden />}
+            />
+          ) : null}
+          {canWithdraw ? (
+            <IconButton
+              htmlType="button"
+              label={interfaceCopy('移除排队消息 {{v0}}', { v0: input.inputSeq })}
+              title={interfaceCopy('移除待发送消息')}
+              disabled={locked}
+              onClick={() => void run(() => onWithdraw(input.id))}
+              icon={<Trash2 size={16} aria-hidden />}
+            />
+          ) : null}
+        </span>
       )}
-      {error ? (
-        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
-          {error}
-        </StatusNotice>
+      <RowError error={error} />
+    </li>
+  );
+}
+
+/** An appended message is already handed to the running task and only waits for it. */
+function AppendedRow({
+  input,
+  disabled,
+  canWithdraw,
+  onWithdraw
+}: {
+  input: SessionInputView;
+  disabled: boolean;
+  canWithdraw: boolean;
+  onWithdraw: (inputId: string) => Promise<void>;
+}) {
+  const { pending, error, run } = useRowAction(disabled);
+  return (
+    <li
+      className="sess-queue-row"
+      data-input-id={input.id}
+      data-status={input.status}
+      data-kind="steer"
+    >
+      <span className="sess-queue-content" title={textOf(input)}>
+        <span className="sess-queue-text">{textOf(input)}</span>
+        <span className="sess-queue-status" role="status">
+          {interfaceCopy('等待追加到当前任务…')}
+        </span>
+        <QueueAttachments input={input} />
+      </span>
+      {canWithdraw ? (
+        <span className="sess-queue-actions">
+          <IconButton
+            htmlType="button"
+            label={interfaceCopy('移除排队消息 {{v0}}', { v0: input.inputSeq })}
+            title={interfaceCopy('移除待发送消息')}
+            disabled={pending || disabled}
+            onClick={() => void run(() => onWithdraw(input.id))}
+            icon={<Trash2 size={16} aria-hidden />}
+          />
+        </span>
       ) : null}
+      <RowError error={error} />
     </li>
   );
 }
@@ -147,115 +267,208 @@ function QueueRow({
 export default function InputQueue({
   queued,
   rejected = [],
+  pending = [],
   continuationPending = false,
-  onRetry,
-  onWithdraw,
-  onEdit,
   paused = false,
-  running = false,
-  onPause,
+  readOnly = false,
+  editingInputId,
+  onSendNow,
+  onMove,
+  onEdit,
+  onWithdraw,
   onResume,
-  readOnly = false
+  onRetry
 }: {
   queued: SessionInputView[];
+  /** Appended messages stored for the running task but not yet adopted by it. */
+  pending?: SessionInputView[];
   continuationPending?: boolean;
   rejected?: SessionInputView[];
-  onRetry?: (input: SessionInputView) => void;
-  onWithdraw: (inputId: string) => Promise<void>;
-  onEdit: (inputId: string, text: string) => Promise<void>;
   readOnly?: boolean;
   paused?: boolean;
-  running?: boolean;
-  onPause?: () => Promise<void>;
+  /** The queued message currently loaded in the composer for editing. */
+  editingInputId?: string;
+  /** Stops the running task and sends this message next. */
+  onSendNow?: (inputId: string) => Promise<void>;
+  /** Moves a queued message before another one; `null` is the end of the queue. */
+  onMove?: (inputId: string, beforeInputId: string | null) => Promise<void>;
+  /** Loads the queued message into the composer. */
+  onEdit?: (inputId: string) => void;
+  onWithdraw: (inputId: string) => Promise<void>;
   onResume?: () => Promise<void>;
+  onRetry?: (input: SessionInputView) => void;
 }) {
   useInterfaceLanguage();
-  const [controlling, setControlling] = useState(false);
+  const [activeInput, setActiveInput] = useState<string>();
+  const operation = useRef(false);
+  const runInputAction = async (inputId: string, action: () => Promise<void>) => {
+    if (operation.current) return;
+    operation.current = true;
+    setActiveInput(inputId);
+    try {
+      await action();
+    } finally {
+      operation.current = false;
+      setActiveInput(undefined);
+    }
+  };
   const [controlError, setControlError] = useState('');
-  const control = paused ? onResume : onPause;
-  const pausedContinuation = continuationPending && paused;
-  if (!queued.length && !rejected.length && !pausedContinuation) return null;
+  const [resuming, setResuming] = useState(false);
+  const [dragging, setDragging] = useState<string>();
+  const [dropTarget, setDropTarget] = useState<string>();
+  const sortable = Boolean(onMove) && !readOnly;
+  const ids = queued.map((input) => input.id);
+  /** Places `inputId` at `to`, expressed as the message it then precedes.
+   * A refused move is stated above the queue; the list keeps the saved order. */
+  const move = (inputId: string, to: number) => {
+    if (!onMove) return;
+    const from = ids.indexOf(inputId);
+    if (from < 0 || to < 0 || to >= ids.length || from === to) return;
+    const before = from < to ? (ids[to + 1] ?? null) : ids[to]!;
+    setControlError('');
+    void runInputAction(inputId, () =>
+      onMove(inputId, before).catch((cause: unknown) => {
+        setControlError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : interfaceCopy('顺序未保存，请重试。')
+        );
+      })
+    );
+  };
+  const endDrag = () => {
+    setDragging(undefined);
+    setDropTarget(undefined);
+  };
+  const holdPaused = paused && (queued.length > 0 || continuationPending);
+  if (!queued.length && !pending.length && !rejected.length && !holdPaused) return null;
   return (
-    <section className="sess-input-queue" aria-label={interfaceCopy('消息队列')}>
-      {(queued.length > 0 || pausedContinuation) && (
-        <h3>
-          <ListOrdered size={13} aria-hidden />
-          {paused ? interfaceCopy('已暂停') : interfaceCopy('排队中')}
-          {queued.length > 0 ? ` · ${queued.length}` : ''}
-          {queued.length > 0 && (
-            <small>
-              {paused
-                ? interfaceCopy('发送消息或继续后依次处理')
-                : running
-                  ? interfaceCopy('当前执行结束后依次处理')
-                  : interfaceCopy('等待开始，可继续输入')}
-            </small>
-          )}
-          {control ? (
+    <section className="sess-queue" aria-label={interfaceCopy('待发送消息')}>
+      {holdPaused ? (
+        <div className="sess-queue-paused" role="status">
+          <span>{interfaceCopy('队列已暂停')}</span>
+          {onResume ? (
             <ControlButton
               htmlType="button"
-              disabled={controlling}
+              size="small"
+              disabled={resuming || !!activeInput}
               onClick={async () => {
-                setControlling(true);
+                if (operation.current) return;
+                operation.current = true;
+                setResuming(true);
                 setControlError('');
                 try {
-                  await control();
+                  await onResume();
                 } catch {
                   setControlError(interfaceCopy('操作未完成，请重试。'));
                 } finally {
-                  setControlling(false);
+                  operation.current = false;
+                  setResuming(false);
                 }
               }}
             >
-              {paused ? interfaceCopy('继续处理') : interfaceCopy('停止并暂停队列')}
+              {interfaceCopy('继续')}
             </ControlButton>
           ) : null}
-        </h3>
-      )}
+        </div>
+      ) : null}
       {controlError ? (
         <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
           {controlError}
         </StatusNotice>
       ) : null}
-      <ol>
-        {queued.map((input, index) => (
-          <QueueRow
-            key={input.id}
-            input={input}
-            position={index + 1}
-            onWithdraw={onWithdraw}
-            onEdit={onEdit}
-            readOnly={readOnly}
-            canWithdraw={!readOnly || input.remoteWithdrawAllowed === true}
-          />
-        ))}
-      </ol>
-      {rejected.length > 0 && (
-        <>
+      {pending.length ? (
+        <ol className="sess-queue-list" aria-label={interfaceCopy('已追加')}>
+          {pending.map((input) => (
+            <AppendedRow
+              key={input.id}
+              input={input}
+              disabled={!!activeInput}
+              canWithdraw={!readOnly && input.claim === null}
+              onWithdraw={(id) => runInputAction(id, () => onWithdraw(id))}
+            />
+          ))}
+        </ol>
+      ) : null}
+      {queued.length ? (
+        <ol
+          className="sess-queue-list"
+          onDragOver={(event) => {
+            // Files dropped here stay the composer's concern.
+            if (!dragging) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setDropTarget(undefined);
+          }}
+          onDrop={(event) => {
+            if (!dragging) return;
+            event.preventDefault();
+            // Reaching the list itself means below its last message.
+            const source = dragging;
+            endDrag();
+            move(source, ids.length - 1);
+          }}
+        >
+          {queued.map((input, index) => (
+            <QueuedRow
+              key={input.id}
+              input={input}
+              sortable={sortable}
+              disabled={!!activeInput && activeInput !== input.id}
+              readOnly={readOnly}
+              canWithdraw={!readOnly || input.remoteWithdrawAllowed === true}
+              editingHere={editingInputId === input.id}
+              dragging={dragging === input.id}
+              dropTarget={dropTarget === input.id}
+              reordering={!!dragging}
+              onSendNow={
+                onSendNow && !readOnly ? (id) => runInputAction(id, () => onSendNow(id)) : undefined
+              }
+              onEdit={onEdit}
+              onWithdraw={(id) => runInputAction(id, () => onWithdraw(id))}
+              onMoveUp={() => move(input.id, index - 1)}
+              onMoveDown={() => move(input.id, index + 1)}
+              onDragStart={setDragging}
+              onDragEnd={endDrag}
+              onDragOver={setDropTarget}
+              onDragLeave={() => setDropTarget(undefined)}
+              onDrop={(target) => {
+                const source = dragging;
+                endDrag();
+                if (source) move(source, ids.indexOf(target));
+              }}
+            />
+          ))}
+        </ol>
+      ) : null}
+      {rejected.length > 0 ? (
+        <div className="sess-queue-rejected">
           <h3>
             {interfaceCopy('未发送')} · {rejected.length}
           </h3>
           <ol className="sess-queue-list">
             {rejected.map((input) => (
-              <li key={input.id} className="sess-queue-row">
-                <div className="sess-queue-body">
+              <li key={input.id} className="sess-queue-row" data-status={input.status}>
+                <span className="sess-queue-content">
                   <span className="sess-queue-text">{input.text}</span>
-                  <StatusNotice as="small" tone="info" role="status">
+                  <StatusNotice as="span" tone="info" role="status">
                     {input.blockedReason?.startsWith('delivery_attempt_')
                       ? interfaceCopy('多次投递未完成，请重试。')
                       : (input.blockedReason ?? interfaceCopy('消息未被接收。'))}
                   </StatusNotice>
-                </div>
+                </span>
                 {onRetry && (
-                  <ControlButton htmlType="button" onClick={() => onRetry(input)}>
-                    {interfaceCopy('编辑后重试')}
-                  </ControlButton>
+                  <span className="sess-queue-actions">
+                    <ControlButton htmlType="button" size="small" onClick={() => onRetry(input)}>
+                      {interfaceCopy('编辑后重试')}
+                    </ControlButton>
+                  </span>
                 )}
               </li>
             ))}
           </ol>
-        </>
-      )}
+        </div>
+      ) : null}
     </section>
   );
 }

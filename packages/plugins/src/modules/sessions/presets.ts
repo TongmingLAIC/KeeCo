@@ -100,7 +100,8 @@ export async function recordedSessionPreset(
         : await admission.listInputs({ tenantId: session.tenantId }, session.id, {
             afterSeq: start - 1,
             limit: end - start,
-            historyFromInputSeq: first
+            historyFromInputSeq: first,
+            withAuthorityCeiling: true
           });
     for (const input of inputs.toReversed()) {
       if (

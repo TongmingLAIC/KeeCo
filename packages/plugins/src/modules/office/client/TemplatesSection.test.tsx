@@ -494,7 +494,7 @@ it('finds templates by their familiar names and keeps the search and focus on re
             templateId: 'word-1',
             format: 'docx',
             kind: 'template',
-            name: '项目决议与行动清单',
+            name: '项目会议纪要',
             description: '写下已经拍板的事，列清跟进人。',
             tags: [null, {}, '项目会议纪要'],
             manifest: { pages: [], styles: [] }
@@ -514,15 +514,15 @@ it('finds templates by their familiar names and keeps the search and focus on re
   expect((await screen.findByRole('button', { name: '全部' })).getAttribute('aria-pressed')).toBe(
     'true'
   );
-  expect(screen.getByRole('link', { name: '查看项目决议与行动清单 Word' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '查看项目会议纪要 Word' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '查看团队周会简报 PPT' })).toBeTruthy();
   const allSearch = screen.getByRole('textbox', { name: '搜索模板名称或用途' });
   fireEvent.change(allSearch, { target: { value: '周报' } });
   expect(screen.getByRole('link', { name: '查看团队周会简报 PPT' })).toBeTruthy();
-  expect(screen.queryByRole('link', { name: '查看项目决议与行动清单 Word' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '查看项目会议纪要 Word' })).toBeNull();
   fireEvent.change(allSearch, { target: { value: '会议纪要' } });
   expect(screen.queryByRole('link', { name: '查看团队周会简报 PPT' })).toBeNull();
-  fireEvent.click(screen.getByRole('link', { name: '查看项目决议与行动清单 Word' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看项目会议纪要 Word' }));
   fireEvent.click(await screen.findByRole('button', { name: '返回模板' }));
   expect(screen.getByRole('button', { name: '全部' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Word' }));
@@ -532,16 +532,14 @@ it('finds templates by their familiar names and keeps the search and focus on re
   expect(screen.getByText('没有匹配的结果')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
   fireEvent.change(search, { target: { value: '跟进人' } });
-  fireEvent.click(screen.getByRole('link', { name: '查看项目决议与行动清单 Word' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看项目会议纪要 Word' }));
   expect(await screen.findByText('写下已经拍板的事，列清跟进人。')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '返回模板' }));
   expect(screen.getByRole('button', { name: 'Word' }).getAttribute('aria-pressed')).toBe('true');
   expect(
     (screen.getByRole('textbox', { name: '搜索模板名称或用途' }) as HTMLInputElement).value
   ).toBe('跟进人');
-  expect(document.activeElement).toBe(
-    screen.getByRole('link', { name: '查看项目决议与行动清单 Word' })
-  );
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: '查看项目会议纪要 Word' }));
 });
 
 it('shows the printed page for its bundled revision and keeps older revisions readable', async () => {
@@ -589,16 +587,19 @@ it('shows the printed page for its bundled revision and keeps older revisions re
   expect(screen.queryByRole('img', { name: '第 1 页' })).toBeNull();
 });
 
+/** The shipped proposal has eight slides, as its catalog page purposes list. */
+const PITCH_PAGES = 8;
+
 function packagingTemplate() {
   const bytes = readFileSync(resolve(import.meta.dirname, '../kernel/templates/pitch.pptx'));
   return {
     ...theme,
-    name: '品牌包装提案',
+    name: '方案提案',
     kind: 'template',
     origin: 'builtin',
     key: 'builtin.office.template.pitch.pptx',
     digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
-    manifest: { pages: Array.from({ length: 6 }, (_, i) => ({ order: i + 1 })) },
+    manifest: { pages: Array.from({ length: PITCH_PAGES }, (_, i) => ({ order: i + 1 })) },
     variants: [
       { id: 'default', name: '原配色' },
       { id: 'business', name: '简约商务' }
@@ -641,10 +642,10 @@ it('opens shipped slides without rendering their SVGs and falls back for another
 });
 
 it.each([
-  ['extra printed page', 5, {}],
-  ['missing printed page', 7, {}],
-  ['older revision', 6, { digest: 'sha256:' + '0'.repeat(64) }],
-  ['personal copy', 6, { origin: 'personal' }]
+  ['extra printed page', PITCH_PAGES - 1, {}],
+  ['missing printed page', PITCH_PAGES + 1, {}],
+  ['older revision', PITCH_PAGES, { digest: 'sha256:' + '0'.repeat(64) }],
+  ['personal copy', PITCH_PAGES, { origin: 'personal' }]
 ] as const)('uses the server preview for a %s', async (_scenario, count, revision) => {
   const pitch = {
     ...packagingTemplate(),
@@ -698,10 +699,8 @@ it('pages through the printed Word revision and keeps the reader on its page aft
   fireEvent.click(await screen.findByRole('tab', { name: '正文节选' }));
   fireEvent.click(screen.getByRole('tab', { name: '页面预览' }));
   expect(screen.getByRole('img', { name: '第 2 页' })).toBeTruthy();
-  for (let page = 3; page <= 6; page++) {
-    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(screen.getByRole('img', { name: `第 ${page} 页` })).toBeTruthy();
-  }
+  // The shipped report prints on two pages, so the last one ends the reader.
+  expect(screen.queryByRole('img', { name: '第 3 页' })).toBeNull();
   expect((screen.getByRole('button', { name: '下一页' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -880,6 +879,12 @@ it('saves a brand kit and sets it as the default', async () => {
       if (operation === 'listtemplates') return { templates: [theme] };
       if (operation === 'listbrands') return { brands: [kit] };
       if (operation === 'getdefaults') return { brandId: 'brand-1' };
+      if (operation === 'confirmbrand' && body?.brandId === 'brand-2')
+        return {
+          brands: [
+            { ...kit, brandId: 'brand-2', key: 'second', name: '星河', manifestStatus: 'confirmed' }
+          ]
+        };
       if (operation === 'savebrand') {
         return {
           brands: [
@@ -964,6 +969,86 @@ it('saves a brand kit and sets it as the default', async () => {
   );
   expect(await screen.findByText('当前默认')).toBeTruthy();
   expect(screen.getAllByText('当前默认')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '确认品牌' }));
+  expect(await screen.findByText('已确认品牌，租户成员现在可以使用。')).toBeTruthy();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmbrand',
+    { brandId: 'brand-2' },
+    expect.any(String)
+  );
+  expect(screen.queryByRole('button', { name: '确认品牌' })).toBeNull();
+});
+
+it('revokes a personal brand kit from the brand panel', async () => {
+  const kit = {
+    brandId: 'brand-9',
+    key: 'old',
+    name: '旧品牌',
+    origin: 'personal',
+    manifestStatus: 'confirmed',
+    colors: { accent: '#123456' }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'listbrands') return { brands: [kit] };
+    if (operation === 'getdefaults') return { brandId: null };
+    if (operation === 'revokebrand') return { brands: [] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByText('旧品牌')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '撤销品牌' }));
+  expect(invokeOffice).not.toHaveBeenCalledWith('revokebrand', expect.anything(), expect.anything());
+  fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'revokebrand',
+    { brandId: 'brand-9' },
+    expect.any(String)
+  );
+  expect(await screen.findByText('已撤销品牌，不能再用于新文档。已建文档不受影响。')).toBeTruthy();
+  expect(screen.queryByText('旧品牌')).toBeNull();
+});
+
+it('confirms a pending brand in the actor’s tenant from the brand panel', async () => {
+  const kit = {
+    brandId: 'brand-ent',
+    key: 'corp',
+    name: '企业品牌',
+    origin: 'personal',
+    manifestStatus: 'pending',
+    colors: { accent: '#0f766e' }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'listbrands') return { brands: [kit] };
+    if (operation === 'getdefaults') return { brandId: null };
+    if (operation === 'confirmbrand') return { brands: [{ ...kit, manifestStatus: 'confirmed' }] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByText('企业品牌')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认品牌' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmbrand',
+    { brandId: 'brand-ent' },
+    expect.any(String)
+  );
+  expect(await screen.findByText('已确认品牌，租户成员现在可以使用。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认品牌' })).toBeNull();
 });
 
 it('keeps purpose drafts with their own template revision across navigation', async () => {

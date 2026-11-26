@@ -16,6 +16,7 @@ export const DOCUMENT_APPLICATION_OPERATIONS = {
   compose: 'documents.edit',
   transact: 'documents.edit',
   undo: 'documents.edit',
+  redo: 'documents.edit',
   startgeneration: 'documents.edit',
   generatepage: 'documents.edit',
   updateoutline: 'documents.edit',
@@ -28,6 +29,8 @@ export const DOCUMENT_APPLICATION_OPERATIONS = {
   confirmtemplate: 'documents.templates',
   revoketemplate: 'documents.templates',
   savebrand: 'documents.templates',
+  revokebrand: 'documents.templates',
+  confirmbrand: 'documents.templates',
   setdefaults: 'documents.defaults'
 } as const satisfies Record<Operation, string>;
 export type DocumentApplicationPermission = (typeof DOCUMENT_APPLICATION_OPERATIONS)[Operation];

@@ -1,9 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import CollaborationActivity, {
-  memberActivityRows,
-  CollaborationTasks
-} from './CollaborationActivity';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { memberActivityRows, CollaborationTasks } from './CollaborationActivity';
 import {
   sessionAgentMembers,
   memberConversation,
@@ -35,82 +32,38 @@ const item = (id: string, state: string, extra: Record<string, unknown> = {}): S
 });
 
 describe('Session agent conversations', () => {
-  it('separates who initiated a member from its execution status, including nested delegations', async () => {
-    const rows = [
-      item('manager', 'dispatched', {
-        childRunId: 'review',
-        memberRole: '审阅员',
-        participation: { kind: 'assigned', actorType: 'human', actorId: '采购负责人' }
-      }),
-      item('nested', 'settled', {
-        parentRunId: 'review',
-        childRunId: 'n',
-        memberRole: '核算员',
-        participation: { kind: 'delegated', runId: 'review', depth: 2 }
-      }),
-      item('self', 'settled', { memberRole: '校验员', participation: { kind: 'self' } }),
-      item('legacy', 'failed', { memberRole: '资料员' })
-    ];
-    render(
-      <CollaborationActivity
-        rows={memberActivityRows(sessionAgentMembers(rows), initialSessionViewState)}
-        onOpen={vi.fn()}
-      />
+  it('keeps who initiated a member apart from its status, and times only finished assignments', () => {
+    const at = (second: number) => new Date(second * 1000).toISOString();
+    const rows = memberActivityRows(
+      sessionAgentMembers([
+        item('manager', 'dispatched', {
+          childRunId: 'review',
+          memberRole: '审阅员',
+          createdAt: at(10),
+          updatedAt: at(40),
+          participation: { kind: 'assigned', actorType: 'human', actorId: '采购负责人' }
+        }),
+        item('done', 'settled', {
+          parentRunId: 'review',
+          memberRole: '核算员',
+          createdAt: at(5),
+          updatedAt: at(75),
+          participation: { kind: 'delegated', runId: 'review', depth: 2 }
+        }),
+        item('denied', 'failed', { memberRole: '资料员' })
+      ]),
+      initialSessionViewState
     );
-    const count = screen.getByRole('button', { name: '参与智能体 4' });
-    expect(count.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.mouseEnter(count);
-    await screen.findByRole('dialog');
-    for (const [name, origin, status] of [
-      ['审阅员', '由采购负责人分配', '已派发'],
-      ['核算员', '由审阅员委派', '已完成'],
-      ['校验员', '主动加入', '已完成'],
-      ['资料员', '来源未记录', '失败']
-    ]) {
-      const row = screen.getByRole('button', { name: '查看' + name + '的会话' });
-      expect(row.textContent).toContain(origin);
-      expect(row.textContent).toContain(status);
-    }
-  });
-  it('lists only evidenced agents and opens a stable member tab', async () => {
-    const rows = [
-      item('a', 'settled', { childRunId: 'child', memberRole: '库存员' }),
-      item('b', 'waiting_question'),
-      item('graph', 'failed', { participantKind: 'graph' }),
-      {
-        ...item('prose', 'settled'),
-        kind: 'agent_message' as const,
-        payload: { text: 'three agents finished' }
-      }
-    ];
-    const open = vi.fn();
-    const loadOlder = vi.fn();
-    render(
-      <CollaborationActivity
-        rows={memberActivityRows(sessionAgentMembers(rows), initialSessionViewState)}
-        onOpen={open}
-        onLoadOlder={loadOlder}
-      />
-    );
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    const count = screen.getByRole('button', { name: '参与智能体 2' });
-    fireEvent.click(count);
-    await screen.findByRole('dialog');
-    expect(screen.getByText('等待答复')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '查看库存员的会话' }));
-    expect(open).toHaveBeenCalledWith('delegation:a', '库存员');
-    expect(count.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.keyDown(count, { key: 'Enter' });
-    await screen.findByRole('dialog');
-    expect(screen.queryByRole('button', { name: '查看KeeCo的会话' })).toBeNull();
-    const member = screen.getByRole('button', { name: '查看库存员的会话' });
-    await waitFor(() => expect(document.activeElement).toBe(member));
-    fireEvent.click(screen.getByRole('button', { name: '加载更早记录' }));
-    expect(loadOlder).toHaveBeenCalledOnce();
-    fireEvent.keyDown(member, { key: 'Escape' });
-    expect(count.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(count);
+    expect(rows.map((row) => [row.name, row.source, row.status])).toEqual([
+      ['资料员', '来源未记录', 'failed'],
+      ['核算员', '由审阅员委派', 'settled'],
+      ['审阅员', '由采购负责人分配', 'dispatched']
+    ]);
+    // A working member has started but not ended; a settled one keeps how long it took.
+    expect(rows[1]).toMatchObject({ startedAt: 5000, endedAt: 75000 });
+    expect(rows[2]).toMatchObject({ startedAt: 10000 });
+    expect(rows[2]).not.toHaveProperty('endedAt');
+    expect(rows[0]).not.toHaveProperty('startedAt');
   });
   it('keeps nested and retried admissions at their original positions after settlement', () => {
     const at = (second: number) => new Date(second * 1000).toISOString();

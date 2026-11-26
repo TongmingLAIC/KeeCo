@@ -1,3 +1,6 @@
+import { importManifestPackage } from '@keeco/imports';
+import { readHostBundle } from '@keeco/plugins/composition';
+import { stringify } from 'yaml';
 import { releasePluginDeclaration } from '@keeco/contracts';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -5,7 +8,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { create as tar } from 'tar';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
   BundleHostOwner,
@@ -241,7 +244,20 @@ it.each(['dsh', 'keeco'])(
         controlVersion: active.controlVersion,
         operations: ['market_answer']
       };
+      const authorize = vi.spyOn(service, 'authorizeComponent');
+      const importModule = vi.spyOn(
+        host.installationGeneration(active.id)!.spec.moduleResolver,
+        'import'
+      );
+      const described = await sessions.compose(principal, selection, true);
+      await sessions.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }, true);
+      expect(authorize).not.toHaveBeenCalled();
+      expect(importModule).not.toHaveBeenCalled();
+      importModule.mockRestore();
       const projected = await sessions.compose(principal, selection);
+      expect(described).toEqual(projected);
+      expect(authorize).toHaveBeenCalled();
+      authorize.mockRestore();
       expect(projected.tools).toHaveLength(1);
       expect(
         (await sessions.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }))[0]
@@ -303,3 +319,101 @@ it.each(['dsh', 'keeco'])(
   },
   30_000
 );
+
+it('matches and installs the immutable release behind an HTTPS manifest reference', async () => {
+  const { supply } = await readHostBundle('codex');
+  const origin = 'https://plugins.example';
+  const source = origin + '/releases/codex/keeco.yaml';
+  const requested: string[] = [];
+  const request: SafeWebTransport['request'] = async (input) => {
+    requested.push(input.url);
+    input.authorizeUrl?.(input.url);
+    const file = supply.files.find((item) => new URL(item.path, source).href === input.url);
+    if (!file) throw Error('Unexpected file ' + input.url);
+    return {
+      statusCode: 200,
+      body: Buffer.from(file.content),
+      finalUrl: input.url,
+      contentType: file.mediaType,
+      truncated: false,
+      revalidate: async () => {}
+    };
+  };
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true },
+    owners: {}
+  });
+  const market = new PluginMarketAcquisition({ service, hostPeers: [], transport: { request } });
+  const actor = { tenantId: 'fixture', subjectId: 'operator', subjectKind: 'user' as const };
+  const input = (digest: string, member = 'codex', namespace?: string) => ({
+    parentManifest: stringify({
+      apiVersion: 'keeco.dev/v1alpha1',
+      kind: 'Agent',
+      metadata: { name: 'office' },
+      spec: {
+        dependencies: {
+          coding: { manifest: source, package: supply.packageKey, version: '^0.1.0', digest }
+        },
+        uses: {
+          agents: {
+            implementation: {
+              dependency: 'coding',
+              name: member,
+              ...(namespace ? { namespace } : {})
+            }
+          }
+        }
+      }
+    }),
+    alias: 'coding',
+    source,
+    idempotencyKey: 'remote-codex'
+  });
+  await expect(
+    market.installManifestDependency(actor, input('sha256:' + '0'.repeat(64)))
+  ).rejects.toThrow('matching release');
+  await expect(
+    market.installManifestDependency(actor, input(supply.digest, 'missing'))
+  ).rejects.toThrow('Agent/keeco/missing');
+  await expect(
+    market.installManifestDependency(actor, input(supply.digest, 'codex', 'other'))
+  ).rejects.toThrow('Agent/other/codex');
+  expect(await service.listRevisions(actor)).toHaveLength(0);
+  const match = await market.installManifestDependency(actor, input(supply.digest));
+  expect(match).toMatchObject({
+    root: 'Agent/keeco/codex',
+    namespace: 'keeco',
+    members: ['Agent/keeco/codex'],
+    revisionDigest: supply.digest
+  });
+  expect((await service.inspect(actor, match.installationId)).installation.observedState).toBe(
+    'installed_disabled'
+  );
+  requested.length = 0;
+  const pinned = await market.installManifestDependency(actor, input(supply.digest));
+  expect(pinned).toEqual(match);
+  const parent = importManifestPackage([
+    { path: 'keeco.yaml', content: Buffer.from(input(supply.digest).parentManifest) }
+  ]);
+  const revision = await service.importPackage(actor, parent.supply, 'family');
+  const install = await service.install(actor, {
+    packageId: revision.packageId,
+    idempotencyKey: 'install-family',
+    scopeKind: 'user',
+    scopeId: actor.subjectId
+  });
+  const { control } = await service.inspect(actor, install.id);
+  expect(control.manifestBindings?.[0]?.uses).toEqual([
+    {
+      member: 'Agent/office',
+      alias: 'agents/implementation',
+      target: 'Agent/keeco/codex',
+      dependency: 'coding'
+    }
+  ]);
+  expect(control.manifestBindings?.[0]?.providers.coding?.installationId).toBe(
+    match.installationId
+  );
+  expect(requested).toEqual([source]);
+});

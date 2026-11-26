@@ -13,6 +13,30 @@ import {
 } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
+import {
+  AgentRunBridge,
+  ConnectorConnectionInteractions,
+  ConnectorToolPreparation,
+  ConnectorToolTarget,
+  HarnessBootstrap,
+  createConnectorRunAuthority,
+  sessionPluginComposition,
+  defineNativeToolDefinitions
+} from '@keeco/execution-plane';
+import { nativeToolDispatchOf } from '../packages/execution-plane/dist/harness/tool-dispatch-reference.js';
+import { defineNativeToolDefinitions as defineSourceNativeToolDefinitions } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
+import {
+  AgentRunBridge as DistAgentRunBridge,
+  HarnessBootstrap as DistHarnessBootstrap
+} from '../packages/execution-plane/dist/harness/index.js';
+import {
+  FixtureSessionTable,
+  createMemoryPersistencePlugin,
+  fixtureResolver
+} from './fixtures/dsh-run-path/helpers.js';
+import { AgentRunService } from '@keeco/agent-runtime';
+import { Context } from '@keeco/cordis';
+import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -252,18 +276,11 @@ it('does not relabel an old native dispatch with a rewound run generation', asyn
 
 it('carries the SQLite bridge claim into a separately loaded tool definition', async () => {
   const f = await seeded();
-  const { AgentRunBridge, HarnessBootstrap } = await import('@keeco/execution-plane');
   // A pinned Worker archive loads its own module-local dispatch reference map.
   // Assemble the definition in a second module instance, and use only the
   // actual dispatching bridge's read-only lookup to receive its durable fence.
-  const { defineNativeToolDefinitions } =
-    await import('../packages/execution-plane/src/harness/native-tool-bridge.js');
-  const { nativeToolDispatchOf } =
-    await import('../packages/execution-plane/dist/harness/tool-dispatch-reference.js');
-  const { FixtureSessionTable, createMemoryPersistencePlugin, fixtureResolver } =
-    await import('./fixtures/dsh-run-path/helpers.js');
   const table = new FixtureSessionTable();
-  const host = new HarnessBootstrap({ role: 'api', ownerId: 'isolated-native-connector' });
+  const host = new DistHarnessBootstrap({ role: 'api', ownerId: 'isolated-native-connector' });
   cleanup.push(() => host.close());
   const generation = await host.mount({
     role: 'api',
@@ -280,7 +297,7 @@ it('carries the SQLite bridge claim into a separately loaded tool definition', a
   let reference: NativeToolDispatchReference | undefined;
   let evidence: unknown;
   tools.register(
-    defineNativeToolDefinitions({
+    defineSourceNativeToolDefinitions({
       dispatchOf: nativeToolDispatchOf,
       specs: [
         {
@@ -298,7 +315,7 @@ it('carries the SQLite bridge claim into a separately loaded tool definition', a
       }
     })[0]!
   );
-  const bridge = new AgentRunBridge(generation, f.ledger, {
+  const bridge = new DistAgentRunBridge(generation, f.ledger, {
     port: {} as never,
     policy: async () => ({ kind: 'allow' })
   });
@@ -525,8 +542,6 @@ it.each(['intent', 'binding', 'input', 'writer'])(
 
 async function nativeTargetFixture(unknownEffect = false) {
   const f = await fixture();
-  const { ConnectorToolTarget, createConnectorRunAuthority } =
-    await import('@keeco/execution-plane');
   const {
     ConnectionInvocationService,
     ConnectorRegistry,
@@ -535,7 +550,6 @@ async function nativeTargetFixture(unknownEffect = false) {
   } = await import('@keeco/connections');
   const { AuthorizationPortService, DELEGATION_RESOURCE_TYPE } = await import('@keeco/identity');
   const { InMemoryCredentialStore } = await import('@keeco/credentials');
-  const { Context } = await import('@keeco/cordis');
   const ctx = new Context();
   cleanup.push(() => ctx.fiber.dispose());
   const core = new SqliteConnectionCoreStore(f.db);
@@ -740,10 +754,6 @@ it.each([false, true])(
       now: new Date()
     });
     f.run = (await f.store.getRun(runId))!;
-    const { AgentRunBridge, HarnessBootstrap, sessionPluginComposition, ConnectorToolPreparation } =
-      await import('@keeco/execution-plane');
-    const { FixtureSessionTable, createMemoryPersistencePlugin, fixtureResolver } =
-      await import('./fixtures/dsh-run-path/helpers.js');
     const host = new HarnessBootstrap({ role: 'api', ownerId: 'isolated-native-target' });
     cleanup.push(() => host.close());
     const generation = await host.mount({
@@ -932,10 +942,6 @@ it.each([
   async (mode, perRun) => {
     const cancel = mode === 'cancel';
     const f = await seeded();
-    const { AgentRunBridge, HarnessBootstrap, defineNativeToolDefinitions } =
-      await import('@keeco/execution-plane');
-    const { FixtureSessionTable, createMemoryPersistencePlugin, fixtureResolver } =
-      await import('./fixtures/dsh-run-path/helpers.js');
     const host = new HarnessBootstrap({ role: 'api', ownerId: 'isolated-connection-wait' });
     cleanup.push(() => host.close());
     const generation = await host.mount({
@@ -1532,7 +1538,6 @@ it.each(['select', 'cancel', 'dismiss', 'writer'] as const)(
   async (mode) => {
     const f = await nativeTargetFixture();
     await f.core.insertConnection({ ...f.connection, connectionId: newEntityId() });
-    const { ConnectorToolPreparation } = await import('@keeco/execution-plane');
     const service = new ConnectorToolPreparation({
       store: f.store,
       invocation: () => f.lane,
@@ -1592,7 +1597,6 @@ it.each(['select', 'cancel', 'dismiss', 'writer'] as const)(
 it('resumes the same pending connection request after the waiting service and writer are replaced', async () => {
   const f = await nativeTargetFixture();
   await f.core.insertConnection({ ...f.connection, connectionId: newEntityId() });
-  const { ConnectorToolPreparation } = await import('@keeco/execution-plane');
   const options = {
     store: f.store,
     invocation: () => f.lane,
@@ -1659,7 +1663,6 @@ it('resumes the same pending connection request after the waiting service and wr
 });
 it('retains the selected connection while waiting for that connection to be reauthorized', async () => {
   const f = await nativeTargetFixture();
-  const { ConnectorToolPreparation } = await import('@keeco/execution-plane');
   const preparation = connectionRequest(f);
   preparation.requirement.requestedScopes = [];
   const request = (await f.store.recordConnectionRequest(preparation))!;
@@ -1713,7 +1716,6 @@ it.each(['abort', 'deadline', 'run-deadline'] as const)(
   'ends connection preparation while identity lookup is pending: %s',
   async (mode) => {
     const f = await nativeTargetFixture();
-    const { ConnectorToolPreparation } = await import('@keeco/execution-plane');
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -1764,7 +1766,6 @@ it.each(['abort', 'deadline', 'run-deadline'] as const)(
 );
 it('allows an already ready connection without creating an interaction', async () => {
   const f = await nativeTargetFixture();
-  const { ConnectorToolPreparation } = await import('@keeco/execution-plane');
   const service = new ConnectorToolPreparation({
     store: f.store,
     invocation: () => f.lane,
@@ -1794,7 +1795,6 @@ it('projects current authentication scopes onto old requests without changing re
     authorizationScopes: ['offline_access'],
     scopes: { offline_access: { title: '离线访问', dataClasses: [] } }
   });
-  const { ConnectorConnectionInteractions } = await import('@keeco/execution-plane');
   const service = new ConnectorConnectionInteractions({
     store: f.store,
     ledger: f.ledger,
@@ -1847,7 +1847,6 @@ it('lists only the original owner connection interaction and accepts a verified 
   const preparation = connectionRequest(f);
   preparation.requirement.requestedScopes = [];
   const request = (await f.store.recordConnectionRequest(preparation))!;
-  const { ConnectorConnectionInteractions } = await import('@keeco/execution-plane');
   const service = new ConnectorConnectionInteractions({
     store: f.store,
     ledger: f.ledger,
@@ -1907,7 +1906,6 @@ it.each(['actor', 'inactive', 'digest', 'revision', 'connection', 'writer'] as c
     const preparation = connectionRequest(f);
     preparation.requirement.requestedScopes = [];
     const request = (await f.store.recordConnectionRequest(preparation))!;
-    const { ConnectorConnectionInteractions } = await import('@keeco/execution-plane');
     const service = new ConnectorConnectionInteractions({
       store: f.store,
       ledger: f.ledger,
@@ -1950,9 +1948,6 @@ it('serves connection decisions through Genui routes without accepting browser a
   const preparation = connectionRequest(f);
   preparation.requirement.requestedScopes = [];
   const request = (await f.store.recordConnectionRequest(preparation))!;
-  const { ConnectorConnectionInteractions } = await import('@keeco/execution-plane');
-  const { AgentRunService } = await import('@keeco/agent-runtime');
-  const { Context } = await import('@keeco/cordis');
   const { MonitorService } = await import('@keeco/monitor');
   const { default: Fastify } = await import('fastify');
   const { registerRunRoutes } = await import('../apps/api/src/runs.js');
@@ -2036,9 +2031,6 @@ it.each(['before', 'during'] as const)(
   async (when) => {
     const f = await nativeTargetFixture();
     const { SqliteSessionStore } = await import('@keeco/session');
-    const { PgMirroringSessionLedgerQueries } = await import('@keeco/agent-runtime');
-    const { ConnectorConnectionInteractions, createConnectorRunAuthority } =
-      await import('@keeco/execution-plane');
     // Replace the empty minimal fixture table with the actual Session domain schema.
     await f.db.query('DROP TABLE session_aliases');
     const sessions = new SqliteSessionStore(f.db, {
@@ -2121,7 +2113,6 @@ it.each(['actor-revoked', 'writer-replaced'] as const)(
     const preparation = connectionRequest(f);
     preparation.requirement.requestedScopes = [];
     const request = (await f.store.recordConnectionRequest(preparation))!;
-    const { ConnectorConnectionInteractions } = await import('@keeco/execution-plane');
     let active = true;
     const service = new ConnectorConnectionInteractions({
       store: f.store,
@@ -2166,9 +2157,6 @@ it.each(['actor-revoked', 'writer-replaced'] as const)(
 async function sessionConnectionFixture() {
   const f = await nativeTargetFixture();
   const { SqliteSessionStore } = await import('@keeco/session');
-  const { PgMirroringSessionLedgerQueries } = await import('@keeco/agent-runtime');
-  const { ConnectorConnectionInteractions, createConnectorRunAuthority } =
-    await import('@keeco/execution-plane');
   await f.db.query('DROP TABLE session_aliases');
   const sessions = new SqliteSessionStore(f.db, {
     bindSessionRun: async () => {
@@ -2373,8 +2361,6 @@ it('removes a connection request from Session discovery after native dispatch be
 
 it('serves Session connection aggregation through Genui using only the server principal', async () => {
   const f = await sessionConnectionFixture();
-  const { AgentRunService } = await import('@keeco/agent-runtime');
-  const { Context } = await import('@keeco/cordis');
   const { MonitorService } = await import('@keeco/monitor');
   const { default: Fastify } = await import('fastify');
   const { registerRunRoutes } = await import('../apps/api/src/runs.js');

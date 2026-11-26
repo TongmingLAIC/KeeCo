@@ -152,3 +152,43 @@ it('previews a staged paragraph replacement and preserves the earlier text basel
     }
   ]);
 });
+
+it('does not fall back to the first run color on partial reset when textBaseFormat is absent', () => {
+  const legacy: DocxBlock = {
+    blockId: 'p1',
+    type: 'paragraph',
+    text: 'AB',
+    format: { fontEa: '宋体', textColor: '#FF0000' },
+    runs: [
+      { text: 'A', format: { textColor: '#FF0000' } },
+      { text: 'B', format: { textColor: '#0000FF' } }
+    ]
+  };
+  const draft = wordDraftBlock(legacy, {
+    'run:p1:1:1:textColor': [
+      { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, textColor: 'none' }
+    ]
+  });
+  expect(draft.format).toEqual({ fontEa: '宋体' });
+  expect(draft.runs).toEqual([
+    { text: 'A', format: { textColor: '#FF0000' } },
+    { text: 'B', format: {} }
+  ]);
+
+  const inheritedLegacy: DocxBlock = {
+    blockId: 'p1',
+    type: 'paragraph',
+    text: 'AB',
+    format: { textColor: '#1450B8' },
+    runs: [
+      { text: 'A', format: {} },
+      { text: 'B', format: { textColor: '#FF0000' } }
+    ]
+  };
+  const retained = wordDraftBlock(inheritedLegacy, {
+    'run:p1:1:1:textColor': [
+      { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, textColor: 'none' }
+    ]
+  });
+  expect(retained.format).toEqual({ textColor: '#1450B8' });
+});

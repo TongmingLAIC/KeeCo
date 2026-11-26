@@ -128,8 +128,7 @@ it('keeps parent paths and directory links outside the selected root inaccessibl
 it.each([
   ['darwin', [], true],
   ['win32', [], true],
-  ['linux', [], false],
-  ['darwin', ['--keeco-companion-window'], false]
+  ['linux', [], false]
 ])(
   'exposes the native folder picker only on desktop main windows (%s, %j)',
   async (platform, argv, available) => {

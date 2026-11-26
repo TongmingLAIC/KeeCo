@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { i18n, setupI18n } from './i18n';
 import {
   formatActivityDateTime,
   formatFullDateTime,
@@ -20,13 +21,52 @@ it('reads exact original currency and supports earlier statistics responses', ()
 });
 
 describe('formatActivityDateTime', () => {
-  it('uses calendar days across month and year boundaries and retains older years', () => {
-    const now = new Date('2026-01-01T00:10:00');
-    expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('今天 00:05');
-    expect(formatActivityDateTime('2025-12-31T23:55:00', now)).toBe('昨天 23:55');
-    expect(formatActivityDateTime('2025-12-30T12:30:00', now)).toBe('2025-12-30 12:30');
-    expect(formatActivityDateTime('2026-02-01T12:30:00', now)).toBe('02-01 12:30');
-    expect(formatActivityDateTime('invalid', now)).toBe('—');
+  it('falls back to source labels before i18n is initialized', async () => {
+    vi.resetModules();
+    const { default: i18next } = await import('i18next');
+    const uninitialized = i18next.createInstance();
+    vi.doMock('./i18n', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./i18n')>();
+      return { ...actual, i18n: uninitialized };
+    });
+    try {
+      const { formatActivityDateTime: formatBeforeInit } = await import('./format');
+      const now = new Date('2026-01-01T00:10:00');
+      expect(formatBeforeInit('2026-01-01T00:05:00', now)).toBe('今天 00:05');
+      expect(formatBeforeInit('2025-12-31T23:55:00', now)).toBe('昨天 23:55');
+    } finally {
+      vi.doUnmock('./i18n');
+      vi.resetModules();
+    }
+  });
+
+  it('uses the interface language for relative calendar days', async () => {
+    setupI18n('zh-CN');
+    const previous = i18n.language || 'zh-CN';
+    try {
+      await i18n.changeLanguage('en-US');
+      const now = new Date('2026-01-01T00:10:00');
+      expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('Today 00:05');
+      expect(formatActivityDateTime('2025-12-31T23:55:00', now)).toBe('Yesterday 23:55');
+    } finally {
+      await i18n.changeLanguage(previous);
+    }
+  });
+
+  it('uses calendar days across month and year boundaries and retains older years', async () => {
+    setupI18n('zh-CN');
+    const previous = i18n.language || 'zh-CN';
+    try {
+      await i18n.changeLanguage('zh-CN');
+      const now = new Date('2026-01-01T00:10:00');
+      expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('今天 00:05');
+      expect(formatActivityDateTime('2025-12-31T23:55:00', now)).toBe('昨天 23:55');
+      expect(formatActivityDateTime('2025-12-30T12:30:00', now)).toBe('2025-12-30 12:30');
+      expect(formatActivityDateTime('2026-02-01T12:30:00', now)).toBe('02-01 12:30');
+      expect(formatActivityDateTime('invalid', now)).toBe('—');
+    } finally {
+      await i18n.changeLanguage(previous);
+    }
   });
 });
 
@@ -63,6 +103,8 @@ describe('token window helpers', () => {
     expect(formatTokenWindow('1M')).toBe('1M');
     expect(formatTokenWindow(1500000)).toBe('1.5M');
     expect(formatTokenWindow(0)).toBe('-');
+    expect(formatTokenWindow(Infinity)).toBe('-');
+    expect(formatTokenWindow(4096.5)).toBe('-');
   });
 
   it('parses numeric, K, and M context window inputs', () => {

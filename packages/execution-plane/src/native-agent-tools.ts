@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import {
   registerDiscoveryFilter,
   registerSessionInitialTools,
@@ -98,7 +98,8 @@ export interface NativeAgentToolOptions {
     authorize: (run: RunRecord, capability: string, args: Record<string, unknown>) => Promise<void>
   ): (run: RunRecord) => Promise<SessionCatalogSummary[]>;
   availableAutomaticTools?(
-    binding: NonNullable<RunRecord['binding']>
+    binding: NonNullable<RunRecord['binding']>,
+    capabilities?: readonly string[]
   ): Promise<ReadonlySet<string>>;
   runtimeCatalog?(
     principal: NonNullable<RunRecord['input']['principal']>,
@@ -173,6 +174,9 @@ export class NativeAgentTools implements ExecutionTarget {
   private readonly workspaceSkills:
     ((run: RunRecord) => Promise<SessionCatalogSummary[]>) | undefined;
   private tools: readonly Tool[];
+  private readonly toolIndex = new Map<string, Tool>();
+  private readonly inputSchemas = new Map<Tool, Record<string, unknown>>();
+  private readonly capabilityCache = new Map<string, { tool: Tool; capability: ToolCapability }>();
   private contributionsBound = false;
   private dispatchStarted = false;
   private closed = false;
@@ -195,6 +199,7 @@ export class NativeAgentTools implements ExecutionTarget {
     const mounted = await mountBuiltinToolOwners(context, this.tools);
     this.ownerReleases.add(mounted.close);
     this.tools = mounted.tools;
+    this.indexTools();
     this.watchOwners(this.tools);
   }
 
@@ -272,7 +277,27 @@ export class NativeAgentTools implements ExecutionTarget {
     ];
     if (new Set(this.tools.map((tool) => tool.id)).size !== this.tools.length)
       throw new Error('native_tool_contribution_conflict');
+    this.indexTools();
     this.watchOwners(this.tools);
+  }
+
+  private indexTools(): void {
+    const live = new Set(this.tools);
+    this.toolIndex.clear();
+    for (const tool of this.tools) this.toolIndex.set(tool.id, tool);
+    for (const tool of [...this.inputSchemas.keys()])
+      if (!live.has(tool)) this.inputSchemas.delete(tool);
+    for (const [id, entry] of [...this.capabilityCache])
+      if (!live.has(entry.tool)) this.capabilityCache.delete(id);
+  }
+
+  private schemaFor(tool: Tool): Record<string, unknown> {
+    let schema = this.inputSchemas.get(tool);
+    if (!schema) {
+      schema = z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>;
+      this.inputSchemas.set(tool, schema);
+    }
+    return structuredClone(schema);
   }
 
   private watchOwners(tools: readonly Tool[]): void {
@@ -282,6 +307,7 @@ export class NativeAgentTools implements ExecutionTarget {
         tool,
         tool.lifecycle.onDispose(() => {
           this.tools = this.tools.filter((entry) => entry !== tool);
+          this.indexTools();
           for (const retract of [...(this.registrationsByTool.get(tool) ?? [])]) retract();
           this.registrationsByTool.delete(tool);
         })
@@ -323,6 +349,7 @@ export class NativeAgentTools implements ExecutionTarget {
     if (new Set(next.map((tool) => tool.id)).size !== next.length)
       throw new Error('native_tool_contribution_conflict');
     this.tools = next;
+    this.indexTools();
     this.watchOwners(contributions);
     this.contributionsBound = true;
   }
@@ -352,7 +379,7 @@ export class NativeAgentTools implements ExecutionTarget {
     this.sessionOwners = resolve;
   }
   canExecute(id: string): boolean {
-    return !this.closed && this.tools.some((tool) => tool.id === id);
+    return !this.closed && this.toolIndex.has(id);
   }
   async searchAssets(run: RunRecord, query: import('@keeco/contracts').SessionCatalogQuery) {
     const principal = run.input.principal;
@@ -447,7 +474,10 @@ export class NativeAgentTools implements ExecutionTarget {
         .map((id) => [id, this.permissions!.definition(id, run)?.capability ?? id] as const)
         .filter(([, capability]) => pins.has(capability));
       if (candidates.length) {
-        const allowed = await this.options.availableAutomaticTools(run.binding);
+        const allowed = await this.options.availableAutomaticTools(
+          run.binding,
+          candidates.map(([, capability]) => capability)
+        );
         for (const [id, capability] of candidates) if (!allowed.has(capability)) visible.delete(id);
       }
     }
@@ -460,25 +490,35 @@ export class NativeAgentTools implements ExecutionTarget {
       : undefined;
   }
   describeCapability(id: string): ToolCapability | null {
-    const tool = this.closed ? undefined : this.tools.find((tool) => tool.id === id);
-    return tool
-      ? {
-          id,
-          ...(capabilityDisplay(tool.id, tool.display, tool.description)
-            ? { display: capabilityDisplay(tool.id, tool.display, tool.description)! }
-            : {}),
-          version: '1.0.0',
-          sideEffect: tool.sideEffect ?? 'none',
-          description: tool.description,
-          inputSchema: z.toJSONSchema(tool.schema, { io: 'input' }),
-          ...(tool.executionTimeoutMs !== undefined
-            ? { executionTimeoutMs: tool.executionTimeoutMs }
-            : {}),
-          async run() {
-            throw new Error('Native tools require sealed dispatch');
-          }
+    const tool = this.closed ? undefined : this.toolIndex.get(id);
+    if (!tool) return null;
+    let cached = this.capabilityCache.get(id);
+    if (cached?.tool !== tool) {
+      const display = capabilityDisplay(tool.id, tool.display, tool.description);
+      const capability: ToolCapability = {
+        id,
+        ...(display ? { display } : {}),
+        version: '1.0.0',
+        sideEffect: tool.sideEffect ?? 'none',
+        description: tool.description,
+        inputSchema: this.schemaFor(tool),
+        ...(tool.executionTimeoutMs !== undefined
+          ? { executionTimeoutMs: tool.executionTimeoutMs }
+          : {}),
+        async run() {
+          throw new Error('Native tools require sealed dispatch');
         }
-      : null;
+      };
+      cached = { tool, capability };
+      this.capabilityCache.set(id, cached);
+    }
+    return {
+      ...cached.capability,
+      ...(cached.capability.display ? { display: structuredClone(cached.capability.display) } : {}),
+      ...(cached.capability.inputSchema !== undefined
+        ? { inputSchema: structuredClone(cached.capability.inputSchema) }
+        : {})
+    };
   }
   async close(): Promise<void> {
     this.closed = true;
@@ -646,15 +686,16 @@ export class NativeAgentTools implements ExecutionTarget {
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
   }[] {
-    return (this.closed ? [] : this.tools).map((tool) => ({
-      id: tool.id,
-      ...(capabilityDisplay(tool.id, tool.display, tool.description)
-        ? { display: capabilityDisplay(tool.id, tool.display, tool.description)! }
-        : {}),
-      description: tool.description,
-      schema: z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>,
-      sideEffect: tool.sideEffect ?? 'none'
-    }));
+    return (this.closed ? [] : this.tools).map((tool) => {
+      const display = capabilityDisplay(tool.id, tool.display, tool.description);
+      return {
+        id: tool.id,
+        ...(display ? { display } : {}),
+        description: tool.description,
+        schema: this.schemaFor(tool),
+        sideEffect: tool.sideEffect ?? 'none'
+      };
+    });
   }
 
   /**
@@ -678,7 +719,7 @@ export class NativeAgentTools implements ExecutionTarget {
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
     this.dispatchStarted = true;
-    const tool = this.tools.find((candidate) => candidate.id === id);
+    const tool = this.toolIndex.get(id);
     if (!tool) throw new Error(`native_tool_not_found:${id}`);
     const current = await this.options.store.getRun(run.id);
     if (
@@ -824,9 +865,7 @@ export class NativeAgentTools implements ExecutionTarget {
     const base = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
     try {
       runtime?.signal?.throwIfAborted();
-      const tool = this.closed
-        ? undefined
-        : this.tools.find((tool) => tool.id === command.capabilityId);
+      const tool = this.closed ? undefined : this.toolIndex.get(command.capabilityId);
       if (!tool || command.capabilityVersion !== '1.0.0')
         throw new Error('native_tool_unavailable');
       const { run, call } = await resolveBoundToolCall(this.options.store, command);

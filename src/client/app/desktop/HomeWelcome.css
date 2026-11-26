@@ -61,6 +61,45 @@
   border-bottom: 1px solid var(--keeco-color-split);
   border-radius: 0;
 }
+/* Plugin pages pinned from a capability card. The host draws the frame and title for all of them. */
+.home-panels {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--keeco-space-3);
+  width: 100%;
+  max-width: var(--keeco-width-form);
+  text-align: start;
+}
+.home-panels-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.home-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.home-panel-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.home-panel-header h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.home-panel-body {
+  min-width: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4) var(--keeco-space-4);
+}
 .mobile-home-overview .home-welcome {
   overflow: visible;
 }

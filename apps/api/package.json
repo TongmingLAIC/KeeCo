@@ -81,6 +81,8 @@
     "pyodide": "0.27.7",
     "smol-toml": "1.9.1",
     "ws": "8.21.3",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@keeco/repository-hosting": "0.1.0",
+    "@keeco/plugin-permissions": "0.1.0"
   }
 }

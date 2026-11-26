@@ -10,8 +10,10 @@ import {
   type InsertTextBoxCommand,
   type InsertDrawingCommand,
   type SetElementStyleCommand,
+  type SetElementOrderCommand,
   type SetTextRangeStyleCommand,
   type SetMasterBackgroundCommand,
+  type SetSlideSizeCommand,
   type SetParagraphPropsCommand,
   type SetThemeColorsCommand,
   type SetThemeFontsCommand
@@ -1059,6 +1061,52 @@ export function applyMasterBackground(parts: Parts, command: SetMasterBackground
   }
 }
 
+/** Slide dimensions in EMU for each supported size. */
+const SLIDE_SIZES: Record<SetSlideSizeCommand['size'], { cx: number; cy: number }> = {
+  standard: { cx: 9_144_000, cy: 6_858_000 },
+  widescreen: { cx: 12_192_000, cy: 6_858_000 }
+};
+
+/** Rewrite `<p:sldSz>` in the presentation part. Geometry is left as-is, so
+ * shapes keep their absolute EMU and the reader re-checks the slide. */
+export function applySlideSize(parts: Parts, command: SetSlideSizeCommand): void {
+  const presentation = parts.get('ppt/presentation.xml');
+  if (!presentation) throw new OfficeError('packageInvalid', 'Presentation part is missing.');
+  const root = parseXml(presentation);
+  const sizes = directChildren(root, NS.presentation, 'sldSz');
+  if (sizes.length > 1)
+    throw new OfficeError('packageInvalid', 'Presentation has multiple slide sizes.');
+  const size = SLIDE_SIZES[command.size];
+  const name = root.prefix ? `${root.prefix}:sldSz` : 'sldSz';
+  const markup = `<${name} cx="${size.cx}" cy="${size.cy}"/>`;
+  if (sizes[0]) {
+    parts.set(
+      'ppt/presentation.xml',
+      applyBytePatches(presentation, [
+        { start: sizes[0].start, end: sizes[0].end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return;
+  }
+  // No sldSz yet: insert it right after sldMasterIdLst/sldIdLst per the schema,
+  // which puts it before notesSz and the other trailing children.
+  const anchor = [
+    'sldMasterIdLst',
+    'handoutMasterIdLst',
+    'notesMasterIdLst',
+    'sldIdLst',
+    'sldSz'
+  ].reduce<XmlElement | undefined>((found, name) => {
+    const node = directChildren(root, NS.presentation, name)[0];
+    return node && (!found || node.end > found.end) ? node : found;
+  }, undefined);
+  const offset = anchor ? anchor.end : root.closeStart;
+  parts.set(
+    'ppt/presentation.xml',
+    applyBytePatches(presentation, [{ start: offset, end: offset, bytes: utf8Encode(markup) }])
+  );
+}
+
 // Identify which built-in theme a document was authored with by matching its
 // first theme part's color scheme, so applyTheme can remap the exact font roles.
 function sourceThemeOfParts(parts: Parts): DeckThemeDefinition | undefined {
@@ -1158,5 +1206,73 @@ export function applyDeleteElement(
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: node.start, end: node.end, bytes: new Uint8Array() }])
+  );
+}
+
+/** Shape-tree children that carry z-order. Group placeholders such as
+ * `nvGrpSpPr` and `grpSpPr` are deliberately absent. */
+const STACKABLE = ['sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp'] as const;
+
+/** Move one entry of an ordered list to the slot an order command asks for.
+ * Returns a new array; out-of-range targets clamp to the ends. */
+export function reorderIds<T>(
+  ids: readonly T[],
+  index: number,
+  order: SetElementOrderCommand['order']
+): T[] {
+  const next = [...ids];
+  const target =
+    order === 'front'
+      ? next.length - 1
+      : order === 'back'
+        ? 0
+        : order === 'forward'
+          ? Math.min(next.length - 1, index + 1)
+          : Math.max(0, index - 1);
+  if (target === index) return next;
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved!);
+  return next;
+}
+
+/** Restack one top-level shape inside its slide's `spTree`. Sibling byte
+ * ranges are rewritten in place, so any interleaved non-shape children stay
+ * exactly where they were. */
+export function applyElementOrder(
+  parts: Parts,
+  model: DocumentModel,
+  command: SetElementOrderCommand
+): void {
+  const { element } = findElement(model, command.elementId);
+  if (!['shape', 'picture', 'graphicFrame', 'group'].includes(element.kind) || element.parentId)
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Only ungrouped shapes, pictures, tables, charts and groups can be restacked.'
+    );
+  const bytes = parts.get(element.partName)!;
+  const root = parseXml(bytes);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const siblings = STACKABLE.flatMap((kind) => directChildren(tree, NS.presentation, kind)).sort(
+    (left, right) => left.start - right.start
+  );
+  const node = nativeElement(parts, element);
+  const index = siblings.findIndex((sibling) => sibling.start === node.start);
+  if (index < 0)
+    throw new OfficeError('targetMissing', 'Element is not a direct child of the shape tree.');
+  const order = reorderIds(siblings, index, command.order);
+  if (order.every((sibling, slot) => sibling === siblings[slot])) return;
+  const slices = siblings.map((sibling) => bytes.subarray(sibling.start, sibling.end));
+  const orderIndex = new Map(siblings.map((sibling, slot) => [sibling, slot]));
+  parts.set(
+    element.partName,
+    applyBytePatches(
+      bytes,
+      siblings.map((sibling, slot) => ({
+        start: sibling.start,
+        end: sibling.end,
+        bytes: slices[orderIndex.get(order[slot]!)!]!
+      }))
+    )
   );
 }

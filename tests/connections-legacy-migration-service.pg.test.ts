@@ -24,7 +24,7 @@ import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
-} from '../packages/plugins/src/modules/connectors/http-request/connector.js';
+} from './helpers/http-request-connector.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';

@@ -10,8 +10,6 @@ import {
   HarnessHost,
   ModuleResolver,
   createDecisionProviderPlugin,
-  AGENT_COMPLETION_DECISION,
-  AGENT_RECOVERY_DECISION,
   SessionDecisionStore,
   decisionRequestDigest,
   foldInputProcessing,
@@ -20,15 +18,15 @@ import {
   type DecisionRequest
 } from '@keeco/harness';
 import { SessionId } from '@keeco/harness/runtime/session';
-import { LlmAdapter } from '@keeco/harness/runtime/models';
+import { LlmAdapter, resolveRetryPolicy } from '@keeco/harness/runtime/models';
 import {
   createUserMessage,
-  createAssistantMessage,
   ToolCallId,
   type GenerateOptions,
   type StreamChunk
 } from '@keeco/harness/runtime/types';
-import { finishRecoveredTurn } from '../packages/execution-plane/src/harness/native-turn-recovery.js';
+const AGENT_COMPLETION_DECISION = 'test.complete';
+const AGENT_RECOVERY_DECISION = 'test.recover';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -45,6 +43,23 @@ async function fixture(database?: SqliteDatabase) {
     ...(database ? { sessionPersistence: createSqliteSessionPersistencePlugin(database) } : {})
   });
   const ctx = generation.internalContext();
+  // Generic decision-store fixtures have their own points; production no longer registers these loop choices.
+  const fallback = {
+    id: 'test.rules',
+    version: '1',
+    kind: 'rule' as const,
+    evaluate: async ({ request }: Parameters<DecisionProvider['evaluate']>[0]) => ({
+      status: 'resolved' as const,
+      choice: (request.state as { fallback: string }).fallback
+    })
+  };
+  ctx.decision.registerProvider(fallback);
+  for (const [id, choices] of [
+    [AGENT_COMPLETION_DECISION, ['complete', 'continue', 'block']],
+    [AGENT_RECOVERY_DECISION, ['retry', 'replan', 'propagate', 'block']]
+  ] as const)
+    ctx.decision.registerPoint({ id, version: '1', choices, validateState() {} }, policy(fallback));
+
   approveFixtureTools(ctx, 'effect', 'agent.finish');
   const create = () =>
     ctx.agents.create({
@@ -219,8 +234,11 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     const a = await h.create();
     await h.ctx.decision.pin(a.agent.session);
     expect(
-      new SessionDecisionStore(h.ctx, a.agent.session).read().bindings[0]?.policy.provider.id
-    ).toBe('keeco.loop-rules');
+      new SessionDecisionStore(h.ctx, a.agent.session)
+        .read()
+        .bindings.find((binding) => binding.point.id === AGENT_COMPLETION_DECISION)?.policy.provider
+        .id
+    ).toBe('test.rules');
     h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
     const b = await h.create();
     await h.ctx.decision.pin(b.agent.session);
@@ -338,93 +356,6 @@ describe('ctx.decision contracts, plugins and receipts', () => {
 });
 
 describe('real AgentLoop decision boundaries', () => {
-  it('continues after completion review, then completes with ordered durable application facts', async () => {
-    const h = await fixture();
-    let reviews = 0;
-    const p = provider(async () => ({
-      status: 'resolved',
-      choice: ++reviews === 1 ? 'continue' : 'complete'
-    }));
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
-    const model = new ScriptedAdapter(() => answer());
-    h.ctx.llm.registerAdapter(['fixture'], model);
-    const a = await h.create();
-    a.agent.followup(
-      createUserMessage({
-        source: { kind: 'user' },
-        content: [{ type: 'text', text: 'verify work' }]
-      })
-    );
-    await a.agent.whenIdle();
-    expect(model.calls).toBe(2);
-    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
-      ['continue', 'complete']
-    );
-    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
-      type: 'turn/end',
-      data: { reason: { kind: 'completed' } }
-    });
-  });
-
-  it.each(['block', 'pending', 'endless'] as const)(
-    'does not call %s a completed turn',
-    async (mode) => {
-      const h = await fixture();
-      const p = provider(async () =>
-        mode === 'pending'
-          ? {
-              status: 'pending',
-              reason: 'human_review',
-              expiresAt: new Date(Date.now() + 60_000).toISOString()
-            }
-          : { status: 'resolved', choice: mode === 'endless' ? 'continue' : 'block' }
-      );
-      h.ctx.decision.registerProvider(p);
-      h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p, { maxContinuations: 1 }));
-      const model = new ScriptedAdapter(() => answer());
-      h.ctx.llm.registerAdapter(['fixture'], model);
-      const a = await h.create();
-      a.agent.followup(
-        createUserMessage({
-          source: { kind: 'user', inputId: 'decision-input' },
-          content: [{ type: 'text', text: 'finish task' }]
-        })
-      );
-      await a.agent.whenIdle();
-      expect(model.calls).toBe(mode === 'endless' ? 2 : 1);
-      expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
-        type: 'turn/end',
-        data: { reason: { kind: 'blocked' } }
-      });
-      expect(
-        foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('decision-input')
-      ).toBe(true);
-    }
-  );
-
-  it('keeps shadow advice observational', async () => {
-    const h = await fixture();
-    const p = provider(async () => ({ status: 'resolved', choice: 'block' }));
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p, { mode: 'shadow' }));
-    const model = new ScriptedAdapter(() => answer());
-    h.ctx.llm.registerAdapter(['fixture'], model);
-    const a = await h.create();
-    a.agent.followup(
-      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
-    );
-    await a.agent.whenIdle();
-    expect(model.calls).toBe(1);
-    expect(h.ctx.decision.records(a.agent.session)[0]).toMatchObject({
-      outcome: { choice: 'block' }
-    });
-    expect(h.ctx.decision.records(a.agent.session)[0]?.applied).toBeUndefined();
-    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
-      data: { reason: { kind: 'completed' } }
-    });
-  });
-
   it('replans from failed tool receipts without automatically repeating an external effect', async () => {
     const h = await fixture();
     const effects = vi.fn(async () => {
@@ -449,12 +380,7 @@ describe('real AgentLoop decision boundaries', () => {
     await a.agent.whenIdle();
     expect(effects).toHaveBeenCalledTimes(1);
     const records = h.ctx.decision.records(a.agent.session);
-    expect(records.map((record) => record.request.point)).toEqual([
-      AGENT_RECOVERY_DECISION,
-      AGENT_COMPLETION_DECISION
-    ]);
-    expect(records[0]?.applied?.choice).toBe('replan');
-    expect(records[0]?.request.candidates).not.toContain('retry');
+    expect(records).toEqual([]);
   });
 
   it('blocks the default loop after three identical failed steps without declaring completion', async () => {
@@ -591,7 +517,7 @@ describe('real AgentLoop decision boundaries', () => {
     );
   });
 
-  it('reviews agent.finish even when the delivery tool concludes the turn', async () => {
+  it('does not review completion when the delivery tool concludes the turn', async () => {
     const h = await fixture();
     const review = vi.fn(async () => ({ status: 'resolved' as const, choice: 'complete' }));
     const p = provider(review);
@@ -619,11 +545,53 @@ describe('real AgentLoop decision boundaries', () => {
     );
     await a.agent.whenIdle();
     expect(model.calls).toBe(1);
-    expect(review).toHaveBeenCalledTimes(1);
+    expect(review).not.toHaveBeenCalled();
     expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
-      ['complete']
+      []
     );
   });
+
+  it.each([0, 2])(
+    'limits a host that asks to retry every failed request to %i retries',
+    async (maxRetries) => {
+      const h = await fixture();
+      h.ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }));
+      // A final answer after the limit makes an unbounded implementation fail promptly.
+      const model = new ScriptedAdapter((call) =>
+        call === maxRetries + 2
+          ? answer()
+          : [
+              {
+                type: 'finish',
+                reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'provider busy' } }
+              }
+            ]
+      );
+      vi.spyOn(model, 'providerRetryPolicy').mockReturnValue(
+        resolveRetryPolicy({ mode: 'normal', maxRetries }, 'fixture')
+      );
+      h.ctx.llm.registerAdapter(['fixture'], model);
+      const a = await h.create();
+      a.agent.followup(
+        createUserMessage({
+          source: { kind: 'user', inputId: 'request' },
+          content: [{ type: 'text', text: 'hello' }]
+        })
+      );
+      await a.agent.whenIdle();
+      expect(model.calls).toBe(maxRetries + 1);
+      expect(h.ctx.decision.records(a.agent.session).map((r) => r.applied?.choice)).toEqual(
+        Array(maxRetries).fill('retry')
+      );
+      expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+        type: 'turn/end',
+        data: { reason: { kind: 'error', error: { code: 'RATE_LIMIT' } } }
+      });
+      expect(foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('request')).toBe(
+        true
+      );
+    }
+  );
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {
     const h = await fixture();
@@ -664,67 +632,12 @@ describe('real AgentLoop decision boundaries', () => {
     expect(model.calls).toBe(4);
     expect(review).not.toHaveBeenCalled();
     expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
-      ['retry', 'retry', 'retry']
+      []
     );
   });
 });
 
 describe('SQLite decision durability', () => {
-  it.each(['continue', 'block'] as const)(
-    'checks completion during unpublished recovery and persists %s before publication',
-    async (choice) => {
-      const dir = await mkdtemp(join(tmpdir(), 'keeco-decision-recovery-'));
-      cleanup.push(() => rm(dir, { recursive: true, force: true }));
-      const db = await SqliteDatabase.open(join(dir, 'isolated.db'));
-      cleanup.push(() => db.close());
-      const h = await fixture(db);
-      const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice }));
-      const p = provider(evaluate);
-      h.ctx.decision.registerProvider(p);
-      h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
-      const a = await h.create();
-      const session = a.agent.session;
-      await h.ctx.decision.pin(session);
-      session.append('turn/start', { turn: 1 });
-      session.append('step/start', { turn: 1, step: 1 });
-      session.append(
-        'assistant/message',
-        {
-          turn: 1,
-          step: 1,
-          message: createAssistantMessage({
-            source: { provider: 'fixture', model: 'fixture' },
-            content: [{ type: 'text', text: 'done' }]
-          }),
-          stream: answer().map((chunk) => ({ type: 'chunk', time: 0, chunk }))
-        },
-        { surfaceOp: 'append' }
-      );
-      await h.ctx.sessions.flush(session);
-      const id = session.id;
-      await a.dispose();
-      const resume = () =>
-        h.ctx.agents.resume({
-          resumeSessionId: id,
-          agentOptions: { provider: 'fixture', model: 'fixture' },
-          recover: async (agent, signal) => finishRecoveredTurn(agent, signal, { turn: 1, step: 1 })
-        });
-      if (choice === 'block') {
-        await expect(resume()).rejects.toThrow('decision_blocked:provider_blocked');
-        await expect(resume()).rejects.toThrow('decision_blocked:provider_blocked');
-        expect(evaluate).toHaveBeenCalledTimes(1);
-      } else {
-        const recovered = await resume();
-        expect(recovered.agent.inbox.nextStep).toHaveLength(1);
-        expect(h.ctx.decision.records(recovered.agent.session)[0]?.applied?.choice).toBe(
-          'continue'
-        );
-        expect(evaluate).toHaveBeenCalledTimes(1);
-        await recovered.dispose();
-      }
-    }
-  );
-
   it('reopens real SQLite in a new host, replays results and refuses an unreceipted dispatch', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'keeco-decision-'));
     cleanup.push(() => rm(dir, { recursive: true, force: true }));

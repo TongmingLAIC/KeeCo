@@ -109,6 +109,67 @@ export function ProviderDirectory({
     nextFocus.current = 'change';
     onChange(id);
   };
+  const customAction = {
+    id: 'custom' as const,
+    label: '自定义供应商',
+    detail: '填写服务地址和接口格式',
+    Icon: SlidersHorizontal
+  };
+  const showCustomFirst =
+    sharedSearch !== undefined &&
+    [
+      customAction.id,
+      customAction.label,
+      interfaceCopy(customAction.label),
+      customAction.detail,
+      interfaceCopy(customAction.detail)
+    ].some((term) => term.toLowerCase().includes(query));
+  const trailingActions =
+    sharedSearch === undefined
+      ? [
+          ...(onOpenSettings
+            ? [
+                {
+                  id: 'directory' as const,
+                  label: '更多供应商',
+                  detail: '浏览全部供应商',
+                  Icon: LayoutGrid
+                }
+              ]
+            : []),
+          customAction
+        ]
+      : [];
+  const renderAction = ({
+    id,
+    label,
+    detail,
+    Icon
+  }: {
+    id: 'directory' | 'custom';
+    label: string;
+    detail: string;
+    Icon: typeof SlidersHorizontal;
+  }) => (
+    <Button
+      key={id}
+      disabled={disabled}
+      data-choice={id}
+      variant="outlined"
+      className="provider-directory-choice provider-directory-action"
+      aria-label={interfaceCopy(label)}
+      onClick={() => (onOpenSettings ? onOpenSettings(id) : select(id))}
+    >
+      <span className="provider-custom-icon">
+        <Icon size={19} aria-hidden />
+      </span>
+      <span className="provider-directory-copy">
+        <strong>{interfaceCopy(label)}</strong>
+        <small>{interfaceCopy(detail)}</small>
+      </span>
+      <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+    </Button>
+  );
   return (
     <section
       ref={directory}
@@ -155,7 +216,7 @@ export function ProviderDirectory({
               />
             </div>
           )}
-          {!choices.length && (
+          {!choices.length && !showCustomFirst && (
             <StatusNotice as="span" tone="info" role="status">
               {interfaceCopy('没有匹配的供应商')}
             </StatusNotice>
@@ -163,6 +224,7 @@ export function ProviderDirectory({
           <div
             className={`provider-directory-grid${onOpenSettings ? ' provider-directory-quick' : ''}`}
           >
+            {showCustomFirst && renderAction(customAction)}
             {choices.map((item) => (
               <Button
                 key={item.id}
@@ -181,44 +243,7 @@ export function ProviderDirectory({
                 <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
               </Button>
             ))}
-            {sharedSearch === undefined &&
-              [
-                ...(onOpenSettings
-                  ? [
-                      {
-                        id: 'directory' as const,
-                        label: '更多供应商',
-                        detail: '浏览全部供应商',
-                        Icon: LayoutGrid
-                      }
-                    ]
-                  : []),
-                {
-                  id: 'custom' as const,
-                  label: '自定义供应商',
-                  detail: '填写服务地址和接口格式',
-                  Icon: SlidersHorizontal
-                }
-              ].map(({ id, label, detail, Icon }) => (
-                <Button
-                  key={id}
-                  disabled={disabled}
-                  data-choice={id}
-                  variant="outlined"
-                  className="provider-directory-choice provider-directory-action"
-                  aria-label={interfaceCopy(label)}
-                  onClick={() => (onOpenSettings ? onOpenSettings(id) : select(id))}
-                >
-                  <span className="provider-custom-icon">
-                    <Icon size={19} aria-hidden />
-                  </span>
-                  <span className="provider-directory-copy">
-                    <strong>{interfaceCopy(label)}</strong>
-                    <small>{interfaceCopy(detail)}</small>
-                  </span>
-                  <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
-                </Button>
-              ))}
+            {trailingActions.map(renderAction)}
           </div>
         </>
       )}
@@ -237,11 +262,13 @@ export function changedConnectionOrigin(saved?: string, current?: string) {
 export function ProviderKeyField({
   saved,
   label = 'API Key',
-  required = true
+  required = true,
+  placeholder = '粘贴 API Key'
 }: {
   saved?: Pick<ProviderView, 'baseUrl' | 'credentialStatus' | 'apiKeyPreview'>;
   label?: string;
   required?: boolean;
+  placeholder?: string;
 }) {
   const form = Form.useFormInstance();
   const baseUrl = Form.useWatch('baseUrl', { form, preserve: true });
@@ -296,7 +323,7 @@ export function ProviderKeyField({
         }
       ]}
     >
-      <Input.Password autoComplete="new-password" placeholder={interfaceCopy('粘贴 API Key')} />
+      <Input.Password autoComplete="new-password" placeholder={interfaceCopy(placeholder)} />
     </Form.Item>
   );
 }

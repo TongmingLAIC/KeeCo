@@ -60,7 +60,10 @@ export function FilePreviewTab({
         <p className="file-preview-mode">{interfaceCopy('只读')}</p>
       )}
       {!presentation.office && !failure && (
-        <FileTabActions container={actionsContainer} more={<FileDownloadButton entry={entry} />} />
+        <FileTabActions
+          container={actionsContainer}
+          more={<FileDownloadButton share entry={entry} />}
+        />
       )}
       {failure ? (
         <>

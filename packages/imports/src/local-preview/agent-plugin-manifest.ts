@@ -1,15 +1,17 @@
 import {
+  ASSET_I18N_NAMESPACE,
   componentAssetLocalization,
   documentAssetLocalization,
   documentResourceIcons,
+  documentPluginReferences,
   localizedAsset,
   type AssetLocalization
 } from '@keeco/contracts';
 import { isManifestResourceName, type ManifestResource } from '@keeco/imports/manifest';
 import { contentDigest } from './formats/bytes.js';
-import type { StandardPluginPackage } from './standard/types.js';
+import { isObject, type StandardPluginPackage } from './standard/types.js';
 
-function resourceIds(names: string[]) {
+export function agentPluginResourceNames(names: string[]) {
   const ids = new Map(names.filter(isManifestResourceName).map((name) => [name, name]));
   const used = new Set(ids.values());
   for (const name of [...names].sort()) {
@@ -31,8 +33,8 @@ function metadata(
   const text = localizedAsset(display, display.i18n?.defaultLocale ?? 'und');
   const i18n = Object.entries(display.i18n?.translations ?? {}).flatMap(([locale, fields]) => {
     const labels = {
-      ...(fields.name ? { displayName: fields.name } : {}),
-      ...(fields.description ? { summary: fields.description } : {})
+      ...(fields.name ? { title: fields.name } : {}),
+      ...(fields.description ? { description: fields.description } : {})
     };
     return Object.keys(labels).length ? [[locale, labels]] : [];
   });
@@ -45,9 +47,9 @@ function metadata(
   });
   return {
     name: id,
-    ...(text.name && text.name !== id && text.name.length <= 256 ? { displayName: text.name } : {}),
+    ...(text.name && text.name !== id && text.name.length <= 256 ? { title: text.name } : {}),
     ...(text.description.trim() && text.description.length <= 4096
-      ? { summary: text.description }
+      ? { description: text.description }
       : {}),
     ...(i18n.length ? { i18n: Object.fromEntries(i18n) } : {}),
     ...(tags.length ? { tags: Object.fromEntries(tags) } : {}),
@@ -58,15 +60,27 @@ function metadata(
 /** Presentation is projected per protocol component; the original publication envelope stays opaque. */
 export function agentPluginResourceDocuments(pkg: StandardPluginPackage) {
   const manifest = pkg.originalManifest;
+  const extension = isObject(manifest.extensions) && manifest.extensions[ASSET_I18N_NAMESPACE];
+  const namespaces =
+    isObject(extension) && isObject(extension.namespaces) ? extension.namespaces : {};
+  function namespaceFor(component: string): { namespace?: string } {
+    const value = namespaces[component];
+    if (value === undefined) return {};
+    if (typeof value !== 'string') throw Error('Invalid resource namespace for ' + component);
+    return { namespace: value };
+  }
+  const rootNamespace = namespaceFor('root');
   const icons = documentResourceIcons(manifest) ?? {};
+  const references = documentPluginReferences(manifest) ?? {};
   const apiVersion = 'keeco.dev/v1alpha1' as const;
-  const root = resourceIds([pkg.name]).get(pkg.name)!;
+  const root = agentPluginResourceNames([pkg.name]).get(pkg.name)!;
   const children = (['Skill', 'Mcp'] as const).flatMap((kind) => {
     const members = kind === 'Skill' ? pkg.skills : pkg.servers;
-    const ids = resourceIds(members.map((member) => member.name));
+    const ids = agentPluginResourceNames(members.map((member) => member.name));
     return members.map((member) => {
       const name = member.name;
       const id = ids.get(name)!;
+      const component = (kind === 'Skill' ? 'skill:' : 'mcp:') + name;
       const display = componentAssetLocalization(
         manifest,
         kind === 'Skill' ? 'skills' : 'servers',
@@ -76,7 +90,11 @@ export function agentPluginResourceDocuments(pkg: StandardPluginPackage) {
       return {
         apiVersion,
         kind,
-        metadata: metadata(id, display, icons[(kind === 'Skill' ? 'skill:' : 'mcp:') + name]),
+        metadata: {
+          ...metadata(id, display, icons[component]),
+          ...namespaceFor(component),
+          ...(references[component] ? { references: references[component] } : {})
+        },
         spec: {
           path: 'path' in member ? member.path : 'mcp.json',
           ...(name !== id ? { sourceName: name } : {})
@@ -86,10 +104,17 @@ export function agentPluginResourceDocuments(pkg: StandardPluginPackage) {
   });
   const contains = Object.fromEntries(
     (['Skill', 'Mcp'] as const).flatMap((kind) => {
-      const ids = children
-        .filter((member) => member.kind === kind)
-        .map((member) => member.metadata.name);
-      return ids.length ? [[kind === 'Skill' ? 'skills' : 'mcps', ids]] : [];
+      const group = children.filter((member) => member.kind === kind);
+      if (!group.length) return [];
+      const refs = group.every(({ metadata }) => metadata.namespace === rootNamespace.namespace)
+        ? group.map(({ metadata }) => metadata.name)
+        : Object.fromEntries(
+            group.map(({ metadata }) => [
+              metadata.name,
+              { namespace: metadata.namespace ?? 'default' }
+            ])
+          );
+      return [[kind === 'Skill' ? 'skills' : 'mcps', refs]];
     })
   );
   const { $schema: _schema, ...publication } = manifest;
@@ -97,7 +122,11 @@ export function agentPluginResourceDocuments(pkg: StandardPluginPackage) {
     {
       apiVersion,
       kind: 'Plugin' as const,
-      metadata: metadata(root, documentAssetLocalization(manifest), icons.root),
+      metadata: {
+        ...metadata(root, documentAssetLocalization(manifest), icons.root),
+        ...rootNamespace,
+        ...(references.root ? { references: references.root } : {})
+      },
       spec: { agentPlugins: publication, ...(children.length ? { contains } : {}) }
     },
     ...children

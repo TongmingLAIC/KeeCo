@@ -77,3 +77,168 @@ it('aborts an old project request and prevents its late result from refreshing t
     window.removeEventListener('keeco-project-files-changed', listener);
   }
 });
+it('pauses file-update polling while hidden and immediately reconciles when visible', async () => {
+  vi.useFakeTimers();
+  vi.mocked(observeProjectFiles).mockClear();
+  const listener = vi.fn();
+  window.addEventListener('keeco-project-files-changed', listener);
+  vi.mocked(observeProjectFiles).mockResolvedValue({ state: 'watching', revision: 'epoch:0' });
+  try {
+    render(<ProjectFileUpdates projectId="p" />);
+    await flush();
+    expect(observeProjectFiles).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await flush();
+    expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(3);
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    window.removeEventListener('keeco-project-files-changed', listener);
+  }
+});
+
+it('defers a change observed while hidden until a fresh observation on visibility return', async () => {
+  vi.useFakeTimers();
+  const observe = vi.mocked(observeProjectFiles).mockClear();
+  let finishObservation!: (value: Awaited<ReturnType<typeof observeProjectFiles>>) => void;
+  observe
+    .mockResolvedValue({ state: 'watching', revision: 'epoch:1' })
+    .mockResolvedValueOnce({ state: 'watching', revision: 'epoch:0' })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishObservation = resolve;
+        })
+    );
+  const listener = vi.fn();
+  window.addEventListener('keeco-project-files-changed', listener);
+  try {
+    render(<ProjectFileUpdates projectId="p" />);
+    await flush();
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(observe).toHaveBeenCalledTimes(2);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(observe.mock.calls[1]?.[1]?.aborted).toBe(true);
+    await act(async () => finishObservation({ state: 'watching', revision: 'epoch:1' }));
+    expect(listener).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await flush();
+    expect(observe).toHaveBeenCalledTimes(3);
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    window.removeEventListener('keeco-project-files-changed', listener);
+  }
+});
+
+it('uses one forced observation for visibility return followed by focus', async () => {
+  vi.useFakeTimers();
+  const observation = { state: 'watching', revision: 'epoch:0' } as const;
+  const observe = vi.mocked(observeProjectFiles).mockClear().mockResolvedValue(observation);
+  let finishResume!: (value: Awaited<ReturnType<typeof observeProjectFiles>>) => void;
+  const listener = vi.fn();
+  window.addEventListener('keeco-project-files-changed', listener);
+  try {
+    render(<ProjectFileUpdates projectId="p" />);
+    await flush();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+
+    observe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishResume = resolve;
+        })
+    );
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent.focus(window);
+    expect(observe).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishResume(observation));
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(observe).toHaveBeenCalledTimes(3);
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    window.removeEventListener('keeco-project-files-changed', listener);
+  }
+});
+
+it.each([
+  { revision: 'epoch:0', staleRevision: 'epoch:0', forced: false },
+  { revision: null, staleRevision: null, forced: false },
+  { revision: 'epoch:0', staleRevision: 'epoch:1', forced: false },
+  { revision: 'epoch:0', staleRevision: 'epoch:0', forced: true }
+])(
+  'reconciles only from the post-visible observation ($revision to $staleRevision, forced: $forced)',
+  async ({ revision, staleRevision, forced }) => {
+    vi.useFakeTimers();
+    vi.mocked(observeProjectFiles).mockClear();
+    let resolveFirst!: (value: Awaited<ReturnType<typeof observeProjectFiles>>) => void;
+    let resolveFollowUp!: (value: Awaited<ReturnType<typeof observeProjectFiles>>) => void;
+    vi.mocked(observeProjectFiles)
+      .mockResolvedValueOnce({ state: 'watching', revision })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFollowUp = resolve;
+          })
+      );
+    const listener = vi.fn();
+    window.addEventListener('keeco-project-files-changed', listener);
+    try {
+      render(<ProjectFileUpdates projectId="p" />);
+      await flush();
+      if (forced) fireEvent.focus(window);
+      else await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(vi.getTimerCount()).toBe(0);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+
+      await act(async () => resolveFirst({ state: 'watching', revision: staleRevision }));
+      expect(observeProjectFiles).toHaveBeenCalledTimes(3);
+      expect(listener).not.toHaveBeenCalled();
+
+      await act(async () => resolveFollowUp({ state: 'watching', revision: staleRevision }));
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      window.removeEventListener('keeco-project-files-changed', listener);
+    }
+  }
+);

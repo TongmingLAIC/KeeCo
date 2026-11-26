@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
@@ -112,6 +112,40 @@ async function fixture() {
   };
 }
 
+it('invalidates discovery metadata on a durable revision change without exposing another owner', async () => {
+  const f = await fixture();
+  try {
+    // Seed declared host metadata in the isolated store; no host code or model runs here.
+    await f.store.transactStandard(f.actor.tenantId, (state) => {
+      const revision = state.revisions[0]!;
+      state.installations[0]!.scopeKind = 'user';
+      state.installations[0]!.scopeId = f.actor.subjectId;
+      revision.components[0] = { ...revision.components[0]!, id: 'host', kind: 'bundle-host' };
+      state.controls[0]!.acquisitions[0]!.componentId = 'host';
+      state.audits.push({
+        ...state.audits[0]!,
+        id: newEntityId(),
+        action: 'code_approved',
+        detail: { packageId: revision.packageId, digest: revision.digest }
+      });
+    });
+    const version = await f.store.contextRevision(f.actor.tenantId);
+    const first = await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId);
+    expect(first.size).toBe(1);
+    first.clear();
+    expect((await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId)).size).toBe(1);
+    expect((await f.store.userComponentContext(f.actor.tenantId, newEntityId())).size).toBe(0);
+    const otherStore = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    await otherStore.transactStandard(f.actor.tenantId, (state) => {
+      state.installations[0]!.desiredState = 'disabled';
+    });
+    expect(await f.store.contextRevision(f.actor.tenantId)).not.toBe(version);
+    expect((await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId)).size).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
 it('initializes the current schema and reopens without changing owners, references, or audits', async () => {
   const f = await fixture();
   try {
@@ -131,6 +165,88 @@ it('initializes the current schema and reopens without changing owners, referenc
     );
     expect(f.live).toBe(1);
   } finally {
+    await f.close();
+  }
+});
+
+it('reads live plugin snapshots without mutation transactions and refreshes after another store commits', async () => {
+  const f = await fixture();
+  try {
+    const before = (await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows;
+    const queries = vi.spyOn(f.db, 'query');
+    const mutations = vi.spyOn(f.store, 'transactStandard');
+    const first = await f.service.inspect(f.actor, f.active.id);
+    const component = first.revision.components[0]!;
+    const originalName = first.revision.components[0]!.name;
+    first.revision.components[0]!.name = 'caller-owned copy';
+    expect((await f.service.inspect(f.actor, f.active.id)).revision.components[0]!.name).toBe(
+      originalName
+    );
+    expect(await f.service.listInstallations(f.actor, component.kind)).toHaveLength(1);
+    const context = await f.service.authorizeComponent(
+      f.actor,
+      f.active.id,
+      component.id,
+      f.active.controlVersion,
+      first.revision.digest
+    );
+    expect(context.installationId).toBe(f.active.id);
+    await f.service.codeApproved(context);
+    expect(await f.store.installationScope(f.actor.tenantId, f.active.id)).toEqual({
+      scopeKind: f.active.scopeKind,
+      scopeId: f.active.scopeId
+    });
+    expect(await f.store.installationScope(f.actor.tenantId, newEntityId())).toBeNull();
+    expect(mutations).not.toHaveBeenCalled();
+    const snapshotResults = await Promise.all(
+      queries.mock.calls.flatMap(([sql], index) =>
+        sql.includes('CASE WHEN revision=') ? [queries.mock.results[index]!.value] : []
+      )
+    );
+    expect(snapshotResults.length).toBeGreaterThan(1);
+    expect(snapshotResults.slice(1).every((result) => result.rows[0].state === null)).toBe(true);
+    queries.mockRestore();
+    mutations.mockRestore();
+    expect((await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows).toEqual(
+      before
+    );
+    await expect(
+      f.store.readStandard(f.actor.tenantId, (state) => {
+        state.installations[0]!.controlVersion++;
+      })
+    ).rejects.toThrow(TypeError);
+    await expect(
+      f.store.readStandard(newEntityId(), (state) => state.installations)
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(f.store.installationScope(newEntityId(), f.active.id)).rejects.toMatchObject({
+      code: 'conflict'
+    });
+
+    const other = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    const workspaceId = newEntityId();
+    await other.transactStandard(f.actor.tenantId, (state) => {
+      state.installations[0]!.controlVersion++;
+      state.installations[0]!.scopeKind = 'workspace';
+      state.installations[0]!.scopeId = workspaceId;
+    });
+    expect(await f.store.installationScope(f.actor.tenantId, f.active.id)).toEqual({
+      scopeKind: 'workspace',
+      scopeId: workspaceId
+    });
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.controlVersion).toBe(
+      f.active.controlVersion + 1
+    );
+    await expect(
+      f.service.authorizeComponent(
+        f.actor,
+        f.active.id,
+        component.id,
+        f.active.controlVersion,
+        first.revision.digest
+      )
+    ).rejects.toMatchObject({ code: 'cas_conflict' });
+  } finally {
+    vi.restoreAllMocks();
     await f.close();
   }
 });
@@ -157,6 +273,11 @@ it('records code trust with a successful enable and leaves it unset after a stal
     );
     expect(enabled.observedState).toBe('active');
     expect(await f.service.codeApproved(proof)).toBe(true);
+    await f.service.setCodeApproval(f.actor, revision.packageId, revision.digest, false);
+    expect(await f.service.codeApproved(proof)).toBe(false);
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.observedState).toBe(
+      'installed_disabled'
+    );
   } finally {
     await f.close();
   }
@@ -216,6 +337,28 @@ it('rejects corruption of the current schema receipt without resetting plugin da
       SqliteStandardPluginStore.open(f.db, async () => f.identity)
     ).rejects.toMatchObject({ code: 'sqlite_migration_checksum_mismatch' });
     expect((await f.db.query('SELECT * FROM standard_plugin_state')).rows).toEqual(before);
+  } finally {
+    await f.close();
+  }
+});
+
+it('reopens and updates plugin history larger than one SQLite result', async () => {
+  const f = await fixture();
+  try {
+    const copies = 3 * 1024 * 1024;
+    await f.db.query(
+      `UPDATE standard_plugin_state SET revision=revision+1,
+       state=json_set(state,'$.audits[0].detail.text',replace(hex(zeroblob(?)),'00','简报'))
+       WHERE tenant_id=?`,
+      [copies, f.actor.tenantId]
+    );
+    const intact = (state: { audits: { detail: Record<string, unknown> }[] }) =>
+      state.audits[0]?.detail.text === '简报'.repeat(copies);
+    expect(await f.store.readStandard(f.actor.tenantId, intact)).toBe(true);
+    const disabled = await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    expect(disabled.observedState).toBe('installed_disabled');
+    await f.reopen();
+    expect(await f.store.transactStandard(f.actor.tenantId, intact)).toBe(true);
   } finally {
     await f.close();
   }

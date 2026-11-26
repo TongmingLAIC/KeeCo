@@ -1,3 +1,4 @@
+import { repositoryProtocol } from '../../composition/repository-protocols.js';
 import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -13,9 +14,22 @@ export async function prepareRepositoryCloneTransport(input: {
   control: string;
   signal: AbortSignal;
 }) {
-  if (!['github', 'gitee'].includes(input.repository.provider))
+  // Origins come only from trusted application declarations, never from a stored URL.
+  let origin: URL;
+  try {
+    origin = new URL(repositoryProtocol(input.repository.provider).web);
+  } catch {
     throw new ProjectError('project_denied', '仓库提供方不受支持。');
-  const host = input.repository.provider === 'github' ? 'github.com' : 'gitee.com';
+  }
+  if (
+    origin.protocol !== 'https:' ||
+    origin.port ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== '/'
+  )
+    throw new ProjectError('project_denied', '仓库提供方地址无效。');
+  const host = origin.hostname;
   const owner = repositorySegmentSchema.parse(input.repository.owner);
   const name = repositorySegmentSchema.parse(input.repository.name);
   const remote = `https://${host}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`;

@@ -169,14 +169,20 @@ export const sessionControlActionSchema = z.enum([
   'stop',
   'continue',
   'cancel_queued',
-  'edit_queued'
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
 ]);
 export type SessionControlAction = z.infer<typeof sessionControlActionSchema>;
 
 export const sessionControlRequestSchema = z.strictObject({
   action: sessionControlActionSchema,
+  targetRunId: z.string().min(1).max(128).optional(),
   inputId: z.string().min(1).max(128).optional(),
   text: z.string().trim().min(1).optional(),
+  /** For reorder_queued: the queued message this one is placed before; null is the end. */
+  beforeInputId: z.string().min(1).max(128).nullable().optional(),
   /** Server-issued control credential bound to the session revision. */
   controlToken: z.string().min(16).max(200),
   /** Optimistic concurrency against the session control revision. */

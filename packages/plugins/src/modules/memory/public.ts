@@ -15,16 +15,27 @@ export const memoryProjection = {
 } as const;
 
 // This identifies the connection preset, never proof of identity or authority.
+// Reserved declaration for the host-owned process; the runtime pins its actual loopback peer.
+export const hostedMemoryDeclaration = 'https://linkeemem.invalid/owned/mcp';
+
 export const linkeeMemConnection = {
   serverName: 'linkeemem',
   profile: '2025-06-18'
 } as const;
 
-export function linkeeMemWorkspaceHref(libraryId?: string | null, view?: LibrarySection) {
-  const query = new URLSearchParams({ section: linkeeMemConnection.serverName });
-  if (libraryId) query.set('library', libraryId);
-  if (libraryId && view) query.set('view', view);
-  return '/market/plugins?' + query;
+export function linkeeMemWorkspaceHref(
+  libraryId?: string | null,
+  view?: LibrarySection,
+  materials = false
+) {
+  const query = materials
+    ? new URLSearchParams()
+    : new URLSearchParams({ plugin: linkeeMemConnection.serverName, panel: 'memory' });
+  if (libraryId) {
+    query.set('library', libraryId);
+    if (view) query.set('view', view);
+  } else query.set('view', 'libraries');
+  return (materials ? '/memory/personal?' : '/market/plugins?') + query;
 }
 
 export function isLinkeeMemRegistration(packageKey: string, componentId: string) {
@@ -44,6 +55,7 @@ export interface LibraryAccess {
 
 export interface MemoryLibraryRegistration {
   coreMemoryClient?: true;
+  hostedMemory?: true;
   installationId: string;
   packageId: string;
   packageKey: string;
@@ -57,10 +69,20 @@ export interface MemoryLibraryRegistration {
 }
 
 export type MemoryServerStatus = {
-  state: 'running' | 'client' | 'connected' | 'embedded' | 'stopped' | 'failed' | 'unavailable';
+  state:
+    | 'starting'
+    | 'running'
+    | 'client'
+    | 'connected'
+    | 'embedded'
+    | 'stopped'
+    | 'failed'
+    | 'unavailable';
   reason?: 'engine' | 'listener' | 'discovery' | 'connection' | 'host';
+  libraryId?: string;
   endpoint?: string;
   requiresAuthorization?: boolean;
   installationId?: string;
   origin?: string;
+  localServer?: Pick<MemoryServerStatus, 'state' | 'origin' | 'reason' | 'libraryId'>;
 };

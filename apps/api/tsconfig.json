@@ -59,7 +59,7 @@
       "path": "../../packages/channels"
     },
     {
-      "path": "../../packages/plugins/src/modules/credentials/service"
+      "path": "../../packages/credentials"
     },
     {
       "path": "../../packages/config"
@@ -191,10 +191,16 @@
       "path": "../../packages/bench-skillsbench"
     },
     {
-      "path": "../../packages/plugins/src/modules/connections/service"
+      "path": "../../packages/connections"
     },
     {
       "path": "../../packages/plugin-metadata"
+    },
+    {
+      "path": "../../packages/repository-hosting"
+    },
+    {
+      "path": "../../packages/plugin-permissions"
     }
   ]
 }

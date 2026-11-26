@@ -5,7 +5,12 @@ export function capabilityMarketPath(pathname: string) {
 }
 export function capabilitySettingsHref(
   category: string,
-  selection: { external?: string; tab?: string },
+  selection: {
+    external?: string;
+    tab?: string;
+    directoryProject?: string;
+    directorySession?: string;
+  },
   returnTo?: string
 ) {
   const key = capabilitySections.some((item) => item.key === category) ? category : 'plugins';

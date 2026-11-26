@@ -270,14 +270,6 @@ export function buildTrustedControlEntries(input: {
         return owner.decisions.preferences(sessionId);
       }
     ],
-    [
-      'decision.preferences.set',
-      async (raw) => {
-        const { sessionId, ...change } =
-          mobileControlPayloads['decision.preferences.set'].parse(raw);
-        return (await runtime()).decisions.setPreferences(sessionId, await actor(), change);
-      }
-    ],
     // Historical ABI names only; these preferences belong to the local owner.
     [
       'decision.account.preferences.get',
@@ -285,14 +277,6 @@ export function buildTrustedControlEntries(input: {
         mobileControlPayloads['decision.account.preferences.get'].parse(raw ?? {});
         const identity = await actor();
         return (await runtime()).decisions.readAccountPreferences(identity);
-      }
-    ],
-    [
-      'decision.account.preferences.set',
-      async (raw) => {
-        const change = mobileControlPayloads['decision.account.preferences.set'].parse(raw);
-        const identity = await actor();
-        return (await runtime()).decisions.setAccountPreferences(identity, change);
       }
     ]
   ];

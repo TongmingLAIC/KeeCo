@@ -18,8 +18,19 @@ const pathSchema = z
 const definitions = [
   {
     id: 'project.files.write',
-    description: '在本样例的临时隔离目录写入代码或测试文件；不修改用户项目。',
-    schema: z.strictObject({ path: pathSchema, text: z.string().max(256_000) })
+    // Same id as the session surface but an isolated sandbox; content is the
+    // session-surface parameter name, text stays accepted for saved examples.
+    description:
+      '在本样例的临时隔离目录写入代码或测试文件；不修改用户项目。content 与 text 等价，任选其一。',
+    schema: z.union(
+      [
+        z.strictObject({ path: pathSchema, content: z.string().max(256_000) }),
+        z.strictObject({ path: pathSchema, text: z.string().max(256_000) })
+      ],
+      // Supplying both names is ambiguous and supplying neither is empty: neither
+      // may be resolved silently into file contents.
+      { error: 'Supply exactly one of content or text.' }
+    )
   },
   {
     id: 'project.files.read',
@@ -100,13 +111,18 @@ export function createAuthoringCodingExecution(options: {
           await validate(input.actor, input.policy);
           if (!input.policy.tools.includes(tool)) throw new Error('authoring_tool_not_authorized');
           if (tool === 'project.files.write') {
-            const value = definitions[0]!.schema.parse(args) as { path: string; text: string };
-            bytes += Buffer.byteLength(value.text);
+            const value = definitions[0]!.schema.parse(args) as {
+              path: string;
+              content?: string;
+              text?: string;
+            };
+            const content = value.content ?? value.text!;
+            bytes += Buffer.byteLength(content);
             if (bytes > 2_000_000) throw new Error('authoring_file_budget_exhausted');
             const path = join(root, value.path);
             await mkdir(dirname(path), { recursive: true });
-            await writeFile(path, value.text, { signal });
-            return { ok: true, path: value.path, bytes: Buffer.byteLength(value.text) };
+            await writeFile(path, content, { signal });
+            return { ok: true, path: value.path, bytes: Buffer.byteLength(content) };
           }
           if (tool === 'project.files.read') {
             const value = definitions[1]!.schema.parse(args) as { path: string };

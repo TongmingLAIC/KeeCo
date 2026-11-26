@@ -11,18 +11,20 @@ export function completedReplyRun(
     return;
   const runId = (reply.payload as { runId?: unknown } | null)?.runId;
   if (typeof runId !== 'string') return;
-  return Object.values(state.items).some((item) => {
+  const expectedId = `run:${runId}`;
+  const matches = (item: SessionViewState['items'][string]) => {
     const value = item.payload as { runId?: unknown; status?: unknown } | null;
     return (
       item.sessionId === reply.sessionId &&
-      item.itemId === `run:${runId}` &&
+      item.itemId === expectedId &&
       (item.kind === 'agent_message' || item.kind === 'notice') &&
       value?.runId === runId &&
       value.status === 'succeeded'
     );
-  })
-    ? runId
-    : undefined;
+  };
+  const direct = state.items[expectedId];
+  if (direct && direct.itemId === expectedId) return matches(direct) ? runId : undefined;
+  return Object.values(state.items).some(matches) ? runId : undefined;
 }
 
 /** Consume canonical run projections only. A tool/model message can finish or
@@ -51,9 +53,13 @@ export function observeProductTasks(
     } | null;
     const child = typeof value?.runId === 'string' ? value.runId : value?.targetRunId;
     if (
-      ['goal-continuation', 'meeting-organizer', 'companion-greeting', 'meeting-research'].includes(
-        String(value?.origin)
-      )
+      [
+        'goal-continuation',
+        'meeting-organizer',
+        'companion-greeting',
+        'meeting-research',
+        'task-handoff'
+      ].includes(String(value?.origin))
     ) {
       backgroundInputIds.add(item.itemId.slice('input:'.length));
       if (typeof child === 'string') backgroundRuns.add(child);

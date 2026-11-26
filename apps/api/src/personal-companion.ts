@@ -46,8 +46,8 @@ export function registerPersonalCompanionRoutes(
             code: error.code,
             message:
               error.code === 'companion_denied'
-                ? '当前账号无法访问此常驻会话。'
-                : '常驻会话状态已变化，请刷新后重试。'
+                ? '当前账号无法访问 Kee 的私人会话。'
+                : 'Kee 的私人会话状态已变化，请刷新后重试。'
           }
         });
       }
@@ -195,7 +195,7 @@ export function registerPersonalCompanionRoutes(
     return reply.code(409).send({
       error: {
         code: 'personal_companion_reserved',
-        message: '此常驻个人会话不能归档、移动到项目或添加参与者。'
+        message: 'Kee 的私人会话不能归档、移动到项目或添加参与者。'
       }
     });
   });

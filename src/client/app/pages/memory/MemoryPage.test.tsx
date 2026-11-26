@@ -3,7 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import MemoryPage from '@keeco/plugins/memory/client/MemoryPage';
+import LinkeeMemWorkspace from '@keeco/plugins/memory/client/LinkeeMemWorkspace';
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
+}));
+vi.mock('@keeco/plugins/memory/client', () => ({
+  useMemoryLibraries: () => ({ libraries: { data: { connections: [] } } })
+}));
 
 const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn(), save: vi.fn() }));
 vi.mock('@keeco/plugins/memory/client/api/scopedMemory', () => ({ scopedMemoryApi: api }));
@@ -27,7 +33,7 @@ function page(section = 'personal', scope = section + '-scope') {
         initialEntries={['/memory/personal?section=' + section + (scope ? '&scope=' + scope : '')]}
       >
         <App>
-          <MemoryPage />
+          <LinkeeMemWorkspace librariesOnly={false} />
         </App>
       </MemoryRouter>
     </QueryClientProvider>
@@ -142,7 +148,7 @@ it('explains an absent team without requiring organization membership', async ()
   ]);
   page('team', '');
   expect((await screen.findByText('尚未加入团队')).closest('.content-state--fill')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '全部' }));
+  fireEvent.click(screen.getByRole('tab', { name: '全部记忆' }));
   expect(await screen.findByRole('link', { name: '个人记忆' })).toBeTruthy();
 });
 it('lets the user compare the latest revision and merge without losing a conflicting draft', async () => {

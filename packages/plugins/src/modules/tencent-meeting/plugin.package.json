@@ -1,0 +1,38 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "腾讯会议",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./tencent-meeting": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./tencent-meeting/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.png", "schemas/operations.json", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./tencent-meeting"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/credentials": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "ical.js": "2.2.1",
+    "zod": "4.6.6"
+  }
+}

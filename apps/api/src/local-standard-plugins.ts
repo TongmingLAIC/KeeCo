@@ -29,8 +29,10 @@ import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
-import { registerMemoryLibraryContent } from './memory-library-content.js';
+import { libraryAccess, registerMemoryLibraryContent } from './memory-library-content.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
+import { customMcpSupply } from './custom-mcp-connector.js';
+import { hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 
@@ -47,6 +49,7 @@ export async function openLocalStandardPlugins(options: {
   resolveHttpEndpoint?: NonNullable<
     import('@keeco/protocol-mcp').InstalledMcpOptions['resolveHttpPeer']
   >;
+  onCatalogChange?(): void;
   commandReady?(id: string): boolean;
   skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
   runFor: NativeRunResolver;
@@ -67,6 +70,7 @@ export async function openLocalStandardPlugins(options: {
     if (!service) throw new Error('Standard plugin service unavailable');
     return service;
   };
+  let catalogRevision = 0;
   let sync: ReturnType<typeof startMcpDshToolSync> | undefined;
   const pluginStdio = resolvePluginStdioContributions(
     options.stdioContributions ?? [],
@@ -119,7 +123,11 @@ export async function openLocalStandardPlugins(options: {
     host: processHost,
     ...(options.resolveHttpEndpoint ? { resolveHttpPeer: options.resolveHttpEndpoint } : {}),
     standardStdio: processHost,
-    onCatalogChange: () => sync?.resync(),
+    onCatalogChange: () => {
+      catalogRevision++;
+      options.onCatalogChange?.();
+      sync?.resync();
+    },
     onOwnerDiagnostic: (event) =>
       app.log.warn({ bindingId: event.bindingId, name: event.name }, 'MCP owner diagnostic')
   });
@@ -151,9 +159,74 @@ export async function openLocalStandardPlugins(options: {
           row.principal.workspaceId === config.runtime.workspaceId &&
           row.packageDigest === digest
       );
-      return grant && { status: grant.status, url: grant.url };
+      return grant && { status: grant.status, url: grant.url, revision: grant.revision };
     });
+  const principalOf = (actor: StandardActor) => ({
+    ...actor,
+    workspaceId: config.runtime.workspaceId,
+    source: 'trusted-local' as const
+  });
+  async function hostedMemoryReady(actor: StandardActor, id: string) {
+    const live = (await owner.availableComponents(principalOf(actor), id)).find(
+      (row) => row.installationId === id && row.componentId === 'mcp:linkeemem'
+    );
+    return (
+      !!live && libraryAccess(new Set(live.tools.map((tool) => tool.name))).sections.length === 5
+    );
+  }
+  async function disableHostedMemory(actor: StandardActor, id: string) {
+    const standard = requireService();
+    let { installation } = await standard.inspect(actor, id);
+    if (installation.observedState === 'failed')
+      installation = await standard.recover(actor, id, installation.controlVersion);
+    if (['active', 'partially_active'].includes(installation.observedState))
+      installation = await standard.disable(actor, id, installation.controlVersion);
+    return installation;
+  }
   return {
+    hostedMemoryReady,
+    disableHostedMemory,
+    async installHostedMemory(actor: StandardActor) {
+      const standard = requireService();
+      const { supply, packageKey } = customMcpSupply(actor, {
+        name: 'LinkeeMem',
+        transport: 'streamable-http',
+        url: hostedMemoryDeclaration,
+        integration: 'linkeemem',
+        idempotencyKey: 'hosted-linkeemem-v1'
+      });
+      const revision = await standard.importPackage(actor, supply, packageKey + ':import', null);
+      const installation = await standard.install(actor, {
+        packageId: revision.packageId,
+        idempotencyKey: packageKey + ':install',
+        scopeKind: 'user',
+        scopeId: actor.subjectId
+      });
+      return installation.id;
+    },
+    async enableHostedMemory(actor: StandardActor, id: string, url: string, token: string) {
+      const standard = requireService();
+      const current = await disableHostedMemory(actor, id);
+      const { revision } = await standard.inspect(actor, id);
+      const grant = await memoryApproval(actor, id, revision.digest);
+      await owner.approve({
+        principal: principalOf(actor),
+        installationId: id,
+        componentId: 'mcp:linkeemem',
+        packageDigest: revision.digest,
+        expectedRevision: grant?.revision ?? null,
+        profile: 'auto',
+        url,
+        addresses: ['127.0.0.1'],
+        allowPrivateNetwork: true,
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      await standard.enable(actor, id, current.controlVersion);
+      if (!(await hostedMemoryReady(actor, id))) throw new Error('linkeemem_catalog_incomplete');
+    },
+    get catalogRevision() {
+      return catalogRevision;
+    },
     owner,
     async existingMemoryClient(actor: StandardActor, coreId: string, url: string) {
       const rows = await requireService().listInstallations(actor, 'mcp-server');

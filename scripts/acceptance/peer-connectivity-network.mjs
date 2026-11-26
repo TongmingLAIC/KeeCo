@@ -5,13 +5,13 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
 import { build } from 'esbuild';
-import { PeerWebRtc } from '../../packages/plugins/src/modules/connections/service/dist/peer-webrtc.js';
-import { resolvePeerStun } from '../../packages/plugins/src/modules/connections/service/dist/peer-ice-policy.js';
+import { PeerWebRtc } from '../../packages/connections/dist/peer-webrtc.js';
+import { resolvePeerStun } from '../../packages/connections/dist/peer-ice-policy.js';
 import {
   generatePeerCertificate,
   peerTlsRequest,
   readPeerCertificate
-} from '../../packages/plugins/src/modules/connections/service/dist/peer-tls.js';
+} from '../../packages/connections/dist/peer-tls.js';
 import { newEntityId } from '@keeco/ids';
 
 const args = process.argv.slice(2);

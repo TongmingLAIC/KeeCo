@@ -33,6 +33,7 @@ export class BrowserPages {
 
   private readonly entries = new Map<Page, PageEntry>();
   private readonly listeners = new Set<(page: Page) => void>();
+  private readonly selectionGuards = new Set<() => void>();
 
   constructor(
     private readonly registry: TargetRegistry,
@@ -77,6 +78,9 @@ export class BrowserPages {
           .catch(() => {});
     };
     page.on('domcontentloaded', updateTitle);
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) for (const check of this.selectionGuards) check();
+    });
     page.on('dialog', (native) => {
       this.registry.invalidateContent();
       entry.dialog = { id: newEntityId(), revision: this.registry.revision, native };
@@ -103,7 +107,42 @@ export class BrowserPages {
     this.selection = new AbortController();
     this.registry.selectPage(page);
     this.selectionRevision = this.registry.revision;
+    for (const check of this.selectionGuards) check();
     this.onSelect();
+  }
+
+  /** A capture may follow its own new popups, never an unrelated or pre-existing tab.
+   * Leaving that scope invalidates the borrow even if focus or navigation returns later. */
+  borrowPopupScope() {
+    const root = this.registry.page;
+    const existing = new Set(this.entries.keys());
+    const origin = new URL(root.url()).origin;
+    let invalid = false;
+    const inScope = () => {
+      if (root.isClosed() || new URL(root.url()).origin !== origin) return false;
+      let page = this.registry.page;
+      while (page !== root) {
+        if (page.isClosed() || existing.has(page)) return false;
+        const url = page.url();
+        // A new popup can briefly have no document before its first navigation commits.
+        if (url !== 'about:blank' && new URL(url).origin !== origin) return false;
+        const opener = this.entries.get(page)?.opener;
+        if (!opener) return false;
+        page = opener;
+      }
+      return true;
+    };
+    const check = () => {
+      if (!inScope()) invalid = true;
+    };
+    this.selectionGuards.add(check);
+    return {
+      isCurrent() {
+        check();
+        return !invalid;
+      },
+      dispose: () => this.selectionGuards.delete(check)
+    };
   }
 
   private target(id: string, kind: 'page' | 'dialog', revision: number): ObservedTarget {

@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
 import { useRouteError } from 'react-router-dom';
 import { reportFrontendError } from '../../shared/telemetry/rum';
+import { isModuleLoadError } from './moduleLoadError';
 
 const CHUNK_RELOAD_KEY = 'tlaic.chunk-reload-attempted';
 
@@ -53,7 +54,11 @@ export function RouteErrorBoundary() {
 }
 
 function isDynamicImportError(error: unknown): boolean {
+  if (isModuleLoadError(error)) return true;
+  // The route boundary stays lenient for generic network failures: a fetch
+  // that died mid-deploy ("Failed to fetch") recovers the same way, and the
+  // sessionStorage guard below already prevents a reload loop.
   const message =
     error instanceof Error ? error.message : typeof error === 'string' ? error : String(error);
-  return /dynamically imported module|module script|Failed to fetch/i.test(message);
+  return /Failed to fetch/i.test(message);
 }

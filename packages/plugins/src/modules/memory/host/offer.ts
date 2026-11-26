@@ -11,7 +11,7 @@ import {
   type StandardRevision
 } from '@keeco/plugin-platform';
 
-const root = import.meta.resolve('@keeco/plugins/memory/agent-plugin/keeco.yaml');
+const root = import.meta.resolve('@keeco/plugins/memory/keeco.yaml');
 const files = ['plugin.json', 'icon.svg', 'mcp.json', 'skills/linkeemem/SKILL.md'].map((path) => ({
   path,
   content: readFileSync(new URL(path, root))
@@ -43,10 +43,28 @@ export const previousLinkeeMemDigest =
 
 const previousDigests = new Set([
   previousLinkeeMemDigest,
+  // Last release before the root manifest declared the package version.
+  'sha256:1f8b0e7ba4a7158304b57e8df3298167831fc90db4684abc517d84e92993ce4b',
   'sha256:7cceb95810cc423e9581819d09fa6a6b1c4a31f9244b8b4d3bd84f0403ee8efa',
   // The Agent Plugins release shipped immediately before the KeeCo manifest.
-  'sha256:134d02d215f1cf344bc62aebe6afe74ca16308a570e57a39ff2b9c0b63aa55a0'
+  'sha256:134d02d215f1cf344bc62aebe6afe74ca16308a570e57a39ff2b9c0b63aa55a0',
+  // The KeeCo manifest before it declared project references.
+  'sha256:27dfc3432310a7b88d0fe44d126705febf1adf6763f328433f3ac8db4487b49f',
+  // The KeeCo manifest before the LinkeeOS catalog tag.
+  'sha256:9b832a02384a7b3465ba146b37a6e42e2903ea042b35eb415eab64fd99297831',
+  // Installed release before the manifest presentation fields were renamed.
+  'sha256:8e353a49359204b97bb0be7321a0e45cf6cc372cbb68e17a15beb063e469817a'
 ]);
+
+export function archivedLinkeeMemCatalogSupply(
+  revision: Pick<StandardRevision, 'packageKey' | 'digest'>
+) {
+  if (
+    revision.packageKey === linkeeMemOffer.agentPlugin.packageKey &&
+    previousDigests.has(revision.digest)
+  )
+    return linkeeMemOffer.agentPlugin;
+}
 
 export function isShippedLinkeeMemDigest(digest: string) {
   return digest === linkeeMemOffer.agentPlugin.digest || previousDigests.has(digest);

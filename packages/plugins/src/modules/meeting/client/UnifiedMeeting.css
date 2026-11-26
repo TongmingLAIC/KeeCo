@@ -195,17 +195,17 @@
   gap: 6px;
 }
 .sess-meeting-strip {
-  padding: 8px 12px;
-  border-radius: 18px 18px 0 0;
-  background: color-mix(in srgb, var(--sess-text) 4%, var(--sess-surface));
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) 0 0;
+  background: var(--keeco-color-bg-fill);
   color: var(--sess-text);
-  font-size: 12px;
+  font-size: var(--keeco-font-body);
   container: meeting-controls / inline-size;
 }
 .sess-meeting-strip-main {
   display: flex;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
   flex-wrap: wrap;
   min-height: 32px;
 }
@@ -213,7 +213,7 @@
 .sess-meeting-strip-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   flex-shrink: 0;
 }
 .sess-meeting-strip-status {
@@ -225,14 +225,17 @@
   flex-shrink: 0;
 }
 .sess-meeting-strip-status strong {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
 .sess-meeting-strip-actions {
   margin-left: auto;
-  gap: 2px;
+  gap: var(--keeco-space-1);
 }
 .sess-meeting-strip-actions .keeco-button,
 .sess-meeting-strip-notice .keeco-button {
@@ -242,7 +245,8 @@
 .sess-meeting-strip time {
   font-variant-numeric: tabular-nums;
   color: var(--sess-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-label);
+  min-width: 5ch;
 }
 .sess-meeting-strip-spacer {
   flex: 1;
@@ -251,23 +255,27 @@
   display: inline-flex;
   color: var(--sess-muted);
 }
-.sess-meeting-indicator[data-recording='true'] {
+.sess-meeting-strip[data-state='recording'] .sess-meeting-indicator,
+.sess-meeting-strip[data-state='error'] .sess-meeting-indicator {
   color: var(--keeco-color-error);
+}
+.sess-meeting-strip[data-state='ended'] .sess-meeting-indicator {
+  color: var(--keeco-color-text-secondary);
 }
 .sess-meeting-strip > small {
   display: block;
-  margin: 4px 4px 0;
+  margin: var(--keeco-space-1) 0 0;
   color: var(--sess-muted);
-  font-size: 11px;
+  font-size: var(--keeco-font-caption);
   line-height: 1.6;
 }
 .sess-meeting-strip-notice {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-inline: 4px;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-1);
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
   overflow-wrap: anywhere;
 }
 .sess-meeting-strip-notice > span {
@@ -414,11 +422,13 @@
 }
 .sess-meeting-audio {
   flex-shrink: 0;
-  padding: var(--keeco-space-3) var(--keeco-space-6);
+  padding: var(--keeco-space-3) var(--keeco-space-6) var(--keeco-space-4);
   border-top: 1px solid var(--sess-border);
   color: var(--sess-muted);
   font-size: var(--keeco-font-caption);
   background: var(--sess-surface);
+  display: grid;
+  gap: var(--keeco-space-2);
 }
 .sess-meeting-audio-tools {
   display: flex;
@@ -439,17 +449,10 @@
 .sess-meeting-audio-tools > button {
   flex-shrink: 0;
 }
-.sess-meeting-audio .file-audio-player {
-  width: 100%;
-  padding: var(--keeco-space-2) 0 0;
-}
 .sess-meeting-audio small {
   display: block;
   margin-top: var(--keeco-space-1);
   line-height: 1.5;
-}
-.sess-meeting-audio [inert] {
-  opacity: 0.5;
 }
 @container meeting-record (max-width: 480px) {
   .sess-meeting-original li {
@@ -518,7 +521,7 @@
 }
 @container meeting-controls (max-width: 580px) {
   .sess-meeting-strip-main {
-    column-gap: 6px;
+    column-gap: var(--keeco-space-2);
   }
   .sess-meeting-strip-actions .keeco-button {
     min-height: 44px;
@@ -652,9 +655,9 @@
 
 .sess-meeting-live-caption {
   display: flex;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   align-items: flex-start;
-  margin: 6px 0;
+  margin: var(--keeco-space-2) 0 0;
   color: var(--sess-muted);
   line-height: 1.6;
 }
@@ -663,7 +666,7 @@
   margin-top: 3px;
 }
 .sess-meeting-live-caption > span {
-  min-height: 3.2em;
+  min-height: 1.6em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -698,9 +701,9 @@
 }
 .sess-meeting-pane[data-compact='true'] .sess-meeting-strip {
   border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) 0 0;
-  padding: var(--keeco-space-2) var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
 }
 .sess-meeting-pane[data-compact='true'] .sess-meeting-audio {
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  background: var(--sess-subtle);
+  padding: var(--keeco-space-2) var(--keeco-space-4) var(--keeco-space-3);
+  background: var(--keeco-color-bg-fill);
 }

@@ -540,7 +540,32 @@ try {
       const tab = page.locator('[data-tab-key="interaction:' + resource.resourceId + '"]');
       await tab.waitFor();
       ensure((await tab.count()) === 1, 'duplicate resource tabs');
-      await page.locator('.sess-interaction-workspace:visible .sess-ix-frame-img').waitFor();
+      const workspace = page.locator('.sess-interaction-workspace:visible');
+      const frame = workspace.locator('.sess-ix-frame-img');
+      await frame.waitFor();
+      if (kind === 'browser') {
+        const viewport = page.viewportSize();
+        try {
+          await page.setViewportSize({ width: 1500, height: 1400 });
+          await frame.evaluate((img) => img.decode());
+          const layout = await workspace.evaluate((element) => {
+            const box = (selector) => element.querySelector(selector).getBoundingClientRect();
+            const surface = box('.ix-surface-canvas');
+            const picture = box('.sess-ix-frame-img');
+            const controls = box('[role="group"][aria-label="浏览器控制"]');
+            return {
+              spareHeight: surface.height - picture.height,
+              gap: picture.top - surface.top,
+              overlap: controls.bottom - picture.top
+            };
+          });
+          ensure(layout.spareHeight > 1, 'expected spare vertical space in tall pane');
+          ensure(Math.abs(layout.gap) <= 1, 'web page must start at the top of the pane');
+          ensure(layout.overlap <= 1, 'browser controls obscure the page');
+        } finally {
+          await page.setViewportSize(viewport);
+        }
+      }
       await page.waitForTimeout(1500);
       await page.screenshot({
         path: resolve(output, 'agent-' + kind + '-tab.png'),

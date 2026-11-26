@@ -76,16 +76,6 @@
   display: flex;
   flex-direction: column;
 }
-.collaboration-workspace-rail.is-overview .collaboration-workspace-rail-body::after {
-  display: block;
-  flex: 1 1 170px;
-  margin: auto 18px 12px;
-  min-height: 0;
-  max-height: 170px;
-  content: '';
-  pointer-events: none;
-  background: url('/companion/koala-v1.png') center / auto 90% no-repeat;
-}
 .collaboration-workspace-rail.is-overview
   .collaboration-workspace-rail-body
   > .collaboration-overview {
@@ -294,15 +284,6 @@
 .collaboration-home-brand .collaboration-brand-signature {
   transform: translateY(-4px);
 }
-.collaboration-home-companion {
-  position: relative;
-  display: block;
-  flex-shrink: 0;
-  width: 160px;
-  height: 160px;
-  pointer-events: none;
-  user-select: none;
-}
 .collaboration-home-scenarios-heading {
   order: 1;
   display: flex;
@@ -433,10 +414,6 @@
   }
   .collaboration-home-brand .collaboration-brand-signature {
     display: none;
-  }
-  .collaboration-home-companion {
-    width: 75px;
-    height: 75px;
   }
   .collaboration-home-scenarios-heading > span {
     display: none;

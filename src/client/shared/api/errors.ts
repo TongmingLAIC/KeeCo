@@ -127,12 +127,13 @@ export function readErrorMessage(body: unknown, fallback: string): string {
 
 /** Stable gateway classification or application problem code returned by the API. */
 export function apiProblemCode(error: ApiError): string | undefined {
-  if (error.gatewayCode) return error.gatewayCode;
-  if (!error.body || typeof error.body !== 'object') return undefined;
-  const body = error.body as Record<string, unknown>;
-  const code = body.code;
-  if (typeof code === 'string' && code.length > 0) return code;
-  const nested = body.error;
+  return error.gatewayCode || apiProblemBodyCode(error.body);
+}
+
+export function apiProblemBodyCode(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  if ('code' in body && typeof body.code === 'string' && body.code.length > 0) return body.code;
+  const nested = 'error' in body ? body.error : undefined;
   if (!nested || typeof nested !== 'object' || !('code' in nested)) return undefined;
   return typeof nested.code === 'string' && nested.code.length > 0 ? nested.code : undefined;
 }

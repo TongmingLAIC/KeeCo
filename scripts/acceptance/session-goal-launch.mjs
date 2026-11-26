@@ -1,6 +1,6 @@
 /** Real shared composer -> isolated host -> deterministic HTTP model protocol. */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
+const upstream = process.env.KEECO_ACCEPTANCE_UI_UPSTREAM ?? 'http://127.0.0.1:5173';
 const root = await mkdtemp(join(tmpdir(), 'keeco-goal-launch-'));
 const evidence = resolve('.local/session-goal-launch-acceptance');
 await mkdir(evidence, { recursive: true });
@@ -17,92 +18,133 @@ const report = {
   realModel: false,
   modelProtocol: 'deterministic local HTTP fixture',
   checks: [],
+  rounds: [],
+  goals: {},
   passed: false,
   cleaned: false
 };
+// The scripted model reads the objective from the input of its own round, so
+// every round answers differently without order-dependent state.
+const WORK_TOOL = 'genui.catalog';
+const WORK_WIRE = WORK_TOOL.replaceAll('.', '_');
+const LIFECYCLE = '从首页启动隔离目标';
+const TEXT_ONLY = '只说明不行动的目标';
+const REVOKED = '等待模型恢复后重试的目标';
+const rounds = new Map([
+  [LIFECYCLE, { 1: ['load', 'work', 'text'], 2: ['ask'], 3: ['load', 'work', 'finish'] }]
+]);
+const content = (value) => (typeof value === 'string' ? value : (JSON.stringify(value) ?? ''));
+const turnOf = (messages) => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role === 'user' && !content(message.content).startsWith('Current runtime context'))
+      return { index, text: content(message.content) };
+  }
+  return { index: -1, text: '' };
+};
 const calls = [];
-let completionMode = false,
-  completionStep = 0;
-const completionObjective = '读取当前会话，并核对会话归属。';
 const wire = createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/v1/models') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ data: [{ id: 'fixture', object: 'model', owned_by: 'fixture' }] }));
-    return;
-  }
-  if (req.method !== 'POST') {
-    res.writeHead(404);
-    res.end();
-    return;
-  }
-  const chunks = [];
-  for await (const chunk of req) chunks.push(Buffer.from(chunk));
-  const body = JSON.parse(Buffer.concat(chunks).toString());
-  if (!body.stream) {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        choices: [
-          { message: { role: 'assistant', content: '目标启动检查' }, finish_reason: 'stop' }
-        ]
-      })
+  try {
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'fixture', object: 'model', owned_by: 'fixture' }] }));
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    if (!body.stream) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          choices: [
+            { message: { role: 'assistant', content: '目标启动检查' }, finish_reason: 'stop' }
+          ]
+        })
+      );
+      return;
+    }
+    const turn = turnOf(body.messages);
+    const wake = /\[goal continuation (\d+)\] ([^\n]+)/.exec(turn.text);
+    const beats = wake ? (rounds.get(wake[2])?.[Number(wake[1])] ?? ['text']) : ['text'];
+    const names = (body.tools ?? []).map((tool) => tool.function?.name);
+    // Steps count the tool results served after the input of this round.
+    const served = body.messages
+      .slice(turn.index + 1)
+      .filter((message) => message.role === 'tool').length;
+    const offered = beats.filter(
+      (beat) => beat !== 'load' || !(served === 0 && names.includes(WORK_WIRE))
     );
-    return;
-  }
-  calls.push(body);
-  const completionCalls = [
-    {
-      name: 'tools_load',
-      arguments: JSON.stringify({ names: ['session.current', 'agent.finish'] })
-    },
-    { name: 'session_current', arguments: '{}' },
-    {
-      name: 'agent_finish',
-      arguments: JSON.stringify({
-        status: 'completed',
-        summary: '已核对当前会话。',
-        goalCompletion: {
-          objective: completionObjective,
-          summary: '已读取当前会话及其项目归属。',
-          criteria: [
-            { requirement: '从当前会话服务读取实际归属信息', callIds: ['goal-completion-2'] }
+    let beat = offered[served] ?? 'text';
+    const work = body.messages
+      .slice(turn.index + 1)
+      .flatMap((message) => message.tool_calls ?? [])
+      .find((call) => call.function?.name === WORK_WIRE);
+    if (beat === 'finish' && !work?.id) beat = 'text';
+    let call;
+    if (beat === 'load') call = { name: 'tools_load', arguments: { names: [WORK_TOOL] } };
+    if (beat === 'work') call = { name: WORK_WIRE, arguments: {} };
+    if (beat === 'ask')
+      call = {
+        name: 'session_question',
+        arguments: { question: '隔离检查需要你确认下一步。', options: ['继续', '停止'] }
+      };
+    if (beat === 'finish')
+      call = {
+        name: 'agent_finish',
+        arguments: {
+          status: 'completed',
+          summary: '已读取隔离宿主的界面协议目录。',
+          goalCompletion: {
+            objective: wake[2],
+            summary: '已通过真实工具读取隔离宿主公布的界面协议。',
+            criteria: [{ requirement: '从隔离宿主读取界面协议目录', callIds: [work.id] }]
+          }
+        }
+      };
+    calls.push({
+      wake: wake ? Number(wake[1]) : null,
+      objective: wake?.[2] ?? null,
+      step: beat,
+      names,
+      messages: body.messages
+    });
+    const id = `goal-${wake?.[1] ?? 'turn'}-${beat}-${createHash('sha256').update(turn.text).digest('hex').slice(0, 12)}`;
+    const delta = call
+      ? {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id,
+              type: 'function',
+              function: { name: call.name, arguments: JSON.stringify(call.arguments) }
+            }
           ]
         }
-      })
+      : { role: 'assistant', content: '本轮只说明，不调用工具。' };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const entry of [
+      { choices: [{ index: 0, delta, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] },
+      { choices: [], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } }
+    ])
+      res.write(
+        `data: ${JSON.stringify({ id: 'goal-launch-fixture', object: 'chat.completion.chunk', ...entry })}\n\n`
+      );
+    res.end('data: [DONE]\n\n');
+  } catch (error) {
+    if (res.headersSent) res.end();
+    else {
+      res.writeHead(500);
+      res.end(String(error));
     }
-  ];
-  const completionCall = completionMode ? completionCalls[completionStep++] : undefined;
-  const delta = completionCall
-    ? {
-        role: 'assistant',
-        tool_calls: [
-          {
-            index: 0,
-            id: `goal-completion-${completionStep}`,
-            type: 'function',
-            function: completionCall
-          }
-        ]
-      }
-    : { role: 'assistant', content: '已完成本轮隔离检查。' };
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  for (const entry of [
-    {
-      choices: [
-        {
-          index: 0,
-          delta,
-          finish_reason: null
-        }
-      ]
-    },
-    { choices: [{ index: 0, delta: {}, finish_reason: completionCall ? 'tool_calls' : 'stop' }] },
-    { choices: [], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } }
-  ])
-    res.write(
-      `data: ${JSON.stringify({ id: 'goal-launch-fixture', object: 'chat.completion.chunk', ...entry })}\n\n`
-    );
-  res.end('data: [DONE]\n\n');
+  }
 });
 await new Promise((done) => wire.listen(0, '127.0.0.1', done));
 const portReservation = createServer();
@@ -111,6 +153,10 @@ const port = portReservation.address().port;
 await new Promise((done) => portReservation.close(done));
 const origin = `http://127.0.0.1:${port}`;
 let host, browser;
+const errors = [],
+  consoleErrors = [],
+  failedRequests = [],
+  rejectedResponses = [];
 try {
   const key = randomBytes(32);
   host = await startPersonalLocal(
@@ -128,7 +174,7 @@ try {
       },
       artifacts: { directory: join(root, 'attachments') },
       identity: { mode: 'local-default', localOrigin: origin, cookieName: 'isolated_goal_launch' },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      dev: { ui: { upstream } },
       logging: { level: 'error' }
     }),
     {
@@ -178,7 +224,7 @@ try {
     {
       providerId: provider.data.id,
       modelId: 'fixture',
-      name: { zh: '目标隔离模型' },
+      name: '目标隔离模型',
       upstreamModelId: 'fixture',
       protocol: 'openai.chat',
       contextLength: 100000,
@@ -188,271 +234,408 @@ try {
   );
   await post('/api/self/v1/models/default', { defaultModelId: model.data.id });
   const page = await context.newPage();
-  const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 600));
+  });
+  page.on('requestfailed', (request) =>
+    failedRequests.push(
+      `${request.method()} ${request.url()} ${request.failure()?.errorText ?? ''}`
+    )
+  );
+  page.on('response', async (response) => {
+    if (response.status() < 400) return;
+    const body = (await response.text().catch(() => '')).slice(0, 300);
+    rejectedResponses.push(
+      `${response.request().method()} ${response.url()} ${response.status()} ${body}`
+    );
+  });
   page.setDefaultTimeout(20000);
   await page.goto(`${origin}/session`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '配置模型与执行偏好', exact: true }).click();
+  // A development UI compiles its module graph on the first load.
+  await page
+    .getByRole('button', { name: '配置模型与执行偏好', exact: true })
+    .click({ timeout: 120000 });
   await page.getByRole('menuitem', { name: /^模型/ }).click();
   await page.getByRole('button', { name: '目标隔离模型，个人供应商', exact: true }).click();
   await page
     .getByRole('menuitemradio', { name: '目标隔离模型，供应商：目标隔离模型', exact: true })
     .click();
   await page.keyboard.press('Escape');
-  const configure = async () => {
-    await page.getByRole('button', { name: /^任务方式：/ }).click();
-    await page.getByRole('menuitemradio', { name: /^目标/ }).click();
-    const modal = page.getByRole('dialog', { name: '目标预算' });
-    await modal.getByLabel('最多续行次数', { exact: true }).fill('1');
-    await modal.getByLabel('模型 Token 上限（可选）', { exact: true }).fill('200000');
-    await page.screenshot({ path: join(evidence, 'goal-settings.png'), animations: 'disabled' });
-    await modal.getByRole('button', { name: '使用目标方式', exact: true }).click();
-    await page.getByRole('button', { name: '任务方式：目标', exact: true }).waitFor();
-  };
-  let sessionId;
-  for (const [index, text] of ['从首页启动隔离目标', '在当前会话继续隔离目标'].entries()) {
-    await configure();
-    if (index === 0) {
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: '任务方式：目标', exact: true }).waitFor();
-      report.checks.push('homepage goal selection and budget survive reload');
+  const submittedText = (request) => {
+    try {
+      return request.postDataJSON()?.text;
+    } catch {
+      return undefined;
     }
-    await page.getByRole('textbox').fill(text);
-    const goalCreated = page.waitForResponse(
-      (response) =>
-        /\/sessions\/[^/]+\/goals$/.test(new URL(response.url()).pathname) &&
-        response.request().method() === 'POST'
+  };
+  // Goal mode sends one ordinary input whose text carries the leading command.
+  const isGoalLaunch = (request) =>
+    request.method() === 'POST' &&
+    /\/session-inputs$/.test(new URL(request.url()).pathname) &&
+    /^\/goal\s/.test(submittedText(request) ?? '');
+  const goalPosts = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      /\/sessions\/[^/]+\/goals$/.test(new URL(request.url()).pathname)
+    )
+      goalPosts.push(request.url());
+  });
+  // The composer offers the goal as an extension choice. The draft then asks
+  // for the objective; the text typed afterwards is sent with the leading command.
+  const GOAL_OPTION = /^目标\s*\/goal/;
+  // The unified home keeps its own composer hidden behind the open route; role
+  // queries reach only the composer of the current page.
+  const textbox = page.getByRole('textbox', { name: '消息输入', exact: true });
+  const goalModeReady = () =>
+    waitFor(
+      () => textbox.getAttribute('placeholder'),
+      (value) => value === '写下要达成的目标…',
+      'the goal choice to switch the draft'
     );
+  const selectGoalMode = async () => {
+    await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
+    await page.getByRole('option', { name: GOAL_OPTION }).click();
+    await goalModeReady();
+  };
+  const launch = async (text) => {
+    await textbox.type(text);
+    const accepted = page.waitForResponse((response) => isGoalLaunch(response.request()));
     await page.getByRole('button', { name: '发送', exact: true }).click();
-    const response = await goalCreated;
-    assert.equal(response.status(), 201, await response.text());
-    const { goal } = await response.json();
-    sessionId = goal.sessionId;
-    assert.equal(goal.quota.maxWakes, 1);
-    assert.equal(goal.quota.maxTokens, 200000);
-    assert.equal(goal.authorization.execution.modelId, model.data.id);
-    await page.waitForURL(`**/session/${sessionId}`);
-    const deadline = Date.now() + 20000;
-    let inputs, latest;
-    while (Date.now() < deadline) {
-      inputs = await host.runtime.context.personalLocalSessions.admission.listInputs(
-        { tenantId: goal.tenantId },
-        sessionId
-      );
-      latest = (await get(`/api/v1/sessions/${sessionId}`)).session;
-      if (
-        latest.mainRunId &&
-        (await host.runs.store.getRun(latest.mainRunId))?.status === 'succeeded' &&
-        calls.length === index + 1
-      )
-        break;
+    const response = await accepted;
+    const receipt = await response.json();
+    assert.equal(response.status(), 200, JSON.stringify(receipt));
+    assert.ok(receipt.goalId, JSON.stringify(receipt));
+    return { ...receipt, body: response.request().postDataJSON() };
+  };
+  const goalView = async (sessionId, goalId) =>
+    (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find((entry) => entry.id === goalId);
+  const waitFor = async (read, check, label, timeout = 20000, describe = (value) => value) => {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const value = await read();
+      if (check(value)) return value;
+      if (Date.now() > deadline) assert.fail(`${label}: ${JSON.stringify(describe(value))}`);
       await new Promise((done) => setTimeout(done, 100));
     }
-    assert.equal(calls.length, index + 1);
-    assert.equal((await host.runs.store.getRun(latest.mainRunId))?.status, 'succeeded');
-    const source = inputs.find((input) => input.id === (index === 0 ? inputs[0].id : inputs[2].id));
-    assert.equal(source.kind, 'context');
-    assert.equal(source.actorType, 'human');
-    assert.equal(source.inputSeq, goal.authorization.sourceInputSeq);
-    const wake = inputs.find(
-      (input) => input.authorityCeiling?.goalContinuation?.goalId === goal.id
-    );
-    assert.equal(wake.kind, 'advance');
-    assert.equal(wake.actorType, 'service');
-    assert.equal(wake.authorityCeiling.executionOptions.taskMode, 'execute');
-    const view = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
-      (entry) => entry.id === goal.id
-    );
-    assert.equal(view.status, 'budget_exhausted');
-    assert.deepEqual(view.tokenUsage, {
-      status: 'available',
-      charged: 110,
-      reserved: 0,
-      remaining: 199890
-    });
-    assert.ok(JSON.stringify(calls[index].messages).includes(text));
-    report.checks.push(
-      `${index === 0 ? 'homepage' : 'session'} composer creates context then a budgeted wake with the selected model and authoritative usage`
-    );
-  }
-  await page
-    .locator('.sess-live-label')
-    .filter({ hasText: '正在回复' })
-    .waitFor({ state: 'hidden' });
-  await page.getByRole('region', { name: '目标', exact: true }).nth(1).waitFor();
-  assert.equal(await page.getByRole('region', { name: '计划', exact: true }).count(), 0);
-  assert.equal(await page.getByText(/\[goal continuation/).count(), 0);
-  report.checks.push(
-    'goal status is distinct from plans and automatic wakes are not presented as user messages'
-  );
-  await page.screenshot({ path: join(evidence, 'goal-session.png'), animations: 'disabled' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '输入选项', exact: true }).click();
-  await page.getByRole('button', { name: /^任务方式：/ }).click();
-  await page.getByRole('menuitemradio', { name: /^目标/ }).click();
-  const modal = page.getByRole('dialog', { name: '目标预算' });
-  for (const field of await modal.locator('input').all()) {
-    const bounds = await field.boundingBox();
-    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391);
-  }
-  await page.screenshot({
-    path: join(evidence, 'goal-settings-narrow.png'),
-    animations: 'disabled'
-  });
-  await modal.getByRole('button', { name: '取消', exact: true }).click();
-  report.checks.push('shared budget dialog remains usable at 390px');
-  await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1512, height: 982 });
-  await configure();
-  // Revoke the selected model after the human context is accepted, before
-  // goal creation reaches the host. The UI does not inject a refused result.
-  let revoked = false;
-  await page.route(/\/sessions\/[^/]+\/goals$/, async (route) => {
-    if (!revoked && route.request().method() === 'POST') {
-      revoked = true;
-      await post(`/api/v1/models/update?scope=own&id=${model.data.id}`, { status: 'disabled' });
-    }
-    await route.continue();
-  });
-  await page.getByRole('textbox').fill('等待模型恢复后重试的目标');
-  const refusedCreated = page.waitForResponse(
-    (response) =>
-      /\/sessions\/[^/]+\/goals$/.test(new URL(response.url()).pathname) &&
-      response.request().method() === 'POST'
-  );
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  const refusedResponse = await refusedCreated;
-  assert.equal(refusedResponse.status(), 201, await refusedResponse.text());
-  const refusedGoal = (await refusedResponse.json()).goal;
-  await page.getByText('等待处理', { exact: true }).waitFor();
-  const openGoals = async () => {
-    await page.getByRole('button', { name: '会话操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '目标与续行', exact: true }).click();
-    await page.keyboard.press('Escape');
   };
-  await openGoals();
-  let pausedGoal = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
-    (entry) => entry.id === refusedGoal.id
-  );
-  assert.equal(pausedGoal.status, 'paused');
-  assert.equal(pausedGoal.nextWake, null);
-  assert.equal(pausedGoal.attention.reason, 'model_unavailable');
-  assert.equal(calls.length, 2);
-  assert.deepEqual(pausedGoal.tokenUsage, {
-    status: 'available',
-    charged: 0,
-    reserved: 0,
-    remaining: 200000
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await openGoals();
-  const card = page
-    .getByRole('region', { name: '目标续行' })
-    .locator('.sess-goal-card')
-    .filter({ hasText: '等待模型恢复后重试的目标' });
-  await card.getByText('等待处理', { exact: true }).waitFor();
-  await card.getByText(/所选模型当前不可用或授权已变化/).waitFor();
-  await page.screenshot({ path: join(evidence, 'goal-refused.png'), animations: 'disabled' });
-  await post(`/api/v1/models/update?scope=own&id=${model.data.id}`, { status: 'enabled' });
-  await card.getByRole('button', { name: '重试续行', exact: true }).click();
-  const recoveryDeadline = Date.now() + 20000;
-  let recovered;
-  while (Date.now() < recoveryDeadline) {
-    recovered = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
-      (entry) => entry.id === refusedGoal.id
+  const inputsOf = async (goal) =>
+    host.runtime.context.personalLocalSessions.admission.listInputs(
+      { tenantId: goal.tenantId },
+      goal.sessionId
     );
-    if (recovered.tokenUsage?.charged === 110) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.equal(calls.length, 3);
-  assert.equal(recovered.status, 'budget_exhausted');
-  assert.equal(recovered.attention, null);
-  assert.deepEqual(recovered.quota, pausedGoal.quota);
-  assert.deepEqual(recovered.authorization, pausedGoal.authorization);
-  assert.equal(recovered.tokenUsage.charged, 110);
-  const recoveredInputs = await host.runtime.context.personalLocalSessions.admission.listInputs(
-    { tenantId: refusedGoal.tenantId },
-    sessionId
-  );
-  const recoveredWakes = recoveredInputs.filter(
-    (input) => input.authorityCeiling?.goalContinuation?.goalId === refusedGoal.id
-  );
-  assert.equal(recoveredWakes.length, 1);
-  assert.equal(recoveredWakes[0].authorityCeiling.goalContinuation.wake, 1);
-  report.checks.push(
-    'real model revocation pauses without a call or wake charge, survives reload, and explicit retry preserves consent and budget'
-  );
-  const authorizations = (await get('/api/v1/account/capability-authorizations')).capabilities;
-  const completionTools = ['tools.load', 'session.current', 'agent.finish'];
-  const selected = authorizations.filter((entry) => completionTools.includes(entry.id));
-  assert.equal(selected.length, completionTools.length);
-  await post('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: selected.map((entry) => ({
-      capability: entry.id,
-      revision: entry.settingsRevision,
-      definitionDigest: entry.definitionDigest
-    }))
-  });
-  completionMode = true;
-  const sourceCredential = await post('/api/v1/session-drafts', {}, 201);
-  const source = await post('/api/v1/session-inputs', {
-    submissionToken: sourceCredential.submissionToken,
-    sessionId,
-    kind: 'context',
-    text: completionObjective
-  });
-  const completionCredential = await post('/api/v1/session-drafts', {}, 201);
-  const { goal: completing } = await post(
-    `/api/v1/sessions/${sessionId}/goals`,
-    {
-      creationToken: completionCredential.submissionToken,
-      objective: completionObjective,
-      sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
-      execution: {
-        modelId: model.data.id,
-        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+  const wakes = (inputs, goalId) =>
+    inputs.filter((input) => input.authorityCeiling?.goalContinuation?.goalId === goalId);
+  const wakeRounds = (inputs, goalId) =>
+    wakes(inputs, goalId).map((input) => [
+      input.authorityCeiling.goalContinuation.wake,
+      input.authorityCeiling.executionOptions?.taskMode
+    ]);
+  const beats = (objective) =>
+    calls.filter((call) => call.objective === objective).map((call) => `${call.wake}:${call.step}`);
+  const roundOf = (goal) => {
+    const round = goal.authorization?.round;
+    return round && { wake: round.wake, outcome: round.outcome, streak: round.streak };
+  };
+  const brief = (goal) =>
+    goal && {
+      status: goal.status,
+      attention: goal.attention,
+      nextWake: goal.nextWake,
+      quota: goal.quota,
+      round: roundOf(goal),
+      completion: goal.completion && {
+        kind: goal.completion.kind,
+        evidence: goal.completion.evidence
+      }
+    };
+  const pausedGoal = (sessionId, goalId, reason, timeout = 120000) =>
+    waitFor(
+      () => goalView(sessionId, goalId),
+      (view) => view?.status === 'paused' && view.attention?.reason === reason,
+      `the goal to pause for ${reason}`,
+      timeout,
+      brief
+    );
+  const idle = (sessionId) =>
+    waitFor(
+      async () => {
+        const { session } = await get(`/api/v1/sessions/${sessionId}`);
+        return session.mainRunId
+          ? ((await host.runs.store.getRun(session.mainRunId))?.status ?? null)
+          : null;
       },
-      nextWake: new Date().toISOString(),
-      quota: { maxWakes: 1, maxTokens: 200000, maxElapsedMs: 60000 }
-    },
-    201
-  );
-  let completed;
-  // A new goal can observe the previous run before its settlement is projected.
-  // The scheduler deliberately waits 30 seconds before retrying a busy session.
-  const completionDeadline = Date.now() + 60000;
-  while (Date.now() < completionDeadline) {
-    completed = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
-      (entry) => entry.id === completing.id
+      (status) => status === 'succeeded',
+      'the session to go idle'
     );
-    if (completed.status === 'complete') break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.equal(completed.status, 'complete', JSON.stringify(completed));
-  assert.equal(completed.completion.kind, 'agent_reported');
-  assert.equal(completed.completion.evidence[0].tool, 'session.current');
-  assert.equal(completionStep, 4);
+  // The goal pane is a workspace tab: the conversation header opens the
+  // workspace, whose start page lists the pane under its further tools.
+  const goalPane = page.locator('.sess-goal-pane');
+  const openGoals = async () => {
+    if (!(await goalPane.isVisible())) {
+      await page.getByRole('button', { name: /^(打开|恢复)工作区$/ }).click();
+      if (!(await goalPane.isVisible())) {
+        await page.getByRole('button', { name: '更多工具', exact: true }).click();
+        await page.getByRole('menuitem', { name: '目标与续行', exact: true }).click();
+        await page.keyboard.press('Escape');
+      }
+    }
+    await goalPane.waitFor();
+  };
+  const card = (objective) =>
+    page.locator('.sess-goal-pane .sess-goal-card').filter({ hasText: objective }).first();
+  const questionCard = page.locator('.sess-question-host[data-kind="question"]');
+  const goalRegion = page.locator('section.sess-plan[aria-label="目标"]');
+  const liveLabel = page.locator('.sess-live-label').filter({ hasText: '正在回复' });
+  let sessionId;
+  await selectGoalMode();
+  await page.screenshot({ path: join(evidence, 'goal-mode.png'), animations: 'disabled' });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await goalModeReady();
+  report.checks.push('homepage goal selection survives reload');
+  const first = await launch(LIFECYCLE);
+  sessionId = first.sessionId;
+  await page.waitForURL(`**/session/${sessionId}`);
+  // A round settles before the goal records its outcome, so a paused goal is
+  // the one quiescent state of a natural goal.
+  const asked = await pausedGoal(sessionId, first.goalId, 'awaiting_answer');
+  report.goals.awaitingAnswer = brief(asked);
+  assert.equal(asked.quota, null);
+  assert.equal(asked.tokenUsage, undefined);
+  assert.equal(first.body.executionOptions.taskMode, 'execute');
+  assert.equal(first.body.modelId, model.data.id);
+  assert.equal(asked.authorization.execution.modelId, model.data.id);
+  assert.equal(asked.authorization.sourceInputSeq, first.inputSeq);
+  const firstInputs = await inputsOf(asked);
+  const source = firstInputs.find((input) => input.id === first.inputId);
+  assert.equal(source.kind, 'context');
+  assert.equal(source.actorType, 'human');
+  assert.equal(source.status, 'attached');
+  assert.deepEqual(wakeRounds(firstInputs, first.goalId), [
+    [1, 'execute'],
+    [2, 'execute']
+  ]);
+  assert.deepEqual(beats(LIFECYCLE), ['1:load', '1:work', '1:text', '2:ask']);
+  const firstRound = calls.find((call) => call.objective === LIFECYCLE);
+  assert.ok(content(firstRound.messages[0].content).includes('当前是持续目标的第 1 轮'));
+  assert.ok(JSON.stringify(firstRound.messages).includes(`[goal continuation 1] ${LIFECYCLE}`));
+  report.checks.push(
+    'the homepage composer starts a natural goal: the objective rests in the session as context, its rounds run in execute mode with the selected model, a working round continues at once, and nothing is budgeted'
+  );
+  await questionCard.waitFor();
+  await questionCard.getByText('隔离检查需要你确认下一步。').waitFor();
+  assert.equal(await textbox.count(), 0);
   await openGoals();
-  const completedCard = page
-    .getByRole('region', { name: '目标续行' })
-    .locator('.sess-goal-card')
-    .filter({ hasText: completionObjective });
+  await card(LIFECYCLE).getByText('等待处理', { exact: true }).waitFor();
+  await card(LIFECYCLE).getByText('目标在等待你的回答。').waitFor();
+  await goalRegion
+    .getByText('在“打开工作区 → 更多工具 → 目标与续行”中重试。', { exact: false })
+    .waitFor();
+  await page.screenshot({ path: join(evidence, 'goal-question.png'), animations: 'disabled' });
+  report.checks.push(
+    'a blocking question asked inside a round pauses the goal, replaces the composer and is listed as waiting in the goal pane'
+  );
+  const open = (await get(`/api/v1/sessions/${sessionId}/questions`)).questions;
+  assert.equal(open.length, 1);
+  assert.equal(open[0].question, '隔离检查需要你确认下一步。');
+  assert.deepEqual(open[0].options, ['继续', '停止']);
+  const sent = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      /\/questions\/answers$/.test(new URL(response.url()).pathname)
+  );
+  await questionCard.getByRole('radio', { name: '继续', exact: true }).click();
+  await questionCard.getByRole('button', { name: '回答', exact: true }).click();
+  const answer = await sent;
+  const answerBody = answer.request().postDataJSON();
+  assert.equal(answer.status(), 200, await answer.text());
+  assert.equal(answerBody.answers.length, 1);
+  assert.equal(answerBody.answers[0].questionId, open[0].questionId);
+  assert.equal(answerBody.answers[0].answer, '继续');
+  report.answer = answerBody;
+  const completed = await waitFor(
+    () => goalView(sessionId, first.goalId),
+    (view) => view?.status === 'complete',
+    'the goal to complete',
+    120000,
+    brief
+  );
+  report.goals.completed = brief(completed);
+  await questionCard.waitFor({ state: 'hidden' });
+  await idle(sessionId);
+  assert.equal(completed.completion.kind, 'agent_reported');
+  assert.deepEqual(
+    completed.completion.evidence.map((entry) => entry.tool),
+    ['genui.catalog']
+  );
+  assert.match(completed.completion.evidence[0].callId, /^tool:goal-3-work-/);
+  assert.equal(completed.quota, null);
+  assert.deepEqual(beats(LIFECYCLE), [
+    '1:load',
+    '1:work',
+    '1:text',
+    '2:ask',
+    '3:load',
+    '3:work',
+    '3:finish'
+  ]);
+  assert.deepEqual(wakeRounds(await inputsOf(completed), first.goalId), [
+    [1, 'execute'],
+    [2, 'execute'],
+    [3, 'execute']
+  ]);
+  report.checks.push(
+    'answering in the real question card continues the goal, and a round that finishes with committed tool evidence completes it'
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await liveLabel.waitFor({ state: 'hidden' });
+  await goalRegion.filter({ hasText: '智能体报告完成' }).first().waitFor();
+  assert.equal(await page.locator('section.sess-plan[aria-label="计划"]').count(), 0);
+  assert.equal(await page.getByText(/\[goal continuation/).count(), 0);
+  await page.screenshot({ path: join(evidence, 'goal-session.png'), animations: 'disabled' });
+  report.checks.push(
+    'the timeline shows the goal apart from plans, and automatic wakes are not presented as user messages'
+  );
+  await openGoals();
+  const completedCard = card(LIFECYCLE);
   await completedCard.getByText('智能体报告完成', { exact: true }).waitFor();
   await completedCard.getByText('查看完成依据（1 项）', { exact: true }).click();
-  await completedCard.getByText('从当前会话服务读取实际归属信息', { exact: true }).waitFor();
+  await completedCard.getByText('从隔离宿主读取界面协议目录', { exact: true }).waitFor();
   await page.screenshot({
     path: join(evidence, 'goal-completion-report.png'),
     animations: 'disabled'
   });
   report.checks.push(
-    'committed tool evidence completes the whole goal, survives reload and displays an agent report distinct from human confirmation'
+    'the completed goal survives reload and its report names the tool evidence behind the completion'
   );
+  await selectGoalMode();
+  const second = await launch(TEXT_ONLY);
+  assert.equal(second.sessionId, sessionId);
+  const stalled = await pausedGoal(sessionId, second.goalId, 'no_progress');
+  report.goals.noProgress = brief(stalled);
+  await idle(sessionId);
+  assert.equal(stalled.nextWake, null);
+  assert.equal(stalled.quota, null);
+  assert.deepEqual(roundOf(stalled), { wake: 2, outcome: 'stalled', streak: 2 });
+  assert.deepEqual(beats(TEXT_ONLY), ['1:text', '2:text']);
+  assert.deepEqual(wakeRounds(await inputsOf(stalled), second.goalId), [
+    [1, 'execute'],
+    [2, 'execute']
+  ]);
+  await card(TEXT_ONLY).getByText('等待处理', { exact: true }).waitFor();
+  await card(TEXT_ONLY).getByText('连续两轮没有取得进展，目标已暂停。').waitFor();
+  assert.equal((await goalView(sessionId, first.goalId)).status, 'complete');
+  report.checks.push(
+    'rounds that only talk pause the goal after two stalled rounds, and the pane asks for a supplement'
+  );
+  // Revoke the selected model before the launch reaches the host. The UI does
+  // not inject a refused result.
+  let revoked = false;
+  const revocation = {};
+  await page.route(/\/api\/v1\/session-inputs$/, async (route) => {
+    if (!revoked && isGoalLaunch(route.request())) {
+      revoked = true;
+      try {
+        await post(`/api/v1/models/update?scope=own&id=${model.data.id}`, { status: 'disabled' });
+      } catch (error) {
+        revocation.error = String(error);
+      }
+    }
+    await route.continue();
+  });
+  const callsBefore = calls.length;
+  await selectGoalMode();
+  const refused = await launch(REVOKED);
+  assert.deepEqual(revocation, {});
+  assert.equal(refused.sessionId, sessionId);
+  const unavailable = await pausedGoal(sessionId, refused.goalId, 'model_unavailable');
+  report.goals.modelUnavailable = brief(unavailable);
+  await idle(sessionId);
+  assert.equal(unavailable.nextWake, null);
+  assert.equal(unavailable.quota, null);
+  assert.equal(calls.length, callsBefore);
+  assert.equal(wakes(await inputsOf(unavailable), refused.goalId).length, 0);
+  assert.equal((await goalView(sessionId, second.goalId)).status, 'stopped');
+  const refusedCard = card(REVOKED);
+  await refusedCard.getByText('等待处理', { exact: true }).waitFor();
+  await refusedCard.getByText('所选模型当前不可用或授权已变化。').waitFor();
+  await page.screenshot({ path: join(evidence, 'goal-refused.png'), animations: 'disabled' });
+  await post(`/api/v1/models/update?scope=own&id=${model.data.id}`, { status: 'enabled' });
+  await refusedCard.getByRole('button', { name: '继续', exact: true }).click();
+  const recovered = await pausedGoal(sessionId, refused.goalId, 'no_progress');
+  report.goals.recovered = brief(recovered);
+  assert.deepEqual(roundOf(recovered), { wake: 2, outcome: 'stalled', streak: 2 });
+  assert.deepEqual(beats(REVOKED), ['1:text', '2:text']);
+  assert.deepEqual(wakeRounds(await inputsOf(recovered), refused.goalId), [
+    [1, 'execute'],
+    [2, 'execute']
+  ]);
+  report.checks.push(
+    'a model revoked before the first round pauses the goal without a model call, the next goal of the person ends the stalled one, and an explicit continue runs the rounds once the model is back'
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  // A narrow screen keeps the open goals tab, shown as a sheet over the
+  // conversation; the person returns to the conversation to write.
+  const backToConversation = page.getByRole('button', { name: '返回会话', exact: true });
+  await backToConversation.waitFor();
+  await refusedCard.getByText('连续两轮没有取得进展，目标已暂停。').waitFor();
+  await page.screenshot({ path: join(evidence, 'goal-pane-narrow.png'), animations: 'disabled' });
+  await backToConversation.click();
+  await backToConversation.waitFor({ state: 'hidden' });
+  await textbox.waitFor();
+  // The compact header names the workspace entry differently; the hint follows it.
+  await page
+    .locator('section.sess-plan[aria-label="目标"]')
+    .filter({ hasText: REVOKED })
+    .getByText('在“工具 → 更多工具 → 目标与续行”中重试。', { exact: false })
+    .waitFor();
+  await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
+  // The narrow add sheet names the choice by its action, not by its command.
+  const goalOption = page.getByRole('option', { name: /^设定目标/ });
+  await goalOption.waitFor();
+  assert.ok(await goalOption.isEnabled());
+  const optionBounds = await goalOption.boundingBox();
+  assert.ok(
+    optionBounds && optionBounds.x >= 0 && optionBounds.x + optionBounds.width <= 391,
+    JSON.stringify(optionBounds)
+  );
+  await page.screenshot({ path: join(evidence, 'goal-mode-narrow.png'), animations: 'disabled' });
+  await goalOption.click();
+  await goalModeReady();
+  const cancelGoal = page.getByRole('button', { name: '取消设定目标', exact: true });
+  await cancelGoal.waitFor();
+  await cancelGoal.click();
+  await cancelGoal.waitFor({ state: 'hidden' });
+  assert.notEqual(await textbox.getAttribute('placeholder'), '写下要达成的目标…');
+  report.checks.push(
+    'at 390px the goals tab returns to the conversation, and the add sheet offers the goal choice, selects it and lets the person cancel it'
+  );
+  assert.deepEqual(goalPosts, []);
   assert.deepEqual(errors, []);
+  // A host refuses requests of features it does not assemble; none of them may
+  // belong to the flows checked here.
+  assert.deepEqual(
+    rejectedResponses.filter((entry) =>
+      /\/session-inputs|\/goals|\/questions|session-commands\/standard/.test(entry)
+    ),
+    []
+  );
+  assert.deepEqual(
+    consoleErrors.filter((line) => !line.startsWith('Failed to load resource:')),
+    []
+  );
+  report.rounds = calls.map(({ wake, objective, step }) => ({ wake, objective, step }));
+  report.rejectedResponses = rejectedResponses;
   report.passed = true;
 } catch (error) {
   report.error = error.stack ?? String(error);
+  report.pageErrors = errors.slice(-10);
+  report.consoleErrors = consoleErrors.slice(-20);
+  report.failedRequests = failedRequests.slice(-20);
+  report.rejectedResponses = rejectedResponses.slice(-20);
+  report.rounds = calls.map(({ wake, objective, step }) => ({ wake, objective, step }));
   const page = browser?.contexts()[0]?.pages()[0];
   if (page) {
     report.visibleText = (await page.locator('body').innerText()).slice(-6000);

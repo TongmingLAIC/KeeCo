@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './FeishuPluginPermissions.css';
 import { browserAuthMethods } from '@keeco/plugins/connections/client/connectionRows';
@@ -14,7 +15,6 @@ import { ChevronRight, Ellipsis } from 'lucide-react';
 import { operationScopes, type FeishuPermissionReport } from '@keeco/contracts';
 import {
   Button,
-  ContentState,
   Drawer,
   Dropdown,
   IconButton,
@@ -495,15 +495,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
             </p>
           )}
           {selected && scoped.isError && selected.id !== list.data?.selectedId && (
-            <ContentState
-              tone="error"
-              title={copy('无法读取授权状态')}
-              actions={
-                <Button variant="outlined" onClick={() => void scoped.refetch()}>
-                  {copy('重试')}
-                </Button>
-              }
-            />
+            <LoadFailure title={copy('无法读取授权状态')} onRetry={scoped.refetch} />
           )}
           <ul className="feishu-account-permissions">
             {groups.map((group) => {

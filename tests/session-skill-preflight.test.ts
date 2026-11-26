@@ -16,8 +16,9 @@ import { describe, expect, it } from 'vitest';
 import {
   AgentRunService,
   InMemoryRunStore,
-  type AgentSubmissionReference,
-  type ExecutionBinding
+  buildExecutionBinding,
+  modelSemanticDigest,
+  type AgentSubmissionReference
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import {
@@ -230,60 +231,56 @@ describe('session run port skill gates (US11 human consent surface)', () => {
 
   it('steering a sealed run may subset its pinned skills but never expand them', async () => {
     const { port, runs } = portHarness();
-    // Seed a run whose sealed binding pins one skill. The no-resolver service
-    // honors existingBinding as-is, exactly like the trusted-local profile.
-    const sealed = {
-      principal: {
-        tenantId: TENANT,
-        workspaceId: WORKSPACE,
-        subject: { kind: 'user', id: 'u1' },
-        source: 'http-session',
-        delegatedBy: null
-      },
-      // The service reads binding.tools before anything else in the pump —
-      // the fake keeps the contract-required (here empty) tool surface so
-      // the seed fails closed cleanly instead of throwing. The sealed model
-      // is the reference steering re-asserts (prepareModelSelection reads
-      // binding.model on the inherited path).
-      tools: [] as readonly {
-        capability: string;
-        plugin: {
-          installationId: string;
-          installationControlVersion: number;
-          operations: readonly string[];
-        } | null;
-        trust: 'trusted';
-      }[],
+    const sessionId = 'sess-skill-1';
+    const principal = {
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      subject: { kind: 'user' as const, id: 'u1' },
+      source: 'http-session' as const,
+      delegatedBy: null
+    };
+    const modelFacts = {
+      identifier: 'model-sealed',
+      modelCatalogId: 'mc-sealed',
+      routeId: 'route-sealed',
+      providerId: 'provider-sealed',
+      routeProtocol: 'openai.chat' as const,
+      upstreamModelId: 'model-sealed',
+      providerBaseUrl: 'https://sealed.invalid'
+    };
+    const sealed = buildExecutionBinding({
+      principal,
+      agent: null,
+      tools: [],
       model: {
-        identifier: 'model-sealed',
-        modelCatalogId: 'mc-sealed',
-        routeId: 'route-sealed',
-        providerId: 'provider-sealed',
-        routeProtocol: 'openai.chat',
-        upstreamModelId: 'model-sealed',
-        providerBaseUrl: 'https://sealed.invalid',
-        semanticDigest: `sha256:${'0'.repeat(64)}`
+        ...modelFacts,
+        semanticDigest: modelSemanticDigest(modelFacts)
       },
       skills: [
         {
           skillId: 'skl_sealed',
           revisionId: 'srev_sealed',
-          revisionSourceDigest: 'sha256:seed',
-          manifestDigest: 'sha256:seed',
-          entryContentDigest: 'sha256:seed'
+          revisionSourceDigest: `sha256:${'1'.repeat(64)}`,
+          manifestDigest: `sha256:${'2'.repeat(64)}`,
+          entryContentDigest: `sha256:${'3'.repeat(64)}`
         }
-      ]
-    } as unknown as ExecutionBinding;
+      ],
+      budget: { maxCalls: 4, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 },
+      targetRequirements: {
+        deploymentTarget: null,
+        networkPolicy: null,
+        sandboxProvider: null
+      },
+      compilerVersion: 'execution-binding-compiler/v1'
+    });
     const seeded = await runs.submit(
-      { idempotencyKey: 'seed-skill-run-0001', prompt: 'seed' },
       {
-        principal: {
-          tenantId: TENANT,
-          workspaceId: WORKSPACE,
-          subject: { kind: 'user', id: 'u1' },
-          source: 'http-session',
-          delegatedBy: null
-        },
+        idempotencyKey: 'seed-skill-run-0001',
+        prompt: 'seed'
+      },
+      {
+        principal,
+        sessionContext: { sessionId, sourceInputSeq: 1 },
         existingBinding: sealed
       }
     );
@@ -296,6 +293,7 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       prompt: 'p',
       actor: human,
       plugins: [],
+      sessionId,
       targetRunId,
       skills: [{ skillId: 'skl_sealed', revisionId: 'srev_sealed' }]
     });
@@ -306,6 +304,7 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       prompt: 'p',
       actor: human,
       plugins: [],
+      sessionId,
       targetRunId,
       skills: [
         { skillId: 'skl_sealed', revisionId: 'srev_sealed' },
@@ -318,6 +317,7 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       prompt: 'p',
       actor: human,
       plugins: [],
+      sessionId,
       targetRunId,
       skills: [{ skillId: 'skl_sealed', revisionId: 'srev_newer' }]
     });

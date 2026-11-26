@@ -1,3 +1,8 @@
+import {
+  bridgedApprovalPolicy,
+  reconcileBridgedApproval,
+  type LiveApprovalPolicy
+} from './run-tool-approval-policy.js';
 /**
  * Durable bridged tool approvals on PostgreSQL (P11/V94 审批继续).
  *
@@ -8,7 +13,9 @@
  *
  * - record is idempotent per (run_id, call_id): same digest resumes, a
  *   decided row replays (the crash-window human decision applies to the
- *   next holder's re-execution), a different digest refuses;
+ *   next holder's re-execution), a different digest refuses. A contextual
+ *   review that allows the exact call under the live policy also releases
+ *   a pending ask that only a former policy raised;
  * - the decision entry verifies the digest and the pending status under the
  *   row lock (never last-write-wins over a changed ask);
  * - expiry is evaluated against the DATABASE clock — one authority with the
@@ -36,6 +43,7 @@ interface ApprovalRow {
   readonly expires_at: Date;
   readonly decided_at: Date | null;
   readonly decided_by: string | null;
+  readonly policy_revision: number | null;
 }
 
 function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
@@ -84,6 +92,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
@@ -94,18 +103,14 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       await client.query('BEGIN');
       // Serialize recording with permission changes, including check→record races.
       const policy = (
-        await client.query<{ mode: string; actor: string | null; status: string }>(
+        await client.query<LiveApprovalPolicy>(
           `SELECT COALESCE(approval_policy->>'mode', input->>'approvalMode', 'on_demand') AS mode,
+          COALESCE((approval_policy->>'revision')::int, 0) AS revision, (barrier->>'active')::boolean AS stopped,
           approval_policy->>'updatedBy' AS actor, status FROM agent_runs WHERE id=$1 FOR UPDATE`,
           [input.runId]
         )
       ).rows[0];
-      const automatic =
-        !input.oncePerRun &&
-        input.policyRevision !== undefined &&
-        policy?.status === 'running' &&
-        (policy.mode === 'full_access' ||
-          (policy.mode === 'on_demand' && input.policySideEffect === 'none'));
+      const decision = bridgedApprovalPolicy(input, policy);
       // Lazy expiry first: a row whose deadline passed while nobody looked
       // is cancelled before any verdict is derived from it (the database
       // clock is the authority — the same clock the fence checks use).
@@ -116,17 +121,37 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       );
       const row = existing.rows[0];
       if (row) {
-        await client.query('COMMIT');
         if (
           row.arguments_digest !== input.argumentsDigest ||
           row.tool_name !== input.toolName ||
           row.runtime_session_id !== input.runtimeSessionId
-        )
+        ) {
+          await client.query('COMMIT');
           return { outcome: 'refused', reason: 'digest-mismatch' };
-        if (row.status === 'pending') return { outcome: 'resumed', record: toRecord(row) };
-        // decided (or cancelled by terminal-run convergence): replay the
-        // verdict — the re-execution consumes it instead of re-asking.
-        return { outcome: 'replay', record: toRecord(row) };
+        }
+        const change = reconcileBridgedApproval(row, decision, input, policy);
+        const current = change
+          ? (
+              await client.query<ApprovalRow>(
+                `UPDATE agent_run_tool_approvals
+               SET status=$3, decided_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, decided_by=$4,
+                   policy_revision=$5, reason=$6 WHERE run_id=$1 AND call_id=$2 RETURNING *`,
+                [
+                  input.runId,
+                  input.callId,
+                  change.status,
+                  change.approver,
+                  change.revision,
+                  change.reason
+                ]
+              )
+            ).rows[0]!
+          : row;
+        await client.query('COMMIT');
+        return {
+          outcome: current.status === 'pending' ? 'resumed' : 'replay',
+          record: toRecord(current)
+        };
       }
       if (input.oncePerRun && !policy) throw new Error('selected_approval_run_unavailable');
       if (
@@ -157,9 +182,9 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
           input.reason,
           input.writerFence,
           input.expiresAt.toISOString(),
-          input.policyRevision ?? null,
-          automatic ? 'approved' : 'pending',
-          automatic ? `policy:mode-change:${policy.actor ?? policy.mode}` : null,
+          decision.revision,
+          decision.approver ? 'approved' : 'pending',
+          decision.approver,
           input.policySideEffect ?? null
         ]
       );
@@ -177,12 +202,13 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     runId: string,
     callId: string,
     signal: AbortSignal
-  ): Promise<'approved' | 'rejected' | 'cancelled' | 'expired'> {
+  ): ReturnType<RunToolApprovalPort['awaitApproval']> {
     for (;;) {
       if (signal.aborted) return 'cancelled';
       const row = await this.readOne(runId, callId);
       if (!row) return 'cancelled';
-      if (row.status === 'approved') return 'approved';
+      if (row.status === 'approved')
+        return row.decidedBy?.startsWith('policy:') ? 'approved-by-policy' : 'approved';
       if (row.status === 'rejected') return 'rejected';
       if (row.status === 'cancelled') return row.decidedBy === 'expired' ? 'expired' : 'cancelled';
       // pending: the durable upper bound decides expiry, not the waiter.
@@ -218,6 +244,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Match recordPendingApproval and mode changes: lock the run before its approval row.
+      await client.query('SELECT id FROM agent_runs WHERE id=$1 FOR UPDATE', [input.runId]);
       // No lazy expiry here: a REFUSED decision mutates nothing ("expiry
       // decides nothing") — the UPDATE's own `expires_at > now()` guard
       // keeps a lapsed row undecidable, and the wait path's lazy expiry
@@ -227,6 +255,12 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
          SET status = $3, decided_at = $4, decided_by = $5
          WHERE run_id = $1 AND call_id = $2 AND status = 'pending'
            AND arguments_digest = $6 AND expires_at > now()
+           AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.id=$1 AND r.status='running'
+             AND (r.barrier->>'active')::boolean IS NOT TRUE
+             AND ($3 <> 'approved' OR $5 NOT LIKE 'policy:%' OR (
+               $5 = 'policy:recheck:' || COALESCE(r.approval_policy->>'revision', '0')
+               AND (reason='delegation-required' OR (policy_revision IS NOT NULL AND COALESCE(reason,'') <> 'mandatory-confirmation'))
+             )))
          RETURNING *`,
         [
           input.runId,

@@ -45,11 +45,6 @@ export function pluginInventory(
   return installations.flatMap((row) => {
     if (row.installation.observedState === 'tombstoned') return [];
     const pkg = packages.get(row.revision.packageId) ?? row.revision;
-    if (
-      pkg.packageKey === '@keeco/plugins/http-request' ||
-      (pkg.hostKey ?? pkg.builtin) === 'http-request'
-    )
-      return [];
     return capabilityMembers(category, pkg, language, row);
   });
 }

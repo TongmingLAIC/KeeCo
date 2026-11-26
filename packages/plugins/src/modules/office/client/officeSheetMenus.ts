@@ -1,6 +1,11 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { MenuProps } from '@keeco/components/basic';
-import { sheetColumnName, sheetRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetDelimiters,
+  sheetRange,
+  type SheetDelimiter
+} from './officeSheetEditing';
 
 type Items = NonNullable<MenuProps['items']>;
 /** Shift tall nested menus into the viewport instead of only flipping their anchor. */
@@ -25,11 +30,52 @@ const pending = (key: string, label: string) => ({
 const pendingItems = (prefix: string, labels: string[]): Items =>
   labels.map((label, index) => pending(`${prefix}:${index}`, label));
 
+export type SheetChartType = 'column' | 'bar' | 'line' | 'pie';
+const chartTypes: Array<[SheetChartType, string]> = [
+  ['column', '柱形图'],
+  ['bar', '条形图'],
+  ['line', '折线图'],
+  ['pie', '饼图']
+];
+
 /** Labels and order were observed in the WorkBuddy sheet editor; no new write commands. */
-export function officeSheetInsertItems(range: string, quick = false): Items {
+export function officeSheetInsertItems(
+  range: string,
+  quick = false,
+  insertChart?: (chartType: SheetChartType) => void
+): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
   const columns = selected ? selected.right - selected.left + 1 : 1;
+  const chartItem = insertChart
+    ? {
+        key: 'insert-chart',
+        label: interfaceCopy('图表'),
+        disabled: !selected || rows < 2 || columns < 2,
+        children: chartTypes.map(([type, label]) => ({
+          key: `insert-chart:${type}`,
+          label: interfaceCopy(label),
+          disabled:
+            !selected ||
+            selected.bottom <= selected.top ||
+            selected.right <= selected.left ||
+            (type === 'pie' && selected.right - selected.left !== 1),
+          title:
+            type === 'pie' && selected && selected.right - selected.left !== 1
+              ? interfaceCopy('饼图需要一列分类和一列数值')
+              : undefined,
+          onClick: () => {
+            if (
+              selected &&
+              selected.bottom > selected.top &&
+              selected.right > selected.left &&
+              (type !== 'pie' || selected.right - selected.left === 1)
+            )
+              insertChart(type);
+          }
+        }))
+      }
+    : pending('insert-chart', interfaceCopy('图表'));
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
@@ -48,12 +94,14 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
       interfaceCopy('插入单元格，现有单元格下移')
     ])
   };
-  const objects = pendingItems('insert-object', [
-    interfaceCopy('图表'),
-    interfaceCopy('迷你图'),
-    interfaceCopy('形状'),
-    interfaceCopy('链接')
-  ]);
+  const objects = [
+    chartItem,
+    ...pendingItems('insert-object', [
+      interfaceCopy('迷你图'),
+      interfaceCopy('形状'),
+      interfaceCopy('链接')
+    ])
+  ];
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
     return [
@@ -77,6 +125,16 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
     pending('insert-floating-image', interfaceCopy('浮动图片'))
   ];
 }
+
+/** Built-in Excel table styles the engine accepts without a workbook definition. */
+export const SHEET_TABLE_STYLES = [
+  'TableStyleMedium2',
+  'TableStyleMedium4',
+  'TableStyleMedium9',
+  'TableStyleMedium11',
+  'TableStyleLight1',
+  'TableStyleDark1'
+] as const;
 
 const commonFunctions = [
   ['SUM', '求和'],
@@ -183,24 +241,42 @@ export function officeSheetFreezeItems(
   }));
 }
 
-export function officeSheetQuickDataItems(range: string): Items {
+export function officeSheetQuickDataItems(
+  range: string,
+  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean }
+): Items {
   const selected = sheetRange(range);
   const columns = selected
     ? `${sheetColumnName(selected.left)} - ${sheetColumnName(selected.right)}`
     : '';
   const rows = selected ? `${selected.top} - ${selected.bottom}` : '';
-  return pendingItems('quick-data', [
-    interfaceCopy('数据验证'),
-    interfaceCopy('条件格式'),
-    interfaceCopy('分列'),
-    interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
-    interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
-    interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
-    interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
-  ]);
+  const splitEntry = split
+    ? {
+        key: 'quick-data:split',
+        label: interfaceCopy('分列'),
+        disabled: split.disabled,
+        children: sheetDelimiters.map(([kind, label]) => ({
+          key: `quick-data:split:${kind}`,
+          label: interfaceCopy('按{{v0}}分列', { v0: interfaceCopy(label) }),
+          disabled: split.disabled,
+          onClick: () => split.run(kind)
+        }))
+      }
+    : pending('quick-data:split', interfaceCopy('分列'));
+  return [
+    ...pendingItems('quick-data', [interfaceCopy('数据验证'), interfaceCopy('条件格式')]),
+    splitEntry,
+    ...pendingItems('quick-data', [
+      interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
+      interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
+      interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
+      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
+    ])
+  ];
 }
 
-export type SheetResizeKind = 'row' | 'column' | 'defaultWidth';
+export type SheetResizeKind =
+  'row' | 'column' | 'defaultWidth' | 'autoWidth' | 'autoHeight' | 'autoBoth';
 export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
 
 export function sheetResizeDisabled(
@@ -209,19 +285,19 @@ export function sheetResizeDisabled(
   locked: boolean,
   commands: readonly string[]
 ): boolean {
-  return (
-    locked || !selected || !commands.includes(kind === 'row' ? 'setRowHeight' : 'setColumnWidth')
-  );
+  if (locked || !selected) return true;
+  if (kind === 'row' || kind === 'autoHeight') return !commands.includes('setRowHeight');
+  if (kind === 'autoBoth')
+    return !commands.includes('setRowHeight') || !commands.includes('setColumnWidth');
+  return !commands.includes('setColumnWidth');
 }
 
-/** Row heights and column widths are real write commands; the automatic fits still need layout measurement. */
 export function officeSheetSizeItems(
   resize?: (kind: SheetResizeKind) => void,
   disabled: SheetResizeDisabled = false
 ): Items {
   const isDisabled = (kind: SheetResizeKind) =>
     typeof disabled === 'function' ? disabled(kind) : disabled;
-  const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
       ? {
@@ -234,11 +310,11 @@ export function officeSheetSizeItems(
       : pending(key, label);
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
-    pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
+    real('view-size:auto-row', interfaceCopy('自动设置行高'), 'autoHeight'),
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
-    pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽')),
-    pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+    real('view-size:auto-column', interfaceCopy('自动设置列宽'), 'autoWidth'),
+    real('view-size:auto-both', interfaceCopy('自动调整行高与列宽'), 'autoBoth')
   ];
 }
 
@@ -251,6 +327,25 @@ export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: 
   }));
 }
 
+/** True when every row in the selected range is already hidden. */
+export function officeSheetRowsHidden(range: string, hiddenRows: number[] = []): boolean {
+  const selected = sheetRange(range);
+  if (!selected || hiddenRows.length === 0) return false;
+  const hidden = new Set(hiddenRows);
+  for (let row = selected.top; row <= selected.bottom; row += 1) if (!hidden.has(row)) return false;
+  return true;
+}
+
+/** True when every column in the selected range is already hidden. */
+export function officeSheetRangeHidden(range: string, hiddenColumns: string[] = []): boolean {
+  const selected = sheetRange(range);
+  if (!selected || hiddenColumns.length === 0) return false;
+  const hidden = new Set(hiddenColumns);
+  for (let column = selected.left; column <= selected.right; column += 1)
+    if (!hidden.has(sheetColumnName(column))) return false;
+  return true;
+}
+
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
@@ -259,8 +354,23 @@ export function officeSheetViewItems(
   rowHeightDisabled = true,
   resize?: (kind: SheetResizeKind) => void,
   resizeDisabled: SheetResizeDisabled = false,
-  zoom?: { current?: number; onZoom?: (zoom: number) => void }
+  zoom?: { current?: number; onZoom?: (zoom: number) => void },
+  grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
+  hideColumns?: {
+    hidden: boolean;
+    onToggle: () => void;
+    disabled?: boolean;
+    onShowAll?: () => void;
+  },
+  hideRows?: {
+    hidden: boolean;
+    onToggle: () => void;
+    disabled?: boolean;
+    onShowAll?: () => void;
+  }
 ): Items {
+  const gridlines = grid?.gridlines;
+  const onToggleGridlines = grid?.onToggleGridlines;
   return [
     {
       key: 'view-freeze',
@@ -286,6 +396,46 @@ export function officeSheetViewItems(
       ]
     },
     {
+      key: 'view-hide-columns',
+      label: hideColumns?.hidden ? interfaceCopy('显示列') : interfaceCopy('隐藏列'),
+      disabled: !hideColumns || hideColumns.disabled === true,
+      get title() {
+        if (!hideColumns) return undefined;
+        return hideColumns.disabled
+          ? interfaceCopy('{{v0}} · 请先选择可编辑表格的列', {
+              v0: hideColumns.hidden ? interfaceCopy('显示列') : interfaceCopy('隐藏列')
+            })
+          : undefined;
+      },
+      onClick: () => hideColumns?.onToggle()
+    },
+    {
+      key: 'view-show-columns',
+      label: interfaceCopy('显示此区域的隐藏列'),
+      disabled: !hideColumns?.onShowAll,
+      onClick: hideColumns?.onShowAll
+    },
+    {
+      key: 'view-hide-rows',
+      label: hideRows?.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行'),
+      disabled: !hideRows || hideRows.disabled === true,
+      get title() {
+        if (!hideRows) return undefined;
+        return hideRows.disabled
+          ? interfaceCopy('{{v0}} · 请先选择可编辑表格的行', {
+              v0: hideRows.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行')
+            })
+          : undefined;
+      },
+      onClick: () => hideRows?.onToggle()
+    },
+    {
+      key: 'view-show-rows',
+      label: interfaceCopy('显示此区域的隐藏行'),
+      disabled: !hideRows?.onShowAll,
+      onClick: hideRows?.onShowAll
+    },
+    {
       key: 'view-zoom',
       label: interfaceCopy('显示比例'),
       children: officeSheetZoomItems(zoom?.onZoom, zoom?.current)
@@ -300,7 +450,13 @@ export function officeSheetViewItems(
         interfaceCopy('表格智能反色')
       ])
     },
-    pending('view-grid', interfaceCopy('隐藏网格线')),
+    {
+      key: 'view-grid',
+      label: interfaceCopy(gridlines === false ? '显示网格线' : '隐藏网格线'),
+      ...(onToggleGridlines
+        ? { onClick: onToggleGridlines }
+        : { disabled: true, title: interfaceCopy('此功能暂未接入') })
+    },
     { type: 'divider' },
     pending('view-filter', interfaceCopy('筛选'))
   ];

@@ -13,7 +13,10 @@ export function isRetryablePollStatus(status: number): boolean {
 export function parseRetryAfterMs(value: string | null | undefined, now = Date.now()): number {
   if (!value) return 0;
   const trimmed = value.trim();
-  if (/^\d+(\.\d+)?$/.test(trimmed)) return Math.round(parseFloat(trimmed) * 1000);
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const delay = Math.round(Number(trimmed) * 1000);
+    return Number.isSafeInteger(now + delay) ? delay : 0;
+  }
   const date = Date.parse(trimmed);
   return Number.isNaN(date) ? 0 : Math.max(0, date - now);
 }
@@ -25,5 +28,5 @@ export function computePollRetryDelayMs(
   retryAfterMs = 0
 ): number {
   const backoff = pollIntervalMs * 2 ** Math.max(0, consecutive - 1);
-  return Math.min(MAX_POLL_RETRY_DELAY_MS, Math.max(retryAfterMs, backoff));
+  return Math.max(retryAfterMs, Math.min(MAX_POLL_RETRY_DELAY_MS, backoff));
 }

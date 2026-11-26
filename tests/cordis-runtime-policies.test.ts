@@ -1,3 +1,4 @@
+import { createReferenceAssembly, projectReferenceAssembly } from '@keeco/agent-protocol';
 import { toolResultContext } from '@keeco/harness/runtime/tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -291,6 +292,73 @@ describe('memory selection through its original resource owner', () => {
     await expect(contributor.validate!(request, JSON.stringify(forged))).rejects.toThrow(
       'selection_invalid'
     );
+  });
+  it('bounds the default UTF-8 reference including escaped text and selection receipts', async () => {
+    const { ctx, data, memory, request } = await memoryFixture();
+    const short = data.materials[0]!;
+    const materials = [
+      short,
+      ...Array.from({ length: 90 }, (_, i) => {
+        const text = '北京😀"\\'.repeat(100 + i);
+        return {
+          ...short,
+          text,
+          source: { ...short.source, id: 'long' + i, digest: memoryMaterialDigest(text) }
+        };
+      })
+    ];
+    memory.readMaterials = async () => ({ ...data, materials });
+    const contributor = selectingMemoryContributor(ctx.contextPolicy, {
+      memory,
+      queryFor: async () => short.text
+    });
+    const content = (await contributor.contribute(request))!;
+    const assembly = createReferenceAssembly(request, [
+      { id: contributor.id, version: contributor.version, content }
+    ]);
+    const projected = projectReferenceAssembly(request, assembly).transcript[0]!;
+    expect(Buffer.byteLength(projected.content)).toBeLessThanOrEqual(16_384);
+    const result = parseResourceMemoryMaterials(JSON.parse(content));
+    expect(result.materials).toContainEqual(short);
+    expect(result.selection?.omittedMaterialCount).toBe(materials.length - result.materials.length);
+    await contributor.validate!(request, content);
+  });
+  it('admits a lower-ranked match when escaping makes the first candidate too large', async () => {
+    const { ctx, data, memory, request } = await memoryFixture();
+    const [first, second] = data.materials;
+    const text = '"'.repeat(999);
+    memory.readMaterials = async () => ({
+      ...data,
+      materials: [
+        { ...first!, text, source: { ...first!.source, digest: memoryMaterialDigest(text) } },
+        second!
+      ]
+    });
+    const pin = { id: 'source-order', version: '1' };
+    ctx.contextPolicy.registerSelection({
+      ...pin,
+      evaluate: ({ materials }) => materials.map((m) => m.key)
+    });
+    const contributor = selectingMemoryContributor(ctx.contextPolicy, {
+      memory,
+      policy: pin,
+      maxBytes: 1000,
+      maxReferenceBytes: 2000
+    });
+    const content = (await contributor.contribute(request))!;
+    expect(parseResourceMemoryMaterials(JSON.parse(content)).materials).toEqual([second]);
+    await contributor.validate!(request, content);
+  });
+  it('refreshes a newly populated source and omits memory when its envelope cannot fit', async () => {
+    const { ctx, data, memory, request } = await memoryFixture();
+    const contributor = selectingMemoryContributor(ctx.contextPolicy, { memory });
+    memory.readMaterials = async () => ({ ...data, materials: [] });
+    expect(await contributor.contribute(request)).toBeNull();
+    memory.readMaterials = async () => data;
+    await expect(contributor.validate!(request, '')).rejects.toThrow('selection_changed');
+    const small = selectingMemoryContributor(ctx.contextPolicy, { memory, maxReferenceBytes: 15 });
+    expect(await small.contribute(request)).toBeNull();
+    await small.validate!(request, '');
   });
   it('refreshes after source changes and propagates revocation', async () => {
     const { ctx, data, memory, request } = await memoryFixture();

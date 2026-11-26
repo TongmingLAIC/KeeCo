@@ -36,6 +36,8 @@ export interface CreateSessionInput {
     commandKey: string;
     projectId?: string;
     agentDraftTarget?: SessionRecord['agentDraftTarget'];
+    /** An original-app observation enters the catalog only after a KeeCo input. */
+    externalHistory?: boolean;
   };
   sessionId: string;
   tenantId: string;

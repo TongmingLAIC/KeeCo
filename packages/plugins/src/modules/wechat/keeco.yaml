@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: wechat
+  version: 1.0.0
+  icon: icon.svg
+  title: 微信
+  description: 管理微信应用配置，接收已验证的消息并通过已授权会话回复。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      title: Wechat
+      description: Configure the application, receive verified messages and reply through authorized sessions.
+  tags:
+    zh-CN: [消息, 协作]
+    en: [Messaging, Collaboration]
+spec:
+  patches:
+    insert:
+      - id: keeco-channel-wechat
+        name: '@keeco/plugins/wechat'
+  platforms: [web]
+  publicActions:
+    messages.sendWechatMessage:
+      order: 1
+      requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+    message-ingress.decodeWechatEvent:
+      order: 2
+      requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+  operationGroups:
+    messages:
+      order: 1
+      title: 会话消息
+      description: 通过应用连接已授权会话
+      operations:
+        - messages.sendWechatMessage
+        - message-ingress.decodeWechatEvent
+  operations:
+    messages.sendWechatMessage:
+      kind: application
+      entry: keeco-channel-wechat
+      version: 1.0.0
+      title: 发送会话消息
+      description: 通过微信向已授权会话发送消息。
+      operation: sendWechatMessage
+      effect: external-unknown
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sendWechatMessage
+    message-ingress.decodeWechatEvent:
+      kind: application
+      entry: keeco-channel-wechat
+      version: 1.0.0
+      title: 接收会话消息
+      description: 验证微信回调并接入已绑定的 KeeCo 会话。
+      operation: decodeWechatEvent
+      effect: none
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: decodeWechatEvent

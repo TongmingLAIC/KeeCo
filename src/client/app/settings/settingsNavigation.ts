@@ -1,5 +1,5 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { CircleHelp, Download, PanelsTopLeft } from 'lucide-react';
+import { PanelsTopLeft } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
@@ -7,19 +7,19 @@ export const settingsGroups = [
   {
     label: '基础设置',
     items: [
-      { id: 'general', label: '常规', href: '/settings', Icon: spectrumIcons.settings },
-      { id: 'models', label: '模型', href: '/settings/models', Icon: spectrumIcons.model },
+      { id: 'general', label: '常规', href: '/settings', navigationIcon: 'settings' },
+      { id: 'models', label: '模型', href: '/settings/models', navigationIcon: 'models' },
       {
         id: 'companion',
-        label: '常驻会话',
+        label: 'Kee',
         href: '/settings/companion',
-        Icon: spectrumIcons.agent
+        navigationIcon: 'kee'
       },
       {
         id: 'notifications',
         label: '通知',
         href: '/notifications',
-        Icon: spectrumIcons.notification
+        navigationIcon: 'notifications'
       }
     ]
   },
@@ -27,7 +27,7 @@ export const settingsGroups = [
     label: '账号与设备',
     items: [
       { id: 'account', label: '账号', href: '/profile', Icon: spectrumIcons.profile },
-      { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: spectrumIcons.desktop },
+      { id: 'devices', label: '我的设备', href: '/profile/devices', navigationIcon: 'device' },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: spectrumIcons.key },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: spectrumIcons.chart },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: spectrumIcons.billing }
@@ -40,33 +40,38 @@ export const settingsGroups = [
         id: 'capability-agents',
         label: '智能体',
         href: '/settings/capabilities/agents',
-        Icon: spectrumIcons.agent
+        navigationIcon: 'agents'
       },
       {
         id: 'capability-plugins',
         label: '插件',
         href: '/settings/capabilities/plugins',
-        Icon: spectrumIcons.plugin
+        navigationIcon: 'plugins'
       },
       {
         id: 'capability-skills',
         label: '技能',
         href: '/settings/capabilities/skills',
-        Icon: spectrumIcons.skill
+        navigationIcon: 'skills'
       },
       {
         id: 'capability-mcp',
         label: 'MCP',
         href: '/settings/capabilities/mcp',
-        Icon: spectrumIcons.mcp
+        navigationIcon: 'mcp'
       }
     ]
   },
   {
     label: '关于',
     items: [
-      { id: 'about', label: '版本与帮助', href: '/settings?section=about', Icon: CircleHelp },
-      { id: 'downloads', label: '下载应用', href: '/profile/downloads', Icon: Download }
+      {
+        id: 'about',
+        label: '版本与帮助',
+        href: '/settings?section=about',
+        navigationIcon: 'about'
+      },
+      { id: 'downloads', label: '下载应用', href: '/profile/downloads', navigationIcon: 'download' }
     ]
   }
 ] as const;

@@ -270,45 +270,6 @@
   .mobile-home-composer .sess-composer-wrap[data-embedded] {
     padding: 0;
   }
-  .mobile-inline-search .os-search-panel {
-    display: grid;
-    grid-template-columns: 1fr 44px;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: transparent;
-    max-height: none;
-  }
-  .mobile-inline-search .os-search-toolbar {
-    grid-column: 2;
-    grid-row: 1;
-    padding: 0;
-    border: 0;
-  }
-  .mobile-inline-search .os-search-toolbar button {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .mobile-inline-search .os-search-input-row {
-    grid-column: 1;
-    grid-row: 1;
-    padding: 0 6px 12px 0;
-  }
-  .mobile-inline-search .os-search-scroll,
-  .mobile-inline-search .sess-history-content {
-    grid-column: 1 / -1;
-  }
-  .mobile-inline-search .os-search-scroll {
-    overflow: visible;
-    max-height: none;
-    padding: 8px 0;
-  }
-  .mobile-inline-search .os-search-result {
-    min-height: 48px;
-  }
-  .mobile-inline-search .os-search-result :is(kbd, .os-search-result-location) {
-    display: none;
-  }
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
@@ -327,12 +288,6 @@
 @media (prefers-reduced-motion: reduce) {
   .sess-root > .sess-main {
     transition: none;
-  }
-}
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .mobile-inline-search .mobile-home-devices {
-    grid-column: 1 / -1;
-    padding-inline: 0;
   }
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
@@ -431,13 +386,6 @@
     flex-shrink: 0;
     color: var(--sess-muted);
   }
-  .mobile-device-search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-bottom: 12px;
-  }
-  .mobile-device-search button,
   .workspace-mobile-sidebar .sess-history-entry,
   .workspace-mobile-sidebar .sess-project-tree-name {
     min-height: 44px;
@@ -485,9 +433,30 @@
 .session-device-picker {
   padding: var(--keeco-space-1) var(--keeco-space-2) var(--keeco-space-2);
 }
+/* Desktop history is a fixed column: the switcher is the last flex item, so it
+   stays at the bottom while the session list scrolls above it. */
+.sess-history-content > .session-device-picker:last-child {
+  flex: none;
+  margin-top: var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-3);
+  border-top: 1px solid var(--sess-border);
+}
+.sess-history-scroll:has(+ .session-device-picker) {
+  padding-bottom: var(--keeco-space-2);
+}
 .session-device-trigger {
   width: 100%;
   justify-content: start;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sess-history .session-device-trigger > svg:last-of-type {
+    opacity: 0;
+  }
+  .sess-history
+    .session-device-trigger:is(:hover, :focus, :focus-visible, [aria-expanded='true'])
+    > svg:last-of-type {
+    opacity: 1;
+  }
 }
 .session-device-trigger > span {
   flex: 1;

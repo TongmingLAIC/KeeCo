@@ -223,6 +223,12 @@ export function sessionViewReducer(
         state.session.revision > detail.session.revision
           ? { ...detail.session, title: state.session.title, revision: state.session.revision }
           : detail.session;
+      // A detail request started before a control receipt can arrive afterward.
+      // Keep the receipt's monotonic revision while refreshing permissions normally.
+      const controlRevision = Math.max(
+        session.controlRevision,
+        state.control?.sessionId === session.id ? state.control.controlRevision : 0
+      );
       return {
         ...initialSessionViewState,
         status: 'ready',
@@ -232,10 +238,10 @@ export function sessionViewReducer(
             : undefined,
           action.conversationEvents
         ),
-        session,
+        session: { ...session, controlRevision },
         control: {
           sessionId: session.id,
-          controlRevision: session.controlRevision,
+          controlRevision,
           canStop:
             session.lifecycle === 'open' &&
             ['owner', 'editor'].includes(detail.role) &&
@@ -265,7 +271,8 @@ export function sessionViewReducer(
               )
             : {},
         policyRevision: detail.session.policyRevision,
-        connection: 'live',
+        // A snapshot can succeed while the event stream is still disconnected.
+        connection: state.connection === 'offline' ? 'offline' : 'live',
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         resyncReason: undefined
@@ -326,20 +333,70 @@ export function sessionViewReducer(
             control: state.control,
             connection: 'revoked'
           }
-        : { ...state, connection: action.value };
+        : state.connection === action.value
+          ? state
+          : { ...state, connection: action.value };
     case 'resynced':
-      return { ...state, needsResync: false, resyncReason: undefined };
+      return !state.needsResync && state.resyncReason === undefined
+        ? state
+        : { ...state, needsResync: false, resyncReason: undefined };
     default:
       return state;
   }
 }
 
+type PreviewContentKind = 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
+
+interface PreviewCacheEntry {
+  nextIndex: number;
+  chunkCount: number;
+  nonNegativeIntKeys: boolean;
+  byKind: Record<PreviewContentKind, string>;
+}
+
+const previewCache = new WeakMap<SessionPreviewState, PreviewCacheEntry>();
+
+function isCanonicalNonNegativeIntKey(key: string): boolean {
+  if (key === '0') return true;
+  if (!/^[1-9]\d*$/.test(key)) return false;
+  return Number.isSafeInteger(Number(key));
+}
+
+function advancePreviewCache(
+  cache: PreviewCacheEntry,
+  chunks: Record<number, string>,
+  chunkKinds: Record<number, PreviewContentKind> | undefined
+): void {
+  while (chunks[cache.nextIndex] !== undefined) {
+    const kind = chunkKinds?.[cache.nextIndex] ?? 'text';
+    cache.byKind[kind] += chunks[cache.nextIndex]!;
+    cache.nextIndex++;
+  }
+}
+
+function getOrBuildPreviewCache(preview: SessionPreviewState): PreviewCacheEntry {
+  const cached = previewCache.get(preview);
+  if (cached) return cached;
+  const keys = Object.keys(preview.chunks);
+  const entry: PreviewCacheEntry = {
+    nextIndex: 0,
+    chunkCount: keys.length,
+    nonNegativeIntKeys: keys.every(isCanonicalNonNegativeIntKey),
+    byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
+  };
+  advancePreviewCache(entry, preview.chunks, preview.chunkKinds);
+  previewCache.set(preview, entry);
+  return entry;
+}
+
 function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope): SessionViewState {
   switch (envelope.kind) {
     case 'heartbeat':
-      return state.connection === 'revoked' ? state : { ...state, connection: 'live' };
+      return state.connection === 'revoked' || state.connection === 'live'
+        ? state
+        : { ...state, connection: 'live' };
     case 'preview_reset':
-      return { ...state, previews: {} };
+      return Object.keys(state.previews).length === 0 ? state : { ...state, previews: {} };
     case 'resync_required':
       return {
         ...state,
@@ -364,27 +421,46 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
         current?.streamEpoch === frame.streamEpoch ? { ...current.chunkKinds } : {};
       chunkKinds[frame.chunkIndex] = frame.contentKind ?? 'text';
       const previous = current?.streamEpoch === frame.streamEpoch ? current : undefined;
+      const previousCache = previous ? getOrBuildPreviewCache(previous) : undefined;
       const processRole = frame.processRole ?? previous?.processRole;
+      const nextPreview: SessionPreviewState = {
+        runId: frame.runId,
+        ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
+        supersededEpochs:
+          current && current.streamEpoch !== frame.streamEpoch
+            ? [...(current.supersededEpochs ?? []), current.streamEpoch].slice(-16)
+            : (current?.supersededEpochs ?? []),
+        streamEpoch: frame.streamEpoch,
+        ...(processRole ? { processRole } : {}),
+        attemptId: frame.attemptId,
+        chunks,
+        chunkKinds,
+        ...(frame.contentKind === 'tool' || previous?.tool
+          ? { tool: { name: frame.toolName ?? previous?.tool?.name } }
+          : {})
+      };
+      const nextCache: PreviewCacheEntry = previousCache
+        ? {
+            nextIndex: previousCache.nextIndex,
+            chunkCount: previousCache.chunkCount + 1,
+            nonNegativeIntKeys:
+              previousCache.nonNegativeIntKeys &&
+              isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
+            byKind: { ...previousCache.byKind }
+          }
+        : {
+            nextIndex: 0,
+            chunkCount: 1,
+            nonNegativeIntKeys: isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
+            byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
+          };
+      advancePreviewCache(nextCache, chunks, chunkKinds);
+      previewCache.set(nextPreview, nextCache);
       return {
         ...state,
         previews: {
           ...state.previews,
-          [frame.itemId]: {
-            runId: frame.runId,
-            ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
-            supersededEpochs:
-              current && current.streamEpoch !== frame.streamEpoch
-                ? [...(current.supersededEpochs ?? []), current.streamEpoch].slice(-16)
-                : (current?.supersededEpochs ?? []),
-            streamEpoch: frame.streamEpoch,
-            ...(processRole ? { processRole } : {}),
-            attemptId: frame.attemptId,
-            chunks,
-            chunkKinds,
-            ...(frame.contentKind === 'tool' || previous?.tool
-              ? { tool: { name: frame.toolName ?? previous?.tool?.name } }
-              : {})
-          }
+          [frame.itemId]: nextPreview
         }
       };
     }
@@ -409,11 +485,7 @@ export function previewText(
 ): string {
   const preview = state.previews[itemId];
   if (!preview) return '';
-  let text = '';
-  for (let index = 0; preview.chunks[index] !== undefined; index++) {
-    if ((preview.chunkKinds?.[index] ?? 'text') === kind) text += preview.chunks[index];
-  }
-  return text;
+  return getOrBuildPreviewCache(preview).byKind[kind];
 }
 
 /** A preview never proves completion. Only its actual call receipt can end
@@ -422,15 +494,22 @@ export function previewPhase(
   state: SessionViewState,
   itemId: string
 ): 'streaming' | 'confirming' | 'interrupted' | 'uncertain' | 'offline' | 'recovering' {
-  const anchorId = state.previews[itemId]?.anchorItemId;
+  const preview = state.previews[itemId];
+  const anchorId = preview?.anchorItemId;
   const payload = anchorId ? (state.items[anchorId]?.payload as { status?: string } | null) : null;
   if (payload?.status === 'external-unknown' || payload?.status === 'unknown') return 'uncertain';
   if (['failed', 'cancelled', 'canceled', 'rejected', 'refused'].includes(payload?.status ?? ''))
     return 'interrupted';
   if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'confirming';
-  const chunks = state.previews[itemId]?.chunks;
-  if (chunks && Object.keys(chunks).some((_, index) => chunks[index] === undefined))
-    return 'recovering';
+  const chunks = preview?.chunks;
+  if (preview && chunks) {
+    const cached = getOrBuildPreviewCache(preview);
+    if (cached.nonNegativeIntKeys) {
+      if (cached.nextIndex < cached.chunkCount) return 'recovering';
+    } else if (Object.keys(chunks).some((_, index) => chunks[index] === undefined)) {
+      return 'recovering';
+    }
+  }
   return state.connection === 'live' ? 'streaming' : 'offline';
 }
 
@@ -526,9 +605,10 @@ export function toolDraftActive(state: SessionViewState, itemId: string): boolea
 export function openQuestions(
   state: Pick<SessionViewState, 'items' | 'itemOrder' | 'inputs'> & {
     session: Pick<SessionView, 'stopEpoch'> | null;
-  }
+  },
+  ordered?: readonly SessionItemView[]
 ): SessionItemView[] {
-  return orderedItems(state).filter((item) => {
+  return (ordered ?? orderedItems(state)).filter((item) => {
     if (item.kind !== 'question') return false;
     const payload = item.payload as {
       answered?: boolean;
@@ -545,6 +625,16 @@ export function openQuestions(
       return false;
     return !payload?.answered && !['resolved', 'answered'].includes(payload?.status ?? '');
   });
+}
+
+/** A canceling run is still busy, but can no longer consume an append. */
+export function canAppendToSession(state: SessionViewState): boolean {
+  const run = state.liveRun as { status?: string } | null;
+  return Boolean(
+    run &&
+    !state.session?.dispatchPaused &&
+    (run.status === undefined || ['pending', 'running'].includes(run.status))
+  );
 }
 
 /** Durable sends still waiting for execution, including interrupted admission. */
@@ -584,6 +674,9 @@ export function inputQueuePresentation(state: SessionViewState): {
   const queued = pending.filter(
     (input) => !isAnswer(input) && (input.status === 'queued' || state.session?.dispatchPaused)
   );
+  // Messages moved by hand, or sent now, keep their place ahead of later sends.
+  const rank = (input: SessionInputView) => input.queuePosition ?? Number.MAX_SAFE_INTEGER;
+  queued.sort((a, b) => rank(a) - rank(b) || a.inputSeq - b.inputSeq);
   return { queued, continuationPending: pending.some(isAnswer) };
 }
 
@@ -599,9 +692,12 @@ function artifactVersionKey(item: SessionItemView): string {
     : item.itemId;
 }
 
-export function artifactItems(state: SessionViewState): SessionItemView[] {
+export function artifactItems(
+  state: Pick<SessionViewState, 'items' | 'itemOrder' | 'inputs'>,
+  ordered?: readonly SessionItemView[]
+): SessionItemView[] {
   const versions = new Map<string, SessionItemView>();
-  for (const item of orderedItems(state)) {
+  for (const item of ordered ?? orderedItems(state)) {
     if (item.kind !== 'artifact_version') continue;
     // The server has already applied visibility. Several authorized receipts
     // can describe the same immutable bytes, including pre-migration items.

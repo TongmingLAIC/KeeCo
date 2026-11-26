@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   CapabilityList,
@@ -100,18 +101,11 @@ export function McpRegistry({
   };
   if (registry.isError && !registry.data)
     return (
-      <ContentState
-        tone="error"
-        title={copy('无法读取 MCP 注册中心')}
-        actions={<Button onClick={() => void registry.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('无法读取 MCP 注册中心')} onRetry={registry.refetch} />
     );
   if (!registry.data) return <ContentState busy title={copy('正在读取目录')} />;
   const refreshError = registry.isError && (
-    <StatusNotice as="p" tone="warning" role="alert">
-      {copy('无法刷新注册中心。')}{' '}
-      <Button onClick={() => void registry.refetch()}>{copy('重试')}</Button>
-    </StatusNotice>
+    <LoadFailure title={copy('无法刷新注册中心。')} onRetry={registry.refetch} />
   );
   if (view === 'discover') {
     return (
@@ -141,9 +135,10 @@ export function McpRegistry({
       if (entry.kind === 'publication')
         serverNames.set(entry.packageKey, localText(entry.name, language));
     }
-    const directions = [];
-    if (registry.data.local?.calls.length) directions.push({ value: 'in', label: copy('入站') });
-    if (registry.data.outbound?.length) directions.push({ value: 'out', label: copy('出站') });
+    const directions = [
+      { value: 'in', label: copy('入站') },
+      { value: 'out', label: copy('出站') }
+    ];
     return (
       <>
         {renderFilters(directions)}
@@ -205,16 +200,23 @@ export function McpRegistry({
       .toLocaleLowerCase()
       .includes(term)
   );
-  const options = serviceRoles
-    .filter(({ value }) => catalogEntries.some((entry) => entry.role === value))
-    .map(({ value, label }): { value: string; label: string } => ({ value, label: copy(label) }));
-  if (catalogSources.length) options.push({ value: 'sources', label: copy('客户端配置来源') });
-  const managed = registry.data.entries.find(
-    (entry): entry is ManagedService =>
-      entry.kind !== 'discovered' &&
-      (entry.kind !== 'embedded' || !!registry.data.local) &&
-      serviceIdentifier(entry) === managedKey
-  );
+  const options: { value: string; label: string }[] = [
+    ...serviceRoles.map(({ value, label }) => ({ value, label: copy(label) })),
+    { value: 'sources', label: copy('客户端配置来源') }
+  ];
+  const managed =
+    registry.data.entries.find(
+      (entry): entry is ManagedService =>
+        entry.kind !== 'discovered' &&
+        (entry.kind !== 'embedded' || !!registry.data.local) &&
+        serviceIdentifier(entry) === managedKey
+    ) ??
+    (managedKey === 'keeco.memory'
+      ? registry.data.entries.find(
+          (entry): entry is Extract<ManagedService, { kind: 'connection' }> =>
+            entry.kind === 'connection' && !!entry.coreMemoryClient
+        )
+      : undefined);
   const redirect = managed && pluginServiceHref(managed);
   if (redirect) return <Navigate replace to={redirect} />;
   const manageAction = (entry: ManagedService) => (

@@ -27,7 +27,7 @@ it('shows the six reference line-spacing presets and forwards the selected exist
   expect(onChange).toHaveBeenCalledExactlyOnceWith({ lineSpacingPercent: 150 });
 });
 
-it('keeps unsupported alignment disabled while preserving the existing four alignment actions', async () => {
+it('offers distributed alignment alongside the four paragraph alignments', async () => {
   const onChange = vi.fn();
   render(
     <OfficeWordCompactOverflow
@@ -41,10 +41,10 @@ it('keeps unsupported alignment disabled while preserving the existing four alig
   fireEvent.click(screen.getByRole('button', { name: '对齐' }));
   const menu = await screen.findByRole('menu');
   expect(within(menu).getAllByRole('menuitem')).toHaveLength(5);
-  const pending = within(menu).getByRole('menuitem', { name: '分散对齐' });
-  expect(pending.getAttribute('aria-disabled')).toBe('true');
-  fireEvent.click(pending);
-  expect(onChange).not.toHaveBeenCalled();
+  const distributed = within(menu).getByRole('menuitem', { name: '分散对齐' });
+  expect(distributed.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(distributed);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ align: 'distribute' });
   fireEvent.click(within(menu).getByRole('menuitem', { name: '右对齐' }));
-  expect(onChange).toHaveBeenCalledExactlyOnceWith({ align: 'right' });
+  expect(onChange).toHaveBeenLastCalledWith({ align: 'right' });
 });

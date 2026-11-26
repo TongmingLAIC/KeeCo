@@ -15,6 +15,15 @@ describe('mobile model setup transport boundaries', () => {
       expect(validate('model.check', payload).ok).toBe(false);
     }
   });
+  it('accepts a provider alias within the connection payload bounds', () => {
+    expect(validate('model.provider.save', { providerId: 'provider', alias: '备用账号' }).ok).toBe(
+      true
+    );
+    expect(validate('model.provider.save', { providerId: 'provider', alias: ' ' }).ok).toBe(false);
+    expect(
+      validate('model.provider.save', { providerId: 'provider', alias: 'a'.repeat(257) }).ok
+    ).toBe(false);
+  });
   it('preserves discovery and retry fields, refusing unknown protocol and scope fields', () => {
     expect(
       validate('model.provider.discover', {

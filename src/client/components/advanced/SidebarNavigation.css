@@ -174,15 +174,21 @@
   padding: var(--keeco-space-1) var(--keeco-space-3);
   justify-content: center;
   border-radius: var(--keeco-radius-md);
-  color: var(--keeco-color-text-body);
-  background: var(--keeco-color-bg-container);
-  border: 1px solid var(--keeco-color-border);
+  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-primary);
+  border: 1px solid transparent;
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-body);
 }
+.keeco-sidebar-link.keeco-sidebar-link--create:is(:hover, :visited, :active) {
+  color: var(--keeco-color-on-primary);
+}
 .keeco-sidebar-link--create:hover {
-  background: var(--keeco-color-bg-fill);
+  background: var(--keeco-color-primary-hover);
+}
+.keeco-sidebar-link--create:active {
+  background: var(--keeco-color-primary-active);
 }
 .keeco-sidebar-link--create:focus-visible {
   outline-color: var(--keeco-color-primary);
@@ -192,6 +198,22 @@
   flex-shrink: 0;
   color: inherit;
 }
+.keeco-sidebar-popup-menu {
+  display: grid;
+  width: min(280px, calc(100vw - var(--keeco-space-8)));
+  gap: var(--keeco-space-1);
+}
+.keeco-sidebar-popup-menu > .keeco-sidebar-menu-identity {
+  margin-bottom: var(--keeco-space-2);
+}
+.keeco-sidebar-menu-identity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--keeco-weight-medium);
+}
+
 .keeco-sidebar-link.keeco-sidebar-link--menu,
 .keeco-sidebar-menu-button.keeco-button.ant-btn {
   display: flex;

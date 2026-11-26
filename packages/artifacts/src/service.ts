@@ -611,6 +611,11 @@ export class ArtifactService {
     return record;
   }
 
+  /** Batch receipt read for callers validating many bound assets at once. */
+  getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]> {
+    return this.meta.getMany(tenantId, ids);
+  }
+
   /**
    * The tenant's OWN live record for a content digest (E01 round-6): the
    * resource proof a narrow read port resolves a logical reference through.

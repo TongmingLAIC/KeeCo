@@ -17,6 +17,7 @@ import {
   type ProjectFileRead,
   type ProjectFileView,
   type ProjectFileEntry,
+  type ProjectFileDirectory,
   type ProjectFileSearchHit
 } from '@keeco/contracts';
 import type { SqliteDatabase } from '@keeco/storage/local';
@@ -36,6 +37,10 @@ import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const MAX_FILE = 1024 * 1024;
 const MAX_FILES = 2000;
+const DIRECTORY_PAGE_SIZE = 256;
+const DIRECTORY_STAT_CONCURRENCY = 16;
+const compareNames = (a: string, b: string) => a.localeCompare(b) || (a < b ? -1 : Number(a > b));
+const compareKinds = (a: boolean, b: boolean) => Number(b) - Number(a);
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const denied = () =>
   new ProjectError(
@@ -328,24 +333,67 @@ export class LocalCodeFiles implements ProjectFileStore {
   removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
     return this.treeOperation(actor, id, 'projects.files.write', (tree) => tree.remove(input));
   }
-  async list(actor: ProjectActor, id: string, prefix = '') {
+  async list(
+    actor: ProjectActor,
+    id: string,
+    prefix = '',
+    page?: { after?: string | undefined }
+  ): Promise<ProjectFileDirectory> {
     const access = await this.access(actor, id);
-    const directory = prefix ? await this.path(access, `${prefix}/_`) : join(access.path, '_');
-    const entries: ProjectFileEntry[] = [];
-    const names = await readdir(dirname(directory), { withFileTypes: true });
-    for (const entry of names.sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_FILES)) {
+    const directory = prefix ? dirname(await this.path(access, `${prefix}/_`)) : access.path;
+    const names = await readdir(directory, { withFileTypes: true });
+    const after = page?.after;
+    const afterDirectory = after?.startsWith('d:') ?? false;
+    const afterName = after?.slice(2) ?? '';
+    const candidates = names.filter((entry) => {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (!allowedCodePath(path) || entry.isSymbolicLink()) continue;
-      if (entry.isDirectory())
-        entries.push({ name: entry.name, kind: 'directory', version: null, sizeBytes: null });
-      else if (entry.isFile()) {
-        const stat = await lstat(join(dirname(directory), entry.name));
-        if (stat.nlink !== 1) continue;
-        entries.push({ name: entry.name, kind: 'file', version: null, sizeBytes: stat.size });
-      }
+      return (
+        (!after ||
+          (compareKinds(entry.isDirectory(), afterDirectory) ||
+            compareNames(entry.name, afterName)) > 0) &&
+        (entry.isDirectory() || entry.isFile()) &&
+        allowedCodePath(path)
+      );
+    });
+    candidates.sort(
+      (a, b) =>
+        (page ? compareKinds(a.isDirectory(), b.isDirectory()) : 0) || compareNames(a.name, b.name)
+    );
+    const limit = page ? DIRECTORY_PAGE_SIZE : MAX_FILES;
+    const entries: ProjectFileEntry[] = [];
+    for (let index = 0; index < candidates.length && entries.length <= limit;) {
+      const batchSize = Math.min(DIRECTORY_STAT_CONCURRENCY, limit + 1 - entries.length);
+      const batch = candidates.slice(index, index + batchSize);
+      index += batch.length;
+      const found = await Promise.all(
+        batch.map(async (entry): Promise<ProjectFileEntry | undefined> => {
+          if (entry.isDirectory())
+            return { name: entry.name, kind: 'directory', version: null, sizeBytes: null };
+          const stat = await lstat(join(directory, entry.name)).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ESTALE')
+                return null;
+              throw error;
+            }
+          );
+          if (stat?.isFile() && stat.nlink === 1)
+            return { name: entry.name, kind: 'file', version: null, sizeBytes: stat.size };
+        })
+      );
+      entries.push(...found.filter((entry) => entry !== undefined));
     }
     await access.validate();
-    return { prefix, entries, truncated: names.length > MAX_FILES };
+    const truncated = entries.length > limit;
+    if (truncated) entries.pop();
+    const last = entries.at(-1);
+    return {
+      prefix,
+      entries,
+      truncated,
+      ...(page && truncated && last
+        ? { nextCursor: `${last.kind === 'directory' ? 'd' : 'f'}:${last.name}` }
+        : {})
+    };
   }
   async read(
     actor: ProjectActor,

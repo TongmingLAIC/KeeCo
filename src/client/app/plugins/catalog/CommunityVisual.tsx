@@ -11,7 +11,7 @@ import type {
 } from './localizedProductProps';
 import './plugin-ui.css';
 import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
-import { displayProductTags, lingjiHostProduct } from './pluginProductTags';
+import { displayProductTags, linkeeHostProduct } from './pluginProductTags';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
 import { PluginProductDetail } from './PluginProductDetail';
 import { usePluginProductDisplay } from './productPresentation';
@@ -129,12 +129,12 @@ export function CommunityProductList({
   );
   const hostKey = ({ product }: PluginDisplayDocument) =>
     product.sourceNamespace === 'bundled' ? product.packageKey : undefined;
-  const remaining = visible.filter((item) => !lingjiHostProduct(hostKey(item)));
+  const remaining = visible.filter((item) => !linkeeHostProduct(hostKey(item)));
   const groups = groupByCapability
     ? [
         {
           label: interfaceCopy('灵玑专区'),
-          rows: visible.filter((item) => lingjiHostProduct(hostKey(item)))
+          rows: visible.filter((item) => linkeeHostProduct(hostKey(item)))
         },
         {
           label: interfaceCopy('KeeCo 内置'),

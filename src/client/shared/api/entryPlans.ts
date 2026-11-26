@@ -188,7 +188,7 @@ export function parseEntryPlan(value: unknown): EntryPlan {
     !content.goal ||
     typeof content.collaborationId !== 'string' ||
     !choice(content.contextPolicy, ['smart', 'isolated', 'explicit']) ||
-    !choice(content.permissionMode, ['always_ask', 'on_demand', 'full_access']) ||
+    !choice(content.permissionMode, ['always_ask', 'on_demand', 'on_risk', 'full_access']) ||
     !Array.isArray(content.participants) ||
     !content.participants.every(
       (item) =>

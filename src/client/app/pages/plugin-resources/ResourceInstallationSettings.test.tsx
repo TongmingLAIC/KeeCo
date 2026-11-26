@@ -18,7 +18,7 @@ vi.mock('@keeco/shared/api/pluginResources', () => ({
     revokeCredentialReference: vi.fn()
   }
 }));
-vi.mock('@keeco/plugins/connections/client/ExternalAuthorization', () => ({
+vi.mock('@keeco/plugins/feishu/client/ExternalAuthorization', () => ({
   ExternalAuthorization: ({
     onAuthorized
   }: {

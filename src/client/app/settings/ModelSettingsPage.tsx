@@ -1,5 +1,5 @@
 import { ModelUsageHistory } from './ModelUsageHistory';
-import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
+import { Modal, UnifiedSearchInput } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import {
@@ -12,7 +12,7 @@ import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { startupModelKey } from '../onboarding/modelReadiness';
-import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useAuth } from '@keeco/shared/auth';
@@ -42,93 +42,90 @@ export default function ModelSettingsPage() {
     setParams(next, { replace: Boolean(connect), state: choice ? location.state : null });
   };
   const requested = params.get('tab');
-  const active =
+  const tabs = ['defaults', 'services', 'history', 'voice', 'routing'] as const;
+  type ModelSettingsTab = (typeof tabs)[number];
+  const active: ModelSettingsTab =
     requested === 'connected'
       ? 'services'
-      : ['services', 'history', 'voice', 'routing'].includes(requested ?? '')
-        ? requested!
+      : tabs.includes(requested as ModelSettingsTab)
+        ? (requested as ModelSettingsTab)
         : 'defaults';
+  const selectTab = (tab: (typeof tabs)[number]) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('connect');
+      if (tab === 'defaults') next.delete('tab');
+      else next.set('tab', tab);
+      return next;
+    });
   return (
     <main className="model-settings-page" aria-label={interfaceCopy('模型')}>
       {!layout && <h1>{interfaceCopy('模型')}</h1>}
-      <SettingsTabs
-        key={subjectId}
-        activeKey={active}
-        onChange={(tab) =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete('connect');
-            if (tab === 'defaults') next.delete('tab');
-            else next.set('tab', tab);
-            return next;
-          })
-        }
+      <ViewTabs
+        id="model-settings"
+        panelId="model-settings-panel"
+        appearance="pills"
+        label={interfaceCopy('模型')}
+        value={active}
+        onChange={selectTab}
         items={[
-          {
-            key: 'defaults',
-            label: interfaceCopy('默认模型'),
-            children: (
-              <DefaultModelSetup
-                inline
-                onConfigure={() => {
-                  const next = new URLSearchParams({ tab: 'services', connect: 'directory' });
-                  setParams(next, { state: { fromModelSetup: true } });
-                }}
-              />
-            )
-          },
-          {
-            key: 'services',
-            label: interfaceCopy('模型服务'),
-            children: (
-              <ProviderSettingsConnection
-                choice={connect ?? 'directory'}
-                active={active === 'services'}
-                fromSetup={fromSetup}
-                openConnection={openConnection}
-                onSaved={(defaultSaved) => {
-                  if (defaultSaved && subjectId) {
-                    void queryClient.invalidateQueries({
-                      queryKey: [
-                        user?.kind === 'local-owner' ? 'local-owner' : 'account',
-                        subjectId,
-                        'default-model'
-                      ]
-                    });
-                    void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
-                  }
-                  if (fromSetup && defaultSaved) navigate(-1);
-                  else openConnection();
-                }}
-              />
-            )
-          },
-          {
-            key: 'history',
-            label: interfaceCopy('使用记录'),
-            children: <ModelUsageHistory active={active === 'history'} />
-          },
-          {
-            key: 'voice',
-            label: interfaceCopy('语音输入'),
-            children: (
-              <div className="keeco-appearance">
-                <SlotOutlet
-                  name="plugin.settings"
-                  entryKey="speech"
-                  owner={{ scopeKey: subjectId ?? 'voice-settings' }}
-                  fallback={<p role="status">{interfaceCopy('请在插件中启用语音与录制能力。')}</p>}
-                />
-              </div>
-            )
-          },
-          {
-            key: 'routing',
-            label: interfaceCopy('自动路由'),
-            children: <ModelRoutingSettings subjectId={subjectId} />
-          }
+          { key: 'defaults', label: interfaceCopy('默认模型') },
+          { key: 'services', label: interfaceCopy('模型服务') },
+          { key: 'history', label: interfaceCopy('使用记录') },
+          { key: 'voice', label: interfaceCopy('语音输入') },
+          { key: 'routing', label: interfaceCopy('自动路由') }
         ]}
       />
+      <div
+        key={subjectId}
+        role="tabpanel"
+        id="model-settings-panel"
+        aria-labelledby={`model-settings-${active}-tab`}
+      >
+        {active === 'defaults' && (
+          <DefaultModelSetup
+            inline
+            onConfigure={() => {
+              const next = new URLSearchParams({ tab: 'services', connect: 'directory' });
+              setParams(next, { state: { fromModelSetup: true } });
+            }}
+          />
+        )}
+        {active === 'services' && (
+          <ProviderSettingsConnection
+            choice={connect ?? 'directory'}
+            active
+            fromSetup={fromSetup}
+            openConnection={openConnection}
+            onSaved={(defaultSaved) => {
+              if (defaultSaved && subjectId) {
+                void queryClient.invalidateQueries({
+                  queryKey: [
+                    user?.kind === 'local-owner' ? 'local-owner' : 'account',
+                    subjectId,
+                    'default-model'
+                  ]
+                });
+                void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
+              }
+              if (fromSetup && defaultSaved) navigate(-1);
+              else openConnection();
+            }}
+          />
+        )}
+        {active === 'history' && <ModelUsageHistory active />}
+        {active === 'voice' && (
+          <div className="keeco-appearance">
+            <SlotOutlet
+              name="plugin.settings"
+              entryKey="speech"
+              owner={{ scopeKey: subjectId ?? 'voice-settings' }}
+              fallback={<p role="status">{interfaceCopy('请在插件中启用语音与录制能力。')}</p>}
+            />
+          </div>
+        )}
+        {active === 'routing' && <ModelRoutingSettings subjectId={subjectId} />}
+      </div>
     </main>
   );
 }
@@ -174,14 +171,6 @@ function ProviderSettingsConnection({
           onChange={setSearch}
           allowClear
         />
-        <Button
-          variant="outlined"
-          data-choice="custom"
-          icon={<SlidersHorizontal size={15} />}
-          onClick={() => openConnection('custom')}
-        >
-          {interfaceCopy('自定义供应商')}
-        </Button>
       </div>
       <PersonalModelSettings view="services" sharedSearch={search} />
       <section className="model-settings-directory" aria-label={interfaceCopy('供应商目录')}>

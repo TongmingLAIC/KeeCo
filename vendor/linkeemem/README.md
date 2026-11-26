@@ -19,7 +19,22 @@ and both licenses with the generated module.
 
 ## Full upstream tool service
 
-The shipped Agent Plugin in `packages/plugins/src/modules/memory/agent-plugin` adapts the branding in `skills/linkeemem/SKILL.md` from upstream commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+The shipped Agent Plugin in `packages/plugins/src/modules/memory` adapts the branding in `skills/linkeemem/SKILL.md` from upstream commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+
+Starting the local service in the personal desktop host also launches the full
+upstream engine from commit `37c1197f6533ff207e7e9d58949466d34bb760fd`.
+The host checks the shipped source archive, uses `uv` and its frozen lockfile to
+prepare Python 3.12, and starts a bearer-authenticated loopback MCP endpoint.
+The first start needs access to the locked dependencies or a populated uv cache.
+Each KeeCo owner has a persistent data directory under `plugins/linkeemem/owners` in the
+personal profile. Both the plugin workspace and Materials use the same MCP installation.
+To check the lifecycle and data persistence with a disposable profile, run
+`npm exec -- tsx scripts/acceptance/linkeemem-hosted.ts` after building the workspace.
+To reproduce the archive with Git, run this command in the upstream checkout:
+
+```sh
+git archive --format=tar.gz 37c1197f6533ff207e7e9d58949466d34bb760fd src/linkeemem uv.lock pyproject.toml README.md NOTICE .python-version > linkeemem-37c1197.tar.gz
+```
 
 The optional independent library connection uses master’s Streamable HTTP
 endpoint and the installed MCP owner. Tools are discovered at enablement, not

@@ -10,7 +10,7 @@ export const definitions = [
   [
     'appweave.setup',
     'engine',
-    '准备固定版本的织语原生引擎及依赖，首次运行需要下载；完成后可采集和建模。',
+    '准备随应用分发的固定版本织语引擎，首次使用时解包；完成后可采集和建模。',
     z.strictObject({})
   ],
   [
@@ -34,11 +34,11 @@ export const definitions = [
   [
     'appweave.capture',
     'browser',
-    '在当前会话的已授权网站标签录制证据，或进行有预算的探索；保留交互、网络、页面快照及同源弹窗。探索不提交表单。',
+    '在当前会话的已授权网站标签录制证据，或进行有预算的探索；保留交互、网络、页面快照及同源弹窗。探索不提交表单。录制没有时长上限：不传 durationMs 时一直录到用户停止这次运行，停止后证据保留。',
     z.strictObject({
       resourceId: id,
       mode: z.enum(['record', 'explore']),
-      durationMs: z.number().int().min(1000).max(120000),
+      durationMs: z.number().int().min(1000).optional(),
       maxActions: z.number().int().min(1).max(100).optional()
     })
   ],

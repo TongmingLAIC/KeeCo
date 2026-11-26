@@ -8,6 +8,7 @@ import {
   useOfficeReferenceSettings
 } from './OfficeReferenceSettings';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
@@ -233,6 +234,12 @@ it('keeps PDF page controls below the page and validates page navigation without
   expect(within(footer).getByRole('button', { name: 'PDF 第一页' }).hasAttribute('disabled')).toBe(
     true
   );
+  fireEvent.change(address, { target: { value: '01' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('1');
+  fireEvent.change(address, { target: { value: '0x2' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('1');
   fireEvent.change(address, { target: { value: '99' } });
   fireEvent.submit(address.closest('form')!);
   expect(address.value).toBe('1');
@@ -274,6 +281,23 @@ it('zooms the PDF reading view without modifying the file', async () => {
   );
 });
 
+it('restores fit-to-page in one action after changing the PDF zoom', async () => {
+  await openPDF();
+  const footer = within(screen.getByRole('toolbar', { name: 'PDF 阅读导航' }));
+  const fit = footer.getByRole('button', { name: '适应页面' });
+  const originalLabel = fit.textContent;
+  const zoomIn = footer.getByRole('button', { name: 'PDF 放大' });
+  fireEvent.click(zoomIn);
+  fireEvent.click(zoomIn);
+  expect(fit.textContent).toBe('144%');
+
+  fireEvent.click(fit);
+  expect(fit.textContent).toBe(originalLabel);
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('shows a stable PDF reading footer for a single read-only page without a save action', async () => {
   documentView.result!.inspect!.pageCount = 1;
   documentView.result!.inspect!.editable = false;
@@ -297,7 +321,12 @@ it('shows a stable PDF reading footer for a single read-only page without a save
 
 it('renders original PDF bytes instead of extracted text and does not auto-select unnamed imported notes', async () => {
   await openPDF();
-  expect(invokeOffice).toHaveBeenCalledWith('render', { documentId: 'pdf' });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'render',
+    { documentId: 'pdf', targetVersion: 2 },
+    undefined,
+    expect.any(AbortSignal)
+  );
   expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe(
     '%PDF-original-bytes'
   );
@@ -829,16 +858,23 @@ it('rejects a citation whose digest differs even when its version number matches
   expect(document.querySelector('.office-pdf-selected-region')).toBeNull();
 });
 
-it('rejects a stale preview response before loading it in the renderer', async () => {
-  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
-    operation === 'render'
-      ? { ...documentView, version: 3, result: { pdfBase64: btoa('%PDF-other-version') } }
-      : documentView
-  );
-  render(<OfficeDocumentEditor documentId="pdf" name="原件.pdf" onClose={() => {}} />);
-  expect((await screen.findByRole('alert')).textContent).toContain('新版本');
-  expect(pdfEngine.getDocument).not.toHaveBeenCalled();
-});
+it.each([
+  ['version', { version: 3 }],
+  ['documentId', { documentId: 'other-pdf' }],
+  ['digest', { digest: 'pdf-other-digest' }]
+] as const)(
+  'rejects a stale preview response with mismatched %s before loading it in the renderer',
+  async (_field, override) => {
+    vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+      operation === 'render'
+        ? { ...documentView, ...override, result: { pdfBase64: btoa('%PDF-other-version') } }
+        : documentView
+    );
+    render(<OfficeDocumentEditor documentId="pdf" name="原件.pdf" onClose={() => {}} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('新版本');
+    expect(pdfEngine.getDocument).not.toHaveBeenCalled();
+  }
+);
 
 it('retains compatibility with inline PDF data during a rolling deployment', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation) =>
@@ -1064,4 +1100,202 @@ it('restores cited PDF text after changing pages and clears the range on manual 
   fireEvent.click(screen.getByRole('button', { name: 'PDF 上一页' }));
   await screen.findByText('原件第 1 页文字');
   expect(screen.queryByRole('button', { name: '引用选中文字' })).toBeNull();
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+it('renders the pinned inspected revision when the server head has advanced', async () => {
+  const headView: OfficeDocument = { ...documentView, version: 3, digest: 'pdf-3' };
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'render') {
+      const pinned = input.targetVersion === 2 ? documentView : headView;
+      return {
+        ...pinned,
+        result: { pdfBytes: new TextEncoder().encode(`%PDF-v${pinned.version}`) }
+      };
+    }
+    return documentView;
+  });
+  await openPDF();
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'render',
+    { documentId: 'pdf', targetVersion: 2 },
+    undefined,
+    expect.any(AbortSignal)
+  );
+  expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe('%PDF-v2');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it.each(['resolve', 'reject'] as const)(
+  'keeps the newer v3 PDF active when an aborted v2 render settles late (%s)',
+  async (outcome) => {
+    const v2Render = createDeferred<OfficeDocument>();
+    let v2Signal: AbortSignal | undefined;
+    const v3View: OfficeDocument = { ...documentView, version: 3, digest: 'pdf-3' };
+    let currentInspect = documentView;
+    vi.mocked(invokeOffice).mockImplementation(async (operation, input, _key, signal) => {
+      if (operation === 'inspect') return currentInspect;
+      if (operation === 'render' && input.targetVersion === 2) {
+        v2Signal = signal;
+        return v2Render.promise;
+      }
+      return { ...v3View, result: { pdfBytes: new TextEncoder().encode('%PDF-v3') } };
+    });
+
+    render(<OfficeDocumentEditor documentId="pdf" name="原件.pdf" onClose={() => {}} />);
+    await waitFor(() => expect(v2Signal).toBeDefined());
+    expect(v2Signal?.aborted).toBe(false);
+
+    currentInspect = v3View;
+    fireEvent.click(screen.getByRole('button', { name: '刷新文档' }));
+    await waitFor(() => expect(v2Signal?.aborted).toBe(true));
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe(
+        'false'
+      )
+    );
+    expect(pdfEngine.getDocument).toHaveBeenCalledTimes(1);
+    expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe('%PDF-v3');
+
+    await act(async () => {
+      if (outcome === 'resolve') {
+        v2Render.resolve({
+          ...documentView,
+          result: { pdfBytes: new TextEncoder().encode('%PDF-v2-late') }
+        });
+      } else {
+        v2Render.reject(new Error('late v2 failure'));
+      }
+      await Promise.resolve();
+    });
+
+    expect(pdfEngine.getDocument).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('img', { name: 'PDF 第 1 页' })).toBeTruthy();
+  }
+);
+
+it('aborts pending render requests on unmount and destroys PDF.js loading tasks on document switch', async () => {
+  const firstRender = createDeferred<OfficeDocument>();
+  let firstSignal: AbortSignal | undefined;
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input, _key, signal) => {
+    if (operation === 'render') {
+      firstSignal = signal;
+      return firstRender.promise;
+    }
+    return { ...documentView, documentId: String(input.documentId ?? 'pdf') };
+  });
+
+  const firstMount = render(
+    <OfficeDocumentEditor documentId="pdf" name="原件.pdf" onClose={() => {}} />
+  );
+  await waitFor(() => expect(firstSignal).toBeDefined());
+  firstMount.unmount();
+  expect(firstSignal?.aborted).toBe(true);
+  await act(async () => {
+    firstRender.reject(new Error('aborted request'));
+    await Promise.resolve();
+  });
+  expect(pdfEngine.getDocument).not.toHaveBeenCalled();
+
+  const loadingTask =
+    createDeferred<Awaited<ReturnType<typeof pdfEngine.getDocument>>['promise']>();
+  let switchedSignal: AbortSignal | undefined;
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input, _key, signal) => {
+    if (operation === 'render' && input.documentId === 'pdf-a') {
+      switchedSignal = signal;
+      return {
+        ...documentView,
+        documentId: 'pdf-a',
+        result: { pdfBytes: new TextEncoder().encode('%PDF-a') }
+      };
+    }
+    if (operation === 'render') {
+      return {
+        ...documentView,
+        documentId: 'pdf-b',
+        result: { pdfBytes: new TextEncoder().encode('%PDF-b') }
+      };
+    }
+    return { ...documentView, documentId: String(input.documentId) };
+  });
+  const defaultGetDocument = pdfEngine.getDocument.getMockImplementation()!;
+  pdfEngine.getDocument.mockImplementationOnce(() => ({
+    destroy: pdfEngine.destroy,
+    promise: loadingTask.promise
+  }));
+
+  const { rerender } = render(
+    <OfficeDocumentEditor documentId="pdf-a" name="原件A.pdf" onClose={() => {}} />
+  );
+  await waitFor(() => expect(pdfEngine.getDocument).toHaveBeenCalledTimes(1));
+
+  pdfEngine.getDocument.mockImplementation(defaultGetDocument);
+  rerender(<OfficeDocumentEditor documentId="pdf-b" name="原件B.pdf" onClose={() => {}} />);
+  await waitFor(() => expect(switchedSignal?.aborted).toBe(true));
+  expect(pdfEngine.destroy).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    loadingTask.reject(new Error('loading destroyed'));
+    await Promise.resolve();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe('false')
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[1][0].data)).toBe('%PDF-b');
+});
+
+it('navigates on padded PDF page submissions and resets invalid drafts on blur', async () => {
+  await openPDF();
+  const footer = screen.getByRole('toolbar', { name: 'PDF 阅读导航' });
+  const address = within(footer).getByRole('textbox', { name: 'PDF 页码' }) as HTMLInputElement;
+
+  fireEvent.change(address, { target: { value: ' 02 ' } });
+  fireEvent.submit(address.closest('form')!);
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  expect(address.value).toBe('2');
+
+  for (const invalid of ['99', 'abc']) {
+    fireEvent.change(address, { target: { value: invalid } });
+    expect(address.value).toBe(invalid);
+    fireEvent.blur(address);
+    expect(address.value).toBe('2');
+  }
+  expect(screen.getByRole('region', { name: 'PDF 第 2 页文字，可选择复制' })).toBeTruthy();
+});
+
+it('skips redundant onPageChange calls on same-page submit and resets invalid drafts on blur', () => {
+  const onPageChange = vi.fn();
+  const mounted = render(<OfficePdfReadingBar page={1} count={3} onPageChange={onPageChange} />);
+  const address = screen.getByRole('textbox', { name: 'PDF 页码' }) as HTMLInputElement;
+
+  fireEvent.change(address, { target: { value: ' 02 ' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('2');
+  expect(onPageChange).toHaveBeenCalledTimes(1);
+  expect(onPageChange).toHaveBeenCalledWith(2);
+
+  onPageChange.mockClear();
+  mounted.rerender(<OfficePdfReadingBar page={2} count={3} onPageChange={onPageChange} />);
+  fireEvent.change(address, { target: { value: '02' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('2');
+  expect(onPageChange).not.toHaveBeenCalled();
+
+  for (const invalid of ['99', 'abc']) {
+    fireEvent.change(address, { target: { value: invalid } });
+    fireEvent.blur(address);
+    expect(address.value).toBe('2');
+    expect(onPageChange).not.toHaveBeenCalled();
+  }
 });

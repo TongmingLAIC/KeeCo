@@ -29,4 +29,50 @@ describe('host speech subtitle boundary', () => {
       )
     ).rejects.toThrow('app_host_speech_unavailable');
   });
+  it('gateway TTS synthesizes per segment without an OS voice and reports the route identity', async () => {
+    const requested: Array<{ text: string; voice: string }> = [];
+    const gatewayTts = {
+      modelId: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      synthesize: async ({ text, voice }: { text: string; voice: string }) => {
+        requested.push({ text, voice });
+        // Deterministic stand-in for a real MP3 frame; the pipeline only needs bytes.
+        return new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+      }
+    };
+    await expect(
+      synthesizeApplicationSpeech(
+        { segments: ['第一句', '第二句'] },
+        {
+          configuration: {
+            speechProvider: 'gateway-tts',
+            ffmpeg: 'C:\\tools\\ffmpeg.exe',
+            ffprobe: 'C:\\tools\\ffprobe.exe'
+          },
+          signal: new AbortController().signal,
+          assertCurrent: async () => {},
+          gatewayTts
+        }
+      )
+    ).rejects.toThrow(); // no real ffprobe on the test host: synthesis itself ran first
+    expect(requested.length).toBeGreaterThanOrEqual(1);
+    expect(requested[0]).toEqual({ text: '第一句', voice: 'Cherry' });
+  });
+  it('gateway TTS fails closed when the upstream returns empty audio', async () => {
+    await expect(
+      synthesizeApplicationSpeech(
+        { segments: ['中文'] },
+        {
+          configuration: { speechProvider: 'gateway-tts' },
+          signal: new AbortController().signal,
+          assertCurrent: async () => {},
+          gatewayTts: {
+            modelId: 'qwen3-tts-flash',
+            voice: 'Cherry',
+            synthesize: async () => new Uint8Array()
+          }
+        }
+      )
+    ).rejects.toThrow('app_host_speech_unavailable');
+  });
 });

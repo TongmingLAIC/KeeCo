@@ -14,9 +14,9 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { asRecord, mergeUsage, usageFromUnknown, truncatedTurn } from './parse.js';
-import { resolveOutputAllowance } from './output-budget.js';
+import { applyOutputAllowance, resolveOutputAllowance } from './output-budget.js';
 import { compileProviderRequest } from './request-input.js';
-import { ModelCallBudgetError, validateModelCallBudget } from '@keeco/agent-protocol';
+import { validateModelCallBudget } from '@keeco/agent-protocol';
 import { applyProviderRequestCompatibility } from './compatibility.js';
 
 export async function completeProviderTurn(input: {
@@ -42,23 +42,13 @@ export async function completeProviderTurn(input: {
     input.options.requestedOutputTokens,
     input.options.generationParameters?.maxOutputTokens
   );
-  // Messages metadata is resolved by its adapter or, for routed calls, by the selected egress.
-  wire.body = { ...wire.body };
-  if (limit !== undefined) {
-    if (
-      input.protocol === 'openai.chat' ||
-      input.protocol === 'ark.chat' ||
-      input.protocol === 'anthropic.messages'
-    )
-      wire.body.max_tokens = limit;
-    else if (input.protocol === 'openai.responses') wire.body.max_output_tokens = limit;
-    else if (input.protocol === 'gemini.generate_content')
-      wire.body.generationConfig = {
-        ...(wire.body.generationConfig as Record<string, unknown> | undefined),
-        maxOutputTokens: limit
-      };
-    else throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
-  }
+  // Routed calls apply the default after egress selection and protocol translation.
+  if (limit !== undefined || !input.options.dispatch)
+    wire.body = applyOutputAllowance(input.protocol, wire.body, {
+      explicit: limit,
+      capacity: input.options.modelOutputCapacity,
+      baseUrl: input.options.baseUrl
+    });
   wire.body = applyProviderRequestCompatibility(
     { ...input.options, protocol: input.protocol },
     wire.body
@@ -120,7 +110,7 @@ export async function completeProviderTurn(input: {
         posted.response,
         input.options.maxResponseBytes,
         input.options.timeoutMs,
-        input.request.signal
+        posted.signal
       ),
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
@@ -156,11 +146,15 @@ export async function completeProviderTurn(input: {
     const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
     if (partial) return partial;
     if (error instanceof ProviderHttpError) {
-      if (error.code === 'provider_cancelled' || error.code === 'provider_timeout')
+      if (
+        error.code === 'provider_cancelled' ||
+        error.code === 'provider_timeout' ||
+        error.code === 'provider_stream_interrupted'
+      )
         throw providerError(error.code, error.status, error.message, error.usage ?? seenUsage);
       throw error;
     }
-    throw classifyAbort(input.request.signal, input.options.timeoutMs);
+    throw classifyAbort(posted.signal, input.options.timeoutMs);
   } finally {
     posted.done();
   }

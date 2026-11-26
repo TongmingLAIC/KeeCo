@@ -115,6 +115,11 @@
 .office-word-paragraph[aria-disabled='true'] {
   opacity: 0.75;
 }
+/* A divider is an empty paragraph carrying a bottom border; keep it compact so
+   the line does not leave a full blank line above it. */
+.office-word-paragraph.is-divider[contenteditable] {
+  min-height: 0;
+}
 .office-word-editor .office-word-block-tools {
   position: absolute;
   inset-block-start: 0;
@@ -593,8 +598,7 @@
   flex: 1;
   min-width: 0;
 }
-.office-grid-editor > .office-edit-toolbar,
-.office-grid-editor > .office-formula-bar {
+.office-grid-editor > .office-edit-toolbar {
   position: static;
   inset: auto;
   width: 100%;
@@ -604,6 +608,100 @@
   border-radius: 0;
   border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
   box-shadow: none;
+}
+/* Sheet editing and range controls share the document status row. */
+.office-document-statusbar-row[data-sheet='true'] {
+  justify-content: flex-start;
+}
+.office-document-statusbar-row > .office-sheet-status-formula-slot {
+  flex: 0 0 25%;
+  min-width: 0;
+}
+.office-sheet-status-formula-slot .office-sheet-status-formula {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: var(--keeco-space-1);
+}
+.office-sheet-status-formula > form {
+  flex: 0 1 7ch;
+  min-width: 0;
+}
+.office-sheet-status-formula > .office-sheet-formula-value {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+.office-sheet-status-formula :is(input, textarea) {
+  height: 26px;
+  min-height: 26px;
+  padding-block: 2px;
+}
+.office-sheet-status-tabs-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin-inline-end: auto;
+}
+.office-sheet-tabs-separator {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  transform: rotate(90deg);
+}
+.office-sheet-status-tabs-slot > .office-sheet-tabs {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.office-sheet-range-navigation {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  grid-template-areas: 'range range range' 'step step step' '. up .' 'left down right';
+  color: var(--ant-color-text, var(--keeco-color-text));
+  gap: var(--keeco-space-1);
+  justify-content: center;
+}
+.office-sheet-range-navigation > .office-grid-pages {
+  grid-area: range;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding: 0 0 var(--keeco-space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.office-sheet-range-navigation > header strong {
+  font-size: inherit;
+  font-weight: 500;
+}
+.office-sheet-range-step {
+  grid-area: step;
+  color: var(--ant-color-text-secondary, var(--keeco-color-text-secondary));
+  text-align: center;
+}
+.office-sheet-range-navigation > button:not(:disabled) {
+  color: inherit;
+}
+.office-sheet-range-up {
+  grid-area: up;
+}
+.office-sheet-range-down {
+  grid-area: down;
+}
+.office-sheet-range-left {
+  grid-area: left;
+}
+.office-sheet-range-right {
+  grid-area: right;
 }
 .office-grid-editor > .office-hover-actions > * {
   pointer-events: auto;
@@ -669,9 +767,6 @@
 }
 .office-pdf-zoom-value {
   min-width: 38px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary, #626975);
 }
 .office-grid-pages.office-context-actions {
   font-size: 12px;
@@ -699,16 +794,22 @@
 /* File actions, editing commands and reading status share one stable row that
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
+  box-sizing: border-box;
+  height: 40px;
+  max-height: 40px;
+  white-space: nowrap;
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
-  min-height: 34px;
+  min-height: 40px;
   border-top: 1px solid var(--keeco-color-split);
   background: var(--keeco-color-bg-container);
   color: var(--keeco-color-text-secondary);
   font-size: 12px;
 }
 .office-document-statusbar-row {
+  box-sizing: border-box;
+  min-height: 0;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -1031,4 +1132,49 @@
 }
 .office-word-format-footer > .keeco-button {
   white-space: nowrap;
+}
+
+/* Tabs are portaled into the document status bar, outside .office-grid-editor.
+   The tab strip draws a single straight bar under the label as its indicator,
+   instead of the shared switch's text underline. That underline would double up
+   with the color bar, and an inset shadow would curl at the rounded corners. */
+.office-sheet-tabs > button[role='tab'] {
+  position: relative;
+  text-decoration: none;
+}
+.office-sheet-tabs > button[role='tab']::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+  height: 2px;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  pointer-events: none;
+}
+/* A colored tab shows its color; the active tab keeps the same bar so a colored
+   active tab shows one indicator rather than two stacked lines. */
+.office-sheet-tabs > button[role='tab'].office-sheet-tab-colored::after {
+  background: var(--office-sheet-tab-color);
+}
+.office-sheet-tabs > button[role='tab'][aria-selected='true']::after {
+  background: var(--office-sheet-tab-color, var(--keeco-color-primary));
+}
+
+/* Tab-color menu entries show the swatch beside the name, matching Excel. */
+.office-sheet-tab-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-sheet-tab-color-option i {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--keeco-radius-sm);
+  border: 1px solid var(--keeco-color-border);
+}
+.office-sheet-tab-color-option .office-sheet-tab-color-check {
+  margin-left: auto;
+  color: var(--keeco-color-primary);
 }

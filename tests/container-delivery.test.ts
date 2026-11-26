@@ -48,6 +48,7 @@ function makeContextFixture(): string {
   write('deploy/container.yaml');
   write('public/logo.svg');
   write('scripts/build-plugin-bundles.mjs');
+  write('scripts/reconcile-plugin-releases.mjs');
   // Markers that must never enter the context:
   write('.env'); // root env
   write('config/custom.yaml'); // custom-named operator configuration
@@ -91,6 +92,7 @@ describe('build context whitelist (.dockerignore)', () => {
           'packages/future-workspace/package.json',
           'public/logo.svg',
           'scripts/build-plugin-bundles.mjs',
+          'scripts/reconcile-plugin-releases.mjs',
           'src/client/package.json',
           'src/client/src/main.ts',
           'tsconfig.base.json',
@@ -153,6 +155,7 @@ describe('build context whitelist (.dockerignore)', () => {
     expect(buildIndex).toBeGreaterThanOrEqual(0);
     for (const [source, dest] of [
       ['scripts/build-plugin-bundles.mjs', 'scripts/'],
+      ['scripts/reconcile-plugin-releases.mjs', 'scripts/'],
       ['.prettierrc.json', './']
     ] as const) {
       // Multiple inputs may share a COPY; they must still land at the required
@@ -188,6 +191,7 @@ describe('source release receipt', () => {
       execFileSync(process.execPath, [script, ...args], { cwd: dir, stdio: 'pipe' });
     try {
       writeFileSync(join(dir, '.dockerignore'), dockerignore());
+      expect(() => run('--verify-source')).toThrow(/No source receipt in this checkout/);
       run();
       const initial = readFileSync(receipt, 'utf8');
       expect(JSON.parse(initial)).not.toHaveProperty('artifacts');

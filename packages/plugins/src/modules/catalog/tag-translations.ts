@@ -56,6 +56,7 @@ export const bundledPluginTagEnglish: Readonly<Record<string, string>> = {
   任务: 'Tasks',
   凭据: 'Credentials',
   渠道: 'Channels',
+  应用: 'Applications',
   飞书: 'Feishu',
   企业微信: 'WeCom',
   微信: 'WeChat',

@@ -95,9 +95,11 @@ export function OutlineButton({
 export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> {
   label: string;
   icon: ReactNode;
+  /** Retain the same button and keyboard focus while its associated surface is open. */
+  active?: boolean;
 }
 export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
-  function IconButton({ label, className, ...props }, ref) {
+  function IconButton({ label, className, active, ...props }, ref) {
     useInterfaceLanguage();
     return (
       <Button
@@ -105,7 +107,9 @@ export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Icon
         title={label}
         {...props}
         ref={ref}
-        className={['keeco-icon-button', className].filter(Boolean).join(' ')}
+        className={['keeco-icon-button', active && 'keeco-icon-button-active', className]
+          .filter(Boolean)
+          .join(' ')}
       />
     );
   }

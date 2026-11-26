@@ -106,6 +106,31 @@ test('numeric XML entities decode once and unqualified attributes are namespace 
   }
 });
 
+test('checks encoding only in the XML declaration and terminates processing instructions at ?>', () => {
+  const textDoc = parseXml(
+    utf8Encode(
+      '<?xml version="1.0" encoding="UTF-8"?><sst><si><t>Use encoding="GBK" or encoding=\'latin1\'</t></si></sst>'
+    )
+  );
+  expect(textDoc.localName).toBe('sst');
+  expect(
+    parseXml(utf8Encode('<!-- encoding="ISO-8859-1" --><root encoding="GBK"/>')).localName
+  ).toBe('root');
+  expect(parseXml(utf8Encode('<?mso-app expr="a>b"?><root/>')).localName).toBe('root');
+
+  for (const rejected of [
+    '<?xml version="1.0" encoding="ISO-8859-1"?><root/>',
+    "<?xml version='1.0' encoding='UTF-16'?><root/>",
+    '<?xml version="1.0" encoding="utf-8-extra"?><root/>',
+    `<?xml version="1.0"${' '.repeat(420)} encoding="latin1"?><root/>`,
+    '<?mso-app broken><root/>'
+  ]) {
+    expect(() => parseXml(utf8Encode(rejected)), `expected rejection: ${rejected}`).toThrow(
+      OfficeError
+    );
+  }
+});
+
 // --- review 2: raw ZIP names are validated BEFORE normalization -------------
 
 interface RawEntry {

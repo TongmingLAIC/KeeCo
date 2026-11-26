@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   IsolatedStdioHost,
   STDIO_PROFILE_ID,
@@ -157,7 +158,7 @@ export async function createDesktopAgentHost(
             apiKey: 'host-managed',
             supportsToolCall: true,
             maxInputTokens: 128000,
-            maxOutputTokens: 8192
+            maxOutputTokens: DEFAULT_MAX_TOKENS
           }
         ],
         availableModels: [input.model]

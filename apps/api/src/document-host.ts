@@ -330,6 +330,7 @@ function invocationAllowsCommit(input: CommitRequestWire, scope: InvocationScope
       case 'compose':
       case 'confirm':
       case 'undo':
+      case 'redo':
       case 'startgeneration':
       case 'generatepage':
       case 'updateoutline':

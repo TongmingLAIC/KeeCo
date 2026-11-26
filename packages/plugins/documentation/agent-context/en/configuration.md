@@ -1,6 +1,8 @@
 # Agent context: configuration
 
-Platform runtime.context: strategy defaults to full; maxCharacters 65536 (256–2000000); summaryCharacters 4096 (64–32768), below maxCharacters; optional maxInputTokens 256–2000000; reservedOutputTokens defaults to 0 and must be below maxInputTokens when set; contributorTimeoutMs 10000 (1–60000 ms). Administrators save online configuration and restart the affected service. No conversation editor.
+The default `runtime.context.strategy` is `auto`. When the host has registered the automatic history strategy, input pressure or an oversized tool result can trigger a shorter view that the model can read back in full. Select `full` to preserve the complete input.
+
+`maxCharacters` defaults to 65536 (256–2000000). `summaryCharacters` defaults to 4096 (64–32768) and must be below `maxCharacters`. An optional `maxInputTokens` (256–2000000) must exceed `reservedOutputTokens`, which defaults to 0. `contributorTimeoutMs` defaults to 10000 (1–60000 ms). Platform administrators save these settings and restart the affected service.
 
 ## Scope and effective configuration
 

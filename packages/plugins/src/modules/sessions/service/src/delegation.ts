@@ -848,7 +848,8 @@ export class SessionDelegation {
         message: '子任务权限不能超过委托者权限。'
       };
     }
-    if (session.dispatchPaused)
+    // A held queue still lets the task the user sent now delegate.
+    if (session.dispatchPaused && !(await this.released(scope, sessionId, input.parentRunId)))
       return {
         outcome: 'refused',
         code: 'session_not_writable',
@@ -1213,7 +1214,8 @@ export class SessionDelegation {
       for (;;) {
         const page = await this.admission.listInputs(scope, sessionId, {
           afterSeq,
-          limit: 1000
+          limit: 1000,
+          withAuthorityCeiling: true
         });
         candidates.push(...page);
         if (page.length < 1000) break;
@@ -1402,12 +1404,7 @@ export class SessionDelegation {
     if (!session) throw new SessionError('session_not_found', '会话不存在。');
     const members = await this.store.listMemberships(scope, sessionId);
     const role = effectiveRole(members, actor.type, actor.id);
-    if (
-      !role ||
-      !roleAllows(role, 'input.submit') ||
-      session.dispatchPaused ||
-      session.lifecycle !== 'open'
-    )
+    if (!role || !roleAllows(role, 'input.submit') || session.lifecycle !== 'open')
       throw new SessionError('question_authorization_required', '无权向该会话提出问题。');
     const existingQuestion = input.sourceKey
       ? (await this.delegations.listQuestions(scope, sessionId)).find(
@@ -1450,6 +1447,9 @@ export class SessionDelegation {
         (run.status !== 'running' && !existingQuestion))
     )
       throw new SessionError('question_authorization_required', '问题来源运行未获授权。');
+    // A held queue still lets the task the user sent now ask.
+    if (session.dispatchPaused && !(await this.released(scope, sessionId, askedByRun)))
+      throw new SessionError('question_authorization_required', '无权向该会话提出问题。');
     const sourceInputSeq = run?.sourceInputSeq ?? Math.max(1, session.nextInputSeq - 1);
     const blocking = input.blocking ?? 'none';
     const waiting = blocking === 'none' ? [] : [...new Set(input.waitingDelegationIds ?? [])];
@@ -1673,7 +1673,13 @@ export class SessionDelegation {
       }
     ]);
     const session = await this.store.getSession(scope, sessionId);
-    if (!session || session.lifecycle !== 'open' || session.dispatchPaused) {
+    // A held queue drops an answer's continuation, unless the question belongs
+    // to the task the user sent now.
+    if (
+      !session ||
+      session.lifecycle !== 'open' ||
+      (session.dispatchPaused && !(await this.questionReleased(scope, question)))
+    ) {
       await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
       return question.followUpInputId;
     }
@@ -1695,6 +1701,16 @@ export class SessionDelegation {
         );
     }
     await this.dispatchJoinUnblocked(scope, sessionId);
+    const complete = async (followUpInputId: string | null) => {
+      // A crash may leave the follow-up persisted before its queue release.
+      // Retry the idempotent release for both new and recovered inputs before
+      // clearing the recovery marker, including answers sharing one input.
+      if (session.dispatchPaused && followUpInputId !== null)
+        await this.sessions.releaseHeldInput(scope, sessionId, followUpInputId);
+      if (question.followUpRequested !== true || followUpInputId !== null)
+        await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+      return followUpInputId;
+    };
     let followUpInputId = question.followUpInputId;
     if (question.followUpRequested === true && followUpInputId === null) {
       const sameGroup = (q: SessionQuestionRecord) =>
@@ -1714,8 +1730,7 @@ export class SessionDelegation {
       const existingInput = group.find((q) => q.followUpInputId)?.followUpInputId;
       if (existingInput) {
         await this.delegations.setFollowUpInput(scope, sessionId, questionId, existingInput);
-        await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
-        return existingInput;
+        return complete(existingInput);
       }
       if (this.now().getTime() - leader.answeredAt!.getTime() >= 5 * 60_000) {
         await this.refuseFollowUp(scope, sessionId, questionId, {
@@ -1791,9 +1806,7 @@ export class SessionDelegation {
         return null;
       }
     }
-    if (question.followUpRequested !== true || followUpInputId !== null)
-      await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
-    return followUpInputId;
+    return complete(followUpInputId);
   }
 
   /**
@@ -1820,7 +1833,8 @@ export class SessionDelegation {
       for (;;) {
         const page = await this.admission.listInputs(scope, question.sessionId, {
           afterSeq,
-          limit: 1000
+          limit: 1000,
+          withAuthorityCeiling: true
         });
         const record = page.find((entry) => entry.inputSeq === question.sourceInputSeq);
         if (record) {
@@ -2131,6 +2145,34 @@ export class SessionDelegation {
 
   // ---- Internals ------------------------------------------------------------------------------
 
+  /** Stopping a Session holds its queue. Only the task the user then sent now
+   * runs, together with what continues it; every other Run waits. */
+  private async released(
+    scope: SessionTenantScope,
+    sessionId: string,
+    runId: string | undefined
+  ): Promise<boolean> {
+    const check = this.execution.releasedFromHeldQueue;
+    if (!runId || !check) return false;
+    return check.call(this.execution, scope.tenantId, sessionId, runId);
+  }
+
+  /** A question is released with the Run that asked, or with a task whose
+   * delegations it holds. */
+  private async questionReleased(
+    scope: SessionTenantScope,
+    question: SessionQuestionRecord
+  ): Promise<boolean> {
+    if (await this.released(scope, question.sessionId, question.askedByRun ?? undefined))
+      return true;
+    for (const delegationId of question.waitingDelegationIds) {
+      const record = await this.delegations.getDelegation(scope, question.sessionId, delegationId);
+      if (record && (await this.released(scope, question.sessionId, record.parentRunId)))
+        return true;
+    }
+    return false;
+  }
+
   /** Dispatch when the join (waitFor) is satisfied; returns the child run id. */
   private async dispatchIfReady(
     scope: SessionTenantScope,
@@ -2221,7 +2263,12 @@ export class SessionDelegation {
       };
     }
     const session = await this.store.getSession(scope, sessionId);
-    if (!session || session.dispatchPaused) return null;
+    // A held queue holds this child too, unless it continues the task the user sent now.
+    if (
+      !session ||
+      (session.dispatchPaused && !(await this.released(scope, sessionId, record.parentRunId)))
+    )
+      return null;
     const submitted = await this.execution.submitRun({
       idempotencyKey: `delegation:${record.id}`,
       sessionId,

@@ -1,10 +1,18 @@
 import { z } from 'zod';
 
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
 export const hostNetworkTarget = z
   .string()
   .max(8192)
   .refine((value) => {
-    const url = URL.parse(value);
+    const url = parseUrl(value);
     return (
       !!url &&
       ['http:', 'https:'].includes(url.protocol) &&
@@ -18,7 +26,7 @@ export const hostNetworkProxy = z
   .string()
   .max(2048)
   .refine((value) => {
-    const url = URL.parse(value);
+    const url = parseUrl(value);
     return (
       !!url &&
       ['http:', 'https:'].includes(url.protocol) &&

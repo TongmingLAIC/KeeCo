@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: hermes-agent
+  version: 0.1.0
+  title: Hermes Agent
+  references:
+    - label: Hermes Agent · GitHub
+      url: https://github.com/NousResearch/hermes-agent
+  description: 检索资料、使用工具与执行任务
+  icon: icon.svg
+  source: https://hermes-agent.nousresearch.com/docs/getting-started/installation/
+  section: builtin
+  annotations:
+    keeco.dev/mention-aliases: hermes hermes-agent
+    keeco.dev/catalog-order: '8'
+    keeco.dev/connection-protocol: ACP
+  i18n:
+    en:
+      title: Hermes Agent
+      description: Find information, use tools and carry out tasks.
+spec:
+  patches:
+    insert:
+      - id: keeco-hermes-agent-connection
+        name: '@keeco/plugins/hermes-agent'
+  platforms: [macos]
+  operations:
+    external.hermes-agent.run:
+      kind: session
+      entry: keeco-hermes-agent-connection
+      version: 1.0.0
+      title: 委托任务
+      description: 将本次会话中已授权的任务交给 Hermes Agent 执行。
+      effect: external-unknown
+      availability: host
+      permissions:
+        account:
+          resourceType: external.hermes-agent
+          action: external.hermes-agent.run
+    external.hermes-agent.status:
+      kind: session
+      entry: keeco-hermes-agent-connection
+      version: 1.0.0
+      title: 检查连接
+      description: 检查 Hermes Agent 的本地安装和连接状态。
+      effect: none
+      availability: host
+      permissions:
+        account:
+          resourceType: external.hermes-agent
+          action: external.hermes-agent.status
+    external.hermes-agent.reconcile:
+      kind: session
+      entry: keeco-hermes-agent-connection
+      version: 1.0.0
+      title: 核对任务
+      description: 核对此会话中状态未知的 Hermes Agent 任务。
+      effect: idempotent
+      availability: host
+      permissions:
+        account:
+          resourceType: external.hermes-agent
+          action: external.hermes-agent.reconcile

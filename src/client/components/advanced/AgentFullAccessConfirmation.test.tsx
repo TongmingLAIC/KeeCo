@@ -9,7 +9,7 @@ it('requires acknowledgement before confirming and keeps cancellation independen
   const onConfirm = vi.fn();
   render(<AgentFullAccessConfirmation onCancel={onCancel} onConfirm={onConfirm} />);
   expect(
-    screen.getByText(/仍受企业策略、资源权限和沙箱限制；必须逐次确认的操作仍会询问/)
+    screen.getByText(/资源权限和安全规则仍然生效。系统要求确认时，KeeCo 仍会问你/)
   ).toBeTruthy();
   const confirm = screen.getByRole('button', { name: '启用完全访问' });
   fireEvent.click(confirm);

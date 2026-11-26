@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { useSessionTabs } from './useSessionTabs';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => viewport.compact
@@ -94,6 +95,39 @@ it('hides duplicate add and close affordances on the sole guide, keeping collaps
   );
   expect(screen.getByRole('button', { name: '新建标签页' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '关闭标签页：浏览器' })).toBeTruthy();
+});
+
+it('retries a failed browser restore and a disconnected session from the same notice', () => {
+  const reconnect = vi.fn();
+  const reopen = vi.fn();
+  render(
+    <LoadFailureScope summary="部分内容暂时无法加载">
+      <LoadFailure primary title="会话连接已中断" onRetry={reconnect} />
+      <SessionTabs
+        tabs={[
+          {
+            key: 'browser',
+            kind: 'interaction-resource',
+            resourceKind: 'browser',
+            resourceId: 'browser',
+            title: '浏览器'
+          }
+        ]}
+        active="browser"
+        full={false}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onHide={vi.fn()}
+        documentPane={null}
+        renderTab={() => <LoadFailure title="未能重新打开网页" onRetry={reopen} />}
+      />
+    </LoadFailureScope>
+  );
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByRole('alert').textContent).toContain('会话连接已中断');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(reconnect).toHaveBeenCalledOnce();
+  expect(reopen).toHaveBeenCalledOnce();
 });
 
 it('keeps the conversation and other tabs usable when one tab fails to render', () => {

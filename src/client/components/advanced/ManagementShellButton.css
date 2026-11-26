@@ -20,19 +20,15 @@
   justify-content: flex-start;
   font-weight: var(--keeco-weight-regular);
   flex: none;
-  width: calc(100% - var(--keeco-space-6));
-  min-height: calc(var(--keeco-space-12) + 1px);
-  margin: 0 var(--keeco-space-3) var(--keeco-space-3);
-  padding: var(--keeco-space-4) var(--keeco-space-2) var(--keeco-space-2);
-  border-top: 1px solid var(--keeco-color-split);
-  border-radius: 0;
+  width: 100%;
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
   text-align: start;
 }
 .console-sidebar[data-collapsed='true'] .console-sidebar-collapse {
   justify-content: center;
-  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  margin-inline: auto;
-  padding: var(--keeco-space-3) 0;
+  padding-inline: 0;
 }
 .console-search-icon:hover,
 .console-search-icon:focus-visible,
@@ -70,13 +66,6 @@
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 1px;
 }
-.console-frame .admin-pro-account-trigger {
-  padding: var(--keeco-space-1);
-  font-weight: var(--keeco-weight-medium);
-}
-.console-frame .console-scope-control button {
-  font-weight: var(--keeco-weight-regular);
-}
 .console-frame .console-sidebar-collapse > span {
   justify-content: flex-start;
 }
@@ -86,19 +75,6 @@
   }
 }
 
-.admin-pro-layout-content > .console-scope-control button {
-  display: flex;
-  width: 100%;
-  height: auto;
-  min-height: var(--keeco-space-8);
-  padding: 0;
-}
-.admin-pro-layout-content > .console-scope-control button > span {
-  flex: 1;
-  text-align: start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .keeco-management-range-preset {
   min-height: 0;
   height: auto;

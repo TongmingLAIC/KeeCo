@@ -1,10 +1,71 @@
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import type { SessionPlanReview } from '@keeco/contracts';
-import type { SessionActorRef, SessionAdmissionStore } from './admission.js';
-import type { SessionStore } from './ports.js';
+import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from './admission.js';
+import { sentNowPosition } from './admission.js';
 import type { SessionExecutionPort } from './service.js';
+import type { SessionStore } from './ports.js';
 import { effectiveRole, roleAllows } from './domain.js';
 import { readingPositionOf, contentVisible } from './policy.js';
+
+type TurnDeps = {
+  admission: SessionAdmissionStore;
+  execution: Pick<SessionExecutionPort, 'runStatus'>;
+};
+
+/**
+ * The request that opened the turn an input belongs to. An answer continues the turn that asked
+ * and a steer supplements the run it was delivered to, so both keep that turn's task mode,
+ * objective and project.
+ */
+export async function turnRootOf(
+  deps: TurnDeps,
+  scope: { tenantId: string },
+  input: SessionInputRecord,
+  historyFromInputSeq = 0
+): Promise<SessionInputRecord | null> {
+  let current = input;
+  for (let hop = 0; hop < 16; hop++) {
+    if (current.inputSeq < historyFromInputSeq) return null;
+    const ceiling = current.authorityCeiling as { continuationRunId?: unknown } | null;
+    const parentRunId =
+      current.kind === 'steer'
+        ? (current.targetRunId ?? undefined)
+        : current.actorType === 'service' && current.actorId === 'delegation'
+          ? ceiling?.continuationRunId
+          : undefined;
+    if (typeof parentRunId !== 'string') return current;
+    if (!deps.execution.runStatus) return null;
+    const parent = await deps.execution.runStatus(scope.tenantId, parentRunId);
+    const ownerSeq = parent?.answeringInputSeq ?? parent?.sourceInputSeq;
+    if (
+      !parent ||
+      parent.sessionId !== input.sessionId ||
+      ownerSeq === undefined ||
+      ownerSeq < historyFromInputSeq
+    )
+      return null;
+    const [owner] = await deps.admission.listInputs(scope, input.sessionId, {
+      afterSeq: ownerSeq - 1,
+      limit: 1,
+      withAuthorityCeiling: true
+    });
+    if (!owner || owner.inputSeq !== ownerSeq) return null;
+    current = owner;
+  }
+  return null;
+}
+
+/** Task mode of the turn an input opens or continues. */
+export async function turnTaskModeOf(
+  deps: TurnDeps,
+  scope: { tenantId: string },
+  input: SessionInputRecord,
+  historyFromInputSeq = 0
+): Promise<string | undefined> {
+  const root = await turnRootOf(deps, scope, input, historyFromInputSeq);
+  return (root?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null | undefined)
+    ?.executionOptions?.taskMode;
+}
 
 /** Read the completed proposal from the execution owner, never from client-supplied Markdown. */
 export async function readPlanForReview(
@@ -15,14 +76,15 @@ export async function readPlanForReview(
 ): Promise<SessionPlanReview | null> {
   if (actor.type !== 'human') return null;
   const session = await deps.store.getSession(scope, sessionId);
-  if (!session || session.lifecycle !== 'open' || session.dispatchPaused) return null;
+  if (!session || session.lifecycle !== 'open') return null;
   const members = await deps.store.listMemberships(scope, sessionId);
   const role = effectiveRole(members, actor.type, actor.id);
   const position = readingPositionOf(session, members, actor.type, actor.id);
   if (!role || !roleAllows(role, 'input.submit') || !position) return null;
   const [input] = await deps.admission.listInputs(scope, sessionId, {
     afterSeq: session.nextInputSeq - 2,
-    limit: 1
+    limit: 1,
+    withAuthorityCeiling: true
   });
   if (
     !input ||
@@ -31,7 +93,11 @@ export async function readPlanForReview(
     !contentVisible(position, 'members', input.inputSeq)
   )
     return null;
-  const ceiling = input.authorityCeiling as {
+  const turn = await turnRootOf(deps, scope, input, position.historyFromInputSeq);
+  if (!turn || !contentVisible(position, 'members', turn.inputSeq)) return null;
+  // A held queue still allows plan review for a message explicitly sent now.
+  if (session.dispatchPaused && !sentNowPosition(input) && !sentNowPosition(turn)) return null;
+  const ceiling = turn.authorityCeiling as {
     executionOptions?: { taskMode?: string };
     planningProjectId?: unknown;
   } | null;
@@ -40,7 +106,9 @@ export async function readPlanForReview(
     !(ceiling.planningProjectId === null || typeof ceiling.planningProjectId === 'string')
   )
     return null;
-  const runId = (input.claim as { claimedByRun?: string } | null)?.claimedByRun;
+  const runId =
+    (input.claim as { claimedByRun?: string } | null)?.claimedByRun ??
+    (input.kind === 'steer' ? (input.targetRunId ?? undefined) : undefined);
   if (!runId || !deps.execution.runStatus) return null;
   const run = await deps.execution.runStatus(scope.tenantId, runId);
   if (
@@ -54,13 +122,13 @@ export async function readPlanForReview(
   )
     return null;
   const objective =
-    typeof input.content === 'string'
-      ? input.content
-      : ((input.content as { text?: string } | null)?.text ?? '');
+    typeof turn.content === 'string'
+      ? turn.content
+      : ((turn.content as { text?: string } | null)?.text ?? '');
   const markdown = run.output;
   const digest = requireDefaultSessionsHash().sha256Hex(
     JSON.stringify({
-      sourceInputId: input.id,
+      sourceInputId: turn.id,
       runId,
       objective,
       markdown,
@@ -71,7 +139,7 @@ export async function readPlanForReview(
     objective,
     markdown,
     reference: {
-      sourceInputId: input.id,
+      sourceInputId: turn.id,
       runId,
       digest,
       projectId: ceiling.planningProjectId,

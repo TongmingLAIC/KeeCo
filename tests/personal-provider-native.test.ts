@@ -238,6 +238,37 @@ describe('personal provider native addresses', () => {
     });
   });
 
+  it('bounds a default Messages request by the selected upstream model metadata', async () => {
+    const f = await fixture();
+    const nativeCall = createNativeModelCall({
+      store: f.store,
+      policy: f.policy,
+      credentials: f.credentials,
+      fetchImpl: fetch
+    });
+    const respond = f.upstream.getMockImplementation()!;
+    f.upstream.mockImplementation((url, init) =>
+      String(url).endsWith('/v1/models/glm-5.3')
+        ? Promise.resolve(Response.json({ max_tokens: 8192 }))
+        : respond(url, init)
+    );
+    const result = await nativeCall({
+      ...f.actor,
+      modelIdentifier: 'zai/glm-5.3',
+      request: {
+        protocol: 'anthropic.messages',
+        body: { model: 'zai/glm-5.3', messages: [] }
+      }
+    });
+    await new Response(result.body).text();
+    expect(f.upstream.mock.calls.map(([url]) => String(url).split('/v1/').at(-1))).toEqual([
+      'models/glm-5.3',
+      'messages'
+    ]);
+    const [, init] = f.upstream.mock.calls[1]!;
+    expect(JSON.parse((init as RequestInit).body as string).max_tokens).toBe(8192);
+  });
+
   it('enforces key model/endpoint scopes and revocation before transmission', async () => {
     const f = await fixture();
     for (const scopes of [{ models: ['other/model'] }, { endpoints: ['responses'] }]) {

@@ -50,6 +50,7 @@ import type { AuthorizedModel, SelfMaasCatalogView, SelfMaasProviderView } from 
 import { useAuth } from '@keeco/shared/auth';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { checkModelReadiness, modelCheckFailure } from '../onboarding/modelReadiness';
@@ -90,6 +91,9 @@ export function PersonalModelSettings({
   const updateModel = useUpdateSelfMaasModel();
   const { modal, message } = App.useApp();
   const [selectedId, setSelectedId] = useState<string>();
+  const [openedService, setOpenedService] = useState<SelfMaasProviderView>();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [connectionBusy, setConnectionBusy] = useState(false);
   useEffect(() => {
     setSelectedId(undefined);
   }, [sharedSearch]);
@@ -108,6 +112,7 @@ export function PersonalModelSettings({
   const filteredServices = services.filter((service) =>
     [
       service.name,
+      service.alias,
       addressLabel(service.baseUrl),
       ...(models.data ?? [])
         .filter((model) => model.providerId === service.id)
@@ -207,6 +212,7 @@ export function PersonalModelSettings({
       onOk: async () => {
         try {
           await remove.mutateAsync(service.id);
+          setOpenedService(undefined);
           setSelectedId(undefined);
           refresh();
         } catch {
@@ -241,7 +247,7 @@ export function PersonalModelSettings({
         />
       )}
       {error && <Alert type="error" title={error} />}
-      {selected ? (
+      {selected && view !== 'services' ? (
         <>
           <div className="personal-model-toolbar">
             <Button
@@ -539,12 +545,19 @@ export function PersonalModelSettings({
                           <ListItemButton
                             variant={view === 'services' ? 'card' : undefined}
                             className="personal-model-service-row"
-                            onClick={() => setSelectedId(service.id)}
+                            onClick={() =>
+                              view === 'services'
+                                ? setOpenedService(service)
+                                : setSelectedId(service.id)
+                            }
                           >
                             <ProviderMark name={service.name} address={service.baseUrl} />
                             <span className="personal-model-row-copy">
-                              <strong>{service.name}</strong>
+                              <strong>{service.alias || service.name}</strong>
                               <span>
+                                {service.alias && service.alias !== service.name
+                                  ? `${service.name} · `
+                                  : null}
                                 {addressLabel(service.baseUrl)}
                                 {models.isSuccess &&
                                   ' · ' +
@@ -625,6 +638,86 @@ export function PersonalModelSettings({
             refresh();
           }}
         />
+      )}
+      {view === 'services' && openedService && (
+        <Modal
+          open
+          className="model-settings-dialog"
+          overlaySize="form"
+          footer={null}
+          keyboard={!connectionBusy}
+          closable={!connectionBusy}
+          mask={{ closable: false }}
+          onCancel={() => {
+            if (!connectionBusy) setOpenedService(undefined);
+          }}
+          title={
+            <span className="model-settings-dialog-title">
+              <ProviderMark name={openedService.name} address={openedService.baseUrl} />
+              <span>
+                {openedService.name}
+                <small>{addressLabel(openedService.baseUrl)}</small>
+              </span>
+            </span>
+          }
+        >
+          <ModelSetupWizard
+            key={openedService.id}
+            embedded
+            manage
+            fixedChoice={matchSetupProvider(openedService.baseUrl)?.id ?? 'custom'}
+            existingProvider={openedService}
+            existingModels={(models.data ?? []).filter(
+              (model) => model.providerId === openedService.id
+            )}
+            storageKey="model-service-settings"
+            leadingAction={
+              <Button
+                className="model-settings-delete"
+                htmlType="button"
+                color="danger"
+                variant="solid"
+                disabled={remove.isPending || connectionBusy}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                {interfaceCopy('删除服务')}
+              </Button>
+            }
+            onBusyChange={setConnectionBusy}
+            onClose={() => setOpenedService(undefined)}
+            onConnected={() => {
+              setOpenedService(undefined);
+              refresh();
+            }}
+          />
+        </Modal>
+      )}
+      {confirmingDelete && openedService && (
+        <Modal
+          open
+          overlaySize="compact"
+          title={interfaceCopy('删除服务')}
+          okText={interfaceCopy('删除')}
+          cancelText={interfaceCopy('取消')}
+          okType="danger"
+          confirmLoading={remove.isPending}
+          onCancel={() => {
+            if (!remove.isPending) setConfirmingDelete(false);
+          }}
+          onOk={async () => {
+            try {
+              await remove.mutateAsync(openedService.id);
+              setConfirmingDelete(false);
+              setOpenedService(undefined);
+              setSelectedId(undefined);
+              refresh();
+            } catch {
+              void message.error(interfaceCopy('删除失败，请重试'));
+            }
+          }}
+        >
+          {`删除“${openedService.name}”及其 ${(models.data ?? []).filter((model) => model.providerId === openedService.id).length} 个模型后，将无法继续使用此连接。`}
+        </Modal>
       )}
       {editing && selected && (
         <EditService
@@ -789,6 +882,7 @@ function EditService({
 }) {
   const update = useUpdateSelfMaasProvider();
   const [form] = Form.useForm();
+  const name = Form.useWatch('name', form);
   const working = useRef(false);
   const [error, setError] = useState('');
   return (
@@ -808,17 +902,26 @@ function EditService({
         form={form}
         layout="vertical"
         requiredMark={false}
-        initialValues={{ name: service.name, baseUrl: service.baseUrl, status: service.status }}
+        initialValues={{
+          name: service.name,
+          alias: service.alias ?? '',
+          baseUrl: service.baseUrl,
+          status: service.status
+        }}
         disabled={update.isPending}
         onFinish={async (values) => {
           if (working.current) return;
           working.current = true;
           setError('');
           try {
+            const name = values.name.trim();
+            const alias = values.alias?.trim() || '';
             await update.mutateAsync({
               id: service.id,
               body: {
-                name: values.name.trim(),
+                name,
+                // The provider API clears an alias when it equals the service name.
+                ...(alias !== (service.alias ?? '') ? { alias: alias || name } : {}),
                 baseUrl: values.baseUrl.trim(),
                 status: values.status,
                 ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
@@ -840,6 +943,9 @@ function EditService({
           rules={[{ required: true, whitespace: true }]}
         >
           <Input maxLength={128} />
+        </Form.Item>
+        <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+          <Input maxLength={256} placeholder={name?.trim() || service.name} />
         </Form.Item>
         <Form.Item
           name="baseUrl"

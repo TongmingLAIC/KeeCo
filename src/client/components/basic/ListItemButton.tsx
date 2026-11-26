@@ -4,7 +4,9 @@ import './ListItemButton.css';
 /** A multiline list item's primary reading action, separate from row selection and commands. */
 export const ListItemButton = forwardRef<
   HTMLButtonElement,
-  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'card' | 'navigation' | 'cell' | 'row' }
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: 'card' | 'navigation' | 'cell' | 'row' | 'option';
+  }
 >(function ListItemButton({ className, variant, type = 'button', ...props }, ref) {
   return (
     <button

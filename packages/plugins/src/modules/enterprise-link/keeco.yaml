@@ -2,21 +2,26 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: enterprise-link
+  version: 1.0.0
   icon: icon.svg
-  displayName: KeeCo 企业连接
-  summary: 连接企业服务并管理已授权的企业连接。
+  title: KeeCo 企业连接
+  description: 连接企业服务并管理已授权的企业连接。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: Enterprise connections
-      summary: Connect to enterprise services and manage authorized connections.
+      title: Enterprise connections
+      description: Connect to enterprise services and manage authorized connections.
   tags:
     zh-CN:
       - 企业连接
     en:
       - Enterprise connections
 spec:
+  patches:
+    insert:
+      - id: keeco-enterprise-link
+        name: '@keeco/plugins/enterprise-link'
   platforms: [windows, macos, linux, ios, android]
   operations:
     enterprise-link.listConnections:
@@ -138,12 +143,12 @@ spec:
     connect:
       order: 1
       title: 企业授权
-      summary: 通过授权页或连接码添加企业，查看进度或取消请求。
+      description: 通过授权页或连接码添加企业，查看进度或取消请求。
       metadata:
         i18n:
           en:
             title: Enterprise authorization
-            summary: Link an enterprise in the browser or with a code and track the request.
+            description: Link an enterprise in the browser or with a code and track the request.
       operations:
         - enterprise-link.authorizationStart
         - enterprise-link.authorizationStatus
@@ -152,12 +157,12 @@ spec:
     manage:
       order: 2
       title: 连接管理
-      summary: 查看已连接的企业并撤销指定连接。
+      description: 查看已连接的企业并撤销指定连接。
       metadata:
         i18n:
           en:
             title: Manage connections
-            summary: Inspect connected enterprises and revoke a selected connection.
+            description: Inspect connected enterprises and revoke a selected connection.
       operations:
         - enterprise-link.listConnections
         - enterprise-link.revokeConnection

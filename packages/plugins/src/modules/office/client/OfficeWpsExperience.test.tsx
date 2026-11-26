@@ -245,9 +245,10 @@ it('moves Excel layout tools without duplicates and preserves the selected range
   );
   act(() => resize(1207));
   expect(within(more).queryByRole('group', { name: '表格布局与数字工具' })).toBeNull();
-  expect(screen.getAllByRole('button', { name: '合并' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: '合并单元格' })).toHaveLength(1);
   expect(value.run).not.toHaveBeenCalled();
-  fireEvent.click(within(toolbar).getByRole('button', { name: '合并' }));
+  fireEvent.click(within(toolbar).getByRole('button', { name: '合并单元格' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '合并单元格' }));
   expect(value.run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'mergeCells', sheetId: 's1', range: 'B2:C4' }]
   });
@@ -269,7 +270,11 @@ it('keeps range commands in the overflow menu and enables them for a multi-cell 
   fireEvent.click(screen.getByRole('button', { name: '求和' }));
   expect(formula).not.toHaveBeenCalled();
   rerender(<OfficeSheetTools {...props} range="B2:B4" />);
-  expect(screen.getByRole('button', { name: '合并' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
+  expect(
+    (await screen.findByRole('menuitem', { name: '合并单元格' })).getAttribute('aria-disabled')
+  ).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
   fireEvent.click(screen.getByRole('button', { name: '排序' }));
   expect(
     (await screen.findByRole('menuitem', { name: '降序' })).getAttribute('aria-disabled')

@@ -172,12 +172,7 @@ it('finds a grouped member by its name and restores member pins and active expan
   }));
   render(
     <MemoryRouter>
-      <ProjectNavigation
-        onOpen={() => {}}
-        activeProjectId="b"
-        activeId="session-b"
-        search="项目b"
-      />
+      <ProjectNavigation onOpen={() => {}} activeProjectId="b" activeId="session-b" />
     </MemoryRouter>
   );
   const child = await screen.findByRole('link', { name: '会话b' });
@@ -205,17 +200,28 @@ it('closes a project whose sessions are denied instead of offering a pointless r
     throw new ApiError(403, 'forbidden');
   });
   nav();
-  await waitFor(() =>
-    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
-      '无法查看此项目的会话',
-      '无法查看此项目的会话'
-    ])
-  );
-  for (const alert of screen.getAllByRole('alert')) {
-    expect(within(alert).queryByRole('button', { name: '重试' })).toBeNull();
-  }
+  const summary = await screen.findByText('有 2 项内容加载失败');
+  const alert = screen.getByRole('alert');
+  fireEvent.click(summary);
+  expect(within(alert).getByText('项目a 的会话')).toBeTruthy();
+  expect(within(alert).getByText('项目b 的会话')).toBeTruthy();
+  expect(within(alert).getAllByText('无法查看此项目的会话')).toHaveLength(2);
+  expect(within(alert).queryByRole('button', { name: '重试' })).toBeNull();
   expect(screen.queryByText('暂无会话')).toBeNull();
 });
+it('withdraws read failures for collapsed projects and retries only the expanded project', async () => {
+  api.sessions.mockRejectedValue(new Error('暂时无法连接'));
+  nav();
+  await screen.findByText('有 2 项内容加载失败');
+  fireEvent.click(screen.getByRole('button', { name: '收起项目 项目a' }));
+  await waitFor(() => expect(screen.queryByText('项目a 的会话')).toBeNull());
+  expect(within(screen.getByRole('alert')).getByText('项目b 的会话')).toBeTruthy();
+  api.sessions.mockClear().mockResolvedValue({ sessions: [] });
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(api.sessions.mock.calls.map(([id]) => id)).toEqual(['b']);
+});
+
 it('drops a session into a project with a fresh revision without touching its draft or attachments', async () => {
   saveSessionDraft('owner', 'session:old', '未发送的内容');
   const refs = [
@@ -232,7 +238,7 @@ it('drops a session into a project with a fresh revision without touching its dr
   expect(loadSessionDraft('owner', 'session:old')).toBe('未发送的内容');
   expect(loadSessionAttachmentRefs('owner', 'session:old')).toEqual(refs);
 });
-it('collapses the project section and reveals matches during search', async () => {
+it('retains project section collapse across rerenders', async () => {
   const view = nav();
   await screen.findByRole('link', { name: '项目a' });
   const toggle = screen.getByRole('button', { name: '项目与会话' });
@@ -244,10 +250,10 @@ it('collapses the project section and reveals matches during search', async () =
   fireEvent.click(toggle);
   view.rerender(
     <MemoryRouter>
-      <ProjectNavigation onOpen={() => {}} search="项目a" />
+      <ProjectNavigation onOpen={() => {}} />
     </MemoryRouter>
   );
-  expect(screen.getByRole('link', { name: '项目a' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '项目a' })).toBeNull();
 });
 it('ignores files and another account’s drag and explains rejected assignments', async () => {
   api.assign.mockRejectedValue(new Error('当前任务未结束'));
@@ -294,7 +300,7 @@ it('resolves pinned sessions outside the recent page and retains pins after a re
   localStorage.setItem('keeco.session.pins.personal:owner', JSON.stringify(['old']));
   const fixture = render(
     <MemoryRouter>
-      <PinnedSessions activeId="old" reload={0} search="" onOpen={() => {}} />
+      <PinnedSessions activeId="old" reload={0} onOpen={() => {}} />
     </MemoryRouter>
   );
   const pin = await screen.findByRole('link', { name: '很早的会话' });
@@ -302,11 +308,12 @@ it('resolves pinned sessions outside the recent page and retains pins after a re
   api.detail.mockRejectedValue(new Error('offline'));
   fixture.rerender(
     <MemoryRouter>
-      <PinnedSessions activeId="old" reload={1} search="" onOpen={() => {}} />
+      <PinnedSessions activeId="old" reload={1} onOpen={() => {}} />
     </MemoryRouter>
   );
   await screen.findByText(/会话暂不可用/);
   expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual(['old']);
+  fireEvent.click(screen.getByText('管理无法读取的置顶会话'));
   fireEvent.click(
     within(screen.getByRole('region', { name: '置顶会话' })).getByRole('button', {
       name: '取消置顶'

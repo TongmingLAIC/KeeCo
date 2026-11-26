@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
@@ -155,6 +157,42 @@ it('retires oversized trees through the ordinary unavailable path', async () => 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each([undefined, 4])(
+  'falls back when a file watcher emits EMFILE (entry limit %s)',
+  async (entries) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-watch-emfile-')));
+    const nativeWatch = fs.watch;
+    const watch = vi.spyOn(fs, 'watch').mockImplementation((...args) => {
+      const watcher = Reflect.apply(nativeWatch, fs, args) as fs.FSWatcher;
+      queueMicrotask(() =>
+        watcher.emit('error', Object.assign(new Error('too many files'), { code: 'EMFILE' }))
+      );
+      return watcher;
+    });
+    syncBuiltinESMExports();
+    const changes = new LocalProjectChanges(
+      { access: async () => ({ path: root, revision: 1, validate: async () => {} }) },
+      entries === undefined ? undefined : { entries }
+    );
+    try {
+      const actor = { tenantId: newEntityId(), userId: newEntityId() };
+      const projectId = newEntityId();
+      await expect
+        .poll(() => changes.observe(actor, projectId))
+        .toEqual({
+          state: 'unavailable',
+          revision: null
+        });
+      expect(watch).toHaveBeenCalledTimes(1);
+    } finally {
+      await changes.dispose();
+      watch.mockRestore();
+      syncBuiltinESMExports();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 it('keeps the replacement watcher when an older directory validation fails', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-watch-rebind-')));

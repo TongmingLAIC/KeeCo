@@ -11,6 +11,7 @@ import { PluginConfigurationForm } from './PluginConfigurationForm';
 
 export interface OnlinePluginConfiguration {
   scope: 'platform' | 'tenant';
+  callbackPath?: string;
   writable: boolean;
   configured?: boolean;
   title: string;
@@ -113,11 +114,17 @@ export function PluginOnlineConfiguration({
               title={interfaceCopy('配置存储尚不可写，请先配置受控密钥与持久化目录。')}
             />
           )}
+          {data.callbackPath && (
+            <p>
+              {interfaceCopy('消息回调地址')}：
+              <code>{new URL(data.callbackPath, window.location.origin).href}</code>
+            </p>
+          )}
           <PluginConfigurationForm
             configuration={configuration}
             scope="tenant"
             scopeLabel={
-              data.scope === 'platform' ? interfaceCopy('平台配置') : interfaceCopy('企业渠道配置')
+              data.scope === 'platform' ? interfaceCopy('平台配置') : interfaceCopy('应用配置')
             }
             configurationHint={
               data.scope === 'platform'
@@ -125,7 +132,7 @@ export function PluginOnlineConfiguration({
                     '平台范围：影响使用同一配置文件的服务。加密保存后，重启相关服务才会生效；请按发布流程操作。清除字段可恢复部署文件中的值，不会迁移数据库。'
                   )
                 : interfaceCopy(
-                    '企业资源范围：保存到该渠道的加密凭据库，后续渠道操作读取新值。密钥不回显；未修改的字段保持原值。验证检查字段完整性，不代表第三方连接已测试。'
+                    '企业资源范围：保存到该应用的加密凭据库，后续应用操作读取新值。密钥不回显；未修改的字段保持原值。验证检查字段完整性，不代表第三方连接已测试。'
                   )
             }
             statusLabel={

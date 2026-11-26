@@ -226,8 +226,14 @@ it('refuses paused, stale, expired and revoked grants', async () => {
 });
 
 it('treats empty optional selections as no selection', async () => {
-  const f = await fixture({ skills: [], knowledgeBaseIds: [], resourceReferences: [] });
+  const f = await fixture({
+    plugins: [],
+    skills: [],
+    knowledgeBaseIds: [],
+    resourceReferences: []
+  });
   const input = { ...f.input };
+  delete input.plugins;
   delete input.skills;
   delete input.knowledgeBaseIds;
   delete input.resourceReferences;

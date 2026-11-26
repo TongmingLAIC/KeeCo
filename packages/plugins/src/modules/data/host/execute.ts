@@ -28,7 +28,7 @@ import {
   type DataGraphTool,
   type DataPublicationTool,
   type DataExplorationTool
-} from '../index.js';
+} from '@keeco/plugins/data';
 import { localDataResources } from './resources.js';
 import type { DataProjectFilesPort } from './project-files.js';
 import { DataSourceConsumption } from './source-consumption.js';

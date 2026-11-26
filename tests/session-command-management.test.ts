@@ -51,7 +51,7 @@ it('uses unified management, preserves disabled state across restart and fences 
   };
   try {
     const initial = await commands.list(actor);
-    expect(initial).toHaveLength(6);
+    expect(initial).toHaveLength(5);
     const installations = await service.listInstallations(actor);
     for (const command of initial) {
       const row = installations.find(
@@ -63,7 +63,7 @@ it('uses unified management, preserves disabled state across restart and fences 
       );
     }
     const rows = (await app.inject('/api/v1/standard-plugins/installations')).json();
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(5);
     const row = rows.find(
       (r: { revision: { packageKey: string } }) => r.revision.packageKey === 'keeco-command-compact'
     );
@@ -107,7 +107,7 @@ it('uses unified management, preserves disabled state across restart and fences 
     const disabled = await service.inspect(actor, row.installation.id);
     await service.enable(actor, row.installation.id, disabled.installation.controlVersion);
     expect((await commands.list(actor)).map((c) => c.id)).toContain('compact');
-    expect(await service.listInstallations(actor)).toHaveLength(6);
+    expect(await service.listInstallations(actor)).toHaveLength(5);
     let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;

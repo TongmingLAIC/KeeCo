@@ -1,5 +1,9 @@
 import { LANGUAGE_PROTOCOLS } from '@keeco/contracts/language-protocol';
-export { LANGUAGE_PROTOCOLS, type LanguageProtocol } from '@keeco/contracts/language-protocol';
+export {
+  DEFAULT_MAX_TOKENS,
+  LANGUAGE_PROTOCOLS,
+  type LanguageProtocol
+} from '@keeco/contracts/language-protocol';
 import type { ModelResponse } from '@keeco/agent-protocol';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { ModelParameterProfile, ModelParameterSelections } from './parameters.js';
@@ -99,8 +103,6 @@ export interface ResolvedProviderOptions {
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
-/** @deprecated Historical constant retained for API compatibility. */
-export const DEFAULT_MAX_TOKENS = 256_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {

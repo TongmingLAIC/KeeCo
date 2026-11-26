@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import {
   GenuiInteractions,
   type GenuiService,
@@ -54,6 +54,15 @@ export interface RunRoutesOptions {
    * trusted-local profile (no identity) — runs stay binding-free there.
    */
   principalOf?: (request: import('fastify').FastifyRequest) => ExecutionPrincipal | null;
+  /**
+   * Live progress of one tool call that has not returned yet, for the conversation waiting on
+   * it. The host does not interpret it: the plugin executing the call describes its own state.
+   */
+  callProgress?: (input: {
+    run: RunRecord;
+    callId: string;
+    principal: ExecutionPrincipal;
+  }) => unknown | null | Promise<unknown | null>;
   /**
    * B08 single-loop routing: called after a durable accept. 'bridge' → the
    * orchestrator's DSH loop advances this run (the ledger dispatch loop
@@ -113,6 +122,8 @@ export interface RunRoutesOptions {
  * vocabulary has no word for.
  */
 export interface BridgedApprovalRecordView {
+  readonly approvalReason?:
+    'mandatory-confirmation' | 'operation-confirmation' | 'delegation-required';
   readonly callId: string;
   readonly toolName: string;
   readonly argumentsDigest: string;
@@ -389,6 +400,23 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     };
   });
 
+  app.get('/api/v1/runs/:runId/calls/:callId/progress', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const { runId, callId } = request.params as { runId: string; callId: string };
+    const principal = principalOf?.(request);
+    const run = await store.getRun(runId);
+    const progress =
+      run && principal?.subject.kind === 'user' && visible(request, run)
+        ? await options.callProgress?.({ run, callId, principal })
+        : null;
+    if (progress == null) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    return { progress };
+  });
+
   app.get('/api/v1/runs/:runId/approvals', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     const run = await store.getRun(runId);
@@ -561,6 +589,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           legacy.approval.requestDigest !== approvalDigest(run, legacy)
     )
       return { offer: null };
+    if ((record?.approvalReason ?? legacy?.approval?.reason) === 'mandatory-confirmation')
+      return { offer: null, offerDigest: null };
     const args = record
       ? record.argumentsJson
         ? JSON.parse(record.argumentsJson)

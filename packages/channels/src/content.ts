@@ -1,4 +1,4 @@
-import { ChannelError, type ChannelProvider } from './types.js';
+import { ChannelError } from './types.js';
 
 /** Transport content, independent of a provider's card JSON. GenUI remains a
  * Session surface: the link opens its existing authenticated renderer. */
@@ -7,8 +7,8 @@ export type ChannelContent =
   | { readonly type: 'markdown'; readonly text: string }
   | {
       readonly type: 'card';
-      readonly format: 'feishu-card-2.0';
-      readonly card: FeishuCardV2;
+      readonly format: string;
+      readonly card: Readonly<Record<string, unknown>>;
       readonly fallbackText: string;
     }
   | {
@@ -20,65 +20,6 @@ export type ChannelContent =
       readonly summary: string;
       readonly url: string;
     };
-
-/** Provider validates individual components; the host checks the version,
- * envelope and size, preserving newly released JSON 2.0 components. */
-export interface FeishuCardV2 {
-  readonly schema: '2.0';
-  readonly body: {
-    readonly elements: readonly Record<string, unknown>[];
-    readonly [key: string]: unknown;
-  };
-  readonly config?: Readonly<Record<string, unknown>>;
-  readonly header?: Readonly<Record<string, unknown>>;
-  readonly [key: string]: unknown;
-}
-
-export function validateFeishuCardV2(value: unknown): FeishuCardV2 {
-  const invalid = () =>
-    new ChannelError('channel_outbound_invalid', 'Invalid Feishu JSON 2.0 card.');
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
-  const card = value as Record<string, unknown>;
-  const body = card['body'] as Record<string, unknown> | undefined;
-  if (
-    card['schema'] !== '2.0' ||
-    !body ||
-    typeof body !== 'object' ||
-    !Array.isArray(body['elements']) ||
-    body['elements'].length === 0 ||
-    body['elements'].length > 200 ||
-    'elements' in card ||
-    'i18n_elements' in card
-  )
-    throw invalid();
-  const config = card['config'];
-  if (
-    config !== undefined &&
-    (!config ||
-      typeof config !== 'object' ||
-      Array.isArray(config) ||
-      ('update_multi' in config && config.update_multi !== true))
-  )
-    throw invalid();
-  const stack: unknown[] = [...body['elements']];
-  let visited = 0;
-  while (stack.length) {
-    const item = stack.pop();
-    if (++visited > 10_000) throw invalid();
-    if (item && typeof item === 'object') {
-      if ('tag' in item && (item.tag === 'action' || item.tag === 'div')) throw invalid();
-      stack.push(...Object.values(item));
-    }
-  }
-  let serialized: string;
-  try {
-    serialized = JSON.stringify(card);
-  } catch {
-    throw invalid();
-  }
-  if (Buffer.byteLength(serialized) > 28_000) throw invalid();
-  return JSON.parse(serialized) as FeishuCardV2;
-}
 
 export type ChannelInput =
   | { readonly type: 'text'; readonly text: string }
@@ -112,24 +53,8 @@ export interface ChannelCapabilities {
   readonly genui: 'link-card' | 'link-button' | 'text-link';
   /** Native actions are deliberately not advertised until bound to Session actions. */
   readonly nativeActions: false;
-  readonly nativeCardFormats: readonly 'feishu-card-2.0'[];
+  readonly nativeCardFormats: readonly string[];
   readonly updateCard: boolean;
-}
-
-export function channelCapabilities(provider: ChannelProvider): ChannelCapabilities {
-  return {
-    inbound: ['text', 'command'],
-    outbound: ['text', 'markdown', 'genui', 'card'],
-    genui:
-      provider === 'feishu' || provider === 'wecom'
-        ? 'link-card'
-        : provider === 'telegram'
-          ? 'link-button'
-          : 'text-link',
-    nativeActions: false,
-    nativeCardFormats: provider === 'feishu' ? ['feishu-card-2.0'] : [],
-    updateCard: provider === 'feishu'
-  };
 }
 
 export function validateChannelContent(value: unknown): ChannelContent {
@@ -138,7 +63,8 @@ export function validateChannelContent(value: unknown): ChannelContent {
   const c = value as Record<string, unknown>;
   if (c['type'] === 'card') {
     if (
-      c['format'] !== 'feishu-card-2.0' ||
+      typeof c['format'] !== 'string' ||
+      !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(c['format']) ||
       typeof c['fallbackText'] !== 'string' ||
       !c['fallbackText'].trim() ||
       c['fallbackText'].length > 32 * 1024
@@ -147,7 +73,7 @@ export function validateChannelContent(value: unknown): ChannelContent {
     return {
       type: 'card',
       format: c['format'],
-      card: validateFeishuCardV2(c['card']),
+      card: validateCardEnvelope(c['card']),
       fallbackText: c['fallbackText']
     };
   }
@@ -212,9 +138,23 @@ export function encodeChannelPayload(text: string, content?: ChannelContent): Bu
 export function decodeChannelPayload(payload: Buffer): { text: string; content?: ChannelContent } {
   const value = payload.toString('utf8');
   if (!value.startsWith(PAYLOAD_PREFIX)) return { text: value };
-  const parsed = JSON.parse(value.slice(PAYLOAD_PREFIX.length)) as Record<string, unknown>;
-  if (typeof parsed['text'] !== 'string') throw new Error('payload_unreadable');
-  return { text: parsed['text'], content: validateChannelContent(parsed['content']) };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value.slice(PAYLOAD_PREFIX.length));
+  } catch {
+    throw new Error('payload_unreadable');
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !('text' in parsed) ||
+    typeof parsed.text !== 'string'
+  )
+    throw new Error('payload_unreadable');
+  return {
+    text: parsed.text,
+    content: validateChannelContent('content' in parsed ? parsed.content : undefined)
+  };
 }
 
 /** Split on code points; never cut a UTF-8 sequence or silently truncate a reply. */
@@ -235,4 +175,17 @@ export function splitChannelText(text: string, maxBytes: number): string[] {
   }
   if (chunk) chunks.push(chunk);
   return chunks;
+}
+
+function validateCardEnvelope(value: unknown): Readonly<Record<string, unknown>> {
+  const invalid = () =>
+    new ChannelError('channel_outbound_invalid', 'Invalid native card envelope.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+  try {
+    const json = JSON.stringify(value);
+    if (Buffer.byteLength(json) > 28_000) throw invalid();
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    throw invalid();
+  }
 }

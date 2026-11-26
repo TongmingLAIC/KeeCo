@@ -1,6 +1,9 @@
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
+import { ModelCallBudgetError } from '@keeco/agent-protocol';
 import { ProviderHttpError } from './errors.js';
+import { asRecord } from './parse.js';
 
-/** Capacity bounds an explicit generation allowance. Ordinary optional protocols omit it. */
+/** Capacity bounds explicit generation allowances. */
 export function resolveOutputAllowance(
   capacity: number | null | undefined,
   ...budgets: (number | undefined)[]
@@ -15,4 +18,53 @@ export function resolveOutputAllowance(
       'Invalid request output allowance.'
     );
   return requested.length ? Math.min(capacity ?? Infinity, ...requested) : undefined;
+}
+
+/** Apply the allowance in the egress protocol's wire format. Native client fields take precedence. */
+export function applyOutputAllowance(
+  protocol: string,
+  body: Record<string, unknown>,
+  options: {
+    explicit?: number | undefined;
+    capacity?: number | null | undefined;
+    baseUrl?: string;
+  } = {}
+): Record<string, unknown> {
+  const { explicit, capacity } = options;
+  if (protocol === 'gemini.generate_content') {
+    const config = asRecord(body.generationConfig);
+    if (
+      explicit === undefined &&
+      (config?.maxOutputTokens !== undefined || (body.generationConfig !== undefined && !config))
+    )
+      return body;
+    return {
+      ...body,
+      generationConfig: {
+        ...config,
+        maxOutputTokens: explicit ?? resolveOutputAllowance(capacity, DEFAULT_MAX_TOKENS)
+      }
+    };
+  }
+  const chat = protocol === 'openai.chat' || protocol === 'ark.chat';
+  if (!chat && protocol !== 'anthropic.messages' && protocol !== 'openai.responses')
+    throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
+  if (
+    chat &&
+    explicit === undefined &&
+    (body.max_tokens !== undefined || body.max_completion_tokens !== undefined)
+  )
+    return body;
+  const officialOpenAi =
+    protocol === 'openai.chat' &&
+    options.baseUrl !== undefined &&
+    URL.parse(options.baseUrl)?.origin === 'https://api.openai.com';
+  const field =
+    protocol === 'openai.responses'
+      ? 'max_output_tokens'
+      : (chat && body.max_completion_tokens !== undefined) || officialOpenAi
+        ? 'max_completion_tokens'
+        : 'max_tokens';
+  if (explicit === undefined && body[field] !== undefined) return body;
+  return { ...body, [field]: explicit ?? resolveOutputAllowance(capacity, DEFAULT_MAX_TOKENS) };
 }

@@ -3,10 +3,13 @@ function decodePath(value: string) {
   if (!value.startsWith('"')) return value;
   if (!value.endsWith('"')) return null;
   const bytes: number[] = [];
+  const encoder = new TextEncoder();
   const input = value.slice(1, -1);
   for (let i = 0; i < input.length; i++) {
     if (input[i] !== '\\') {
-      bytes.push(...new TextEncoder().encode(input[i]!));
+      const character = String.fromCodePoint(input.codePointAt(i)!);
+      bytes.push(...encoder.encode(character));
+      i += character.length - 1;
       continue;
     }
     const octal = input.slice(i + 1).match(/^[0-7]{3}/)?.[0];
@@ -23,7 +26,7 @@ function decodePath(value: string) {
       >
     )[escaped ?? ''];
     if (character === undefined) return null;
-    bytes.push(...new TextEncoder().encode(character));
+    bytes.push(...encoder.encode(character));
   }
   return new TextDecoder().decode(new Uint8Array(bytes));
 }

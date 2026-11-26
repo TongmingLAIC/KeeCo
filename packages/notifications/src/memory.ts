@@ -45,7 +45,7 @@ export class InMemoryNotificationStore implements NotificationStore {
   private readonly rows: StoredNotification[] = [];
   private lastTimestamp = 0;
 
-  /** Monotonic clock: created_at DESC ordering must survive same-ms creates. */
+  /** Monotonic clock for ordered creates and subsequent read receipts. */
   private tick(): Date {
     const now = Date.now();
     this.lastTimestamp = Math.max(now, this.lastTimestamp + 1);
@@ -73,7 +73,7 @@ export class InMemoryNotificationStore implements NotificationStore {
       return Promise.reject(
         new NotificationError('notification_not_found', 'notifications: not found')
       );
-    const now = new Date();
+    const now = this.tick();
     if (row.readAt === null) row.readAt = now;
     row.updatedAt = now;
     return Promise.resolve(toNotification(row));

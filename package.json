@@ -2,6 +2,7 @@
   "name": "keeco",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "KeeCo — personal agent application for desktop and Web",
   "engines": {
@@ -71,6 +72,7 @@
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
     "plugin:convert": "node scripts/convert-plugin.mjs",
+    "appweave:stack": "node vendor/appweave/build.mjs",
     "build:server": "npm run bundles:build && tsc -b",
     "build:client": "npm run build -w @keeco/client",
     "build:system-image": "npm run build:server && npm run bundle -w @keeco/client && npm run build:docs",
@@ -102,7 +104,8 @@
     "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs",
     "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs --check",
     "typecheck:prepared": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
-    "test:ci": "node --test scripts/ci/*.test.mjs"
+    "test:ci": "node --test scripts/ci/*.test.mjs",
+    "smoke:deployed": "node scripts/acceptance/deployed-instance-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

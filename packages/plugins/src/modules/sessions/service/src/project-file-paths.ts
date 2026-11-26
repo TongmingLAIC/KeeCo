@@ -48,28 +48,41 @@ export async function listProjectFilePaths(
     const prefix = pending[cursor]!;
     if (visited.has(prefix)) continue;
     visited.add(prefix);
-    const directory = await files.list(actor, projectId, prefix);
-    signal?.throwIfAborted();
-    truncated ||= directory.truncated;
-    for (const entry of directory.entries) {
-      if (entry.name.includes('/') || entry.name.includes('\\')) continue;
-      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (!projectFilePathSchema.safeParse(path).success) continue;
-      if (entry.kind === 'directory') {
-        if (matcher && !matcher.match(path, true)) continue;
-        if (pending.length < 2000) pending.push(path);
-        else truncated = true;
-      } else if (!matcher || matcher.match(path)) {
-        if (paths.size >= limit && !paths.has(path)) {
-          truncated = true;
-          break scan;
-        }
-        paths.add(path);
+    let after: string | undefined;
+    do {
+      signal?.throwIfAborted();
+      if (performance.now() >= deadline) {
+        truncated = true;
+        break scan;
       }
-    }
+      const directory = await files.list(actor, projectId, prefix, { after });
+      signal?.throwIfAborted();
+      truncated ||= directory.truncated && !directory.nextCursor;
+      for (const entry of directory.entries) {
+        if (entry.name.includes('/') || entry.name.includes('\\')) continue;
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (!projectFilePathSchema.safeParse(path).success) continue;
+        if (entry.kind === 'directory') {
+          if (matcher && !matcher.match(path, true)) continue;
+          if (pending.length < 2000) pending.push(path);
+          else truncated = true;
+        } else if (!matcher || matcher.match(path)) {
+          if (paths.size >= limit && !paths.has(path)) {
+            truncated = true;
+            break scan;
+          }
+          paths.add(path);
+        }
+      }
+      if (after && directory.nextCursor === after) {
+        truncated = true;
+        break;
+      }
+      after = directory.nextCursor;
+    } while (after);
   }
   // Ownership/liveness may change while scanning. Recheck before publishing names.
-  await files.list(actor, projectId, '');
+  await files.list(actor, projectId, '', {});
   signal?.throwIfAborted();
   return { paths: [...paths].sort((a, b) => a.localeCompare(b)), truncated };
 }

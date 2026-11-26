@@ -1,3 +1,5 @@
+import { permissionControl } from '@keeco/plugins/permission-control';
+import { effectiveApprovalMode } from '@keeco/agent-runtime/portable';
 import { createHash } from 'node:crypto';
 import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { RunRecord, RunStore, SqliteStoreDatabase } from '@keeco/agent-runtime';
@@ -9,7 +11,8 @@ import type { ExternalFileApproval } from '@keeco/plugins/external-agents';
  */
 export function createExternalResourceApproval(
   database: SqliteStoreDatabase,
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  policy: typeof permissionControl = permissionControl
 ) {
   const port = new SqliteRunToolApprovalPort(database);
   return async (
@@ -46,7 +49,17 @@ export function createExternalResourceApproval(
       ).rows[0];
       return !!external;
     };
-    if (!(await live())) return false;
+    const { decision } = await policy.decide({
+      mode: effectiveApprovalMode(run) ?? 'on_demand',
+      revision: run.approvalPolicy?.revision ?? 0,
+      sideEffect: 'external-unknown',
+      risk: 'external',
+      authorization: (await live())
+        ? { kind: 'granted' }
+        : { kind: 'denied', reason: 'external_call_unavailable' },
+      mandatoryReason: request.reason
+    });
+    if (decision.kind !== 'ask') return false;
     const argumentsJson = JSON.stringify(request.arguments);
     const argumentsDigest = createHash('sha256').update(argumentsJson).digest('hex');
     const expiresAt = new Date(
@@ -87,9 +100,10 @@ export function createExternalResourceApproval(
 
 export function createExternalFileApproval(
   database: SqliteStoreDatabase,
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  policy: typeof permissionControl = permissionControl
 ) {
-  const approve = createExternalResourceApproval(database, runs);
+  const approve = createExternalResourceApproval(database, runs, policy);
   return (run: RunRecord, request: ExternalFileApproval, signal: AbortSignal) =>
     approve(
       run,

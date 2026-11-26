@@ -84,16 +84,16 @@ try {
   );
   const search = gallery.getByPlaceholder('搜索模板名称或用途');
   await search.fill('会议纪要');
-  await gallery.getByRole('link', { name: '查看项目决议与行动清单 Word' }).waitFor();
-  await search.fill('夜班提醒');
+  await gallery.getByRole('link', { name: '查看项目会议纪要 Word' }).waitFor();
+  await search.fill('审批记录');
   const change = gallery.getByRole('link', { name: '查看项目变更申请单 Word' });
   await change.focus();
   await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: '项目变更申请单' }).waitFor();
   await page.getByRole('tab', { name: '正文节选' }).click();
-  await page.getByText('申请增加夜班提醒', { exact: true }).waitFor();
+  await page.getByText('[写明申请变更的事项]', { exact: true }).waitFor();
   await page.getByRole('button', { name: '返回模板' }).click();
-  assert.equal(await search.inputValue(), '夜班提醒');
+  assert.equal(await search.inputValue(), '审批记录');
   assert.equal(await change.evaluate((el) => document.activeElement === el), true);
   report.checks.push(
     'Word use-case search opens its printed page and readable excerpt, then restores the query and focus'
@@ -103,20 +103,22 @@ try {
   await page.getByRole('button', { name: '下一页' }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('img', { name: '第 2 页', exact: true }).evaluate((img) => img.decode());
-  report.checks.push('keyboard opens an interior page of the six-page Word report');
+  report.checks.push('keyboard opens an interior page of the Word report');
   await page.getByRole('button', { name: '返回模板' }).click();
   await search.fill('');
   await formats.getByRole('button', { name: 'Excel', exact: true }).click();
-  await gallery.getByRole('link', { name: '查看门店月度经营对照表 Excel' }).click();
+  await gallery.getByRole('link', { name: '查看月度经营对比表 Excel' }).click();
   await page.getByRole('tab', { name: '工作表节选' }).click();
   const balance = page
     .getByRole('row')
     .filter({ has: page.getByRole('cell', { name: '经营结余', exact: true }) });
-  await balance.getByRole('cell', { name: '16,200.00', exact: true }).waitFor();
-  report.checks.push('Excel preview includes the calculated closing balance');
+  await balance
+    .getByRole('cell', { name: '毛利扣除经营费用，未计税费及利息。', exact: true })
+    .waitFor();
+  report.checks.push('Excel preview includes the closing-balance row and its formula note');
   await page.getByRole('button', { name: '返回模板' }).click();
   await formats.getByRole('button', { name: 'PPT', exact: true }).click();
-  const row = gallery.getByRole('link', { name: '查看产品发布评审 PPT' });
+  const row = gallery.getByRole('link', { name: '查看周例会汇报 PPT' });
   await row.waitFor();
   await row.locator('img').evaluate((img) => img.decode());
   await gallery.screenshot({ path: join(evidence, 'presentations.png'), animations: 'disabled' });
@@ -133,31 +135,31 @@ try {
     if (request.url().endsWith('/tools/previewtemplate')) previewRequests.push(request.url());
   };
   page.on('request', watchPreview);
-  await gallery.getByRole('link', { name: '查看品牌包装提案 PPT' }).click();
-  const options = page.getByRole('button', { name: '第 3 页 · 盒样比较', exact: true });
+  await gallery.getByRole('link', { name: '查看方案提案 PPT' }).click();
+  const options = page.getByRole('button', { name: '第 4 页 · 方案对比', exact: true });
   await options.focus();
   await page.keyboard.press('Enter');
   const printedPage = await page
-    .getByRole('img', { name: '第 3 页', exact: true })
+    .getByRole('img', { name: '第 4 页', exact: true })
     .evaluate(async (img) => {
       await img.decode();
       return { source: img.currentSrc, width: img.naturalWidth, height: img.naturalHeight };
     });
   page.off('request', watchPreview);
-  assert.match(new URL(printedPage.source).pathname, /\.page-3[^/]*\.jpg$/);
+  assert.match(new URL(printedPage.source).pathname, /\.page-4[^/]*\.jpg$/);
   assert.ok(printedPage.width > 0 && printedPage.height > 0);
   assert.deepEqual(previewRequests, []);
   await page
     .locator('.template-reader')
-    .screenshot({ path: join(evidence, 'packaging-options.png'), animations: 'disabled' });
+    .screenshot({ path: join(evidence, 'proposal-options.png'), animations: 'disabled' });
   report.checks.push(
-    'the packaging review opens its printed A/B comparison with no server-rendered preview request'
+    'the proposal opens its printed comparison page with no server-rendered preview request'
   );
   await page.getByRole('button', { name: '返回模板' }).click();
   await row.focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: '产品发布评审' }).waitFor();
-  report.checks.push('keyboard opens the product release review');
+  await page.getByRole('heading', { name: '周例会汇报' }).waitFor();
+  report.checks.push('keyboard opens the weekly meeting deck');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '用此模板新建' }).waitFor();
   assert.equal(

@@ -1,5 +1,8 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
+import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import {
   CapabilityList,
   CapabilityListItem
@@ -8,7 +11,6 @@ import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeleton
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import {
-  Badge,
   Button,
   ContentState,
   GlobalTagList,
@@ -87,12 +89,12 @@ import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import { McpDiscoveryServices } from './McpDiscoveryServices';
 import { McpRegistrationDialog } from './McpRegistrationDialog';
 import { McpRegistry, useMcpRegistry } from './McpRegistry';
-import { catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
+import { PluginCatalogStatus, catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 import {
   belongsToPackage,
   cordisRowKey,
-  pluginDirectorySections,
-  pluginSections
+  pluginCatalogLabels,
+  pluginDirectorySections
 } from './pluginDirectory';
 import {
   describeInstall,
@@ -101,6 +103,7 @@ import {
   setPluginEnabled
 } from './pluginEnablement';
 import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
+import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 import { installPersonalPlugin } from './pluginInstallationActions';
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
@@ -140,6 +143,28 @@ import {
   type InstalledSkillRow
 } from './SkillRegistry';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
+import { usePluginUpdates } from './usePluginUpdates';
+
+/** Agent statuses worth a catalog tag. Connection steps stay on the card. */
+const agentStatusTags = [
+  'not-installed',
+  'local:available',
+  'local:unsupported',
+  'disabled',
+  'registered'
+] as const;
+
+/** ACP and A2A tags match the protocol family, including qualified names such as "A2A · stdio". */
+function agentMatchesProtocol(
+  protocol: string | undefined,
+  supported: readonly string[] | undefined,
+  selected: string
+) {
+  const values = supported?.length ? supported : protocol ? [protocol] : [];
+  return values.some(
+    (value) => value === selected || value.split(/[^A-Za-z0-9]+/).includes(selected)
+  );
+}
 
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
 export function PluginLibraryPage({
@@ -157,6 +182,8 @@ export function PluginLibraryPage({
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
+  const updates = usePluginUpdates(category === 'plugins' && !management);
+  const updateKeys = new Set(updates.data?.packageKeys);
   const go = useNavigate();
   const location = useLocation();
   const [urlParams, setParams] = useSearchParams();
@@ -188,8 +215,6 @@ export function PluginLibraryPage({
   const mcpView = mcpDirectory && !requestedPackage ? view || 'registry' : null;
   const registry = mcpView === 'registry';
   const registryQuery = useMcpRegistry(category === 'mcp' && !requestedPackage);
-  const callCount =
-    (registryQuery.data?.local?.calls.length ?? 0) + (registryQuery.data?.outbound?.length ?? 0);
   const browsing = !community && !registry && mcpView !== 'calls';
   const mcpServiceList = category === 'mcp' && browsing;
   const externalSelected =
@@ -238,9 +263,12 @@ export function PluginLibraryPage({
     retry: false,
     queryFn: async ({ signal }) => {
       const [packages, installations, capabilities] = await Promise.all([
-        apiGet<{ packages: Package[]; builtins?: Offer[] }>('/api/v1/standard-plugins/packages', {
-          signal
-        }),
+        apiGet<{ packages: Package[]; builtins?: Offer[]; platformPlugins?: Offer[] }>(
+          '/api/v1/standard-plugins/packages',
+          {
+            signal
+          }
+        ),
         skillList
           ? []
           : apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', {
@@ -257,7 +285,7 @@ export function PluginLibraryPage({
       ]);
       return {
         packages: packages.packages,
-        offers: packages.builtins ?? [],
+        offers: [...(packages.platformPlugins ?? []), ...(packages.builtins ?? [])],
         capabilities,
         installations: installations.filter(
           (row) => row.installation.observedState !== 'tombstoned'
@@ -364,7 +392,7 @@ export function PluginLibraryPage({
           ]
         });
       await client.invalidateQueries({ queryKey: installedSkillCatalogKey });
-      await client.invalidateQueries({ queryKey: ['lingji-community'] });
+      await client.invalidateQueries({ queryKey: ['linkee-community'] });
     } catch (cause) {
       const failures = pkg?.servicePanel?.failures;
       setError(
@@ -378,6 +406,11 @@ export function PluginLibraryPage({
       if (catalogRefreshKeys(pkg).length || pkg?.servicePanel)
         await client.invalidateQueries({ queryKey: key });
     } finally {
+      if (pkg?.hostKey === 'permission-control')
+        await Promise.all([
+          refreshUIPlugins(client),
+          client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current })
+        ]);
       for (const queryKey of catalogRefreshKeys(pkg)) await client.invalidateQueries({ queryKey });
       if (pkg?.servicePanel)
         await client.invalidateQueries({ queryKey: ['managed-plugin-service', pkg.builtin] });
@@ -442,10 +475,8 @@ export function PluginLibraryPage({
     if (control) void operate(() => setPluginEnabled(control, enabled), row.pkg);
   };
   const hiddenPackages = catalogHiddenPackages(query.data?.installations ?? []);
-  const packages = [
-    ...pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []),
-    ...(resources.data?.packages ?? [])
-  ].filter(
+  const standardPackages = pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []);
+  const packages = [...standardPackages, ...(resources.data?.packages ?? [])].filter(
     (pkg) =>
       suppliesCategory(pkg, category) &&
       (category !== 'plugins' || !hiddenPackages.includes(pkg.packageKey))
@@ -454,6 +485,7 @@ export function PluginLibraryPage({
     category === 'plugins'
       ? packages.filter(
           (pkg) =>
+            !pkg.externalAgentProvider &&
             pkg.resource?.item.kind !== 'agent' &&
             !isLocalSkillPackage(pkg.packageKey) &&
             !query.data?.installations.some(
@@ -557,22 +589,25 @@ export function PluginLibraryPage({
   const resourceInstalls = (pkg: Package) =>
     resources.data?.installations.filter((row) => row.itemId === pkg.resource?.item.id) ?? [];
   const installs = (pkg: Package) =>
-    skillList
-      ? installedSkills
-          .filter((row) => row.plugin === pkg.packageKey && row.installation)
-          .map((row) => ({
-            installation: { id: row.installation!, observedState: row.state },
-            revision: pkg
-          }))
-      : pkg.resource
-        ? resourceInstalls(pkg).map((row) => ({
-            installation: { id: row.id, observedState: resourceStatus(row) },
-            revision: pkg
-          }))
-        : (query.data?.installations.filter((row) => row.revision.packageKey === pkg.packageKey) ??
-          []);
+    pkg.platformState
+      ? []
+      : skillList
+        ? installedSkills
+            .filter((row) => row.plugin === pkg.packageKey && row.installation)
+            .map((row) => ({
+              installation: { id: row.installation!, observedState: row.state },
+              revision: pkg
+            }))
+        : pkg.resource
+          ? resourceInstalls(pkg).map((row) => ({
+              installation: { id: row.id, observedState: resourceStatus(row) },
+              revision: pkg
+            }))
+          : (query.data?.installations.filter(
+              (row) => row.revision.packageKey === pkg.packageKey
+            ) ?? []);
   const installed = catalog.filter(
-    (pkg) => (!inventoryCategory || pkg.resource) && installs(pkg).length
+    (pkg) => (!inventoryCategory || pkg.resource) && (pkg.platformState || installs(pkg).length)
   );
   const search = params.get('q') ?? params.get('search') ?? '';
   const skillRecords = useSkillRegistry(
@@ -610,7 +645,7 @@ export function PluginLibraryPage({
   const group =
     !isPluginDirectory || !requestedGroup
       ? requestedGroup
-      : Object.hasOwn(pluginSections, requestedGroup)
+      : Object.hasOwn(pluginCatalogLabels, requestedGroup)
         ? requestedGroup
         : null;
   const catalogReady = Boolean(query.data || resources.data);
@@ -623,7 +658,12 @@ export function PluginLibraryPage({
     ? localCandidates?.filter(
         (agent) =>
           (!status || externalDirectory.statusOf(agent) === status) &&
-          (!selectedProtocol || selectedProtocol === agent.connectionProtocol) &&
+          (!selectedProtocol ||
+            agentMatchesProtocol(
+              agent.connectionProtocol,
+              agent.supportedProtocols,
+              selectedProtocol
+            )) &&
           matchesExternalAgent(agent, search)
       )
     : undefined;
@@ -646,7 +686,8 @@ export function PluginLibraryPage({
     browsing && (!status || status === 'registered') && (!group || !!selectedProtocol)
       ? registered.filter(
           (agent) =>
-            (!selectedProtocol || selectedProtocol === agent.protocol) &&
+            (!selectedProtocol ||
+              agentMatchesProtocol(agent.protocol, undefined, selectedProtocol)) &&
             [agent.name, agent.protocol]
               .join(' ')
               .toLocaleLowerCase()
@@ -798,7 +839,7 @@ export function PluginLibraryPage({
     ])
   ];
   const groupLabels: Record<string, string> = isPluginDirectory
-    ? pluginSections
+    ? pluginCatalogLabels
     : {
         ...catalogGroups,
         local: '本机外部智能体',
@@ -821,7 +862,9 @@ export function PluginLibraryPage({
     filterKeys.add('local');
     if (!management)
       for (const agent of localCandidates)
-        if (agent.connectionProtocol) filterKeys.add('protocol:' + agent.connectionProtocol);
+        for (const protocol of agent.supportedProtocols ??
+          (agent.connectionProtocol ? [agent.connectionProtocol] : []))
+          filterKeys.add('protocol:' + protocol);
   }
   if (ownedAgents.length && (!installedOnly || management)) filterKeys.add('created');
   if (skillRegistry && skillRecords.created.data?.length) filterKeys.add('created');
@@ -904,25 +947,18 @@ export function PluginLibraryPage({
       });
     else go(href(pkg.packageKey, true), { state: focus });
   };
-  if (isPluginDirectory && requestedGroup && !group) {
-    const legacySearch: Record<string, string> = {
-      'klein-app': 'Klein 生成'
-    };
+  if (isPluginDirectory && requestedGroup && !group)
     return (
       <Navigate
         replace
         state={state}
         to={capabilityHref(
           params,
-          {
-            group: requestedGroup === 'lingji-zone' ? 'lingji' : null,
-            ...(!search && legacySearch[requestedGroup] ? { q: legacySearch[requestedGroup] } : {})
-          },
+          { group: requestedGroup === 'klein-app' ? 'klein' : null },
           base
         )}
       />
     );
-  }
   if (originPackage && !independentOrigin && completeSkillCatalog)
     return (
       <Navigate
@@ -931,6 +967,23 @@ export function PluginLibraryPage({
           new URLSearchParams(),
           { plugin: originPackage.packageKey, digest: originPackage.digest },
           '/market/plugins'
+        )}
+      />
+    );
+  if (isPluginDirectory && requestedPackage === 'keeco-command-permission')
+    return (
+      <Navigate
+        replace
+        state={state}
+        to={capabilityHref(
+          params,
+          {
+            plugin: '@keeco/plugins/permission-control',
+            digest: null,
+            installation: null,
+            packageId: null
+          },
+          base
         )}
       />
     );
@@ -956,6 +1009,28 @@ export function PluginLibraryPage({
         replace
         state={state}
         to={capabilityHref(params, { panel: null }, '/market/agents')}
+      />
+    );
+  if (isPluginDirectory && detail?.externalAgentProvider)
+    return (
+      <Navigate
+        replace
+        state={state}
+        to={capabilityHref(
+          params,
+          {
+            plugin: null,
+            panel: null,
+            digest: null,
+            installation: null,
+            packageId: null,
+            member: null,
+            service: null,
+            tab: null,
+            external: detail.externalAgentProvider
+          },
+          pluginSettings ? '/settings/capabilities/agents' : '/market/agents'
+        )}
       />
     );
   if (isPluginDirectory && detail && !memberPanel) {
@@ -1044,6 +1119,19 @@ export function PluginLibraryPage({
       />
     );
   }
+  const agentPackage =
+    management && externalSelected
+      ? standardPackages.find((pkg) => pkg.externalAgentProvider === params.get('external'))
+      : undefined;
+  const agentInstall =
+    agentPackage &&
+    preferredInstall(
+      query.data?.installations.filter(
+        (row) =>
+          row.revision.packageKey === agentPackage.packageKey &&
+          row.revision.digest === agentPackage.digest
+      ) ?? []
+    );
   const externalAgents =
     (showLocal || externalSelected) && !selected ? (
       <ExternalAgentsCatalog
@@ -1051,24 +1139,57 @@ export function PluginLibraryPage({
         agents={localRows}
         context={context}
         management={management}
+        hostControl={
+          agentPackage &&
+          agentInstall && (
+            <PluginEnableSwitch
+              row={describeInstall(agentInstall, agentPackage.hostRequirement)}
+              name={copy('宿主插件')}
+              busy={busy}
+              onChange={(enabled) =>
+                void operate(async () => {
+                  await setPluginEnabled(
+                    describeInstall(agentInstall, agentPackage.hostRequirement),
+                    enabled
+                  );
+                  window.dispatchEvent(new Event('keeco:external-agents-changed'));
+                }, agentPackage)
+              }
+            />
+          )
+        }
       />
     ) : null;
+  const statusChoices = states.map((value) => ({
+    value,
+    label:
+      value === 'registered'
+        ? copy('已接入')
+        : value.startsWith('local:')
+          ? localAgentStatusLabel(value)
+          : catalogStatusLabel(value)
+  }));
+  const statusSelectOptions = [{ value: '', label: copy('全部状态') }, ...statusChoices];
+  const pluginStatusOptions = ['active', 'installed_disabled', 'not-installed', 'failed'].map(
+    (value) => ({ value, label: catalogStatusLabel(value) })
+  );
+  const skillStatusOptions = ['active', 'installed_disabled', 'not-installed', 'failed'].map(
+    (value) => ({ value, label: catalogStatusLabel(value) })
+  );
+  const agentStatusOptions = agentStatusTags.map((value) => ({
+    value,
+    label:
+      value === 'registered'
+        ? copy('已接入')
+        : value.startsWith('local:')
+          ? localAgentStatusLabel(value)
+          : catalogStatusLabel(value)
+  }));
   const statusFilter = (
     <Select
       aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
       value={status}
-      options={[
-        { value: '', label: copy('全部状态') },
-        ...states.map((value) => ({
-          value,
-          label:
-            value === 'registered'
-              ? copy('已接入')
-              : value.startsWith('local:')
-                ? localAgentStatusLabel(value)
-                : catalogStatusLabel(value)
-        }))
-      ]}
+      options={statusSelectOptions}
       onChange={(value) => change({ status: value || null })}
     />
   );
@@ -1101,84 +1222,152 @@ export function PluginLibraryPage({
       },
       base
     );
-  const viewLinks = (
-    <nav className="catalog-view-links" aria-label={copy('目录视图')}>
-      {(mcpDirectory || skillDirectory) && (
-        <Link to={viewHref(null)} aria-current={registry || skillRegistry ? 'page' : undefined}>
-          {copy('注册中心')}
-        </Link>
-      )}
-      <Link
-        to={viewHref(mcpDirectory || skillDirectory ? 'discover' : null)}
-        aria-current={
-          !skillRegistry && !installedOnly && !connectedOnly && browsing ? 'page' : undefined
-        }
-      >
-        {copy(labels.discover)}
-      </Link>
-      {!mcpDirectory && (
-        <>
-          <Link to={viewHref('installed')} aria-current={installedOnly ? 'page' : undefined}>
-            {copy('已安装')}
-            {(category === 'skills'
-              ? completeSkillCatalog
-              : !!query.data &&
-                !query.isError &&
-                !resources.isError &&
-                !resources.isLoading &&
-                (category !== 'agents' ||
-                  (externalDirectory.catalog.settled && !externalDirectory.catalog.error))) &&
-              ` · ${installedCount}`}
-          </Link>
-          {connection.data?.enabled && (
-            <Link to={viewHref('community')} aria-current={community ? 'page' : undefined}>
-              {copy(hubNames[category])}
-            </Link>
-          )}
-        </>
-      )}
-      {category === 'mcp' && (
-        <>
-          {[
-            {
-              view: 'connected',
-              label: copy('已连接'),
-              active: connectedOnly,
-              count: query.isSuccess ? connected.length : undefined
-            },
-            {
-              view: 'calls',
-              label: copy('最近调用来源'),
-              active: mcpView === 'calls',
-              count: registryQuery.isSuccess ? callCount : undefined
-            }
-          ].map(({ view, label, active, count }) => (
-            <Link
-              key={view}
-              to={viewHref(view)}
-              aria-current={active ? 'page' : undefined}
-              aria-label={count === undefined ? label : label + ' ' + count}
-            >
-              {label}
-              {count !== undefined && (
-                <Badge
-                  className="mcp-nav-count"
-                  aria-hidden="true"
-                  size="small"
-                  count={count}
-                  showZero
-                  overflowCount={99}
-                />
-              )}
-            </Link>
-          ))}
-        </>
-      )}
-    </nav>
-  );
+  const pluginScopeOptions = [
+    { value: '', label: copy('全部') },
+    { value: 'installed', label: copy('已安装') },
+    ...(['linkee', 'builtin', 'apps', 'commands', 'klein'] as const).map((value) => ({
+      value,
+      label: copy(pluginCatalogLabels[value])
+    })),
+    { value: 'community', label: copy('灵玑社区') }
+  ];
+  const pluginScope = community
+    ? 'community'
+    : installedOnly
+      ? 'installed'
+      : (pluginScopeOptions.find((option) => option.value === group)?.value ?? '');
+  const agentScope = community
+    ? 'community'
+    : installedOnly
+      ? 'installed'
+      : group === 'local' ||
+          group === 'created' ||
+          group === 'protocol:ACP' ||
+          group === 'protocol:A2A'
+        ? group
+        : '';
+  const agentScopeOptions = [
+    { value: '', label: copy('全部') },
+    { value: 'installed', label: copy('已安装') },
+    { value: 'local', label: copy('本机') },
+    { value: 'created', label: copy('我创建的') },
+    { value: 'protocol:ACP', label: 'ACP' },
+    { value: 'protocol:A2A', label: 'A2A' }
+  ];
+  const openAgentScope = (value: string) => {
+    if (value === 'installed') {
+      go(viewHref(value));
+      return;
+    }
+    change({
+      view: null,
+      section: null,
+      group: value || null,
+      ...(value ? {} : { status: null })
+    });
+  };
+  const skillGroups = ['created', 'linked', 'external-skills', 'other'] as const;
+  const skillScope = community
+    ? 'community'
+    : installedOnly
+      ? 'installed'
+      : skillDiscovery
+        ? 'discover'
+        : skillGroups.includes(group as (typeof skillGroups)[number])
+          ? group!
+          : '';
+  const skillScopeOptions = [
+    { value: '', label: copy('全部') },
+    { value: 'discover', label: copy('发现技能') },
+    { value: 'installed', label: copy('已安装') },
+    { value: 'created', label: copy('我创建的') },
+    { value: 'linked', label: copy('已链接') },
+    { value: 'external-skills', label: copy('外部安装') },
+    { value: 'other', label: copy('技能市场') },
+    { value: 'community', label: copy(hubNames.skills) }
+  ];
+  const openSkillScope = (value: string) => {
+    if (value === 'installed' || value === 'discover' || value === 'community') {
+      go(viewHref(value));
+      return;
+    }
+    change({
+      view: null,
+      section: null,
+      origin: null,
+      group: value || null,
+      ...(value ? {} : { status: null })
+    });
+  };
+  const mcpRoles = ['server', 'server-and-client', 'client', 'sources'] as const;
+  const mcpDirection = group === 'in' || group === 'out' ? group : '';
+  const mcpScope = mcpDirection
+    ? 'calls'
+    : mcpView === 'discover'
+      ? 'discover'
+      : mcpView === 'connected' || mcpView === 'calls'
+        ? mcpView
+        : mcpRoles.includes(group as (typeof mcpRoles)[number])
+          ? group!
+          : '';
+  const mcpScopeOptions = [
+    { value: '', label: copy('全部') },
+    { value: 'discover', label: copy('发现 MCP') },
+    { value: 'connected', label: copy('已连接') },
+    { value: 'calls', label: copy('最近调用来源') },
+    { value: 'server', label: copy('对外服务') },
+    { value: 'server-and-client', label: copy('内嵌服务') },
+    { value: 'client', label: copy('外部服务') },
+    { value: 'sources', label: copy('客户端配置来源') }
+  ];
+  const mcpDirectionOptions = [
+    { value: 'in', label: copy('入站') },
+    { value: 'out', label: copy('出站') }
+  ];
+  const openMcpScope = (value: string) => {
+    if (value === 'discover' || value === 'connected' || value === 'calls') {
+      go(viewHref(value));
+      return;
+    }
+    change({
+      view: null,
+      section: null,
+      group: value || null,
+      status: null,
+      panel: null,
+      panelQuery: null
+    });
+  };
+  const openMcpDirection = (value: string) => {
+    change({
+      view: 'calls',
+      section: null,
+      group: value && value !== mcpDirection ? value : null,
+      status: null,
+      panel: null,
+      panelQuery: null
+    });
+  };
+  const openPluginScope = (value: string) => {
+    if (value === 'installed' || value === 'community') {
+      go(viewHref(value));
+      return;
+    }
+    change({
+      view: null,
+      section: null,
+      group: value || null,
+      ...(value ? {} : { status: null })
+    });
+  };
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
   const page = externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {externalAgents}
     </ProPageContainer>
   ) : (
@@ -1203,34 +1392,19 @@ export function PluginLibraryPage({
           <ContentState busy title={copy('正在读取目录')} />
         )}
       {(browsing || registry) && query.isError && (
-        <ContentState
-          title={copy('无法读取目录')}
-          tone="error"
-          actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
       )}
       {readCordis && cordisQuery.isError && (
-        <ContentState
-          tone="error"
-          title={copy('无法读取 Cordis 插件')}
-          actions={<Button onClick={() => void cordisQuery.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('无法读取 Cordis 插件')} onRetry={cordisQuery.refetch} />
       )}
-      {browsing && resources.isError && (
-        <ContentState
-          tone="error"
-          title={copy('无法读取已发布的技能和智能体')}
-          actions={<Button onClick={() => void resources.refetch()}>{copy('重试')}</Button>}
-        />
+      {browsing && (!selected || selected.startsWith('resource:')) && resources.isError && (
+        <LoadFailure title={copy('无法读取已发布的技能和智能体')} onRetry={resources.refetch} />
       )}
       {(showInstalledSkills || (category === 'skills' && selected?.startsWith('skill:'))) &&
         (installedSkillsQuery.isError || !!installedSkillsQuery.data?.unavailable.length) && (
-          <ContentState
-            tone="error"
+          <LoadFailure
             title={copy(installedSkillsQuery.isError ? '技能目录读取失败' : '部分技能加载失败')}
-            actions={
-              <Button onClick={() => void installedSkillsQuery.refetch()}>{copy('重试')}</Button>
-            }
+            onRetry={installedSkillsQuery.refetch}
           />
         )}
       {selected ? (
@@ -1336,6 +1510,12 @@ export function PluginLibraryPage({
           <PluginLibraryRecord
             key={JSON.stringify([selected, management, pluginSettings])}
             pkg={detail}
+            updateAvailable={
+              updateKeys.has(detail.packageKey) &&
+              standardPackages.some(
+                (pkg) => pkg.packageKey === detail.packageKey && pkg.digest === detail.digest
+              )
+            }
             category={category}
             installations={installs(detail)}
             management={management || pluginSettings}
@@ -1368,16 +1548,12 @@ export function PluginLibraryPage({
               detailModules.length > 0 && <CordisPackageModules rows={detailModules} href={href} />
             }
           />
+        ) : selectionQuery.isError ? (
+          <Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>
         ) : (
           <ContentState
             busy={selectionQuery.isFetching}
-            title={copy(
-              selectionQuery.isFetching
-                ? '正在读取目录'
-                : selectionQuery.isError
-                  ? '无法读取目录'
-                  : '找不到此资源'
-            )}
+            title={copy(selectionQuery.isFetching ? '正在读取目录' : '找不到此资源')}
             actions={<Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>}
           />
         )
@@ -1401,61 +1577,130 @@ export function PluginLibraryPage({
                   {copy('浏览目录')}
                 </Button>
               ) : (
-                <CapabilityAddMenu
-                  category={category}
-                  externalDialogOpen={importing || !!connectorOpen}
-                  busy={busy}
-                  canImport={query.data?.capabilities.import === true}
-                  directory={registrations}
-                  onAgentAdded={() =>
-                    change({
-                      group: null,
-                      status: null,
-                      q: null,
-                      search: null,
-                      view: null,
-                      section: null
-                    })
-                  }
-                  onImport={() => setImporting(true)}
-                  onMarket={() => setSource(true)}
-                  onMcpConnect={setConnectorOpen}
-                  onDiscover={
-                    (skillDirectory && hasFrameworks) || (mcpDirectory && registryQuery.data?.local)
-                      ? () =>
-                          change({
-                            view: 'discover',
-                            section: null,
-                            group: 'frameworks',
-                            origin: null,
-                            q: null,
-                            search: null,
-                            status: null,
-                            panel: null,
-                            panelQuery: null
-                          })
-                      : undefined
-                  }
-                />
+                <>
+                  {searchField}
+                  <CapabilityAddMenu
+                    category={category}
+                    externalDialogOpen={importing || !!connectorOpen}
+                    busy={busy}
+                    canImport={query.data?.capabilities.import === true}
+                    directory={registrations}
+                    onAgentAdded={() =>
+                      change({
+                        group: null,
+                        status: null,
+                        q: null,
+                        search: null,
+                        view: null,
+                        section: null
+                      })
+                    }
+                    onImport={() => setImporting(true)}
+                    onMarket={() => setSource(true)}
+                    onMcpConnect={setConnectorOpen}
+                    onDiscover={
+                      (skillDirectory && hasFrameworks) ||
+                      (mcpDirectory && registryQuery.data?.local)
+                        ? () =>
+                            change({
+                              view: 'discover',
+                              section: null,
+                              group: 'frameworks',
+                              origin: null,
+                              q: null,
+                              search: null,
+                              status: null,
+                              panel: null,
+                              panelQuery: null
+                            })
+                        : undefined
+                    }
+                  />
+                </>
               )
             }
           />
           {!management ? (
-            <>
-              <div className="plugin-catalog-view-bar">
-                {viewLinks}
-                {searchField}
-              </div>
-              {browsing &&
-                renderCategoryBar(
-                  categoryOptions,
-                  !skillRegistry &&
-                    group !== 'frameworks' &&
-                    (!connectedOnly || status) &&
-                    (isPluginDirectory || states.length > 0) &&
-                    statusFilter
+            <ListToolbar divided className="plugin-catalog-tag-bar">
+              <div className="plugin-catalog-tags">
+                {isPluginDirectory ? (
+                  <>
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('插件目录')}
+                      value={pluginScope}
+                      options={pluginScopeOptions}
+                      onChange={openPluginScope}
+                    />
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('插件状态')}
+                      value={status}
+                      options={pluginStatusOptions}
+                      onChange={(value) =>
+                        change({
+                          ...(community ? { view: null, section: null } : {}),
+                          status: value && value !== status ? value : null
+                        })
+                      }
+                    />
+                  </>
+                ) : category === 'agents' ? (
+                  <>
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('智能体目录')}
+                      value={agentScope}
+                      options={agentScopeOptions}
+                      onChange={openAgentScope}
+                    />
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('安装状态')}
+                      value={status}
+                      options={agentStatusOptions}
+                      onChange={(value) =>
+                        change({
+                          ...(community ? { view: null, section: null } : {}),
+                          status: value && value !== status ? value : null
+                        })
+                      }
+                    />
+                  </>
+                ) : category === 'skills' ? (
+                  <>
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('技能筛选')}
+                      value={skillScope}
+                      options={skillScopeOptions}
+                      onChange={openSkillScope}
+                    />
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('安装状态')}
+                      value={status}
+                      options={skillStatusOptions}
+                      onChange={(value) =>
+                        change({
+                          ...(community ? { view: null, section: null } : {}),
+                          status: value && value !== status ? value : null
+                        })
+                      }
+                    />
+                  </>
+                ) : (
+                  <>
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('MCP 目录')}
+                      value={mcpScope}
+                      options={mcpScopeOptions}
+                      onChange={openMcpScope}
+                    />
+                    <MarketplaceTagFilter
+                      ariaLabel={copy('调用方向')}
+                      value={mcpDirection}
+                      options={mcpDirectionOptions}
+                      onChange={openMcpDirection}
+                    />
+                  </>
                 )}
-            </>
+              </div>
+            </ListToolbar>
           ) : (
             <ListToolbar>
               {searchField}
@@ -1527,7 +1772,7 @@ export function PluginLibraryPage({
             <McpRegistry
               registry={registryQuery}
               group={group}
-              renderFilters={renderCategoryBar}
+              renderFilters={() => null}
               key={JSON.stringify([...key, mcpView])}
               search={search}
               view={mcpView}
@@ -1544,21 +1789,12 @@ export function PluginLibraryPage({
                 group={isPluginDirectory ? null : group}
                 renderFilters={isPluginDirectory ? undefined : renderCategoryBar}
               />
+            ) : connection.isError ? (
+              <LoadFailure title={copy('无法读取社区目录')} onRetry={connection.refetch} />
             ) : (
               <ContentState
                 busy={connection.isLoading}
-                title={copy(
-                  connection.isLoading
-                    ? '正在读取目录'
-                    : connection.isError
-                      ? '无法读取社区目录'
-                      : '请先在插件中心启用灵玑社区。'
-                )}
-                actions={
-                  connection.isError ? (
-                    <Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>
-                  ) : undefined
-                }
+                title={copy(connection.isLoading ? '正在读取目录' : '请先在插件中心启用灵玑社区。')}
               />
             )
           ) : (
@@ -1569,22 +1805,15 @@ export function PluginLibraryPage({
                 aria-label={copy(isPluginDirectory ? '插件库' : labels.title)}
               >
                 {category === 'agents' && registrations.query.isError && (
-                  <ContentState
-                    tone="error"
+                  <LoadFailure
                     title={copy('无法读取已接入的智能体')}
-                    actions={
-                      <Button onClick={() => void registrations.query.refetch()}>
-                        {copy('重试')}
-                      </Button>
-                    }
+                    onRetry={registrations.query.refetch}
                   />
                 )}
                 {loadAuthoredAgents && authoredAgents.isError && (
-                  <ContentState
+                  <LoadFailure
                     title={copy('无法读取我创建的智能体')}
-                    actions={
-                      <Button onClick={() => void authoredAgents.refetch()}>{copy('重试')}</Button>
-                    }
+                    onRetry={authoredAgents.refetch}
                   />
                 )}
                 {authoredRows.length > 0 && (
@@ -1642,11 +1871,14 @@ export function PluginLibraryPage({
                         isPluginDirectory && !pkg.localizedTags
                           ? []
                           : packageKeywords(pkg, category, language);
-                      const tags = packageProductTags(pkg, category);
-                      const attribution = packageAttribution(pkg, language);
+                      const tags = isPluginDirectory ? [] : packageProductTags(pkg, category);
+                      const attribution = isPluginDirectory
+                        ? ''
+                        : packageAttribution(pkg, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
                       const marketSkill = pkg.resource && category === 'skills';
+                      const updateAvailable = updateKeys.has(pkg.packageKey);
                       return (
                         <CapabilityListItem
                           key={pkg.packageKey}
@@ -1674,8 +1906,11 @@ export function PluginLibraryPage({
                             pkg.packageKey
                           }
                           meta={
-                            attribution || tags.length || keywords.length ? (
+                            updateAvailable || attribution || tags.length || keywords.length ? (
                               <>
+                                {updateAvailable && (
+                                  <PluginCatalogStatus state="update-available" />
+                                )}
                                 {attribution && (
                                   <span className="capability-item-origin">{attribution}</span>
                                 )}
@@ -1706,28 +1941,75 @@ export function PluginLibraryPage({
                           }
                           actions={
                             <>
-                              {!pkg.resource && preferredInstall(installations) && (
-                                <PluginEnableSwitch
-                                  row={describeInstall(
-                                    preferredInstall(installations)!,
-                                    pkg.hostRequirement
-                                  )}
+                              {/* The menu only shows on hover, so it goes first and leaves the star against the switch. */}
+                              {!pkg.platformState && hasInstall && (
+                                <PluginMarketActions
                                   name={name}
-                                  busy={busy}
-                                  onChange={(enabled) => {
-                                    const row = preferredInstall(installs(pkg));
-                                    if (row)
-                                      void operate(
-                                        () =>
-                                          setPluginEnabled(
-                                            describeInstall(row, pkg.hostRequirement),
-                                            enabled
-                                          ),
-                                        pkg
-                                      );
-                                  }}
+                                  pkg={pkg}
+                                  installations={
+                                    isPluginDirectory && !management && !pkg.resource
+                                      ? installations
+                                      : undefined
+                                  }
+                                  busy={busy || query.isError}
+                                  onDetail={() =>
+                                    go(href(pkg.packageKey, false), {
+                                      state: context(pkg.packageKey)
+                                    })
+                                  }
+                                  onManage={() => manage(pkg)}
+                                  manageLabel={copy(isPluginDirectory ? '管理插件' : '管理')}
                                 />
                               )}
+                              {isPluginDirectory && (
+                                <PluginHomeFavoriteButton
+                                  packageKey={pkg.packageKey}
+                                  name={name}
+                                  hostKey={pkg.hostKey ?? pkg.builtin}
+                                  icon={pkg.icon}
+                                  installationIds={installations.map((row) => row.installation.id)}
+                                />
+                              )}
+                              {pkg.platformState && (
+                                <PluginCatalogStatus state={pkg.platformState} />
+                              )}
+                              {!pkg.platformState && !hasInstall && (
+                                <IconButton
+                                  label={copy('安装{{v0}}', { v0: name })}
+                                  icon={<Plus size={18} />}
+                                  disabled={busy || query.isError}
+                                  onClick={() =>
+                                    pkg.resource
+                                      ? navigate(pkg.packageKey)
+                                      : void installPackage(pkg)
+                                  }
+                                />
+                              )}
+                              {/* The memory client and server have independent lifecycle controls in their detail view. */}
+                              {!pkg.resource &&
+                                pkg.builtin !== 'memory' &&
+                                preferredInstall(installations) && (
+                                  <PluginEnableSwitch
+                                    row={describeInstall(
+                                      preferredInstall(installations)!,
+                                      pkg.hostRequirement
+                                    )}
+                                    name={name}
+                                    busy={busy}
+                                    onChange={(enabled) => {
+                                      const row = preferredInstall(installs(pkg));
+                                      if (row)
+                                        void operate(
+                                          () =>
+                                            setPluginEnabled(
+                                              describeInstall(row, pkg.hostRequirement),
+                                              enabled
+                                            ),
+                                          pkg
+                                        );
+                                    }}
+                                  />
+                                )}
                               {pkg.resource &&
                                 resourceInstalls(pkg).some(canTogglePublishedResource) && (
                                   <CatalogEnableSwitch
@@ -1752,36 +2034,6 @@ export function PluginLibraryPage({
                                     }}
                                   />
                                 )}
-                              {hasInstall ? (
-                                <PluginMarketActions
-                                  name={name}
-                                  pkg={pkg}
-                                  installations={
-                                    isPluginDirectory && !management && !pkg.resource
-                                      ? installations
-                                      : undefined
-                                  }
-                                  busy={busy || query.isError}
-                                  onDetail={() =>
-                                    go(href(pkg.packageKey, false), {
-                                      state: context(pkg.packageKey)
-                                    })
-                                  }
-                                  onManage={() => manage(pkg)}
-                                  manageLabel={copy(isPluginDirectory ? '管理插件' : '管理')}
-                                />
-                              ) : (
-                                <IconButton
-                                  label={copy('安装{{v0}}', { v0: name })}
-                                  icon={<Plus size={18} />}
-                                  disabled={busy || query.isError}
-                                  onClick={() =>
-                                    pkg.resource
-                                      ? navigate(pkg.packageKey)
-                                      : void installPackage(pkg)
-                                  }
-                                />
-                              )}
                             </>
                           }
                         />
@@ -1801,6 +2053,7 @@ export function PluginLibraryPage({
           )}
           {browsing &&
             !resultCount &&
+            (category !== 'agents' || !registrations.query.isError) &&
             (!loadAuthoredAgents || (!authoredAgents.isPending && !authoredAgents.isError)) &&
             (!showInstalledSkills || completeSkillCatalog) &&
             !(
@@ -1919,7 +2172,7 @@ export function PluginLibraryPage({
                 >
                   <img
                     className="capability-mark"
-                    src={externalAgentIcons[agent.provider]}
+                    src={agent.icon ?? externalAgentIcons[agent.provider]}
                     alt=""
                   />
                   <span>{agent.name}</span>
@@ -1967,6 +2220,9 @@ export function PluginLibraryPage({
                 >
                   <PluginMark pkg={pkg} />
                   <span>{pluginName(pkg, language)}</span>
+                  {updateKeys.has(pkg.packageKey) && (
+                    <PluginCatalogStatus state="update-available" />
+                  )}
                 </SidebarLink>
               ))}
             </nav>

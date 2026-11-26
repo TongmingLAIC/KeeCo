@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: agenda
+  version: 1.0.0
   icon: icon.svg
-  displayName: 日程
-  summary: 同步已连接日历的会议日程，管理提醒与关联会话。
+  title: 日程
+  description: 同步已连接日历的会议日程，管理提醒与关联会话。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      displayName: Meeting agenda
-      summary: Sync meetings from connected calendars and manage reminders and linked conversations.
+      title: Meeting agenda
+      description: Sync meetings from connected calendars and manage reminders and linked conversations.
   tags:
     zh-CN:
       - 日程
@@ -19,6 +20,10 @@ metadata:
       - Calendars
       - Reminders
 spec:
+  patches:
+    insert:
+      - id: keeco-meeting-agenda
+        name: '@keeco/plugins/agenda'
   platforms: [windows, macos, linux, web, ios, android]
   operations:
     agenda.snapshot:

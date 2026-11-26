@@ -105,8 +105,14 @@ it('shares a persistent user preference between the card and user settings', asy
   expect(readDocumentOperationMode('owner-a')).toBe('edit');
   expect(readDocumentOperationMode('owner-b')).toBe('suggest');
   mounted.unmount();
-  render(<DocumentOperationSettings subjectId="owner-a" />);
+  const { container } = render(<DocumentOperationSettings subjectId="owner-a" />);
   expect(screen.getByText('直接修改并保存')).toBeTruthy();
+  // Both places render the shared settings row, so the control keeps the host's row style.
+  expect(
+    container.querySelector(
+      '.keeco-appearance-row-panel > .keeco-settings-row .keeco-appearance-select'
+    )
+  ).toBeTruthy();
 });
 
 it('does not report a failed preference write as saved or apply it temporarily', async () => {

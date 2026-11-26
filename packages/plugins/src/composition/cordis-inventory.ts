@@ -24,7 +24,7 @@ const coordinate = (id: string, name: string) => JSON.stringify([id, name]);
 // These independently mounted host entries belong under an application in the catalog.
 // Keep their Loader identities and observed states for diagnostics and saved detail links.
 const companionRoots = new Map([
-  ...(['github', 'gitee', 'http-request'] as const).map(
+  ...(['github', 'gitee'] as const).map(
     (name) =>
       [
         coordinate('keeco-connector-' + name, '@keeco/plugins/connections/' + name),

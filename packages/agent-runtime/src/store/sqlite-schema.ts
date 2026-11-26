@@ -2,6 +2,7 @@ import type { SqliteStatement } from '@keeco/storage';
 
 // T08: agent-runtime domain SQLite schema. Mirrors the PG ledger migrations
 // (0002/0146/0147/0151-0155/0164/0200/0212/0246/0261) on one local owner file.
+// The active-run index mirrors 0426_thermal_performance_indexes.sql.
 // JSON values are stored as TEXT; timestamps as ISO-8601 UTC TEXT (lexicographic
 // order == chronological order for identical format). The local owner only owns
 // the default execution scope (NULL); `keeco_owns_execution(x)` equivalent is

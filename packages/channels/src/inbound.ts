@@ -1,3 +1,4 @@
+import type { ChannelRoutingIdentity } from './account-history.js';
 import {
   ChannelError,
   normalizeInboundMessage,
@@ -104,6 +105,7 @@ export interface InboundReceipt {
 }
 
 export interface InboundServiceOptions {
+  readonly routingIdentity?: ChannelRoutingIdentity;
   readonly identities: ChannelIdentityResolver;
   readonly conversations: ConversationStarter;
   /** Null launcher = admission-only profile: no route persistence, no launch. */
@@ -141,7 +143,12 @@ export class InboundService {
    * creating any conversation or run. Message bodies never choose the
    * platform actor.
    */
-  async admitChannel(tenantId: string, message: InboundMessage): Promise<InboundReceipt> {
+  async admitChannel(
+    tenantId: string,
+    message: InboundMessage,
+    assertActive?: () => Promise<void>
+  ): Promise<InboundReceipt> {
+    await assertActive?.();
     const normalized = normalizeInboundMessage(message);
     if (!validInboundMessage(normalized))
       throw new ChannelError('channel_invalid', 'messaging: inbound message is invalid');
@@ -165,21 +172,30 @@ export class InboundService {
         'channel_event_unauthorized',
         'messaging: event authentication failed'
       );
+    const routingAccountId =
+      (await this.options.routingIdentity?.({
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        provider: normalized.provider,
+        accountId: normalized.accountId,
+        providerConversation: normalized.providerConversation
+      })) ?? normalized.accountId;
     const commandId = stableChannelId(
       'channel-event-',
       normalized.provider,
-      normalized.accountId,
+      routingAccountId,
       normalized.providerEventId
     );
     const sessionId = stableChannelId(
       'channel-session-',
       normalized.provider,
-      normalized.accountId,
+      routingAccountId,
       normalized.providerTenantId,
       normalized.providerConversation,
       actor.tenantId,
       actor.userId
     );
+    await assertActive?.();
     const admission = await this.options.conversations.startConversation({
       actor,
       commandId,
@@ -195,6 +211,7 @@ export class InboundService {
       runId: admission.conversationId,
       provider: normalized.provider,
       accountId: normalized.accountId,
+      ...(normalized.authorizationKey ? { authorizationKey: normalized.authorizationKey } : {}),
       providerConversation: normalized.providerConversation
     };
     // Persist the provider destination before acknowledging admission. Runtime
@@ -244,14 +261,14 @@ export const unwiredConversationStarter: ConversationStarter = {
     Promise.reject(new ChannelError('channel_unavailable', 'messaging: channel is unavailable'))
 };
 
-/** Legacy FeishuBotLink: the shareable entry that opens the bot conversation. */
-export interface FeishuBotLink {
+/** Legacy MessagingBotLink: the shareable entry that opens the bot conversation. */
+export interface MessagingBotLink {
   readonly appId: string;
   readonly botOpenId: string;
   readonly link: string;
 }
 
-/** Legacy FeishuBotLinkResolver (identity-side; P01 gap keeps it unwired). */
-export interface FeishuBotLinkResolver {
-  feishuBotLink(hostname: string): Promise<FeishuBotLink>;
+/** Legacy MessagingBotLinkResolver (identity-side; P01 gap keeps it unwired). */
+export interface MessagingBotLinkResolver {
+  botLink(provider: string, hostname: string): Promise<MessagingBotLink>;
 }

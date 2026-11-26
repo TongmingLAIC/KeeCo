@@ -47,10 +47,11 @@ export interface ExplorerEntry {
 export interface ExplorerDirectory<T> {
   entries: T[];
   notice?: string;
+  nextCursor?: string;
 }
 export interface FileNavigatorProps<T extends ExplorerEntry> {
   label: string;
-  load: (parent: T | null, signal: AbortSignal) => Promise<ExplorerDirectory<T>>;
+  load: (parent: T | null, signal: AbortSignal, cursor?: string) => Promise<ExplorerDirectory<T>>;
   onOpen: (entry: T, preview: boolean) => void;
   onFolder?: (entry: T) => void;
   /** Some inspection views, such as Git changes, follow selection immediately. */
@@ -87,6 +88,31 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const ROOT = '';
+const MORE = '/load-more/';
+
+export function appendDirectoryPage<T extends ExplorerEntry>(
+  current: ExplorerDirectory<T>,
+  page: ExplorerDirectory<T>
+): ExplorerDirectory<T> {
+  const entries = new Map(current.entries.map((entry) => [entry.key, entry]));
+  for (const entry of page.entries) entries.set(entry.key, entry);
+  return { ...page, entries: [...entries.values()] };
+}
+
+export async function reloadDirectory<T extends ExplorerEntry>(
+  load: FileNavigatorProps<T>['load'],
+  parent: T | null,
+  signal: AbortSignal,
+  previousLength = 0
+): Promise<ExplorerDirectory<T>> {
+  let result = await load(parent, signal);
+  while (!signal.aborted && result.nextCursor && result.entries.length < previousLength) {
+    const next = await load(parent, signal, result.nextCursor);
+    if (next.nextCursor === result.nextCursor) break;
+    result = appendDirectoryPage(result, next);
+  }
+  return result;
+}
 
 /** One virtualized tree for all file owners. Adapters retain resource and operation authority. */
 export function FileNavigator<T extends ExplorerEntry>({
@@ -172,9 +198,10 @@ export function FileNavigator<T extends ExplorerEntry>({
     if (contextKey && !nodes.has(contextKey)) setContextOpen(false);
   }, [contextKey, nodes]);
   const read = useCallback(
-    (parent: T | null, force = false): Promise<void> => {
+    (parent: T | null, force = false, more = false): Promise<void> => {
       const key = parent?.key ?? ROOT;
-      if (!force && cache.current[key]) return Promise.resolve();
+      const previous = cache.current[key];
+      if (more ? !previous?.nextCursor : !force && previous) return Promise.resolve();
       const signal = life.current.signal;
       const existing = pending.current.get(key);
       if (existing) {
@@ -187,7 +214,13 @@ export function FileNavigator<T extends ExplorerEntry>({
             if (!signal.aborted) return read(parent, true);
           });
       }
-      const request = load(parent, signal)
+      const listing =
+        more && previous
+          ? load(parent, signal, previous.nextCursor).then((page) =>
+              appendDirectoryPage(previous, page)
+            )
+          : reloadDirectory(load, parent, signal, previous?.entries.length);
+      const request = listing
         .then((result) => {
           if (signal.aborted) return;
           const next = { ...cache.current, [key]: result };
@@ -215,6 +248,29 @@ export function FileNavigator<T extends ExplorerEntry>({
       return request;
     },
     [load]
+  );
+  const loadMore = (key: string) => {
+    const parentKey = key.slice(MORE.length);
+    const parent = parentKey ? nodes.get(parentKey)?.entry : null;
+    if (parent === undefined) return;
+    setError('');
+    void read(parent, false, true).catch((reason) => {
+      setError(reason instanceof Error ? reason.message : interfaceCopy('目录读取失败'));
+    });
+  };
+  const readUntil = useCallback(
+    async (parent: T | null, child: string, current: () => boolean) => {
+      await read(parent);
+      const key = parent?.key ?? ROOT;
+      while (current()) {
+        const listing = cache.current[key];
+        if (!listing || listing.entries.some((entry) => entry.key === child)) return;
+        if (!listing.nextCursor) return;
+        await read(parent, false, true);
+        if (cache.current[key]?.nextCursor === listing.nextCursor) return;
+      }
+    },
+    [read]
   );
   const refresh = useCallback(async () => {
     const signal = life.current.signal;
@@ -291,20 +347,24 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
     let active = true;
     const sequence = navigationSequence.current;
+    const current = () => active && sequence === navigationSequence.current;
     void (async () => {
+      let previous: T | null = null;
       for (const parent of revealEntries.current ?? []) {
-        if (!active || sequence !== navigationSequence.current) return;
-        await read(parent);
-        if (active && sequence === navigationSequence.current)
-          setExpanded((keys) => [...new Set([...keys, parent.key])]);
+        if (!current()) return;
+        await readUntil(previous, parent.key, current);
+        if (!current()) return;
+        previous = parent;
+        setExpanded((keys) => [...new Set([...keys, parent.key])]);
       }
+      if (selectedKey && current()) await readUntil(previous, selectedKey, current);
     })().catch((reason) => {
       if (active) setError(String(reason));
     });
     return () => {
       active = false;
     };
-  }, [selectedKey, revealSignature, read, revealRequest, expansionScope]);
+  }, [selectedKey, revealSignature, readUntil, revealRequest, expansionScope]);
   useEffect(() => {
     const key = pendingReveal.current;
     let node = key ? nodes.get(key) : undefined;
@@ -326,8 +386,10 @@ export function FileNavigator<T extends ExplorerEntry>({
     return () => observer.disconnect();
   }, []);
   const treeData = useMemo(() => {
-    const build = (parent: T | null): ExplorerTreeNode[] | undefined =>
-      directories[parent?.key ?? ROOT]?.entries
+    const build = (parent: T | null): ExplorerTreeNode[] | undefined => {
+      const directory = directories[parent?.key ?? ROOT];
+      if (!directory) return;
+      const rows: ExplorerTreeNode[] = directory.entries
         .filter((entry) => !foldersOnly || entry.folder)
         .sort((a, b) => Number(b.folder) - Number(a.folder) || collator.compare(a.name, b.name))
         .map((entry) => {
@@ -397,6 +459,20 @@ export function FileNavigator<T extends ExplorerEntry>({
               : {})
           };
         });
+      if (directory.nextCursor) {
+        const label = interfaceCopy('加载更多文件');
+        rows.push({
+          id: MORE + (parent?.key ?? ROOT),
+          name: label,
+          label,
+          folder: false,
+          movable: false,
+          title: () => label,
+          icon: <Ellipsis size={15} aria-hidden />
+        });
+      }
+      return rows;
+    };
     return build(null) ?? [];
   }, [
     directories,
@@ -599,20 +675,27 @@ export function FileNavigator<T extends ExplorerEntry>({
       ? []
       : fileTreePath(nodes, currentNode?.entry).map((entry) => entry.name);
   const listForSearch = useCallback(
-    (parent: T | null, signal: AbortSignal) => {
+    (parent: T | null, signal: AbortSignal, cursor?: string) => {
       const cached = cache.current[parent?.key ?? ROOT];
-      return cached ? Promise.resolve(cached) : load(parent, signal);
+      return cached && cursor === undefined
+        ? Promise.resolve(cached)
+        : load(parent, signal, cursor);
     },
     [load]
   );
   async function locateEntry(entry: T, parents: T[]) {
     const owner = life.current.signal;
     const sequence = ++navigationSequence.current;
+    const current = () => !owner.aborted && sequence === navigationSequence.current;
     try {
+      let previous: T | null = null;
       for (const parent of parents) {
-        await read(parent);
-        if (owner.aborted || sequence !== navigationSequence.current) return;
+        await readUntil(previous, parent.key, current);
+        if (!current()) return;
+        previous = parent;
       }
+      await readUntil(previous, entry.key, current);
+      if (!current()) return;
       if (
         !cache.current[parents.at(-1)?.key ?? ROOT]?.entries.some(
           (candidate) => candidate.key === entry.key
@@ -831,6 +914,13 @@ export function FileNavigator<T extends ExplorerEntry>({
             }
             const activeEntry = nodes.get(String(activeKey ?? selected[0]))?.entry;
             const entry = activeEntry && isVisible(activeEntry.key) ? activeEntry : undefined;
+            if (String(activeKey).startsWith(MORE) && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                if (!event.repeat) loadMore(String(activeKey));
+              }
+              return;
+            }
             if (event.key === 'Escape' && onCancelClipboard && !contextOpen) {
               event.preventDefault();
               event.stopPropagation();
@@ -921,6 +1011,13 @@ export function FileNavigator<T extends ExplorerEntry>({
               if (entry) toggleFolder(entry, open);
             }}
             onSelect={(key, event) => {
+              if (key.startsWith(MORE)) {
+                if (event.detail <= 1) {
+                  setActiveKey(key);
+                  loadMore(key);
+                }
+                return;
+              }
               const entry = nodes.get(key)?.entry;
               if (!entry || !isVisible(entry.key)) return;
               if (event.detail > 1) return;

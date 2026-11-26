@@ -50,10 +50,20 @@ import {
 
 const sessionControlRequestSchema = z.strictObject({
   controlToken: z.string().min(8).max(200),
-  action: z.enum(['stop', 'continue', 'cancel_queued', 'edit_queued']),
+  action: z.enum([
+    'stop',
+    'continue',
+    'cancel_queued',
+    'edit_queued',
+    'steer_queued',
+    'send_queued',
+    'reorder_queued'
+  ]),
+  targetRunId: z.string().min(1).max(128).optional(),
   expectedControlRevision: z.number().int().nonnegative().optional(),
   inputId: z.string().min(1).max(128).optional(),
   text: z.string().trim().min(1).max(100_000).optional(),
+  beforeInputId: z.string().min(1).max(128).nullable().optional(),
   scope: z.enum(['session', 'run']).optional()
 });
 
@@ -808,7 +818,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           body.externalAgent ||
           body.runtimeMode ||
           body.reviewedPlan ||
-          body.plugins.length ||
+          body.plugins?.length ||
           body.connectors.length ||
           body.skills?.length ||
           body.knowledgeBaseIds?.length ||
@@ -910,7 +920,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         inputId: result.inputId,
         inputSeq: result.inputSeq,
         disposition: result.disposition,
-        eventCursor: result.cursor
+        eventCursor: result.cursor,
+        ...(result.goalId ? { goalId: result.goalId } : {})
       });
     // onSend hooks can still be flushing when dispatch completes.
     let acknowledged = false;
@@ -1164,7 +1175,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       historyFromInputSeq: position.historyFromInputSeq,
       pendingOnly: query['pendingOnly'] === 'true',
       ...(Number.isInteger(afterSeq) && afterSeq >= 0 ? { afterSeq } : {}),
-      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+      withAuthorityCeiling: true
     });
     const liveRun = await admission.liveRootRun(scope, sessionId);
     const origin = await forkOriginOf(scope, actor, session, position);
@@ -1199,7 +1211,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const [lastAuthorityInput] = await admission.listInputs(scope, sessionId, {
       afterSeq: session.nextInputSeq - 2,
       historyFromInputSeq: position.historyFromInputSeq,
-      limit: 1
+      limit: 1,
+      withAuthorityCeiling: true
     });
     const sessionPreset = await recordedSessionPreset(
       admission,
@@ -1208,9 +1221,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       position.historyFromInputSeq,
       lastAuthorityInput
     );
-    const lastTaskMode = (
-      lastAuthorityInput?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
-    )?.executionOptions?.taskMode;
+    const lastTaskMode = lastAuthorityInput
+      ? await service.turnTaskMode(scope, lastAuthorityInput, position.historyFromInputSeq)
+      : undefined;
     // Complete-projection recheck after all awaits (D14): inputs, native
     // history, fork origin, companion state and last-task facts were all
     // hydrated across awaited reads before this fence.
@@ -1219,6 +1232,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return reply.send({
       session: {
         ...(nativeSource ? { externalAgent: nativeSource } : {}),
+        ...(nativeSource && session.nextInputSeq === 1 ? { externalHistoryOnly: true } : {}),
         ...(nativeHistory ? { nativeHistory } : {}),
         ...(session.agentDraftTarget && session.ownerId === actor.id
           ? { agentDraftTarget: { ...session.agentDraftTarget, tenantId: tenantOf(actor) } }
@@ -1277,6 +1291,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
             ? input.content
             : (input.content as { text?: string } | null)?.text,
         attachmentVersionIds: input.attachmentVersionIds,
+        queuePosition: input.queuePosition ?? null,
         status: input.status,
         targetRunId: input.targetRunId,
         claim: input.claim,
@@ -1542,8 +1557,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     }
     // D3: stop and cancel_queued keep their independent original authority —
     // revoking the Sessions application permission must not trap a running
-    // conversation. Only continue and edit_queued are new visible work, so
-    // only they fall under sessions.send.
+    // conversation. Continue, edit_queued, steer_queued, send_queued and
+    // reorder_queued are new visible work, so only they fall under sessions.send.
     const controlOf = () =>
       service.control(
         { tenantId: tenantOf(actor) },
@@ -1560,11 +1575,21 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           action: parsed.data.action,
           expectedControlRevision: parsed.data.expectedControlRevision,
           inputId: parsed.data.inputId,
+          ...(parsed.data.targetRunId ? { targetRunId: parsed.data.targetRunId } : {}),
           ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
+          ...(parsed.data.action === 'reorder_queued'
+            ? { beforeInputId: parsed.data.beforeInputId ?? null }
+            : {}),
           scope: parsed.data.scope
         }
       );
-    const continuing = parsed.data.action === 'continue' || parsed.data.action === 'edit_queued';
+    const continuing = [
+      'continue',
+      'edit_queued',
+      'steer_queued',
+      'send_queued',
+      'reorder_queued'
+    ].includes(parsed.data.action);
     if (continuing) {
       const denied = await applicationCheck(request, ['sessions.send']);
       if (denied) return sendError(request, reply, denied);

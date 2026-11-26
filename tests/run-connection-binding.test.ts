@@ -325,5 +325,5 @@ it('upgrades the unchanged SQLite v1 ledger and preserves an in-flight run but r
   expect(
     (await database.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
       .rows[0]?.version
-  ).toBe(5);
+  ).toBe(6);
 });

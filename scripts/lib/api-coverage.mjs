@@ -170,6 +170,16 @@ export function paramAwareEqual(a, b) {
   return true;
 }
 
+/** A parameterized server route covers a concrete caller, never the reverse. */
+function routeCoversPath(route, caller) {
+  const registered = segments(route);
+  const requested = segments(caller);
+  return (
+    registered.length === requested.length &&
+    registered.every((part, index) => part === '{}' || part === requested[index])
+  );
+}
+
 function surfaceOf(path) {
   if (path.startsWith('/api/public/v1/')) return 'public';
   if (path.startsWith('/api/center/v1/')) return 'center';
@@ -1000,7 +1010,9 @@ export function buildLedger({ frontend, node, evidenceIndex }) {
   }
   for (const entry of allEntries) {
     if (entry.protocol === 'http') {
-      const routes = routeByMatch.get(entry.matchPath) ?? [];
+      const routes =
+        routeByMatch.get(entry.matchPath) ??
+        node.routes.filter((route) => routeCoversPath(route.match, entry.matchPath));
       const exact = routes.filter(
         (route) => route.method === entry.method || route.method === 'ALL'
       );
@@ -1306,7 +1318,7 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
           (route) =>
             `${route.file}:${route.line}` === entry.node.locator &&
             routeMethodMatches(route, entry) &&
-            route.match === entry.matchPath
+            routeCoversPath(route.match, entry.matchPath)
         )
       )
         errors.push(

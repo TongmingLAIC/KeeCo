@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import './ProductTags.css';
 
 const historicalPluginLabels = {
-  'lingji-zone': '灵玑专区',
+  'linkee-zone': '灵玑专区',
   builtin: 'KeeCo内置',
   'app-plugin': '应用插件',
   'klein-app': 'Klein应用插件'
@@ -12,7 +12,7 @@ const labels = {
   builtin: 'KeeCo内置',
   'klein-generated': 'Klein 生成',
   official: '官方',
-  lingji: '灵玑',
+  linkee: '灵玑',
   beta: 'Beta',
   experimental: '实验性'
 } as const;

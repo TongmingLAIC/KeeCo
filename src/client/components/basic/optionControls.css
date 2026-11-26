@@ -56,7 +56,14 @@
   border-radius: var(--keeco-radius-pill);
   color: var(--keeco-color-text-secondary);
 }
-.tm-option-pills > .keeco-button:is([aria-pressed='true'], [aria-selected='true']) {
+/* The library paints its own hover and press at a higher specificity than the
+   chosen state, so a chosen tag repeats its tint while it is under the pointer. */
+.tm-option-pills > .keeco-button:is([aria-pressed='true'], [aria-selected='true']),
+.tm-option-pills
+  > .keeco-button:is([aria-pressed='true'], [aria-selected='true']):not(:disabled):is(
+    :hover,
+    :active
+  ) {
   background: var(--keeco-color-primary-soft);
   color: var(--keeco-color-primary-on-soft);
   font-weight: var(--keeco-weight-medium);

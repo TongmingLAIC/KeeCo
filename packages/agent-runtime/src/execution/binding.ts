@@ -511,6 +511,9 @@ export interface ExecutionBinding {
   /** Added only for graph executions; omission preserves historical digests. */
   readonly graph?: BoundGraph;
   readonly tools: readonly BoundTool[];
+  /** Ordinary conversations keep an immutable plugin context for discovery.
+   * Installed contributions are authorized only when their capability is used. */
+  readonly onDemandPluginContext?: true | undefined;
   /** Cordis composition is independent of its optional model-facing tools. */
   readonly pluginComposition?: readonly BoundSessionPlugin[];
   /** Host-admitted options for bounded local delegation. Old Runs have no candidates. */
@@ -727,6 +730,18 @@ export function buildExecutionBinding(
 ): ExecutionBinding {
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
+  if (
+    source.onDemandPluginContext !== undefined &&
+    (source.onDemandPluginContext !== true ||
+      source.agent ||
+      source.agentDebug ||
+      source.graph ||
+      source.catalogConsultation ||
+      source.principal.delegatedBy ||
+      source.principal.subject.kind !== 'user' ||
+      !source.tools.some((tool) => tool.capability === 'tools.load'))
+  )
+    throw new Error('invalid_on_demand_plugin_context');
   if (
     source.catalogConsultation &&
     (!source.model ||
@@ -1234,6 +1249,7 @@ export function buildExecutionBinding(
     model: source.model,
     ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
+    ...(source.onDemandPluginContext ? { onDemandPluginContext: true as const } : {}),
     ...(source.pluginComposition !== undefined
       ? { pluginComposition: source.pluginComposition }
       : {}),

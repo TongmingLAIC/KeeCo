@@ -1,7 +1,10 @@
 {
   "appweave": {
+    "name": "灵玑•织语",
+    "summary": "从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。",
+    "tags": ["技能", "数据库"],
     "english": [
-      "Lingji AppWeave",
+      "Linkee AppWeave",
       "Model business workflows from authorized websites or database schemas and build skills from evidence."
     ]
   }

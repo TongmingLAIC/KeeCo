@@ -749,40 +749,6 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** AppWeave MCP edition (织语 MCP 版) engine lifecycle. The section opts the
-   *  personal-local host into owning the four engine services the MCP facade
-   *  needs: it seeds the workspace, probes port ownership (free/ours/foreign),
-   *  spawns only what is free, and confirms every child exited on shutdown.
-   *  null (default) = the host launches nothing and MCP connectors talk to
-   *  whatever the operator runs themselves — same posture as mcp.executables. */
-  appweaveMcp: z
-    .strictObject({
-      /** Operator-vouched project root: the four engine directories plus the
-       *  built appweave-mcp dist. The host never fetches or builds it. */
-      repoRoot: z.string().min(1).max(1024).refine(isAbsolute, 'absolute project root required'),
-      /** Engine workspace (outputs/logs/inputs/.env). Defaults under the
-       *  personal data root so runtime state survives host restarts. */
-      workspaceRoot: z
-        .string()
-        .min(1)
-        .max(1024)
-        .refine(isAbsolute, 'absolute workspace required')
-        .optional(),
-      /** Loopback port overrides; defaults are the engine contract ports. */
-      ports: z
-        .strictObject({
-          tracer: z.number().int().min(1).max(65535),
-          contextModel: z.number().int().min(1).max(65535),
-          tracerDb: z.number().int().min(1).max(65535),
-          orchestrator: z.number().int().min(1).max(65535)
-        })
-        .partial()
-        .optional(),
-      /** Health-wait deadline for the whole engine stack on start. */
-      startTimeoutMs: z.number().int().min(1_000).max(600_000).default(120_000)
-    })
-    .nullable()
-    .default(null),
   pluginCommunity: z
     .strictObject({
       origin: communityOrigin,
@@ -1483,8 +1449,15 @@ function upgradeRetiredHostAdapters(value: unknown): unknown {
       'progress.report',
       'artifacts.deliver'
     ];
-    if (adapter.configuration.videoRoot)
-      required.push('artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate');
+    if (adapter.configuration.ffmpeg)
+      required.push(
+        'artifacts.context',
+        'artifacts.read',
+        'speech.synthesize',
+        'video.render',
+        'ids.allocate',
+        'network.request'
+      );
     // A customized, restricted legacy grant cannot imply the full set of Bundle host operations.
     if (
       !Array.isArray(capabilities) ||

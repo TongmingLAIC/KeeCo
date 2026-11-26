@@ -4,13 +4,20 @@ import { useId, useState, type ReactNode } from 'react';
 import { Palette } from 'lucide-react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
-import type { DocxBlock } from '@keeco/shared/api/types/office';
+import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
+import { underlineCssStyle, underlineStyle } from './OfficeWordStyle';
+import { underlineStyles } from './OfficeWordStyleMenus';
 import './OfficeWordSettingsDialog.css';
 
 type Format = NonNullable<DocxBlock['format']>;
 export type WordSettingsKind = 'font' | 'paragraph';
 const previewNotice = '仅预览设置，暂不应用到文档';
+
+/** Map the dialog's underline label back to its OOXML style. */
+function underlineDraftStyle(label: string | number | boolean): UnderlineStyle {
+  return underlineStyles.find(([, name]) => name === label)?.[0] ?? 'single';
+}
 
 /** Frontend settings drafts only. No session or write callback crosses this boundary. */
 export function OfficeWordSettingsDialog({
@@ -31,7 +38,8 @@ export function OfficeWordSettingsDialog({
     shape: format.bold ? (format.italic ? '加粗 倾斜' : '加粗') : format.italic ? '倾斜' : '常规',
     size: format.fontSizePt || 10.5,
     color: format.textColor || '#000000',
-    underline: format.underline ? '单下划线' : '(无)',
+    underline:
+      underlineStyles.find(([style]) => style === underlineStyle(format.underline))?.[1] ?? '(无)',
     underlineColor: '#000000',
     strike: Boolean(format.strike),
     superscript: format.verticalAlign === 'superscript',
@@ -44,7 +52,8 @@ export function OfficeWordSettingsDialog({
       left: '左对齐',
       center: '居中',
       right: '右对齐',
-      justify: '两端对齐'
+      justify: '两端对齐',
+      distribute: '分散对齐'
     }[format.align || 'left'],
     outline: '正文文本',
     special: format.firstLineChars ? '首行缩进' : '(无)',
@@ -416,11 +425,11 @@ export function OfficeWordSettingsDialog({
                       .join(' ') || 'none',
                   textDecorationColor: String(draft.underlineColor),
                   textDecorationStyle:
-                    draft.underline === '波浪下划线'
-                      ? 'wavy'
-                      : draft.underline === '双下划线' || draft.doubleStrike
-                        ? 'double'
-                        : 'solid',
+                    draft.doubleStrike && draft.underline === '(无)'
+                      ? 'double'
+                      : underlineCssStyle(underlineDraftStyle(draft.underline)),
+                  textDecorationThickness:
+                    underlineDraftStyle(draft.underline) === 'thick' ? '0.12em' : undefined,
                   textTransform: draft.uppercase ? 'uppercase' : undefined,
                   fontVariant: draft.smallCaps ? 'small-caps' : undefined,
                   letterSpacing:

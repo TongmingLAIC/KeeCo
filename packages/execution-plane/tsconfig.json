@@ -8,7 +8,7 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../plugins/src/modules/credentials/service"
+      "path": "../credentials"
     },
     {
       "path": "../plugins/src/modules/memory/engine"
@@ -131,10 +131,16 @@
       "path": "../plugins/src/modules/knowledge/engine"
     },
     {
-      "path": "../plugins/src/modules/connections/service"
+      "path": "../connections"
     },
     {
       "path": "../asr"
+    },
+    {
+      "path": "../repository-hosting"
+    },
+    {
+      "path": "../plugin-permissions"
     }
   ]
 }

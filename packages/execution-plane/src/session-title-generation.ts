@@ -182,7 +182,8 @@ export class SessionTitleGeneration {
       ? []
       : await this.options.admission.listInputs(scope, sessionId, {
           afterSeq: 0,
-          limit: TITLE_CONTEXT_INPUTS
+          limit: TITLE_CONTEXT_INPUTS,
+          withAuthorityCeiling: false
         });
     const questions = run.inputText
       ? [run.inputText]

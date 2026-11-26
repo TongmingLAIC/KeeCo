@@ -1,6 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import type { NodeSpec, ValueSchema, WorkflowNodeSpec } from '@keeco/contracts/graph-definition';
+import type {
+  Expression,
+  NodeSpec,
+  ValueSchema,
+  WorkflowNodeSpec
+} from '@keeco/contracts/graph-definition';
 import {
   parseAgentSpec,
   parseWorkflowSpec,
@@ -11,6 +16,8 @@ import {
   GraphEvaluationBudget,
   encodeGraphValue,
   executeGraphDataNode,
+  evaluateGraphInputs,
+  graphObject,
   graphSchemaRegistry,
   materializeGraphInput,
   parseGraphValue,
@@ -165,6 +172,162 @@ describe('original template graph data execution', () => {
       executeGraphDataNode(fallback, parseGraphValue('{}'), { outputs: new Map() }, new Map())
         .controlPorts
     ).toEqual(['other']);
+  });
+});
+
+describe('graph evaluation charges each value once', () => {
+  const text = schema('string');
+  const string = (value: string): GraphValue => ({ kind: 'string', value });
+  const literal = (value: string): Expression => ({
+    kind: 'literal',
+    literal: { value: { kind: 'string', string: value } }
+  });
+  const ref = (reference: string): Expression => ({ kind: 'ref', ref: { reference } });
+  const bytes = (payload: string) => Buffer.byteLength(JSON.stringify(payload));
+  const port = { name: 'value', schemaRef: '#/schemas/text' };
+  const consumer = (expression: Expression, schemaRef: string): NodeSpec => ({
+    id: 'consumer',
+    kind: 'Output',
+    kindVersion: 'v1',
+    inputs: [{ name: 'text', schemaRef, expression }],
+    outputs: [port],
+    failurePolicy: {},
+    config: {}
+  });
+  const source = (payload: string) => ({
+    outputs: new Map([['source', graphObject([['value', string(payload)]])]])
+  });
+
+  it('charges only the port a reference selects, once, at its exact size', () => {
+    const payload = 'x'.repeat(1_000_000);
+    const scope = {
+      outputs: new Map([
+        [
+          'source',
+          graphObject([
+            ['value', string(payload)],
+            ['other', string(payload)]
+          ])
+        ]
+      ])
+    };
+    const schemas = new Map([['#/schemas/text', text]]);
+    const binding = consumer(ref('source.value'), '#/schemas/text');
+    const exact = new GraphEvaluationBudget({ maxBytes: bytes(payload) });
+    expect(encodeGraphValue(evaluateGraphInputs(binding, scope, schemas, exact))).toBe(
+      `{"text":${JSON.stringify(payload)}}`
+    );
+    expect(() =>
+      evaluateGraphInputs(
+        binding,
+        scope,
+        schemas,
+        new GraphEvaluationBudget({ maxBytes: bytes(payload) - 1 })
+      )
+    ).toThrowError(expect.objectContaining({ code: 'graph_evaluation_budget' }));
+  });
+
+  it('charges a value wrapped in object and array expressions once per occurrence', () => {
+    const schemas = new Map([
+      ['#/schemas/text', text],
+      [
+        '#/schemas/request',
+        {
+          ...schema('object'),
+          properties: [
+            {
+              name: 'messages',
+              schema: {
+                ...schema('array'),
+                items: {
+                  ...schema('object'),
+                  properties: [
+                    { name: 'role', schema: text },
+                    { name: 'content', schema: text }
+                  ],
+                  required: ['role', 'content']
+                }
+              }
+            }
+          ],
+          required: ['messages']
+        }
+      ],
+      ['#/schemas/list', { ...schema('array'), items: text }]
+    ]);
+    const scope = source('x'.repeat(1_500_000));
+    const wrapped: Expression = {
+      kind: 'object',
+      object: {
+        fields: [
+          {
+            name: 'messages',
+            value: {
+              kind: 'array',
+              array: {
+                items: [
+                  {
+                    kind: 'object',
+                    object: {
+                      fields: [
+                        { name: 'role', value: literal('user') },
+                        { name: 'content', value: ref('source.value') }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    };
+    expect(() =>
+      evaluateGraphInputs(consumer(wrapped, '#/schemas/request'), scope, schemas)
+    ).not.toThrow();
+    const twice: Expression = {
+      kind: 'array',
+      array: { items: [ref('source.value'), ref('source.value')] }
+    };
+    expect(() =>
+      evaluateGraphInputs(consumer(twice, '#/schemas/list'), scope, schemas)
+    ).toThrowError(expect.objectContaining({ code: 'graph_evaluation_budget' }));
+    expect(() =>
+      evaluateGraphInputs(
+        consumer(ref('source.value'), '#/schemas/text'),
+        source('x'.repeat(2 * 1024 * 1024)),
+        schemas
+      )
+    ).toThrowError(expect.objectContaining({ code: 'graph_evaluation_budget' }));
+  });
+
+  it('charges a single-port output envelope once', () => {
+    const producer: NodeSpec = {
+      ...consumer(literal('unused'), '#/schemas/text'),
+      id: 'producer',
+      kind: 'Transform',
+      inputs: [],
+      config: { transform: { expression: literal('unused') } }
+    };
+    const schemas = new Map([['#/schemas/text', text]]);
+    const payload = 'x'.repeat(1_500_000);
+    const output = graphObject([['value', string(payload)]]);
+    expect(() => validateGraphOutputs(producer, output, schemas)).not.toThrow();
+    const passthrough: NodeSpec = { ...producer, id: 'passthrough', kind: 'Input', config: {} };
+    const transform: NodeSpec = {
+      ...producer,
+      config: { transform: { expression: ref('producer.value') } }
+    };
+    const scope = { outputs: new Map([['producer', output]]) };
+    const expected = `{"value":${JSON.stringify(payload)}}`;
+    // Passthrough forwards the value that reached the node; a Transform reads its expression
+    // and never the envelope that reached it.
+    expect(
+      encodeGraphValue(executeGraphDataNode(passthrough, string(payload), scope, schemas).outputs)
+    ).toBe(expected);
+    expect(encodeGraphValue(executeGraphDataNode(transform, output, scope, schemas).outputs)).toBe(
+      expected
+    );
   });
 });
 

@@ -48,6 +48,10 @@ describe('standalone publication targets', () => {
   });
 
   it('round-trips external identities, publication fields, member assets and empty directories without the original plugin.json', () => {
+    const references = {
+      root: [{ label: 'Repository', url: 'https://github.com/example/report' }],
+      'mcp:Acme_API': [{ url: 'https://example.org/api' }]
+    };
     const publication = {
       $schema: schema + 'plugin.schema.json',
       name: 'a-.b',
@@ -55,7 +59,10 @@ describe('standalone publication targets', () => {
       description: 'Report',
       keywords: ['tools'],
       author: { name: 'Example' },
-      extensions: { 'example.org': { data: [1, null, 'value'] } }
+      extensions: {
+        'example.org': { data: [1, null, 'value'] },
+        'cn.ac.tlaic.keeco': { references }
+      }
     };
     const mcp = {
       $schema: schema + 'mcp.schema.json',
@@ -74,7 +81,11 @@ describe('standalone publication targets', () => {
       directories: ['work']
     });
     expect(authored.files.map((f) => f.path)).not.toContain('plugin.json');
-    const { resources } = parseManifest(decode(authored.files, 'keeco.yaml'));
+    const { resources, root } = parseManifest(decode(authored.files, 'keeco.yaml'));
+    expect(resources.get(root)?.metadata.references).toEqual(references.root);
+    expect([...resources.values()].find((r) => r.kind === 'Mcp')?.metadata.references).toEqual(
+      references['mcp:Acme_API']
+    );
     expect(
       [...resources.values()]
         .map((r) => r.spec.sourceName)
@@ -92,6 +103,41 @@ describe('standalone publication targets', () => {
     expect(() => agentPluginToManifest({ market: 'agent-plugins', files })).toThrow(
       /missing|denied/i
     );
+  });
+
+  it('preserves root and member namespaces across Agent Plugins publication', () => {
+    const yaml = [
+      'apiVersion: keeco.dev/v1alpha1',
+      'kind: Plugin',
+      'metadata: { name: kit, namespace: team }',
+      'spec:',
+      '  agentPlugins: { name: kit }',
+      '  contains: { skills: { brief: { namespace: shared }, legacy: { namespace: default } } }',
+      '---',
+      'apiVersion: keeco.dev/v1alpha1',
+      'kind: Skill',
+      'metadata: { name: brief, namespace: shared }',
+      'spec: { path: skills/brief/SKILL.md }',
+      '---',
+      'apiVersion: keeco.dev/v1alpha1',
+      'kind: Skill',
+      'metadata: { name: legacy }',
+      'spec: { path: skills/legacy/SKILL.md }'
+    ].join('\n');
+    const published = manifestToAgentPlugin([
+      text('keeco.yaml', yaml),
+      ...['brief', 'legacy'].map((name) =>
+        text(
+          'skills/' + name + '/SKILL.md',
+          '---\nname: ' + name + '\ndescription: Research\n---\nBody\n'
+        )
+      )
+    ]);
+    const authored = agentPluginToManifest({ market: 'agent-plugins', ...published });
+    const { root, owners } = parseManifest(decode(authored.files, 'keeco.yaml'));
+    expect(root).toBe('Plugin/team/kit');
+    expect(owners.get('Skill/shared/brief')).toBe(root);
+    expect(owners.get('Skill/legacy')).toBe(root);
   });
 
   it('assigns each DSH registration to its actual entry across local imports', () => {

@@ -334,47 +334,59 @@ export function createDeviceAuthorizationFlow(deps: DeviceAuthorizationFlowDeps)
     async listConnections(
       ownerId: string
     ): Promise<{ mode: 'local'; connections: ConnectionListItem[] }> {
-      const connections = await Promise.all(
-        (await deps.links.list(ownerId)).map(async (connection): Promise<ConnectionListItem> => {
-          const view = {
-            id: connection.id,
-            accountId: connection.accountId,
-            deviceId: connection.deviceId,
-            baseUrl: connection.baseUrl,
-            ...(connection.instanceId ? { instanceId: connection.instanceId } : {}),
-            state: connection.state
-          };
-          if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
-          try {
-            const credential = await deps.credentials.outboundCredentialOf(connection.targetScope);
-            if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
-            const response = await remote(
-              connection.baseUrl,
-              '/api/v1/device-access/identity',
-              undefined,
-              credential.deviceKey,
-              connection.instanceId
-            );
-            if (response.status === 401) {
-              await deps.links.finish(connection);
-              return { ...view, state: 'revoked', availability: 'stopped' };
-            }
-            if (!response.ok) return { ...view, availability: 'unavailable' };
-            const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
-            if (
-              (connection.instanceId !== undefined &&
-                identity.instanceId !== connection.instanceId) ||
-              identity.accountId !== connection.accountId ||
-              identity.deviceId !== connection.deviceId
-            )
+      const listed = await Promise.all(
+        (await deps.links.list(ownerId)).map(
+          async (connection): Promise<ConnectionListItem | null> => {
+            // Finished revocations stay stored so a retry remains idempotent.
+            // They are not live connections and must not re-enter the list.
+            if (connection.state === 'revoked') return null;
+            const view = {
+              id: connection.id,
+              accountId: connection.accountId,
+              deviceId: connection.deviceId,
+              baseUrl: connection.baseUrl,
+              ...(connection.instanceId ? { instanceId: connection.instanceId } : {}),
+              state: connection.state
+            };
+            if (connection.state !== 'connected') return { ...view, availability: 'stopped' };
+            try {
+              const credential = await deps.credentials.outboundCredentialOf(
+                connection.targetScope
+              );
+              if (credential?.kind !== 'ok') return { ...view, availability: 'unavailable' };
+              const response = await remote(
+                connection.baseUrl,
+                '/api/v1/device-access/identity',
+                undefined,
+                credential.deviceKey,
+                connection.instanceId
+              );
+              if (response.status === 401) {
+                await deps.links.finish(connection);
+                return null;
+              }
+              if (!response.ok) return { ...view, availability: 'unavailable' };
+              const identity = deviceAuthorizationIdentitySchema.parse(await response.json());
+              if (
+                (connection.instanceId !== undefined &&
+                  identity.instanceId !== connection.instanceId) ||
+                identity.accountId !== connection.accountId ||
+                identity.deviceId !== connection.deviceId
+              )
+                return { ...view, availability: 'unavailable' };
+              return { ...view, availability: 'available', enterprises: identity.enterprises };
+            } catch {
               return { ...view, availability: 'unavailable' };
-            return { ...view, availability: 'available', enterprises: identity.enterprises };
-          } catch {
-            return { ...view, availability: 'unavailable' };
+            }
           }
-        })
+        )
       );
-      return { mode: 'local', connections };
+      return {
+        mode: 'local',
+        connections: listed.filter(
+          (connection): connection is ConnectionListItem => connection !== null
+        )
+      };
     },
     async authorizationStart(
       ownerId: string,

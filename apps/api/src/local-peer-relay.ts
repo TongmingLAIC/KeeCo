@@ -25,11 +25,13 @@ import { encodeBase64Text } from '@keeco/contracts/base64';
 import { readPeerCertificate, peerTlsRequest } from '@keeco/connections';
 import { z } from 'zod';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
+import type { SqliteDatabase } from '@keeco/storage';
 
 type ConnectivityDependencies = {
   peer: PeerConnectionsService;
   links: SqliteAccountConnections;
   credentials: OutboundCredentialPort;
+  database?: Pick<SqliteDatabase, 'writeRevision'>;
 };
 const networkOfferSchema = z.strictObject({
   instanceId: z.uuidv7(),
@@ -37,6 +39,13 @@ const networkOfferSchema = z.strictObject({
   baseUrl: z.string().url().max(300),
   expiresAt: z.iso.datetime()
 });
+const REVOCATION_WINDOW_MS = 600_000;
+
+function revocationDeadlineIso(pair: PeerPair): string | undefined {
+  if (pair.state !== 'revoked' || !pair.updatedAt) return undefined;
+  const at = Date.parse(pair.updatedAt) + REVOCATION_WINDOW_MS;
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+}
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -82,32 +91,85 @@ export class LocalPeerRelay implements PeerAlternateTransport {
   }>();
   private readonly timer: ReturnType<typeof setInterval>;
   private refreshWork: Promise<void> | undefined;
+  private readonly reconnectWork = new Map<PeerRelayClient, Promise<void>>();
+  private refreshQueued: Promise<void> | undefined;
+  private localStateEpoch = 0;
+  private idleSnapshot:
+    | {
+        writeRevision: number;
+        localStateEpoch: number;
+        trustNowMs: number;
+        nextExpiryAtMs: number;
+      }
+    | undefined;
   private closed = false;
   constructor(private readonly deps: ConnectivityDependencies) {
     this.timer = setInterval(() => {
-      void this.refresh().catch(() => undefined);
+      void this.refreshOnInterval().catch(() => undefined);
     }, 1000);
     this.timer.unref();
   }
   private async facts() {
     const local = await this.deps.peer.trust.hostDevice();
-    if (!local)
+    if (!local) {
+      const trustTime = await this.deps.peer.trust.trustTime();
       return {
         pairs: [] as PeerPair[],
         links: [] as AccountConnection[],
-        now: await this.deps.peer.trust.time()
+        now: trustTime.effective,
+        trustTime
       };
-    return {
-      pairs: await this.deps.peer.trust.pairsForOwner(local.ownerId),
-      links: await this.deps.links.list(local.ownerId),
-      now: await this.deps.peer.trust.time()
-    };
+    }
+    const [pairs, links, trustTime] = await Promise.all([
+      this.deps.peer.trust.pairsForOwner(local.ownerId),
+      this.deps.links.list(local.ownerId),
+      this.deps.peer.trust.trustTime()
+    ]);
+    return { pairs, links, now: trustTime.effective, trustTime };
   }
   refresh(): Promise<void> {
     if (this.closed) return Promise.resolve();
-    return (this.refreshWork ??= this.refreshOnce().finally(() => {
+    if (this.refreshQueued) return this.refreshQueued;
+    if (this.refreshWork) {
+      const runQueued = () => {
+        this.refreshQueued = undefined;
+        return this.refresh();
+      };
+      return (this.refreshQueued = this.refreshWork.then(runQueued, runQueued));
+    }
+    return (this.refreshWork = this.refreshOnce().finally(() => {
       this.refreshWork = undefined;
     }));
+  }
+  private refreshOnInterval(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    // Sample before dirty-tick or in-flight short-circuits so a clock rollback during facts() keeps the floor latched.
+    const sampledNowMs = this.deps.peer.trust.sampleNowMs();
+    if (this.refreshWork) return this.refreshWork;
+    const snapshot = this.idleSnapshot;
+    const database = this.deps.database;
+    if (
+      snapshot !== undefined &&
+      database !== undefined &&
+      database.writeRevision() === snapshot.writeRevision &&
+      this.localStateEpoch === snapshot.localStateEpoch &&
+      !this.deps.peer.trust.hasPendingFloorCheckpoint() &&
+      Math.max(snapshot.trustNowMs, sampledNowMs) < snapshot.nextExpiryAtMs
+    ) {
+      for (const { client } of this.clients.values()) this.ensureStarted(client);
+      return Promise.resolve();
+    }
+    return this.refresh();
+  }
+  private ensureStarted(client: PeerRelayClient): void {
+    if (this.closed || this.reconnectWork.has(client)) return;
+    const work = client
+      .start()
+      .catch(() => undefined)
+      .finally(() => {
+        this.reconnectWork.delete(client);
+      });
+    this.reconnectWork.set(client, work);
   }
   /** Live TURN entries from connected v4 relay clients; memory only. */
   iceServers(): import('@keeco/connections').PeerRelayIceServer[] {
@@ -120,28 +182,57 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     return servers;
   }
   private async refreshOnce() {
+    this.idleSnapshot = undefined;
+    const localStateEpoch = this.localStateEpoch;
+    const startedRevision = this.deps.database?.writeRevision();
     const facts = await this.facts();
-    const windows = await this.deps.peer.trust.remoteWindows();
+    const expiredDeadlines: string[] = [];
+    const windows = await this.deps.peer.trust.remoteWindows({
+      collectExpired: expiredDeadlines,
+      trustTime: facts.trustTime
+    });
+    const trustNowMs = Date.parse(facts.now);
+    let nextExpiryAtMs = Infinity;
+    const trackExpiry = (deadline: string | null | undefined): boolean => {
+      if (!deadline) return false;
+      const at = Date.parse(deadline);
+      if (!Number.isFinite(at)) return false;
+      if (at <= trustNowMs) {
+        expiredDeadlines.push(new Date(at).toISOString());
+        return false;
+      }
+      nextExpiryAtMs = Math.min(nextExpiryAtMs, at);
+      return true;
+    };
+    const livePending = new Set<string>();
+    const liveOffers = new Set<string>();
+    for (const p of facts.pairs) {
+      if (p.state === 'pending') {
+        const invitationLive = trackExpiry(p.expiresAt);
+        const routeLive = trackExpiry(p.remoteRoute?.expiresAt);
+        if (invitationLive && routeLive) livePending.add(p.id);
+      } else if (p.state === 'paired') {
+        if (trackExpiry(p.networkOffer?.expiresAt)) liveOffers.add(p.id);
+        trackExpiry(p.webRtcExpiresAt);
+      } else if (p.state === 'revoked') {
+        trackExpiry(revocationDeadlineIso(p));
+      }
+    }
+    const liveWindows = windows.filter((w) => {
+      const invitationLive = trackExpiry(w.expiresAt);
+      const routeLive = trackExpiry(w.routeExpiresAt);
+      return invitationLive && routeLive;
+    });
     const routes = facts.pairs
       .filter((p) => p.state === 'paired' || this.revocationWindow(p, facts.now))
       .flatMap((pair) =>
         (pair.relayRoutes ?? [])
-          .filter((r) => r.expiresAt > facts.now)
+          .filter((r) => trackExpiry(r.expiresAt))
           .map((route) => ({ pair, route }))
       );
     for (const stream of this.streams) {
       if (
-        !(
-          stream.pending &&
-          facts.pairs.some(
-            (p) =>
-              p.id === stream.pairId &&
-              p.state === 'pending' &&
-              p.expiresAt > facts.now &&
-              p.remoteRoute &&
-              p.remoteRoute.expiresAt > facts.now
-          )
-        ) &&
+        !(stream.pending && livePending.has(stream.pairId)) &&
         !routes.some(
           (r) =>
             r.pair.id === stream.pairId &&
@@ -161,20 +252,18 @@ export class LocalPeerRelay implements PeerAlternateTransport {
           routes.some(
             (r) => r.route.connectionId === c.id && r.route.instanceId === c.instanceId
           ) ||
-          windows.some((w) => w.connectionId === c.id && w.instanceId === c.instanceId) ||
+          liveWindows.some((w) => w.connectionId === c.id && w.instanceId === c.instanceId) ||
           facts.pairs.some(
             (p) =>
-              p.state === 'pending' &&
-              p.expiresAt > facts.now &&
+              livePending.has(p.id) &&
               p.remoteRoute?.connectionId === c.id &&
               p.remoteRoute.instanceId === c.instanceId
           ) ||
           facts.pairs.some(
             (p) =>
-              p.state === 'paired' &&
+              liveOffers.has(p.id) &&
               p.networkOffer?.connectionId === c.id &&
-              p.networkOffer.instanceId === c.instanceId &&
-              p.networkOffer.expiresAt > facts.now
+              p.networkOffer.instanceId === c.instanceId
           ))
     );
     for (const [id, entry] of this.clients) {
@@ -183,7 +272,14 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         this.clients.delete(id);
       }
     }
-    await Promise.allSettled(
+    const preCheckpointRev = this.deps.database?.writeRevision();
+    const checkpointChanges = await this.deps.peer.trust.checkpointExpiries(
+      expiredDeadlines,
+      facts.trustTime
+    );
+    const postCheckpointRev = this.deps.database?.writeRevision();
+    if (this.closed) return;
+    const reconciled = await Promise.allSettled(
       enabled.map(async (connection) => {
         let entry = this.clients.get(connection.id);
         if (!entry) {
@@ -250,6 +346,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
                 return;
               }
               const current = await this.facts();
+              const nowMs = Date.parse(current.now);
               const pair = current.pairs.find(
                 (p) =>
                   (p.state === 'paired' ||
@@ -259,10 +356,32 @@ export class LocalPeerRelay implements PeerAlternateTransport {
                       r.connectionId === connection.id &&
                       r.instanceId === connection.instanceId &&
                       r.remoteDeviceId === sourceDeviceId &&
-                      r.expiresAt > current.now
+                      Date.parse(r.expiresAt) > nowMs
                   )
               );
-              if (!pair) return;
+              if (!pair) {
+                const expired: string[] = [];
+                for (const p of current.pairs) {
+                  const matchingRoutes = (p.relayRoutes ?? []).filter(
+                    (r) =>
+                      r.connectionId === connection.id &&
+                      r.instanceId === connection.instanceId &&
+                      r.remoteDeviceId === sourceDeviceId
+                  );
+                  if (!matchingRoutes.length) continue;
+                  if (p.state === 'paired') {
+                    for (const r of matchingRoutes)
+                      if (Date.parse(r.expiresAt) <= nowMs) expired.push(r.expiresAt);
+                  } else if (p.state === 'revoked' && controlOnly) {
+                    const revIso = revocationDeadlineIso(p);
+                    if (revIso && revIso <= current.now) expired.push(revIso);
+                    for (const r of matchingRoutes)
+                      if (Date.parse(r.expiresAt) <= nowMs) expired.push(r.expiresAt);
+                  }
+                }
+                await this.deps.peer.trust.checkpointExpiries(expired, current.trustTime);
+                return;
+              }
               const socket = await open();
               this.track(socket, pair.id, connection.id, sourceDeviceId, false, controlOnly);
               await this.deps.peer.acceptTransport(pair, socket, controlOnly ? 'control' : 'relay');
@@ -271,9 +390,26 @@ export class LocalPeerRelay implements PeerAlternateTransport {
           entry = { client, signature: JSON.stringify(connection) };
           this.clients.set(connection.id, entry);
         }
-        await entry.client.start();
+        return entry.client;
       })
     );
+    for (const result of reconciled)
+      if (result.status === 'fulfilled') this.ensureStarted(result.value);
+    const finalRevision = this.deps.database?.writeRevision();
+    if (startedRevision !== undefined && Number.isFinite(trustNowMs)) {
+      const stableRevision =
+        preCheckpointRev === startedRevision &&
+        postCheckpointRev === startedRevision + checkpointChanges &&
+        finalRevision === postCheckpointRev
+          ? postCheckpointRev
+          : startedRevision;
+      this.idleSnapshot = {
+        writeRevision: stableRevision,
+        localStateEpoch,
+        trustNowMs,
+        nextExpiryAtMs
+      };
+    }
   }
   private async service(token: string, connectionId: string) {
     const { ownerId } = await this.deps.peer.trust.session(token);
@@ -320,10 +456,9 @@ export class LocalPeerRelay implements PeerAlternateTransport {
       connection.id,
       (this.resolvingConnections.get(connection.id) ?? 0) + 1
     );
+    this.localStateEpoch++;
     let socket: Duplex | undefined;
     try {
-      // A pre-existing refresh may have read its route set before this preview started.
-      await this.refresh();
       await this.refresh();
       const client = this.clients.get(connection.id)?.client;
       if (!client) throw new PeerTrustError('peer_relay_unavailable', 503);
@@ -362,6 +497,7 @@ export class LocalPeerRelay implements PeerAlternateTransport {
       const count = (this.resolvingConnections.get(connection.id) ?? 1) - 1;
       if (count) this.resolvingConnections.set(connection.id, count);
       else this.resolvingConnections.delete(connection.id);
+      this.localStateEpoch++;
       await this.refresh();
     }
   }
@@ -571,7 +707,12 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     const parsed = networkOfferSchema.safeParse(input);
     if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
     const local = (await this.deps.peer.trust.pair(pair.id)).networkOffer;
-    if (!local || local.expiresAt <= (await this.deps.peer.trust.time())) return { offer: null };
+    if (!local) return { offer: null };
+    const trustTime = await this.deps.peer.trust.trustTime();
+    if (Date.parse(local.expiresAt) <= Date.parse(trustTime.effective)) {
+      await this.deps.peer.trust.checkpointExpiries([local.expiresAt], trustTime);
+      return { offer: null };
+    }
     const device = await this.deps.peer.trust.hostDevice();
     if (!device) return { offer: null };
     const link = (await this.deps.links.list(device.ownerId)).find(
@@ -598,15 +739,22 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     const current = await this.deps.peer.trust.pair(pair.id);
     const route = current.remoteRoute;
     const retry = await this.deps.peer.trust.invitationForRetry(current);
-    const now = await this.deps.peer.trust.time();
+    const trustTime = await this.deps.peer.trust.trustTime();
+    const nowMs = Date.parse(trustTime.effective);
     if (
       current.state !== 'pending' ||
       !route ||
-      route.expiresAt <= now ||
+      Date.parse(route.expiresAt) <= nowMs ||
       retry?.invitation.version !== 2 ||
-      retry.invitation.expiresAt <= now
-    )
+      Date.parse(retry.invitation.expiresAt) <= nowMs
+    ) {
+      if (current.state === 'pending')
+        await this.deps.peer.trust.checkpointExpiries(
+          [route?.expiresAt, retry?.invitation.expiresAt],
+          trustTime
+        );
       throw new PeerTrustError('peer_invitation_expired', 410);
+    }
     const entry = this.clients.get(route.connectionId);
     if (
       !entry ||
@@ -631,27 +779,40 @@ export class LocalPeerRelay implements PeerAlternateTransport {
   ) {
     const tracked = { socket, pairId, connectionId, remoteDeviceId, pending, controlOnly };
     this.streams.add(tracked);
+    this.localStateEpoch++;
     socket.on('error', () => socket.destroy());
-    socket.once('close', () => this.streams.delete(tracked));
+    socket.once('close', () => {
+      this.streams.delete(tracked);
+      this.localStateEpoch++;
+    });
     if (this.closed) socket.destroy();
   }
   private revocationWindow(pair: PeerPair, now: string): boolean {
-    return (
-      pair.state === 'revoked' &&
-      !!pair.updatedAt &&
-      Date.parse(pair.updatedAt) + 600000 > Date.parse(now)
-    );
+    const deadline = revocationDeadlineIso(pair);
+    return deadline !== undefined && Date.parse(deadline) > Date.parse(now);
   }
   async connect(pair: PeerPair, controlOnly = false): Promise<Duplex> {
     await this.refresh();
     const facts = await this.facts();
-    const live = facts.pairs.find(
-      (p) =>
-        p.id === pair.id &&
-        (p.state === 'paired' || (controlOnly && this.revocationWindow(p, facts.now)))
-    );
-    for (const route of live?.relayRoutes ?? []) {
-      if (route.expiresAt <= facts.now) continue;
+    const current = facts.pairs.find((p) => p.id === pair.id);
+    const live =
+      current &&
+      (current.state === 'paired' || (controlOnly && this.revocationWindow(current, facts.now)))
+        ? current
+        : undefined;
+    const expired: string[] = [];
+    if (!live && current?.state === 'revoked' && controlOnly) {
+      const revIso = revocationDeadlineIso(current);
+      if (revIso && revIso <= facts.now) expired.push(revIso);
+    }
+    const trustNowMs = Date.parse(facts.now);
+    const routes = (live?.relayRoutes ?? []).filter((route) => {
+      const at = Date.parse(route.expiresAt);
+      if (at <= trustNowMs) expired.push(route.expiresAt);
+      return at > trustNowMs;
+    });
+    await this.deps.peer.trust.checkpointExpiries(expired, facts.trustTime);
+    for (const route of routes) {
       const entry = this.clients.get(route.connectionId);
       if (!entry || entry.client.connection.instanceId !== route.instanceId) continue;
       try {
@@ -670,7 +831,11 @@ export class LocalPeerRelay implements PeerAlternateTransport {
     for (const socket of this.invitationSockets) socket.destroy();
     clearInterval(this.timer);
     for (const entry of this.clients.values()) entry.client.close();
-    await this.refreshWork;
+    await Promise.allSettled([
+      this.refreshWork,
+      this.refreshQueued,
+      ...this.reconnectWork.values()
+    ]);
     for (const entry of this.clients.values()) entry.client.close();
     for (const stream of this.streams) stream.socket.destroy();
     this.clients.clear();

@@ -20,7 +20,7 @@ import {
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase as NodeSqliteDatabase, SqliteStatement } from '@keeco/storage';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 import type { PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 import { documentDeclarationScope } from './document-declaration-scope.js';

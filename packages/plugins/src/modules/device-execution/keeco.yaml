@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: computer
+  version: 1.0.0
   icon: icon.svg
-  displayName: 设备操作
-  summary: 通过受信宿主查看屏幕，并执行获准的键鼠操作。
+  title: 设备操作
+  description: 通过受信宿主查看屏幕，并执行获准的键鼠操作。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: computer
-      summary: computer
+      title: Device control
+      description: View the screen and perform authorized input actions on an Android device.
   tags:
     zh-CN:
       - 设备控制
@@ -19,6 +20,10 @@ metadata:
       - Device control
       - Screen
 spec:
+  patches:
+    insert:
+      - id: keeco-device-execution
+        name: '@keeco/plugins/computer'
   platforms: [android]
   operations:
     computer.open:

@@ -8,15 +8,28 @@ import {
 } from '@keeco/agent-runtime';
 import {
   sessionGoalCompletionReportSchema,
+  sessionTaskHandoffSchema,
   type SessionGoalCompletion,
-  type SessionGoalAttention
+  type SessionGoalAttention,
+  type SessionTaskHandoff
 } from '@keeco/contracts';
 import {
+  SessionError,
   effectiveRole,
   privateCalendarOwner,
   roleAllows,
   readingPositionOf,
   goalCompletionEvidence,
+  goalAdmissionFence,
+  goalRefusalReason,
+  isNaturalGoal,
+  recordGoalRound,
+  settleNaturalGoalAfterTurn,
+  NATURAL_GOAL_DELEGATION_WAIT_MS,
+  type NaturalGoalTurnEffect,
+  type SessionGoalRecord,
+  type SessionGoalRoundOutcome,
+  type SessionInputRecord,
   type SessionStore,
   type SessionGoalStore,
   type SessionAdmissionStore,
@@ -24,9 +37,7 @@ import {
 } from '@keeco/plugins/sessions';
 import type { RunFacts } from './session-advance.js';
 
-/** Converge a committed finish receipt, before input settlement removes the
- * scheduler's recovery work. A successful turn alone never completes a goal. */
-export async function reconcileSessionGoalCompletion(options: {
+export interface GoalSettleOptions {
   store: SessionStore;
   goals: SessionGoalStore;
   currentCodingSource?: (
@@ -42,50 +53,479 @@ export async function reconcileSessionGoalCompletion(options: {
   sessionId: string;
   run: RunFacts;
   now: Date;
-}): Promise<void> {
+}
+
+/** `rearmed` asks the caller to start the pump now instead of on its next tick. */
+export interface GoalSettleOutcome {
+  readonly rearmed: boolean;
+}
+const SETTLED: GoalSettleOutcome = { rearmed: false };
+const REARMED: GoalSettleOutcome = { rearmed: true };
+
+type GoalFence = NonNullable<ReturnType<typeof goalAdmissionFence>>;
+type SessionRecord = NonNullable<Awaited<ReturnType<SessionStore['getSession']>>>;
+type FinishValue = {
+  status?: string;
+  goalCompletion?: { report?: unknown; evidence?: unknown };
+  handoff?: unknown;
+};
+type FinishCheck = 'completed' | 'deferred' | 'unverified';
+
+/** Ledger facts one run recorded, used for completion evidence and for judging a round. */
+export interface RunTools {
+  receipts: Map<string, RunToolEvidence | null>;
+  aliases: Map<string, RunToolEvidence | null>;
+  /** Latest finalization first. */
+  finishes: { callId: string; value: unknown; at: string }[];
+  tools: { tool: string; succeeded: boolean; value: unknown }[];
+}
+
+export function collectRunTools(run: RunFacts): RunTools {
+  const receipts = new Map<string, RunToolEvidence | null>();
+  const aliases = new Map<string, RunToolEvidence | null>();
+  const finishes: RunTools['finishes'] = [];
+  const tools: RunTools['tools'] = [];
+  for (const call of run.calls ?? []) {
+    if ((run.executionKind != null && run.executionKind !== 'legacy') || call.runId !== run.runId)
+      continue;
+    // Unsuccessful and non-tool identities stay reserved so aliases cannot bypass the ledger.
+    receipts.set(call.id, null);
+    if (call.kind !== 'tool') continue;
+    tools.push({
+      tool: call.capabilityId,
+      succeeded: call.status === 'succeeded',
+      value: call.result
+    });
+    if (call.status !== 'succeeded') continue;
+    const evidence = legacyToolEvidence(call);
+    receipts.set(call.id, evidence);
+    const alias = call.input['toolCallId'];
+    if (typeof alias === 'string') aliases.set(alias, aliases.has(alias) ? null : evidence);
+    if (call.capabilityId === 'agent.finish')
+      finishes.push({ callId: call.id, value: call.result, at: call.updatedAt.toISOString() });
+  }
+  for (const call of run.nativeCalls ?? []) {
+    if (run.executionKind !== 'harness' || call.runId !== run.runId) continue;
+    receipts.set(call.callId, null);
+    if (call.kind !== 'tool') continue;
+    const succeeded = call.dispatchState === 'completed' && call.receipt?.outcome === 'succeeded';
+    const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
+    tools.push({ tool: call.providerOrTool, succeeded, value });
+    if (!succeeded) continue;
+    const evidence = nativeToolEvidence({ callId: call.callId, tool: call.providerOrTool, value });
+    receipts.set(call.callId, evidence);
+    if (call.providerOrTool === 'agent.finish' && call.receiptRecordedAt)
+      finishes.push({ callId: call.callId, value, at: call.receiptRecordedAt });
+  }
+  // The last finalization is authoritative, whatever earlier finishes claimed.
+  finishes.sort((a, b) => b.at.localeCompare(a.at));
+  return { receipts, aliases, finishes, tools };
+}
+
+/** The mode change the assistant proposed when it last finalized this run. */
+export function taskHandoffOfRun(tools: RunTools): SessionTaskHandoff | null {
+  const parsed = sessionTaskHandoffSchema.safeParse(
+    (tools.finishes[0]?.value as FinishValue | undefined)?.handoff
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+// Calls that only frame a round: a round made of nothing else has not moved the goal.
+const FRAMING_TOOLS = new Set([
+  'agent.plan',
+  'agent.finish',
+  'agent.result',
+  'tools.load',
+  'catalog.search',
+  'catalog.result',
+  'office.capabilities',
+  'session.evidence.read',
+  'session.question',
+  'session.title'
+]);
+const didWork = (tools: RunTools['tools']): boolean =>
+  tools.some((call) => !FRAMING_TOOLS.has(call.tool));
+export const askedBlockingQuestion = (tools: RunTools['tools']): boolean =>
+  tools.some(
+    (call) =>
+      call.tool === 'session.question' &&
+      call.succeeded &&
+      (call.value as { awaitingHuman?: unknown } | null)?.awaitingHuman === true
+  );
+
+/** The round this run answered, when the goal engine submitted it. */
+function goalRoundOf(input: SessionInputRecord, run: RunFacts): GoalFence | null {
+  if (
+    input.kind !== 'advance' ||
+    input.actorType !== 'service' ||
+    input.actorId !== 'goal-continuation'
+  )
+    return null;
+  if ((input.claim as { claimedByRun?: unknown } | undefined)?.claimedByRun !== run.runId)
+    return null;
+  return goalAdmissionFence({
+    type: input.actorType,
+    id: input.actorId,
+    authorityCeiling: input.authorityCeiling
+  });
+}
+
+async function wakeRecorded(
+  store: SessionStore,
+  scope: { tenantId: string },
+  sessionId: string,
+  goalId: string,
+  inputId: string,
+  wake: number
+): Promise<boolean> {
+  let afterSeq = -1;
+  for (;;) {
+    const batch = await store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
+    const woke = batch.events.some((event) => {
+      const payload = event.payload as { goalId?: string; inputId?: string; wake?: number } | null;
+      return (
+        event.type === 'goal.woken' &&
+        payload?.goalId === goalId &&
+        payload.inputId === inputId &&
+        payload.wake === wake
+      );
+    });
+    if (woke || batch.events.length < 200) return woke;
+    afterSeq = batch.lastSeq;
+  }
+}
+
+/** Apply the run's last finalization: `deferred` keeps the goal as is, `unverified` is a claim the ledger contradicts. */
+async function completeFromFinish(
+  options: GoalSettleOptions,
+  settled: {
+    session: SessionRecord;
+    input: SessionInputRecord;
+    goal: SessionGoalRecord;
+    sourceInputSeq: number;
+    owner: string;
+    tools: RunTools;
+    pauseCompanion: (kind: 'execution_failed' | 'blocked') => Promise<void>;
+  }
+): Promise<FinishCheck> {
+  const { goals, scope, sessionId, run, now } = options;
+  const { session, input, goal, sourceInputSeq, owner, tools, pauseCompanion } = settled;
+  const finish = tools.finishes[0];
+  const value = finish?.value as FinishValue | null | undefined;
+  if (value?.status === 'blocked') {
+    await pauseCompanion('blocked');
+    return 'deferred';
+  }
+  if (!finish || value?.status !== 'completed') return 'deferred';
+  const parsed = sessionGoalCompletionReportSchema.safeParse(value.goalCompletion?.report);
+  if (!parsed.success || parsed.data.objective !== goal.objective) return 'unverified';
+  let evidence;
+  try {
+    evidence = await goalCompletionEvidence(
+      parsed.data,
+      async (id) => {
+        if (tools.receipts.has(id)) return tools.receipts.get(id) ?? null;
+        return run.executionKind === 'harness'
+          ? (tools.receipts.get(`tool:${id}`) ?? null)
+          : (tools.aliases.get(id) ?? null);
+      },
+      options.currentCodingSource
+        ? (root, id, digest) =>
+            options.currentCodingSource!(
+              { tenantId: scope.tenantId, userId: owner },
+              sessionId,
+              root,
+              id,
+              digest
+            )
+        : undefined
+    );
+  } catch {
+    return 'unverified';
+  }
+  // JSON stores may reorder object keys; identity, value and array order stay authoritative.
+  if (
+    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+      evidence,
+      value.goalCompletion?.evidence
+    )
+  )
+    return 'unverified';
+  // A root's finish does not settle work delegated to children or descendants.
+  const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
+  const descendants = new Set([run.runId]);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const task of delegated) {
+      if (!descendants.has(task.parentRunId)) continue;
+      if (!['settled', 'failed', 'canceled'].includes(task.state)) return 'deferred';
+      if (task.childRunId && !descendants.has(task.childRunId)) {
+        descendants.add(task.childRunId);
+        changed = true;
+      }
+    }
+  }
+  const completion: SessionGoalCompletion = {
+    kind: 'agent_reported',
+    runId: run.runId,
+    inputId: input.id,
+    finishCallId: finish.callId,
+    reportedAt: finish.at,
+    objectiveDigest: historyContentDigest(goal.objective),
+    report: parsed.data,
+    evidence
+  };
+  const eventId = `goal:${goal.id}:completed:${run.runId}:${finish.callId}`;
+  await goals.updateGoal(scope, sessionId, goal.id, {
+    expectedRevision: goal.revision,
+    status: 'complete',
+    nextWake: null,
+    attention: null,
+    completion,
+    now,
+    sessionFence: {
+      controlRevision: session.controlRevision,
+      policyRevision: session.policyRevision,
+      stopEpoch: session.stopEpoch,
+      nextInputSeq: session.nextInputSeq
+    },
+    event: {
+      eventId,
+      type: 'goal.updated',
+      source: { kind: 'run', id: run.runId, eventId },
+      actor: { type: 'service', id: 'goal-continuation' },
+      itemId: `goal:${goal.id}`,
+      payload: {
+        goalId: goal.id,
+        status: 'complete',
+        completion,
+        attention: null,
+        sourceInputSeq
+      },
+      occurredAt: now
+    }
+  });
+  return 'completed';
+}
+
+/** Record one round of a natural goal; only a stop, a blocking question, a blocked report, two idle rounds or three failed rounds pause it. */
+async function settleNaturalRound(
+  options: GoalSettleOptions,
+  input: SessionInputRecord,
+  first: SessionGoalRecord,
+  fence: GoalFence
+): Promise<GoalSettleOutcome> {
+  const { store, goals, scope, sessionId, run, now } = options;
+  // A concurrent control or settle moves the goal's revision; settle on the fresh row.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const goal = attempt === 0 ? first : await goals.getGoal(scope, sessionId, first.id);
+    if (!goal?.authorization || !isNaturalGoal(goal) || goal.status !== 'active') return SETTLED;
+    // A retried pass must not count the same round twice.
+    if (goal.authorization.round?.runId === run.runId) return SETTLED;
+    const session = await store.getSession(scope, sessionId);
+    if (!session || session.lifecycle !== 'open') return SETTLED;
+    const members = await store.listMemberships(scope, sessionId);
+    const owner = goal.authorization.principalId;
+    const role = effectiveRole(members, 'human', owner);
+    const position = readingPositionOf(session, members, 'human', owner);
+    if (
+      !role ||
+      !roleAllows(role, 'input.submit') ||
+      !position ||
+      position.historyFromInputSeq > goal.authorization.sourceInputSeq
+    )
+      return SETTLED;
+    // Settlement must not overtake the commit of the goal.woken event.
+    if (!(await wakeRecorded(store, scope, sessionId, goal.id, input.id, fence.wake)))
+      throw new Error('goal_wake_receipt_pending');
+    try {
+      // A stop ends the round even when its run had already finished.
+      const stopped =
+        run.status === 'canceled' || session.dispatchPaused || session.stopEpoch !== goal.stopEpoch;
+      let outcome: SessionGoalRoundOutcome;
+      let settle: { failureReason?: SessionGoalAttention['reason']; waitUntil?: Date } | undefined;
+      if (stopped) outcome = 'interrupted';
+      else if (run.status === 'failed') {
+        outcome = 'failed';
+        settle = { failureReason: goalRefusalReason(run.failure?.code ?? '') };
+      } else {
+        const tools = collectRunTools(run);
+        const value = tools.finishes[0]?.value as FinishValue | null | undefined;
+        const claimsCompletion =
+          value?.status === 'completed' &&
+          typeof value.goalCompletion === 'object' &&
+          value.goalCompletion !== null;
+        if (value?.status === 'blocked') outcome = 'blocked';
+        else if (askedBlockingQuestion(tools.tools)) outcome = 'asked';
+        else if (!claimsCompletion) outcome = didWork(tools.tools) ? 'continued' : 'stalled';
+        else if (
+          session.controlRevision !== fence.controlRevision ||
+          session.policyRevision !== fence.policyRevision ||
+          session.nextInputSeq !== input.inputSeq + 1
+        ) {
+          // A newer input may change the objective; the next round judges the claim again.
+          outcome = 'continued';
+        } else {
+          const check = await completeFromFinish(options, {
+            session,
+            input,
+            goal,
+            sourceInputSeq: goal.authorization.sourceInputSeq,
+            owner,
+            tools,
+            pauseCompanion: async () => undefined
+          });
+          if (check === 'completed') return SETTLED;
+          outcome = check === 'deferred' ? 'continued' : 'stalled';
+          if (check === 'deferred')
+            settle = { waitUntil: new Date(now.getTime() + NATURAL_GOAL_DELEGATION_WAIT_MS) };
+        }
+      }
+      const due = await recordGoalRound(
+        goals,
+        scope,
+        sessionId,
+        goal,
+        { wake: fence.wake, outcome, runId: run.runId },
+        now,
+        settle
+      );
+      return due ? REARMED : SETTLED;
+    } catch (error) {
+      if (error instanceof SessionError && error.code === 'goal_revision_conflict') continue;
+      throw error;
+    }
+  }
+  return SETTLED;
+}
+
+/** A person's turn, or a turn carried on their behalf, moves natural goals: release one that waited for an answer, a decision or a reviewed plan; hold one while the turn asked a blocking question or an implementation plan awaits review; pull a waiting round forward. */
+async function settleAfterTurn(
+  options: GoalSettleOptions,
+  input: SessionInputRecord
+): Promise<GoalSettleOutcome> {
+  const { store, goals, admission, scope, sessionId, run, now } = options;
+  if (
+    (input.kind !== 'advance' && input.kind !== 'queue') ||
+    !['succeeded', 'failed'].includes(run.status)
+  )
+    return SETTLED;
+  const ceiling = input.authorityCeiling as {
+    continuationRunId?: unknown;
+    onBehalfOf?: { userId?: unknown };
+    executionOptions?: { taskMode?: unknown };
+  } | null;
+  const represented =
+    typeof ceiling?.onBehalfOf?.userId === 'string' ? ceiling.onBehalfOf.userId : null;
+  const carried =
+    represented !== null &&
+    ((input.actorType === 'service' &&
+      input.actorId === 'delegation' &&
+      typeof ceiling?.continuationRunId === 'string') ||
+      (input.actorType === 'service' &&
+        input.actorId === 'task-handoff' &&
+        ceiling?.executionOptions?.taskMode === 'plan'));
+  if (input.actorType !== 'human' && !carried) return SETTLED;
+  const principalId = input.actorType === 'human' ? input.actorId : represented;
+  if (principalId === null) return SETTLED;
+  const mine = (await goals.listGoals(scope, sessionId)).filter(
+    (goal) =>
+      goal.authorization &&
+      isNaturalGoal(goal) &&
+      ['active', 'paused'].includes(goal.status) &&
+      goal.authorization.principalId === principalId
+  );
+  if (mine.length === 0) return SETTLED;
+  const session = await store.getSession(scope, sessionId);
+  if (!session || session.lifecycle !== 'open') return SETTLED;
+  const tools = collectRunTools(run);
+  const asked = run.status === 'succeeded' && askedBlockingQuestion(tools.tools);
+  const [pending, later] = await Promise.all([
+    asked
+      ? []
+      : admission.listInputs(scope, sessionId, {
+          afterSeq: input.inputSeq,
+          pendingOnly: true,
+          limit: 20
+        }),
+    admission.listInputs(scope, sessionId, { afterSeq: input.inputSeq, limit: 20 })
+  ]);
+  const idle =
+    !asked &&
+    !(await admission.liveRootRun(scope, sessionId)) &&
+    pending.every((entry) => entry.kind === 'context');
+  const planTurn = ceiling?.executionOptions?.taskMode === 'plan' || run.taskMode === 'plan';
+  const proposal = input.actorType === 'human' ? taskHandoffOfRun(tools) : null;
+  const adopted = run.adoptedSteerInputIds ?? [];
+  const planAwaitingReview =
+    run.status === 'succeeded' &&
+    planTurn &&
+    typeof run.output === 'string' &&
+    !!run.output.trim() &&
+    !asked &&
+    !later.some((entry) => entry.kind !== 'context' && !adopted.includes(entry.id));
+  let due = false;
+  for (const goal of mine) {
+    const reason = goal.attention?.kind === 'blocked' ? goal.attention.reason : null;
+    let effect: NaturalGoalTurnEffect | null = null;
+    if (asked) effect = 'hold';
+    else if (planAwaitingReview || proposal?.mode === 'plan') {
+      if (
+        goal.status === 'active' ||
+        reason === 'awaiting_answer' ||
+        reason === 'needs_user' ||
+        reason === 'plan_review'
+      )
+        effect = 'hold_plan';
+    } else if (goal.status === 'paused') {
+      if (
+        (reason === 'awaiting_answer' || reason === 'needs_user' || reason === 'plan_review') &&
+        !planTurn &&
+        !session.dispatchPaused &&
+        session.stopEpoch === goal.stopEpoch
+      )
+        effect = 'release';
+    } else if (idle && (goal.nextWake === null || goal.nextWake.getTime() > now.getTime()))
+      effect = 'rearm';
+    if (!effect) continue;
+    try {
+      due = (await settleNaturalGoalAfterTurn(goals, scope, goal, effect, now)) || due;
+    } catch (error) {
+      if (!(error instanceof SessionError && error.code === 'goal_revision_conflict')) throw error;
+    }
+  }
+  return due && idle ? REARMED : SETTLED;
+}
+
+/** Converge a committed finish receipt before input settlement removes the recovery work. */
+export async function reconcileSessionGoalCompletion(
+  options: GoalSettleOptions
+): Promise<GoalSettleOutcome> {
   const { store, goals, admission, scope, sessionId, run, now } = options;
   if (
     !['succeeded', 'failed', 'canceled'].includes(run.status) ||
     run.runRole === 'child' ||
     !run.answeringInputSeq
   )
-    return;
+    return SETTLED;
   const [input] = await admission.listInputs(scope, sessionId, {
     afterSeq: run.answeringInputSeq - 1,
-    limit: 1
+    limit: 1,
+    withAuthorityCeiling: true
   });
-  const claim = input?.claim as { claimedByRun?: unknown } | undefined;
-  const fence = (
-    input?.authorityCeiling as
-      | {
-          goalContinuation?: {
-            goalId?: string;
-            wake?: number;
-            revision?: number;
-            controlRevision?: number;
-            policyRevision?: number;
-          };
-        }
-      | undefined
-  )?.goalContinuation;
-  if (
-    !input ||
-    input.inputSeq !== run.answeringInputSeq ||
-    input.kind !== 'advance' ||
-    input.actorType !== 'service' ||
-    input.actorId !== 'goal-continuation' ||
-    claim?.claimedByRun !== run.runId ||
-    !fence?.goalId
-  )
-    return;
+  if (!input || input.inputSeq !== run.answeringInputSeq) return SETTLED;
+  const fence = goalRoundOf(input, run);
+  if (!fence) return settleAfterTurn(options, input);
   const goal = await goals.getGoal(scope, sessionId, fence.goalId);
-  if (!goal?.authorization || !['active', 'budget_exhausted'].includes(goal.status)) return;
+  if (!goal?.authorization) return SETTLED;
+  if (isNaturalGoal(goal)) return settleNaturalRound(options, input, goal, fence);
+  if (!['active', 'budget_exhausted'].includes(goal.status)) return SETTLED;
   if (
     run.status !== 'succeeded' &&
     !goal.authorization.companionPolicy &&
     !goal.authorization.calendarWatch
   )
-    return;
+    return SETTLED;
   const session = await store.getSession(scope, sessionId);
   if (
     !session ||
@@ -97,7 +537,7 @@ export async function reconcileSessionGoalCompletion(options: {
         session.policyRevision !== fence.policyRevision ||
         session.nextInputSeq !== input.inputSeq + 1))
   )
-    return;
+    return SETTLED;
   const members = await store.listMemberships(scope, sessionId);
   const owner = goal.authorization.principalId;
   const role = effectiveRole(members, 'human', owner);
@@ -110,26 +550,9 @@ export async function reconcileSessionGoalCompletion(options: {
     !position ||
     position.historyFromInputSeq > goal.authorization.sourceInputSeq
   )
-    return;
-  // Admission can run before the woken event commits. Never let completion
-  // overtake that transaction or consume another wake's report.
-  let woke = false;
-  let afterSeq = -1;
-  for (;;) {
-    const batch = await store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
-    woke ||= batch.events.some((event) => {
-      const payload = event.payload as { goalId?: string; inputId?: string; wake?: number } | null;
-      return (
-        event.type === 'goal.woken' &&
-        payload?.goalId === goal.id &&
-        payload.inputId === input.id &&
-        payload.wake === fence.wake
-      );
-    });
-    if (woke || batch.events.length < 200) break;
-    afterSeq = batch.lastSeq;
-  }
-  if (!woke) throw new Error('goal_wake_receipt_pending');
+    return SETTLED;
+  if (!(await wakeRecorded(store, scope, sessionId, goal.id, input.id, fence.wake)))
+    throw new Error('goal_wake_receipt_pending');
   if (goal.authorization.calendarWatch) {
     const decision = goal.authorization.calendarDecision;
     if (
@@ -138,7 +561,7 @@ export async function reconcileSessionGoalCompletion(options: {
       decision.wake !== fence.wake ||
       goal.status !== 'active'
     )
-      return;
+      return SETTLED;
     const cmd = decision.arguments;
     const receipt = run.nativeCalls?.find((call) => {
       if (
@@ -229,7 +652,7 @@ export async function reconcileSessionGoalCompletion(options: {
         occurredAt: now
       }
     });
-    return;
+    return SETTLED;
   }
   const pauseCompanion = async (kind: 'execution_failed' | 'blocked') => {
     if (!goal.authorization?.companionPolicy) return;
@@ -269,139 +692,16 @@ export async function reconcileSessionGoalCompletion(options: {
   };
   if (run.status !== 'succeeded') {
     await pauseCompanion('execution_failed');
-    return;
+    return SETTLED;
   }
-  const receipts = new Map<string, RunToolEvidence | null>();
-  const aliases = new Map<string, RunToolEvidence | null>();
-  const finishes: { callId: string; value: unknown; at: string }[] = [];
-  for (const call of run.calls ?? []) {
-    if ((run.executionKind != null && run.executionKind !== 'legacy') || call.runId !== run.runId)
-      continue;
-    // Preserve unsuccessful/non-tool exact identities too: aliases cannot
-    // bypass the ledger's authoritative identity resolution.
-    receipts.set(call.id, null);
-    if (call.kind !== 'tool' || call.status !== 'succeeded') continue;
-    const evidence = legacyToolEvidence(call);
-    receipts.set(call.id, evidence);
-    const alias = call.input['toolCallId'];
-    if (typeof alias === 'string') aliases.set(alias, aliases.has(alias) ? null : evidence);
-    if (call.capabilityId === 'agent.finish')
-      finishes.push({ callId: call.id, value: call.result, at: call.updatedAt.toISOString() });
-  }
-  for (const call of run.nativeCalls ?? []) {
-    if (run.executionKind !== 'harness' || call.runId !== run.runId) continue;
-    receipts.set(call.callId, null);
-    if (
-      call.kind !== 'tool' ||
-      call.dispatchState !== 'completed' ||
-      call.receipt?.outcome !== 'succeeded'
-    )
-      continue;
-    const value = (call.receipt.result as { value?: unknown } | undefined)?.value;
-    const evidence = nativeToolEvidence({ callId: call.callId, tool: call.providerOrTool, value });
-    receipts.set(call.callId, evidence);
-    if (call.providerOrTool === 'agent.finish' && call.receiptRecordedAt)
-      finishes.push({ callId: call.callId, value, at: call.receiptRecordedAt });
-  }
-  // The last finalization is authoritative; never fish an earlier success out
-  // of a run that subsequently changed its conclusion.
-  const finish = finishes.sort((a, b) => b.at.localeCompare(a.at))[0];
-  const value = finish?.value as {
-    status?: string;
-    goalCompletion?: { report?: unknown; evidence?: unknown };
-  } | null;
-  if (value?.status === 'blocked') {
-    await pauseCompanion('blocked');
-    return;
-  }
-  if (!finish || value?.status !== 'completed') return;
-  const parsed = sessionGoalCompletionReportSchema.safeParse(value.goalCompletion?.report);
-  if (!parsed.success || parsed.data.objective !== goal.objective) return;
-  let evidence;
-  try {
-    evidence = await goalCompletionEvidence(
-      parsed.data,
-      async (id) => {
-        if (receipts.has(id)) return receipts.get(id) ?? null;
-        return run.executionKind === 'harness'
-          ? (receipts.get(`tool:${id}`) ?? null)
-          : (aliases.get(id) ?? null);
-      },
-      options.currentCodingSource
-        ? (root, id, digest) =>
-            options.currentCodingSource!(
-              { tenantId: scope.tenantId, userId: owner },
-              sessionId,
-              root,
-              id,
-              digest
-            )
-        : undefined
-    );
-  } catch {
-    return;
-  }
-  // JSON-backed stores may reorder object keys; evidence identities, values,
-  // purpose and array order remain authoritative.
-  if (
-    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
-      evidence,
-      value.goalCompletion?.evidence
-    )
-  )
-    return;
-  // A root's finish does not settle work delegated to children or descendants.
-  const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
-  const descendants = new Set([run.runId]);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const task of delegated) {
-      if (!descendants.has(task.parentRunId)) continue;
-      if (!['settled', 'failed', 'canceled'].includes(task.state)) return;
-      if (task.childRunId && !descendants.has(task.childRunId)) {
-        descendants.add(task.childRunId);
-        changed = true;
-      }
-    }
-  }
-  const completion: SessionGoalCompletion = {
-    kind: 'agent_reported',
-    runId: run.runId,
-    inputId: input.id,
-    finishCallId: finish.callId,
-    reportedAt: finish.at,
-    objectiveDigest: historyContentDigest(goal.objective),
-    report: parsed.data,
-    evidence
-  };
-  const eventId = `goal:${goal.id}:completed:${run.runId}:${finish.callId}`;
-  await goals.updateGoal(scope, sessionId, goal.id, {
-    expectedRevision: goal.revision,
-    status: 'complete',
-    nextWake: null,
-    attention: null,
-    completion,
-    now,
-    sessionFence: {
-      controlRevision: session.controlRevision,
-      policyRevision: session.policyRevision,
-      stopEpoch: session.stopEpoch,
-      nextInputSeq: session.nextInputSeq
-    },
-    event: {
-      eventId,
-      type: 'goal.updated',
-      source: { kind: 'run', id: run.runId, eventId },
-      actor: { type: 'service', id: 'goal-continuation' },
-      itemId: `goal:${goal.id}`,
-      payload: {
-        goalId: goal.id,
-        status: 'complete',
-        completion,
-        attention: null,
-        sourceInputSeq: goal.authorization.sourceInputSeq
-      },
-      occurredAt: now
-    }
+  await completeFromFinish(options, {
+    session,
+    input,
+    goal,
+    sourceInputSeq: goal.authorization.sourceInputSeq,
+    owner,
+    tools: collectRunTools(run),
+    pauseCompanion
   });
+  return SETTLED;
 }

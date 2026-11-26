@@ -110,7 +110,13 @@ export const sessionSubmissionRequestSchema = z
     expectedControlRevision: z.number().int().nonnegative().optional(),
     discussionPolicyRevision: z.number().int().nonnegative().optional(),
     discussionReference: sessionDiscussionReferenceSchema.optional(),
-    plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
+    /** Omitted means "no explicit selection": ordinary host plugin defaults
+     *  apply. An explicit empty list on a `queue` turn is its own plugin
+     *  admission, so the host omits its session-plugin defaults,
+     *  on-demand plugin context (`onDemandPluginContext`), and inherited
+     *  session-plugin tools (while published-agent, debug, and workflow
+     *  bindings retain their own sealed binding). */
+    plugins: z.array(sessionPluginSelectionSchema).max(32).optional(),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization
      *  (owner/organization visibility, active, granted operations) and seals
@@ -206,6 +212,9 @@ export const sessionSubmissionRequestSchema = z
   .refine((body) => body.kind !== 'steer' || Boolean(body.targetRunId), {
     message: 'steer 必须指定目标 Run。'
   })
+  .refine((body) => body.kind === 'steer' || !body.targetRunId || Boolean(body.sessionId), {
+    message: '指定目标 Run 时必须提供所属会话。'
+  })
   .refine(
     (body) =>
       !body.retryRunId || (!!body.sessionId && body.kind === 'advance' && !body.targetRunId),
@@ -247,7 +256,7 @@ export const sessionSubmissionRequestSchema = z
           !body.agentId &&
           !body.agentDebug &&
           !body.agents?.length &&
-          !body.plugins.length &&
+          !body.plugins?.length &&
           !body.connectors.length &&
           !body.skills?.length &&
           !body.documentReferences?.length &&
@@ -290,7 +299,9 @@ export const sessionSubmissionAcceptedSchema = z.strictObject({
   commandReceiptId: z.string().min(1),
   /** Event-stream cursor the client should subscribe from. */
   eventCursor: z.string().min(1),
-  runId: sessionRunRefSchema.optional()
+  runId: sessionRunRefSchema.optional(),
+  /** Present when a leading `/goal` started a goal for this input. */
+  goalId: z.string().min(1).optional()
 });
 export type SessionSubmissionAccepted = z.infer<typeof sessionSubmissionAcceptedSchema>;
 

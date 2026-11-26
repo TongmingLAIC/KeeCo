@@ -10,7 +10,7 @@ import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   createVaultTencentCliDriver,
   type TencentCliDriver
-} from '../packages/plugins/src/modules/connections/tencent-meeting/index.js';
+} from '../packages/plugins/src/modules/tencent-meeting/index.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const action of cleanup.splice(0).reverse()) await action();

@@ -34,6 +34,7 @@ export const OPERATIONS = [
   'startgeneration',
   'transact',
   'undo',
+  'redo',
   'updateoutline',
   'listtemplates',
   'listthemes',
@@ -42,6 +43,8 @@ export const OPERATIONS = [
   'revoketemplate',
   'listbrands',
   'savebrand',
+  'confirmbrand',
+  'revokebrand',
   'applybrand',
   'getdefaults',
   'setdefaults',
@@ -80,9 +83,10 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   compose: 'documentId baseVersion baseDigest plan',
   export: 'documentId baseVersion baseDigest targetVersion resumeReview',
   undo: 'documentId baseVersion baseDigest targetVersion',
+  redo: 'documentId baseVersion baseDigest targetVersion',
   startgeneration: 'documentId outline',
-  generatepage: 'documentId generationId pageIndex plan',
-  updateoutline: 'documentId outline',
+  generatepage: 'documentId generationId pageIndex plan overwrite',
+  updateoutline: 'documentId outline baseVersion baseDigest',
   confirm:
     'documentId baseVersion baseDigest proposalId proposalDigest acceptedPatchIndexes acceptedCommandIndexes',
   reject: 'documentId baseVersion baseDigest proposalId proposalDigest',
@@ -93,6 +97,8 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   revoketemplate: 'revisionId',
   listbrands: '',
   savebrand: 'key name colors fonts attachmentId',
+  confirmbrand: 'brandId',
+  revokebrand: 'brandId',
   applybrand: 'documentId baseVersion baseDigest brandId',
   getdefaults: '',
   setdefaults: 'themeId brandId format',
@@ -129,7 +135,7 @@ export function officeOperationArgumentSchema(
           type: 'string',
           enum: ['preserveTemplate', 'newTheme'],
           description:
-            'New layouts/themes require explicit newTheme. Start defaults to preserveTemplate and requires a real templateSlideId for every page. Update inherits the saved mode; explicit changes are allowed only before any page is generated.'
+            'New layouts/themes require explicit newTheme. Start defaults to preserveTemplate and requires a real templateSlideId for every page. Update inherits the saved mode; explicit changes are allowed only before any page is generated. A template page may serve several outline pages: each use after the first is written into a copy of it.'
         },
         theme: {
           type: 'string',
@@ -156,7 +162,11 @@ export function officeOperationArgumentSchema(
                 description:
                   'Native layouts in managed Office themes. For an imported template use templateSlideId with preserveTemplate.'
               },
-              templateSlideId: nonempty
+              templateSlideId: {
+                ...nonempty,
+                description:
+                  'The template page this outline page is laid out from. The first page to name it takes the page itself; each later one a copy that is made for it.'
+              }
             },
             required: ['title', 'purpose'],
             additionalProperties: false
@@ -200,7 +210,7 @@ export function officeOperationArgumentSchema(
           type: 'boolean',
           default: true,
           description:
-            'Word content templates preserve paragraphs, tables, layout and styles by default. Set false only when the user requests restructuring. This policy is persisted with the created document.'
+            'Word content templates: a saved or uploaded template preserves paragraphs, tables, layout and styles unless this is false; a built-in template allows adding paragraphs and table rows unless this is true. This policy is persisted with the created document.'
         }
       },
       required: ['templateId'],
@@ -246,6 +256,11 @@ export function officeOperationArgumentSchema(
       ...DECK_PLAN_SCHEMA.properties.slides.items,
       properties: {
         ...DECK_PLAN_SCHEMA.properties.slides.items.properties,
+        slots: {
+          type: 'object',
+          description:
+            'For preserveTemplate generation, use the current page slots[].key. Text takes a string or paragraphs. A list takes card texts or paragraph arrays. A table takes body rows only. A chart takes categories, series and optional chartType/title. Null removes a slot.'
+        },
         layout: { type: 'string', enum: [...THEME_LAYOUTS] }
       },
       required: []
@@ -262,6 +277,11 @@ export function officeOperationArgumentSchema(
         },
         { ...slide, minProperties: 1 }
       ]
+    };
+    properties.overwrite = {
+      type: 'boolean',
+      description:
+        'Write over a page someone edited by hand since it was bound to this outline page or last generated. Leave it out to keep such edits: the call then fails and names the page.'
     };
   }
   if (operation === 'create') properties.plan = WORD_PLAN_SCHEMA;
@@ -320,8 +340,9 @@ export function officeOperationArgumentSchema(
   if (operation === 'open') required.push('attachmentId');
   if (operation === 'startgeneration' || operation === 'updateoutline') required.push('outline');
   if (operation === 'compose' || operation === 'generatepage') required.push('plan');
-  if (['compose', 'transact', 'propose', 'undo', 'applybrand'].includes(operation))
+  if (['compose', 'transact', 'propose', 'undo', 'redo', 'applybrand'].includes(operation))
     required.push('baseVersion', 'baseDigest');
+  if (operation === 'redo') required.push('targetVersion');
   // Model calls must address a stable page so a lost reply cannot advance
   // an implicit next-page cursor. The service retains legacy human callers.
   if (operation === 'generatepage') required.push('generationId', 'pageIndex');
@@ -329,6 +350,7 @@ export function officeOperationArgumentSchema(
   if (operation === 'confirm' || operation === 'reject') required.push('proposalId');
   if (operation === 'confirmtemplate') required.push('revisionId', 'purposes');
   if (operation === 'revoketemplate') required.push('revisionId');
+  if (operation === 'revokebrand' || operation === 'confirmbrand') required.push('brandId');
   return {
     type: 'object',
     properties: Object.fromEntries(
@@ -338,8 +360,10 @@ export function officeOperationArgumentSchema(
       })
     ),
     required,
+    // Theme-choice render also needs a non-empty title and rejects the
+    // documentId-branch fields; parseInvocation enforces the field exclusions.
     ...(operation === 'render'
-      ? { anyOf: [{ required: ['documentId'] }, { required: ['theme'] }] }
+      ? { anyOf: [{ required: ['documentId'] }, { required: ['theme', 'title'] }] }
       : {}),
     additionalProperties: false
   };
@@ -359,6 +383,7 @@ export interface OfficeArguments {
   outline?: unknown;
   generationId?: string;
   pageIndex?: number;
+  overwrite?: boolean;
   targetVersion?: number;
   resumeReview?: boolean;
   documentId?: string;
@@ -495,6 +520,7 @@ export function parseInvocation(
     'outline',
     'generationId',
     'pageIndex',
+    'overwrite',
     'targetVersion',
     'resumeReview',
     'documentId',
@@ -551,6 +577,7 @@ export function parseInvocation(
     throw new OfficeArgumentError(
       'create.theme must be a short theme id: briefing, launch, defense, civic, studio or plain. A catalog key is not a theme id; use template: {templateId} for catalog entries.'
     );
+  if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') throw invalidRequest();
   if (args.resumeReview !== undefined && typeof args.resumeReview !== 'boolean')
     throw invalidRequest();
   if ((args.baseVersion ?? 0) < 0) throw invalidRequest();
@@ -653,6 +680,10 @@ export function parseInvocation(
 
   if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'targetVersion')) {
     if (args.targetVersion === undefined || args.targetVersion < 1) throw invalidRequest();
+  }
+  if (operation === 'redo') {
+    if (!Number.isSafeInteger(args.targetVersion) || (args.targetVersion as number) < 1)
+      throw invalidRequest();
   }
 
   if (operation === 'inspect') {

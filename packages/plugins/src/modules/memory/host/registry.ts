@@ -1,7 +1,12 @@
 import type { McpRegistryEntry } from '@keeco/contracts';
 import type { StandardActor } from '@keeco/plugin-platform';
 import type { McpRegistryProjection } from '../../../composition/mcp-registry.js';
-import { memoryManagement, linkeeMemConnection, type MemoryServerStatus } from '../public.js';
+import {
+  hostedMemoryDeclaration,
+  memoryManagement,
+  linkeeMemConnection,
+  type MemoryServerStatus
+} from '../public.js';
 import { isShippedLinkeeMemDigest } from './offer.js';
 import { ownedMemoryLibraryComponent } from './library-registration.js';
 import { isLocalLinkeeMem, preferredLocalLinkeeMem } from './local-client.js';
@@ -43,6 +48,14 @@ export function memoryRegistryProjection(server?: {
         continue;
       }
       const library = ownedMemoryLibraryComponent(actor, row);
+      const config = library?.descriptor.config;
+      if (
+        config &&
+        typeof config === 'object' &&
+        'url' in config &&
+        config.url === hostedMemoryDeclaration
+      )
+        continue;
       const shipped =
         isShippedLinkeeMemDigest(row.revision.digest) &&
         entry.componentId === 'mcp:' + linkeeMemConnection.serverName;
@@ -52,7 +65,7 @@ export function memoryRegistryProjection(server?: {
         entry.componentId === library?.id;
       if (shipped) {
         if (!library) continue;
-        if (!clientOnly)
+        if (!clientOnly || state?.localServer?.state === 'running')
           memory = {
             ...(entries.find(
               (item): item is Extract<McpRegistryEntry, { kind: 'embedded' }> =>

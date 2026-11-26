@@ -4,7 +4,24 @@ import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation'
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { Brain, FolderOpen, MessagesSquare, MoreHorizontal, Plus } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  Brain,
+  Folder,
+  FolderOpen,
+  Folders,
+  MessagesSquare,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import {
@@ -81,13 +98,14 @@ export function ProjectActionsMenu({
                   {
                     key: 'folder-projects',
                     label: interfaceCopy('同目录的项目'),
+                    icon: <Folders size={14} aria-hidden />,
                     children: relatedProjects.map((member) => ({
                       key: `project:${member.id}`,
-                      label: (
-                        <>
-                          <NativeAgentBadge iconOnly source={member.externalAgent} />
-                          {member.name}
-                        </>
+                      label: member.name,
+                      icon: member.externalAgent ? (
+                        <NativeAgentBadge iconOnly source={member.externalAgent} />
+                      ) : (
+                        <Folder size={14} aria-hidden />
                       )
                     }))
                   },
@@ -95,6 +113,7 @@ export function ProjectActionsMenu({
                   {
                     key: 'current-project',
                     label: interfaceCopy('当前操作项目：{{v0}}', { v0: project.name }),
+                    icon: <Folder size={14} aria-hidden />,
                     disabled: true
                   }
                 ]
@@ -124,15 +143,38 @@ export function ProjectActionsMenu({
               icon: <Brain size={14} aria-hidden />
             },
             { type: 'divider' },
-            { key: 'pin', label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶项目') },
-            { key: 'rename', label: interfaceCopy('重命名项目') },
-            { key: 'settings', label: interfaceCopy('项目设置') },
+            {
+              key: 'pin',
+              label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶项目'),
+              icon: pinned ? <PinOff size={14} aria-hidden /> : <Pin size={14} aria-hidden />
+            },
+            {
+              key: 'rename',
+              label: interfaceCopy('重命名项目'),
+              icon: <Pencil size={14} aria-hidden />
+            },
+            {
+              key: 'settings',
+              label: interfaceCopy('项目设置'),
+              icon: <Settings size={14} aria-hidden />
+            },
             {
               key: 'reorder',
               label: interfaceCopy('调整项目顺序'),
+              icon: <ArrowDownUp size={14} aria-hidden />,
               children: [
-                { key: 'up', label: interfaceCopy('上移项目'), disabled: !onMoveUp },
-                { key: 'down', label: interfaceCopy('下移项目'), disabled: !onMoveDown }
+                {
+                  key: 'up',
+                  label: interfaceCopy('上移项目'),
+                  icon: <ArrowUp size={14} aria-hidden />,
+                  disabled: !onMoveUp
+                },
+                {
+                  key: 'down',
+                  label: interfaceCopy('下移项目'),
+                  icon: <ArrowDown size={14} aria-hidden />,
+                  disabled: !onMoveDown
+                }
               ]
             },
             { type: 'divider' },
@@ -142,6 +184,12 @@ export function ProjectActionsMenu({
                 project.lifecycle === 'active'
                   ? interfaceCopy('归档项目')
                   : interfaceCopy('恢复项目'),
+              icon:
+                project.lifecycle === 'active' ? (
+                  <Archive size={14} aria-hidden />
+                ) : (
+                  <ArchiveRestore size={14} aria-hidden />
+                ),
               danger: project.lifecycle === 'active',
               disabled: busy
             }

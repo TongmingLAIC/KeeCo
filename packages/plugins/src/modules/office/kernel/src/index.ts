@@ -32,7 +32,7 @@ export {
 export type { XmlElement, XmlNode } from './xml.js';
 export type { KernelHost } from './host.js';
 export { assertOfficeControlBudget, MAX_OFFICE_CONTROL_BYTES } from './resource-budget.js';
-export { layoutOverflow } from './model.js';
+export { layoutOverflow, textOccupancy } from './model.js';
 export { createPresentation } from './create.js';
 export {
   deckFromTheme,
@@ -87,3 +87,5 @@ export { standardizeCommands } from './standardize-commands.js';
 export type { DeckTheme, SlideLayout } from './templates.js';
 
 export { pngDimensions, jpegDimensions } from './picture.js';
+
+export { renderStoredChart } from './render-svg.js';

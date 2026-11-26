@@ -7,6 +7,7 @@ import {
   type OfficeFormat
 } from '@keeco/office/task-policy';
 import { z } from 'zod';
+import { readSessionTaskLineage, type TaskEvidenceQuery } from './session-task-lineage.js';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime/portable';
 
 /** These are native Office owner operations. Export publishes a private attachment;
@@ -21,7 +22,8 @@ export const PPT_TASK_OPERATIONS = [
   'export',
   'transact',
   'compose',
-  'undo'
+  'undo',
+  'redo'
 ] as const;
 export const WORD_TASK_OPERATIONS = [
   'create',
@@ -30,7 +32,8 @@ export const WORD_TASK_OPERATIONS = [
   'export',
   'transact',
   'compose',
-  'undo'
+  'undo',
+  'redo'
 ] as const;
 export type OfficeTaskFormat = OfficeFormat;
 export { FORMATS, isOfficeFormat };
@@ -101,7 +104,6 @@ export interface OfficeTaskGrant {
   policyRevision: number;
   callId: string;
 }
-type Query = (sql: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 type Runs = Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
 const object = (value: unknown): Record<string, unknown> => {
   if (typeof value === 'string') {
@@ -120,13 +122,10 @@ const object = (value: unknown): Record<string, unknown> => {
  * No task registry or in-memory authorization state. */
 export class OfficeTaskPermissionEvidence {
   constructor(
-    private readonly query: Query,
+    private readonly query: TaskEvidenceQuery,
     private readonly runs: Runs,
     private readonly sqlite = false
   ) {}
-  private json(column: string, key: string) {
-    return this.sqlite ? `json_extract(${column},'$.${key}')` : `${column}->>'${key}'`;
-  }
   private decode(row: Record<string, unknown>): OfficeTaskGrant {
     return {
       id: String(row.id),
@@ -191,84 +190,8 @@ export class OfficeTaskPermissionEvidence {
     );
     if (!result.rows.length) throw new Error('authorization_changed');
   }
-  async lineage(destination: RunRecord): Promise<RunRecord[]> {
-    const principal = destination.input.principal,
-      context = destination.input.sessionContext;
-    if (
-      !principal ||
-      principal.subject.kind !== 'user' ||
-      principal.delegatedBy ||
-      !context ||
-      context.parentRunId ||
-      destination.input.context ||
-      destination.status !== 'running'
-    )
-      return [];
-    const result: RunRecord[] = [],
-      seen = new Set<string>();
-    let run: RunRecord | null = destination;
-    const recovered = new Set<string>();
-    while (run && result.length < 64) {
-      const current = run.input.sessionContext;
-      if (
-        seen.has(run.id) ||
-        !current ||
-        current.parentRunId ||
-        run.barrier.active ||
-        run.tenantId !== destination.tenantId ||
-        run.workspaceId !== destination.workspaceId ||
-        current.sessionId !== context.sessionId ||
-        run.sessionStopEpoch !== destination.sessionStopEpoch ||
-        run.input.principal?.subject.id !== principal.subject.id ||
-        run.input.principal?.subject.kind !== 'user' ||
-        run.input.principal?.delegatedBy ||
-        (run.id !== destination.id &&
-          run.status !== 'succeeded' &&
-          !(run.status === 'failed' && recovered.has(run.id))) ||
-        !(await this.runs.revalidateSessionRun?.(run.id))?.ok
-      )
-        return [];
-      seen.add(run.id);
-      result.push(run);
-      if (!current.continuationRunId) return result;
-      // The input and answered question are durable Session authority, not model text or history.
-      const proof = await this.query(
-        `SELECT i.id FROM session_inputs i JOIN session_questions q
-        ON q.session_id=i.session_id AND q.tenant_id=i.tenant_id AND q.question_id=${this.json('i.content', 'questionId')}
-        WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.actor_type='service' AND i.actor_id='delegation'
-        AND ${this.json('i.authority_ceiling', 'continuationRunId')}=$3 AND q.asked_by_run=$3
-        AND q.status='answered' AND q.follow_up_requested=${this.sqlite ? '1' : 'true'}
-        AND ${this.json('i.claim', 'claimedByRun')}=$4`,
-        [context.sessionId, destination.tenantId, current.continuationRunId, run.id]
-      );
-      if (proof.rows.length !== 1) {
-        const recovery = await this.query(
-          `SELECT i.id FROM session_inputs i WHERE i.session_id=$1 AND i.tenant_id=$2
-          AND i.actor_type='human' AND i.actor_id=$5
-          AND ${this.json('i.authority_ceiling', 'recoveryRunId')}=$3
-          AND ${this.json('i.authority_ceiling', 'continuationRunId')}=$3
-          AND ${this.json('i.claim', 'claimedByRun')}=$4`,
-          [
-            context.sessionId,
-            destination.tenantId,
-            current.continuationRunId,
-            run.id,
-            principal.subject.id
-          ]
-        );
-        if (recovery.rows.length !== 1) return [];
-        recovered.add(current.continuationRunId);
-      }
-      const prior: RunRecord | null = await this.runs.getRun(current.continuationRunId);
-      if (
-        !prior ||
-        (prior.input.sessionContext?.answeringInputSeq ?? Infinity) >=
-          (current.answeringInputSeq ?? 0)
-      )
-        return [];
-      run = prior;
-    }
-    return [];
+  lineage(destination: RunRecord) {
+    return readSessionTaskLineage(destination, this.runs, this.query, this.sqlite);
   }
   async importedDocument(grant: OfficeTaskGrant, run: RunRecord, attachmentId: unknown) {
     const scope = grant.scope.officeTask;
@@ -374,7 +297,8 @@ export class OfficeTaskPermissionEvidence {
             'generatepage',
             'transact',
             'compose',
-            'undo'
+            'undo',
+            'redo'
           ].includes(operation)
         )
           continue;
@@ -412,7 +336,8 @@ export class OfficeTaskPermissionEvidence {
           'generatepage',
           'transact',
           'compose',
-          'undo'
+          'undo',
+          'redo'
         ].includes(operation) ||
         officeArguments(object(intent.arguments)).documentId !== documentId ||
         result.documentId !== documentId ||

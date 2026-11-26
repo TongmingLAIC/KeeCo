@@ -185,11 +185,17 @@ export class SqliteModelCatalogSources implements ModelCatalogSourceStore {
           if (change.kind === 'provider' && change.before && before.current) {
             const old = change.before as import('./types.js').ProviderRecord,
               proposed = change.after as import('./types.js').ProviderRecord;
-            if (old.credentialRef === proposed.credentialRef)
-              next = {
-                ...proposed,
-                credentialRef: (before.current as import('./types.js').ProviderRecord).credentialRef
-              };
+            const current = before.current as import('./types.js').ProviderRecord;
+            const { alias: proposedAlias, ...fields } = proposed;
+            const alias = old.alias === proposedAlias ? current.alias : proposedAlias;
+            next = {
+              ...fields,
+              ...(alias ? { alias } : {}),
+              credentialRef:
+                old.credentialRef === proposed.credentialRef
+                  ? current.credentialRef
+                  : proposed.credentialRef
+            };
           }
           statements.push(catalogSourceEntryStatement(change.kind, next));
         } else

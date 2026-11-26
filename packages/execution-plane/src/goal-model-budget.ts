@@ -226,7 +226,7 @@ export function createGoalModelBudgetResolver(options: {
         const [input] = await options.admission.listInputs(
           { tenantId: run.tenantId },
           context.sessionId,
-          { afterSeq: seq - 1, limit: 1 }
+          { afterSeq: seq - 1, limit: 1, withAuthorityCeiling: true }
         );
         if (!input || input.inputSeq !== seq)
           throw new GoalModelBudgetError('goal_token_budget_invalid');

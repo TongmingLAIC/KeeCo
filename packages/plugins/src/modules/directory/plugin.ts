@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { DirectoryService } from './service.js';
 import { directoryTools } from './tools.js';
 import { ownBuiltinTools } from '../owned-tools.js';
-import type { CapabilityPermissionPort } from '../permissions/index.js';
+import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import type { BuiltinToolContribution } from '../types.js';
 
 declare module '@keeco/cordis' {

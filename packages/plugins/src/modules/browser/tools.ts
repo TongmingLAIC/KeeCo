@@ -335,7 +335,13 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
     schema: {
       type: 'object',
       properties: {
-        invocationId: { type: 'string', description: '调用方幂等键（UUID v7）' },
+        // An opaque idempotency key only: the operation ledger dedupes on its
+        // exact text and never parses a UUID version out of it.
+        invocationId: {
+          type: 'string',
+          description:
+            '调用方幂等键：一个 UUID，例如 3f2504e0-4f89-41d3-9a0c-0305e82c3301。每个新动作新建一个；重试同一个动作时复用原值。'
+        },
         action: semanticActionJsonSchema
       },
       required: ['invocationId', 'action'],
@@ -361,7 +367,18 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
             'download_finished'
           ]
         },
-        target: { type: 'object' },
+        target: {
+          type: 'object',
+          description:
+            'target_visible/target_gone/value_changed 的判定目标；三个字段逐字引用最近一次 browser.observe 返回的对应值。',
+          properties: {
+            observationId: { type: 'string' },
+            targetRef: { type: 'string' },
+            revision: { type: 'number' }
+          },
+          required: ['observationId', 'targetRef', 'revision'],
+          additionalProperties: false
+        },
         previousValue: {
           type: 'string',
           maxLength: 20000,
@@ -397,9 +414,16 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
     schema: {
       type: 'object',
       properties: {
-        attachmentId: { type: 'string' },
-        targetRef: { type: 'string' },
-        observationRevision: { type: 'integer' }
+        attachmentId: { type: 'string', description: '已授权附件的引用 ID。' },
+        targetRef: {
+          type: 'string',
+          description: '页面文件输入框的引用，逐字引用最近一次 browser.observe 的结果。'
+        },
+        observationRevision: {
+          type: 'integer',
+          minimum: 1,
+          description: 'targetRef 所属那次观察返回的 revision。'
+        }
       },
       required: ['attachmentId', 'targetRef', 'observationRevision'],
       additionalProperties: false
@@ -501,7 +525,13 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
       case 'browser.observe': {
         requireResource(context.resourceId);
         const request = args['modes']
-          ? { modes: args['modes'], textBudgetBytes: args['textBudgetBytes'] }
+          ? {
+              modes: args['modes'],
+              textBudgetBytes: args['textBudgetBytes'],
+              ...(typeof args['imageLongEdgePx'] === 'number'
+                ? { imageLongEdgePx: args['imageLongEdgePx'] }
+                : {})
+            }
           : { modes: ['dom'] };
         const result = await service.observe({
           context: context.run,

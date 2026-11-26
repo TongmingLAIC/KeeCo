@@ -55,28 +55,6 @@ export const sessionGoalCalendarChoiceSchema = z.strictObject({
 });
 export type SessionGoalCalendarChoice = z.infer<typeof sessionGoalCalendarChoiceSchema>;
 
-export const sessionGoalOptionsSchema = z
-  .strictObject({
-    quota: z.strictObject({
-      maxWakes: z.number().int().min(1).max(1000),
-      maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional(),
-      maxTokens: z.number().int().min(1).max(1_000_000_000).optional()
-    }),
-    continuationPolicy: z
-      .strictObject({
-        intervalMs: z.number().int().min(1000).max(86_400_000),
-        maxWakes: z.number().int().min(1).max(1000).optional()
-      })
-      .optional()
-  })
-  .refine(
-    (value) =>
-      value.continuationPolicy?.maxWakes === undefined ||
-      value.continuationPolicy.maxWakes <= value.quota.maxWakes,
-    '计划次数不得超过续行上限'
-  );
-export type SessionGoalOptions = z.infer<typeof sessionGoalOptionsSchema>;
-
 export const sessionGoalAttentionSchema = z.strictObject({
   kind: z.enum(['admission_refused', 'execution_failed', 'blocked']),
   reason: z.enum([
@@ -89,7 +67,11 @@ export const sessionGoalAttentionSchema = z.strictObject({
     'calendar_conflict',
     'calendar_watch_unavailable',
     'calendar_watch_authority_changed',
-    'calendar_change_unconfirmed'
+    'calendar_change_unconfirmed',
+    'awaiting_answer',
+    'no_progress',
+    'needs_user',
+    'plan_review'
   ]),
   occurredAt: z.iso.datetime()
 });

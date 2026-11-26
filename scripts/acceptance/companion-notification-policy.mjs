@@ -17,7 +17,7 @@ const report = {
   checks: [],
   pageErrors: []
 };
-let desktop, main, widget;
+let desktop, main;
 const port = await allocateLoopbackPort();
 const origin = `http://127.0.0.1:${port}`;
 const endpoint = '/api/v1/personal-companion/settings';
@@ -59,19 +59,6 @@ async function launch() {
   main.on('pageerror', (error) => report.pageErrors.push(error.message));
   await main.waitForURL((url) => url.protocol === 'http:', { timeout: 60000 });
   await desktopOwner(main, origin, 'keeco_companion_policy_acceptance');
-  await until(() => {
-    widget = desktop.windows().find((page) => page.url().includes('/companion-widget'));
-    return !!widget;
-  }, 'widget missing');
-  widget.on('pageerror', (error) => report.pageErrors.push(error.message));
-  await widget.reload();
-}
-async function quiet(value) {
-  await until(
-    async () =>
-      (await widget.locator('.companion-widget').getAttribute('data-quiet')) === String(value),
-    `quiet did not become ${value}`
-  );
 }
 try {
   await mkdir(evidence, { recursive: true });
@@ -100,7 +87,6 @@ try {
         .quiet === false,
     'legacy pause was not acknowledged'
   );
-  await quiet(true);
   const initial = (await request(endpoint)).record;
   report.checks.push('legacy_pause_imported_to_authenticated_account_and_host_flag_cleared');
   await main.goto(origin + '/settings/companion');
@@ -112,16 +98,12 @@ try {
   await main.keyboard.press('Space');
   await main.getByRole('button', { name: '保存', exact: true }).click();
   await main.getByText('已保存', { exact: true }).waitFor();
-  await quiet(false);
   assert.equal((await request(endpoint)).record.executionRevision, initial.executionRevision);
-  report.checks.push(
-    'keyboard_resume_saved_once_and_consumed_by_real_host_without_execution_epoch_change'
-  );
+  report.checks.push('keyboard_resume_saved_once_without_execution_epoch_change');
   await main.setViewportSize({ width: 390, height: 844 });
   await pause.click();
   await main.getByRole('button', { name: '保存', exact: true }).click();
   await main.getByText('已保存', { exact: true }).waitFor();
-  await quiet(true);
   await pause.scrollIntoViewIfNeeded();
   await main.screenshot({ path: join(evidence, 'paused-390.png') });
   assert.ok(
@@ -141,7 +123,6 @@ try {
     await main.getByRole('switch', { name: '暂停提醒', exact: true }).getAttribute('aria-checked'),
     'true'
   );
-  await quiet(true);
   report.checks.push('account_pause_restored_after_full_host_and_backend_restart');
   // Verify schedule consumption through the same persisted account policy, no fake clock/model.
   const state = (await request(endpoint)).record;
@@ -155,7 +136,6 @@ try {
     expectedRevision: state.revision,
     settings: state.settings
   });
-  await quiet(false);
   scheduled.record.settings.notifications.quietHours = {
     start: time(minute - 10),
     end: time(minute + 10),
@@ -165,14 +145,12 @@ try {
     expectedRevision: scheduled.record.revision,
     settings: scheduled.record.settings
   });
-  await quiet(true);
   scheduled.record.settings.notifications.quietHours = outside;
   await request(endpoint, {
     expectedRevision: scheduled.record.revision,
     settings: scheduled.record.settings
   });
-  await quiet(false);
-  report.checks.push('account_schedule_controls_real_widget_inside_and_outside_quiet_hours');
+  report.checks.push('account_schedule_persisted_inside_and_outside_quiet_hours');
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 } catch (error) {

@@ -36,16 +36,38 @@
         }
       },
       "else": {
-        "properties": {
-          "spec": {
-            "$ref": "#/$defs/fileResource"
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "Agent"
+            }
           }
         },
-        "required": ["spec"]
+        "then": {
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/agent"
+            }
+          },
+          "required": ["spec"]
+        },
+        "else": {
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/fileResource"
+            }
+          },
+          "required": ["spec"]
+        }
       }
     }
   ],
   "$defs": {
+    "referenceUrl": {
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/\\s\\\\]"
+    },
     "value": {
       "anyOf": [
         {
@@ -58,6 +80,11 @@
           }
         }
       ]
+    },
+    "namespace": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$"
     },
     "name": {
       "type": "string",
@@ -96,15 +123,25 @@
     "metadata": {
       "type": "object",
       "properties": {
+        "namespace": {
+          "$ref": "#/$defs/namespace",
+          "default": "default"
+        },
         "name": {
           "$ref": "#/$defs/name"
         },
-        "displayName": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Release SemVer shared by all resources. Declared on the root only."
+        },
+        "title": {
           "type": "string",
           "pattern": "\\S",
           "maxLength": 256
         },
-        "summary": {
+        "description": {
           "type": "string",
           "pattern": "\\S",
           "maxLength": 4096
@@ -120,6 +157,25 @@
           "pattern": "\\S",
           "maxLength": 256,
           "description": "Where this plugin or skill comes from."
+        },
+        "references": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Ordered links to sources and related resources. A URL may carry a display label.",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/referenceUrl" },
+              {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": { "$ref": "#/$defs/referenceUrl" },
+                  "label": { "type": "string", "pattern": "\\S", "maxLength": 256 }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
         },
         "icon": {
           "type": "string",
@@ -147,7 +203,7 @@
           "enum": ["integrations", "content", "tasks", "agents", "platform", "other"]
         },
         "section": {
-          "enum": ["lingji", "builtin", "apps", "other"]
+          "enum": ["linkee", "builtin", "apps", "other"]
         },
         "labels": {
           "type": "object",
@@ -161,7 +217,10 @@
         "annotations": {
           "type": "object",
           "propertyNames": {
-            "minLength": 1
+            "minLength": 1,
+            "not": {
+              "enum": ["keeco.dev/display-name", "keeco.dev/summary"]
+            }
           },
           "additionalProperties": {
             "type": "string"
@@ -203,23 +262,47 @@
       "additionalProperties": false
     },
     "dependency": {
-      "type": "object",
-      "properties": {
-        "package": {
-          "type": "string",
-          "minLength": 1
+      "oneOf": [
+        {
+          "$ref": "#/$defs/manifestLocator"
         },
-        "version": {
-          "type": "string",
-          "minLength": 1
+        {
+          "type": "object",
+          "properties": {
+            "package": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "manifest": {
+              "$ref": "#/$defs/manifestLocator"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": ["package", "version"]
+            },
+            {
+              "required": ["manifest"]
+            }
+          ]
         }
-      },
-      "required": ["package", "version"],
-      "additionalProperties": false
+      ]
     },
     "usage": {
       "type": "object",
       "properties": {
+        "namespace": {
+          "$ref": "#/$defs/namespace"
+        },
         "name": {
           "$ref": "#/$defs/name"
         },
@@ -732,7 +815,7 @@
           "type": "string",
           "minLength": 1
         },
-        "summary": {
+        "description": {
           "type": "string",
           "minLength": 1
         },
@@ -799,7 +882,7 @@
         },
         "contains": {
           "$ref": "#/$defs/containedResources",
-          "description": "Package-local resources delivered directly by this plugin, grouped by kind."
+          "description": "Package-local resources delivered directly by this owner, grouped by kind."
         },
         "patches": {
           "oneOf": [
@@ -905,6 +988,11 @@
     "fileResource": {
       "type": "object",
       "properties": {
+        "hostEntry": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Owning Cordis entry that publishes this Skill through its native lifecycle."
+        },
         "sourceName": {
           "type": "string",
           "description": "Original Skill or MCP protocol name when it differs from the resource ID."
@@ -936,7 +1024,7 @@
       "additionalProperties": {
         "type": "object",
         "propertyNames": {
-          "minLength": 1
+          "enum": ["title", "description", "developer", "source", "requirements"]
         },
         "additionalProperties": {
           "type": "string"
@@ -971,7 +1059,12 @@
             "$ref": "#/$defs/name"
           },
           "additionalProperties": {
-            "$ref": "#/$defs/empty"
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "namespace": { "$ref": "#/$defs/namespace" }
+            },
+            "additionalProperties": false
           }
         },
         {
@@ -1255,6 +1348,95 @@
       },
       "required": ["title", "appTypes", "clientTypes", "authMethods", "scopes", "endpoints"],
       "additionalProperties": false
+    },
+    "agent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "uses": {
+              "$ref": "#/$defs/uses"
+            },
+            "dependencies": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/dependency"
+              }
+            },
+            "contains": {
+              "$ref": "#/$defs/containedResources"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/plugin"
+            },
+            {
+              "properties": {
+                "agentPlugins": false,
+                "targets": false
+              },
+              "anyOf": [
+                {
+                  "required": ["operations"],
+                  "properties": {
+                    "operations": {
+                      "minProperties": 1
+                    }
+                  }
+                },
+                {
+                  "required": ["contains"],
+                  "properties": {
+                    "contains": {
+                      "minProperties": 1
+                    }
+                  }
+                },
+                {
+                  "required": ["uses"],
+                  "properties": {
+                    "uses": {
+                      "minProperties": 1
+                    }
+                  }
+                },
+                {
+                  "required": ["patches"],
+                  "properties": {
+                    "patches": {
+                      "minProperties": 1
+                    }
+                  }
+                },
+                {
+                  "required": ["dependencies"],
+                  "properties": {
+                    "dependencies": {
+                      "minProperties": 1
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "manifestLocator": {
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^(keeco://plugins/[a-z0-9.-]+/keeco\\.yaml|https://[^\\s?#]+/keeco\\.yaml)$"
     }
   }
 }

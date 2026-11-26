@@ -1,18 +1,14 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   CircleAlert,
   MessagesSquare,
   MonitorX,
   RefreshCw,
-  Search,
   ShieldAlert,
-  WifiOff,
-  X
+  WifiOff
 } from 'lucide-react';
 import { Button, ContentState } from '@keeco/components/basic';
-import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
 import { remoteSessionLink } from '../session/SessionAccess';
@@ -22,49 +18,19 @@ import {
   peerSessionPermission
 } from '@keeco/plugins/connections/client/peerSessionPresentation';
 
-export function MobileDeviceSessions({
-  deviceId,
-  searchOpen,
-  onCloseSearch
-}: {
-  deviceId: string;
-  searchOpen: boolean;
-  onCloseSearch: () => void;
-}) {
+export function MobileDeviceSessions({ deviceId }: { deviceId: string }) {
   const query = useRemoteSessionGroups();
   const location = useLocation();
   const layout = useSharedSessionLayout();
-  const [search, setSearch] = useState('');
   const group = query.data?.groups.find((item) => item.deviceId === deviceId);
   const message = group && peerSessionStatus(group);
   const refreshing = query.refreshingDevices.has(deviceId);
-  const sessions =
-    group?.sessions.filter(
-      (session) =>
-        !searchOpen || session.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-    ) ?? [];
+  const sessions = group?.sessions ?? [];
   return (
     <section
       className="mobile-device-sessions"
       aria-label={group?.label ?? interfaceCopy('设备会话')}
     >
-      {searchOpen && (
-        <div className="mobile-device-search">
-          <UnifiedSearchInput
-            autoFocus
-            value={search}
-            onChange={setSearch}
-            aria-label={interfaceCopy('搜索此设备会话')}
-            placeholder={interfaceCopy('搜索此设备会话')}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') onCloseSearch();
-            }}
-          />
-          <Button type="text" aria-label={interfaceCopy('关闭搜索')} onClick={onCloseSearch}>
-            <X size={20} />
-          </Button>
-        </div>
-      )}
       {query.isLoading || group?.state === 'checking' ? (
         <ContentState busy title={interfaceCopy('正在读取会话…')} />
       ) : query.isError ? (
@@ -139,16 +105,6 @@ export function MobileDeviceSessions({
               </Button>
               <Link to="/profile/devices">{interfaceCopy('管理设备')}</Link>
             </>
-          }
-        />
-      ) : !sessions.length ? (
-        <ContentState
-          icon={<Search size={32} />}
-          title={interfaceCopy('没有匹配的会话')}
-          actions={
-            <Button variant="outlined" onClick={() => setSearch('')}>
-              {interfaceCopy('清除搜索')}
-            </Button>
           }
         />
       ) : (

@@ -14,11 +14,12 @@ import { createExternalResourceApproval } from './external-agent-approvals.js';
  * disclosure/change. Ordinary delegated-memory requests remain denied.
  */
 export function createExternalMemoryBroker(options: {
+  policy?: typeof import('@keeco/plugins/permission-control').permissionControl;
   database: SqliteStoreDatabase;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   memory(): Awaited<ReturnType<typeof openLocalMemory>>['provider'] | null;
 }) {
-  const approve = createExternalResourceApproval(options.database, options.runs);
+  const approve = createExternalResourceApproval(options.database, options.runs, options.policy);
   return (
       run: RunRecord,
       provider: 'codex' | 'claude-code',

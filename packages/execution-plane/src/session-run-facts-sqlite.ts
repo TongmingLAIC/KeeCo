@@ -104,7 +104,10 @@ export function createSqliteRunFactsPort(options: SqliteRunFactsOptions): RunFac
         ...(run.input.sessionContext
           ? {
               sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-              answeringInputSeq: run.input.sessionContext.answeringInputSeq
+              answeringInputSeq: run.input.sessionContext.answeringInputSeq,
+              ...(run.input.sessionContext.executionOptions?.taskMode
+                ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                : {})
             }
           : {}),
         ...(run.input.principal?.subject.kind === 'user'

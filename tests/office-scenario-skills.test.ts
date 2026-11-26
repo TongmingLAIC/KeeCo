@@ -199,8 +199,9 @@ describe('office scenario skills', () => {
       expect(response.statusCode).toBe(202);
       const result = response.json();
       expect(preflight).toHaveBeenCalledWith(
-        expect.objectContaining({ prompt: body.text, skills: chosen, plugins: [] })
+        expect.objectContaining({ prompt: body.text, skills: chosen })
       );
+      expect(preflight.mock.calls[0]?.[0]).not.toHaveProperty('plugins');
       expect(submitRun).toHaveBeenCalledWith(expect.objectContaining({ prompt: body.text }));
       const input = await admission.getInput(
         { tenantId: tenant },

@@ -304,21 +304,48 @@ function recordingRuns() {
 /** Ledger row stub: the port's own gates are the unit under test here — the
  *  real revalidate/membership semantics are pinned by the PG suites. */
 function parentRunStub(fields: { parentRunId: string; sessionId: string; agentId: string | null }) {
+  const principal = {
+    ...scope,
+    subject: { kind: 'user' as const, id: 'u1' },
+    source: 'http-session' as const,
+    delegatedBy: null
+  };
   return {
     id: fields.parentRunId,
     tenantId: TENANT,
+    workspaceId: WORKSPACE,
     status: 'running',
-    binding: {
-      principal: null,
+    binding: buildExecutionBinding({
+      principal,
       agent: fields.agentId
-        ? { agentId: fields.agentId, installationId: `inst-${fields.agentId}` }
+        ? {
+            agentId: fields.agentId,
+            installationId: `inst-${fields.agentId}`,
+            installationVersion: 1,
+            releaseId: 'release-1',
+            revisionId: 'revision-1',
+            revisionDigest: `sha256:${'d'.repeat(64)}`,
+            candidateId: 'candidate-1',
+            candidateDigest: `sha256:${'b'.repeat(64)}`,
+            behaviorDigest: `sha256:${'c'.repeat(64)}`,
+            decisionId: 'decision-1',
+            compilerVersion: 'test/v1'
+          }
         : null,
+      model: null,
       tools: [],
-      skills: []
-    },
+      skills: [],
+      budget: { maxCalls: 4, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+      targetRequirements: {
+        networkPolicy: null,
+        deploymentTarget: null,
+        sandboxProvider: null
+      },
+      compilerVersion: 'execution-binding-compiler/v1'
+    }),
     input: {
       prompt: 'parent',
-      principal: { subject: { kind: 'user', id: 'u1' } },
+      principal,
       sessionContext: { sessionId: fields.sessionId, sourceInputSeq: 1 }
     }
   } as unknown as RunRecord;
@@ -453,6 +480,7 @@ describe('session run port agent gates (G1)', () => {
         prompt: 'p',
         actor,
         plugins: [],
+        sessionId: 'sess',
         targetRunId: 'target',
         agentId: 'ag-writer',
         agentInstallationId: newEntityId()
@@ -584,6 +612,7 @@ describe('session run port agent gates (G1)', () => {
       prompt: 'p',
       actor,
       plugins: [],
+      sessionId: 'sess-fan-1',
       targetRunId: 'run-steer-target',
       agentId: 'ag-writer'
     });

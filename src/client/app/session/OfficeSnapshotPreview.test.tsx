@@ -244,3 +244,51 @@ it('keeps PPT renders pinned and ignores an older page arriving after navigation
     true
   );
 });
+
+it('cancels in-flight Word snapshot embedded image reads when closed', async () => {
+  let imageSignal: AbortSignal | undefined;
+  vi.mocked(readSessionOfficeSnapshot).mockImplementation(
+    async (_session, _resource, _version, operation, _target, signal) => {
+      if (operation === 'inspect') {
+        return {
+          ...version(),
+          result: {
+            inspect: {
+              kind: 'docx',
+              blocks: [
+                {
+                  blockId: 'p1',
+                  type: 'paragraph',
+                  text: '图前',
+                  images: [
+                    {
+                      imageId: 'img-1',
+                      textOffset: 2,
+                      alt: '快照图片',
+                      placement: 'inline',
+                      previewable: true
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        };
+      }
+      imageSignal = signal;
+      return new Promise(() => {});
+    }
+  );
+  const mounted = render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={description}
+    />
+  );
+  await waitFor(() => expect(imageSignal).toBeDefined());
+  expect(imageSignal?.aborted).toBe(false);
+  mounted.unmount();
+  expect(imageSignal?.aborted).toBe(true);
+});

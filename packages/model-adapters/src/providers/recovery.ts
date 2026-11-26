@@ -6,12 +6,52 @@ import type {
 } from '@keeco/agent-protocol';
 import { providerError, isProviderHttpError } from './errors.js';
 
+const TRANSIENT_HTTP_STATUSES: ReadonlySet<number> = new Set([429, 503, 529]);
+// Device-model peers fold the same upstream refusals into these transport-owned codes.
+const TRANSIENT_PEER_CODE = 'provider_rate_limited';
+
+/** Only refusals that reported no inference: a timeout, cut stream or unreachable provider may still have been billed. */
+export function isTransientProviderRefusal(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, status, usage } = error as { code?: unknown; status?: unknown; usage?: unknown };
+  if (usage !== undefined) return false;
+  if (code === TRANSIENT_PEER_CODE) return true;
+  return (
+    isProviderHttpError(error) &&
+    code === 'provider_http_error' &&
+    typeof status === 'number' &&
+    TRANSIENT_HTTP_STATUSES.has(status)
+  );
+}
+
+export function transientRetryDelay(attempt: number, signal?: AbortSignal): Promise<void> {
+  const ceiling = Math.min(8_000, 1_000 * 2 ** attempt);
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(
+      () => {
+        signal?.removeEventListener('abort', abort);
+        resolve();
+      },
+      // Jitter keeps concurrent sessions from retrying in lockstep.
+      Math.ceil(ceiling * (0.5 + Math.random() / 2))
+    );
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+  });
+}
+
 /**
- * Compatibility entry point. By default dispatch once: a timeout or interrupted response
- * does not prove that the supplier stopped or did not bill the request.
- * A new attempt requires an explicit caller action. Tool fragments remain
- * buffered until the provider confirms a complete, valid response, unless a
- * host consumer explicitly supports provisional tool argument previews.
+ * Dispatch helper for hosts. Without a retry policy it dispatches once: a
+ * timeout or interrupted response does not prove that the supplier stopped or
+ * did not bill the request, and those never repeat here either way. A host that
+ * passes `transientHttpRetries` repeats only a transient refusal that arrived
+ * before any streamed output. Tool fragments remain buffered until the provider
+ * confirms a complete, valid response, unless a host consumer explicitly
+ * supports provisional tool argument previews.
  */
 export async function generateWithEmptyCompletionRetry(
   generate: (request: ModelGenerateRequest) => Promise<ModelResponse>,
@@ -62,36 +102,22 @@ export async function generateWithEmptyCompletionRetry(
       // generation cannot reuse that declaration or reset its identity.
       if (declared) throw error;
       if (previewed) request.onDelta?.({ reset: true });
-      // Only a definite HTTP refusal without reported inference usage may be
-      // retried by an explicitly configured host. Timeouts, partial streams,
-      // truncated tools, and unknown outcomes require caller recovery instead.
+      // Only a refusal that reported no inference and no output may be retried
+      // by an explicitly configured host. Partial streams, truncated tools and
+      // unknown outcomes require caller recovery instead.
       if (
         !previewed &&
         !toolDeltas.length &&
         attempt < (policy?.transientHttpRetries ?? 0) &&
-        isProviderHttpError(error) &&
-        error.code === 'provider_http_error' &&
-        [429, 502, 503, 504].includes(error.status) &&
-        !error.usage &&
-        !request.signal?.aborted
+        !request.signal?.aborted &&
+        (isTransientProviderRefusal(error) ||
+          (isProviderHttpError(error) &&
+            error.code === 'provider_http_error' &&
+            (error.status === 502 || error.status === 504) &&
+            error.usage === undefined))
       ) {
         if (wait) await wait(attempt + 1, request.signal);
-        else
-          await new Promise<void>((resolve, reject) => {
-            const abort = () => {
-              clearTimeout(timer);
-              reject(request.signal?.reason);
-            };
-            const timer = setTimeout(
-              () => {
-                request.signal?.removeEventListener('abort', abort);
-                resolve();
-              },
-              500 * 2 ** attempt
-            );
-            request.signal?.addEventListener('abort', abort, { once: true });
-            if (request.signal?.aborted) abort();
-          });
+        else await transientRetryDelay(attempt, request.signal);
         request.signal?.throwIfAborted();
         continue;
       }

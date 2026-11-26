@@ -1,0 +1,14 @@
+{
+  "wecom": {
+    "name": "企业微信",
+    "summary": "接收并发送已授权的企业微信消息。",
+    "tags": ["企业微信", "应用"],
+    "english": ["WeCom", "Receive and send authorized WeCom messages."]
+  },
+  "wecom-channel": {
+    "name": "企业微信",
+    "summary": "接收并发送已授权的企业微信消息。",
+    "tags": ["企业微信", "应用"],
+    "english": ["WeCom", "Receive and send authorized WeCom messages."]
+  }
+}

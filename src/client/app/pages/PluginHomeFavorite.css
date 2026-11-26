@@ -1,0 +1,13 @@
+.plugin-home-favorite-error {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  top: calc(100% + var(--keeco-space-1));
+  width: max-content;
+  max-width: 16rem;
+  text-align: start;
+}
+.capability-list[data-layout='grid'] > .capability-list-item:has(.plugin-home-favorite-error) {
+  z-index: 1;
+  overflow: visible;
+}

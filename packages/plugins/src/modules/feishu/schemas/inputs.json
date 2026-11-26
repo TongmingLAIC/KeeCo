@@ -12,15 +12,18 @@
         "calendarId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1024
+          "maxLength": 1024,
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "from": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "起始时间（含）。"
         },
         "to": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "结束时间（不含）；必须晚于 from，且跨度不超过 31 天。"
         }
       },
       "required": ["calendarId", "from", "to"],
@@ -34,31 +37,37 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_.@-]+$"
+          "pattern": "^[A-Za-z0-9_.@-]+$",
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "eventId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "日程 ID，来自读取日程结果。"
         },
         "changes": {
           "type": "object",
           "properties": {
             "summary": {
+              "description": "新的日程标题。",
               "type": "string",
               "minLength": 1,
               "maxLength": 1000
             },
             "location": {
+              "description": "新的日程地点。",
               "type": "object",
               "properties": {
                 "name": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 512
+                  "maxLength": 512,
+                  "description": "地点名称。"
                 },
                 "address": {
+                  "description": "地点地址（可选）。",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 255
@@ -68,6 +77,7 @@
               "additionalProperties": false
             },
             "startTime": {
+              "description": "新的开始时间；必须与 endTime 成对修改。",
               "anyOf": [
                 {
                   "type": "object",
@@ -79,7 +89,8 @@
                     }
                   },
                   "required": ["date"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "全天日程：日期（YYYY-MM-DD）。"
                 },
                 {
                   "type": "object",
@@ -91,15 +102,18 @@
                     "timezone": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 100
+                      "maxLength": 100,
+                      "description": "IANA 时区标识，如 Asia/Shanghai。"
                     }
                   },
                   "required": ["timestamp", "timezone"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "精确时间：Unix 秒级时间戳字符串与时区。"
                 }
               ]
             },
             "endTime": {
+              "description": "新的结束时间；必须与 startTime 成对修改。",
               "anyOf": [
                 {
                   "type": "object",
@@ -111,7 +125,8 @@
                     }
                   },
                   "required": ["date"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "全天日程：日期（YYYY-MM-DD）。"
                 },
                 {
                   "type": "object",
@@ -123,11 +138,13 @@
                     "timezone": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 100
+                      "maxLength": 100,
+                      "description": "IANA 时区标识，如 Asia/Shanghai。"
                     }
                   },
                   "required": ["timestamp", "timezone"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "精确时间：Unix 秒级时间戳字符串与时区。"
                 }
               ]
             }
@@ -146,13 +163,15 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_.@-]+$"
+          "pattern": "^[A-Za-z0-9_.@-]+$",
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "eventId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "日程 ID，来自读取日程结果。"
         }
       },
       "required": ["calendarId", "eventId"],

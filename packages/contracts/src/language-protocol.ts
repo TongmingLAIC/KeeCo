@@ -6,6 +6,9 @@ export const LANGUAGE_PROTOCOLS = [
   'gemini.generate_content'
 ] as const;
 
+/** Default generation allowance when a language request omits its output limit. */
+export const DEFAULT_MAX_TOKENS = 25_600;
+
 export type LanguageProtocol = (typeof LANGUAGE_PROTOCOLS)[number];
 
 export function isSetupLanguageProtocol(value: unknown): value is LanguageProtocol {

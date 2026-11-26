@@ -1,0 +1,72 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: linkeemem
+  version: 0.1.0
+  icon: icon.svg
+  title: LinkeeMem
+  references:
+    - label: LinkeeMem · Gitee
+      url: https://gitee.com/tlaic/LinkeeMem
+    - label: LinkeeMem · GitHub
+      url: https://github.com/TongmingLAIC/LinkeeMem
+    - label: DataMind · 记忆存储引擎
+      url: https://github.com/OpenDCAI/DataMind
+  description: 通过 LinkeeMem 召回和保存共享记忆，并从会话中整理技能。
+  i18n:
+    en:
+      title: LinkeeMem
+      description: Recall and save shared memories and capture skills from conversations.
+  tags:
+    zh-CN:
+      - 灵玑
+      - 共享记忆
+    en:
+      - LinkeeOS
+      - Shared memory
+spec:
+  contains:
+    skills:
+      - linkeemem
+    mcps:
+      - linkeemem
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: linkeemem
+  title: LinkeeMem 记忆使用指南
+  description: 指导智能体在回答前召回相关记忆、保存长期偏好和决定，并把多步骤任务整理为技能。
+  i18n:
+    en:
+      title: LinkeeMem memory guide
+      description: Guide agents in recalling context before answering, saving lasting preferences and decisions, and turning multi-step tasks into skills.
+  tags:
+    zh-CN:
+      - 记忆召回
+      - 技能提炼
+    en:
+      - Memory recall
+      - Skill capture
+spec:
+  path: skills/linkeemem/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Mcp
+metadata:
+  name: linkeemem
+  title: LinkeeMem 记忆服务
+  description: 通过 MCP 提供查询和写入记忆、将个人记录汇总为团队记忆的工具。
+  i18n:
+    en:
+      title: LinkeeMem memory service
+      description: Provide MCP tools to search and save memories and combine individual records into team memories.
+  tags:
+    zh-CN:
+      - 记忆读写
+      - 团队记忆
+    en:
+      - Memory access
+      - Team memory
+spec:
+  path: mcp.json

@@ -42,6 +42,7 @@ export function modelSourceSemantic(
   if (kind === 'provider') {
     const {
       credentialRef: _secret,
+      alias: _alias, // Presentation belongs to the connection, outside the execution descriptor.
       baseUrl,
       ...safe
     } = fields as Omit<import('./types.js').ProviderRecord, 'createdAt' | 'updatedAt'>;

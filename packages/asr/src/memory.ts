@@ -52,7 +52,8 @@ export class MemoryAsrStore implements AsrStore {
         config: {}
       };
     }
-    const mode: AsrMode = validAsrMode(stored.mode) ? stored.mode : ASR_DEFAULT_MODE;
+    const storedMode = stored.mode.trim();
+    const mode: AsrMode = validAsrMode(storedMode) ? storedMode : ASR_DEFAULT_MODE;
     return { ...stored, mode, config: openAsrConfig(this.cipher, stored.config) };
   }
 

@@ -389,3 +389,197 @@ it.each([false, true])(
     expect(api.command.mock.calls[1]![1]).toEqual(api.command.mock.calls[0]![1]);
   }
 );
+
+it('pauses 1800ms whiteboard polling while hidden and resumes immediately when visible', async () => {
+  vi.useFakeTimers();
+  const board: Whiteboard = {
+    id: 'board',
+    title: '白板',
+    version: 1,
+    ownerId: 'owner',
+    objects: [],
+    operations: [],
+    scopes: [],
+    notes: [],
+    createdAt: '',
+    updatedAt: ''
+  };
+  api.get.mockResolvedValue(board);
+  try {
+    render(
+      <WhiteboardEditor
+        boardId="board"
+        sessionId="session"
+        tabKey="test"
+        onOpen={vi.fn()}
+        onAsk={vi.fn()}
+        registerGuard={vi.fn()}
+      />
+    );
+    await act(async () => {});
+    expect(api.get).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7200);
+    });
+    expect(api.get).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {});
+    expect(api.get).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1800);
+    });
+    expect(api.get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('prevents a superseded board read from restarting polling and refreshes when returning visible mid-request', async () => {
+  vi.useFakeTimers();
+  const board = (id: string, title: string): Whiteboard => ({
+    id,
+    title,
+    version: 1,
+    ownerId: 'owner',
+    objects: [],
+    operations: [],
+    scopes: [],
+    notes: [],
+    createdAt: '',
+    updatedAt: ''
+  });
+  let resolveOld!: (value: Whiteboard) => void;
+  let resolveNew!: (value: Whiteboard) => void;
+  let newCalls = 0;
+  let oldCalls = 0;
+  api.get.mockImplementation((path: string) => {
+    if (path.endsWith('/old')) {
+      oldCalls++;
+      if (oldCalls === 1) {
+        return new Promise((resolve) => {
+          resolveOld = resolve;
+        });
+      }
+      return Promise.resolve(board('old', 'Old'));
+    }
+    newCalls++;
+    if (newCalls === 1) {
+      return new Promise((resolve) => {
+        resolveNew = resolve;
+      });
+    }
+    return Promise.resolve(board('new', 'New'));
+  });
+  try {
+    const props = {
+      sessionId: 'session',
+      tabKey: 'test',
+      onOpen: vi.fn(),
+      onAsk: vi.fn(),
+      registerGuard: vi.fn()
+    };
+    const view = render(<WhiteboardEditor boardId="old" {...props} />);
+    expect(oldCalls).toBe(1);
+
+    // Rerender in place to board="new" while board="old" request is still pending.
+    view.rerender(<WhiteboardEditor boardId="new" {...props} />);
+    expect(newCalls).toBe(1);
+
+    // Late resolution of superseded /old read must not schedule an orphan /old poll loop.
+    await act(async () => {
+      resolveOld(board('old', 'Old'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3600);
+    });
+    expect(oldCalls).toBe(1);
+
+    // Toggle hidden -> visible while /new is in-flight: must immediately refresh once /new settles.
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      resolveNew(board('new', 'New'));
+    });
+    expect(newCalls).toBe(2);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('refreshes after saving when a pending read and save straddle visibility return', async () => {
+  vi.useFakeTimers();
+  const board: Whiteboard = {
+    id: 'board',
+    title: 'Original',
+    version: 1,
+    ownerId: 'owner',
+    objects: [],
+    operations: [],
+    scopes: [],
+    notes: [],
+    createdAt: '',
+    updatedAt: ''
+  };
+  let finishRead!: (value: Whiteboard) => void;
+  let finishSave!: (value: Whiteboard) => void;
+  api.get
+    .mockResolvedValueOnce(board)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        })
+    )
+    .mockResolvedValue({ ...board, title: 'Remote edit', version: 3 });
+  api.command.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishSave = resolve;
+      })
+  );
+  try {
+    render(
+      <WhiteboardEditor
+        boardId="board"
+        sessionId="session"
+        tabKey="test"
+        onOpen={vi.fn()}
+        onAsk={vi.fn()}
+        registerGuard={vi.fn()}
+      />
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1800));
+    expect(api.get).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: '白板菜单' }));
+    fireEvent.click(screen.getByText('重命名'));
+    const title = screen.getByRole('textbox');
+    fireEvent.change(title, { target: { value: 'Local edit' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(api.command).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => finishRead(board));
+    expect(api.get).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishSave({ ...board, title: 'Local edit', version: 2 }));
+    expect(api.get).toHaveBeenCalledTimes(3);
+    expect(screen.getByTitle('Remote edit')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});

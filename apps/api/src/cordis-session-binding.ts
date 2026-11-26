@@ -24,11 +24,15 @@ import type { StandardMcpSession } from './standard-mcp-session.js';
 /** Import only through the installation's existing digest-locked resolver. */
 export async function nativeSessionModule(
   generation: NonNullable<ReturnType<NativeTextOptions['bootstrap']['installationGeneration']>>,
-  id: string
+  id: string,
+  metadataOnly = false
 ) {
   const entry = generation.mountedEntries().find((row) => row.id === id && !row.disabled);
   if (!entry) throw new Error('Cordis installation entry unavailable');
-  const loaded = await generation.spec.moduleResolver.import(entry.name);
+  const loaded = metadataOnly
+    ? generation.preparedModule(entry.name)
+    : await generation.spec.moduleResolver.import(entry.name);
+  if (!loaded) throw new Error('Prepared Cordis entry unavailable');
   const module = (
     loaded && typeof loaded === 'object' && 'default' in loaded ? loaded.default : loaded
   ) as Plugin;
@@ -67,12 +71,13 @@ export async function resolveSessionPluginComposition(
   selections: readonly SessionPluginSelection[],
   catalog: CordisCatalogReader,
   application: Composition,
-  standardMcp?: StandardMcpSession | null,
+  standardMcp?: Pick<StandardMcpSession, 'handles' | 'compose'> | null,
   bundles?: Pick<BundleSession, 'handles' | 'compose'> | null,
   resolveConfig?: (
     selection: Extract<SessionPluginSelection, { cordis: unknown }>,
     config: unknown
-  ) => Promise<unknown>
+  ) => Promise<unknown>,
+  metadataOnly = false
 ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
   if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
   if (!selections.length) return { tools: [], composition: [] };
@@ -167,10 +172,14 @@ export async function resolveSessionPluginComposition(
     const requested = selection.config ?? registration.config ?? {};
     const config = resolveConfig ? await resolveConfig(selection, requested) : requested;
     assertLiteralCompositionConfig(config);
-    if (registration.plugin.Config) {
+    if (!metadataOnly && registration.plugin.Config) {
       const result = await registration.plugin.Config['~standard'].validate(config);
       if (result.issues) throw new Error('Cordis plugin configuration invalid');
-    } else if (Object.keys(config as object).length) {
+    } else if (
+      !metadataOnly &&
+      !registration.plugin.Config &&
+      Object.keys(config as object).length
+    ) {
       throw new Error('Cordis plugin does not declare session configuration');
     }
     composition.push({

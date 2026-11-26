@@ -7,6 +7,7 @@ import {
   AutomationAdmissionRefused,
   AutomationDispatcher,
   SqliteAutomationStore,
+  automationRunNotifier,
   type AutomationRunSettled
 } from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
@@ -146,4 +147,37 @@ it('notifies the owner sink after settled runs and survives a throwing sink', as
     await db.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('reports the run time in the schedule timezone rather than the server timezone', async () => {
+  const bodies: string[] = [];
+  const notify = automationRunNotifier({
+    create: async (input: { body: string }) => {
+      bodies.push(input.body);
+      return input;
+    }
+  });
+  const definition = {
+    name: '每日简报',
+    prompt: 'Summarise the day.',
+    agentId: newEntityId(),
+    notifyOnCompletion: true,
+    enabled: true,
+    schedule: { kind: 'daily', time: '09:00', timezone: 'America/New_York' }
+  };
+  const run = {
+    id: newEntityId(),
+    taskId: newEntityId(),
+    tenantId: newEntityId(),
+    ownerUserId: newEntityId(),
+    // 09:00 in the task's timezone; this suite runs with the clock at UTC+8.
+    scheduledAt: '2026-11-26T14:00:00Z'
+  };
+  await notify({
+    input: definition,
+    run,
+    status: 'succeeded',
+    reason: null
+  } as unknown as AutomationRunSettled);
+  expect(bodies).toEqual(['「每日简报」已于 2026/11/26 09:00:00 完成，可查看运行结果。']);
 });

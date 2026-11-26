@@ -28,6 +28,7 @@ import {
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
+import { OfficePptSlideSizeMenu } from './OfficePptStartMenus';
 
 const transitions = [
   '无切换',
@@ -108,6 +109,10 @@ export function OfficePptRibbonPanels({
   shapeAction,
   backgroundAction,
   themeAction,
+  slideSize,
+  onSlideSize,
+  slideSizeDisabled = false,
+  insertSlideAction,
   presentDisabled,
   onPresent,
   notesOpen,
@@ -121,6 +126,10 @@ export function OfficePptRibbonPanels({
   shapeAction?: (inline?: boolean) => ReactNode;
   backgroundAction?: ReactNode;
   themeAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
+  slideSizeDisabled?: boolean;
+  insertSlideAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
@@ -135,7 +144,9 @@ export function OfficePptRibbonPanels({
     >
       {active === '插入' ? (
         <>
-          <OfficePendingCommand label={interfaceCopy('空白页面')} icon={FilePlus} />
+          {insertSlideAction ?? (
+            <OfficePendingCommand label={interfaceCopy('空白页面')} icon={FilePlus} />
+          )}
           <OfficePendingCommand label={interfaceCopy('模板页面')} icon={LayoutTemplate} />
           <i className="office-toolbar-divider" aria-hidden />
           {textBoxAction}
@@ -208,7 +219,12 @@ export function OfficePptRibbonPanels({
           )}
           <OfficePendingCommand label={interfaceCopy('更多配色')} icon={Palette} />
           <i className="office-toolbar-divider" aria-hidden />
-          <OfficePendingCommand label={interfaceCopy('幻灯片比例')} icon={Monitor} />
+          <OfficePptSlideSizeMenu
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            disabled={slideSizeDisabled}
+            icon={Monitor}
+          />
           {backgroundAction ?? (
             <OfficePendingCommand
               label={interfaceCopy('设置背景')}

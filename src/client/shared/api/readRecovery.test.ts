@@ -104,3 +104,16 @@ it.each(['project_unavailable', 'project_workspace_unavailable'])(
     expect(vi.getTimerCount()).toBe(0);
   }
 );
+
+it('preserves a flat project problem from a problem JSON response', async () => {
+  const body = { code: 'project_unavailable', title: 'Choose a workspace' };
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify(body), {
+      status: 503,
+      headers: { 'content-type': 'Application/Problem+JSON; charset=utf-8' }
+    })
+  );
+  const response = await fetchReadWithRecovery('/read', { method: 'GET' });
+  expect(await response.json()).toEqual(body);
+  expect(fetchMock).toHaveBeenCalledOnce();
+});

@@ -1,8 +1,8 @@
 {
   "data-chat": {
-    "name": "数据分析",
+    "name": "DataMind",
     "summary": "在会话中查询已授权的数据源。",
     "tags": ["数据"],
-    "english": ["Data analysis", "Query authorized data sources from a session."]
+    "english": ["DataMind", "Query authorized data sources from a session."]
   }
 }

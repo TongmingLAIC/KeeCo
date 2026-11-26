@@ -27,7 +27,6 @@
     "dsh",
     "icon.svg",
     "schemas/inputs.json",
-    "cordis.patch.yml",
     "dist/plugin.mjs",
     "src/client",
     "src/authorization-url.ts",
@@ -38,7 +37,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./feishu"
       }
     }
@@ -48,7 +47,8 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/credentials": "0.1.0",
     "@keeco/ids": "0.1.0",
-    "@keeco/plugin-metadata": "0.1.0"
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/identity": "0.1.0"
   },
   "dependencies": {
     "zod": "4.6.6"

@@ -1,5 +1,5 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { CaldavConnectionDialog as ConnectionDialog } from '../../connections/tencent-meeting/client/caldav-connection';
+import { CaldavConnectionDialog as ConnectionDialog } from '../../tencent-meeting/client/caldav-connection';
 export function CaldavConnectionDialog({
   provider: _provider,
   ...props

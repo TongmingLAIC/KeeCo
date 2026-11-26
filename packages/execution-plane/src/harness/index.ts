@@ -66,6 +66,7 @@ export {
   type SessionPreviewPort
 } from './runs.js';
 export {
+  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   type BridgeRecoverableRun,
   type BridgeRecoveryScanOptions

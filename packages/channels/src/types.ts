@@ -30,11 +30,10 @@ export class ChannelError extends Error {
   }
 }
 
-export const CHANNEL_PROVIDERS = ['feishu', 'wecom', 'dingtalk', 'wechat', 'telegram'] as const;
-export type ChannelProvider = (typeof CHANNEL_PROVIDERS)[number];
+export type ChannelProvider = string;
 
 export function validChannelProvider(value: string): value is ChannelProvider {
-  return (CHANNEL_PROVIDERS as readonly string[]).includes(value);
+  return /^[a-z][a-z0-9-]{0,63}$/.test(value);
 }
 
 /** Legacy ProviderFromName: lowercase + trim before matching. */
@@ -46,6 +45,7 @@ export function channelProviderFromName(name: string): ChannelProvider | null {
 export interface InboundMessage {
   provider: ChannelProvider;
   accountId: string;
+  authorizationKey?: string;
   providerTenantId: string;
   providerEventId: string;
   providerConversation: string;
@@ -95,6 +95,7 @@ export interface OutboundMessage {
   readonly runId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly providerConversation: string;
   readonly kind: OutboundKind;
   readonly payloadCiphertext: string;
@@ -125,6 +126,7 @@ export interface RunCompletionRoute {
   readonly collaborationId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly providerConversation: string;
   readonly state: RunCompletionRouteState;
   readonly nextCheckAt: Date;
@@ -151,6 +153,7 @@ export interface ChannelHostClaims {
   readonly installationId: string;
   readonly provider: ChannelProvider;
   readonly accountId: string;
+  readonly authorizationKey?: string;
   readonly tenantId: string;
 }
 
@@ -170,6 +173,10 @@ export function validChannelHostClaims(claims: ChannelHostClaims): boolean {
     validChannelProvider(claims.provider) &&
     hostId(claims.installationId) &&
     hostId(claims.accountId) &&
+    (claims.authorizationKey === undefined ||
+      (claims.authorizationKey.length > 0 &&
+        claims.authorizationKey.length <= 2048 &&
+        !['\0', '\r', '\n'].some((char) => claims.authorizationKey!.includes(char)))) &&
     (claims.tenantId === '' || hostId(claims.tenantId))
   );
 }

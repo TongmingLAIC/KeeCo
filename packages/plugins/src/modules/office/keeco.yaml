@@ -2,9 +2,10 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: documents
+  version: 1.0.0
   icon: icon.svg
-  displayName: KeeCo-Office
-  summary: 创建、检查和修改 Word、Excel 与 PowerPoint 文件。
+  title: Office
+  description: 创建、检查和修改 Word、Excel 与 PowerPoint 文件。
   purpose: content
   section: builtin
   tags:
@@ -15,6 +16,19 @@ metadata:
       - Office documents
       - Document editing
 spec:
+  patches:
+    insert:
+      - id: keeco-office
+        name: '@keeco/plugins/documents'
+  contains:
+    skills:
+      - report-pptx
+      - word-report
+      - excel-table
+      - finished-check
+      - theme-guide
+      - template-pptx
+      - official-doc
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     documents.read:
@@ -250,6 +264,18 @@ spec:
         documents:
           resourceType: documents
           action: documents.edit
+    office.redo:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · redo
+      description: 办公文档 · redo
+      operation: redo
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
     office.startgeneration:
       kind: application
       entry: keeco-office
@@ -394,6 +420,30 @@ spec:
         documents:
           resourceType: documents
           action: documents.templates
+    office.confirmbrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · confirmbrand
+      description: 办公文档 · confirmbrand
+      operation: confirmbrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.revokebrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · revokebrand
+      description: 办公文档 · revokebrand
+      operation: revokebrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
     office.setdefaults:
       kind: application
       entry: keeco-office
@@ -417,3 +467,150 @@ spec:
         documents:
           resourceType: documents
           action: documents.read
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: report-pptx
+  title: 汇报型 PPT
+  description: 先确定受众和每页结论，再按版式容量逐页生成汇报幻灯片，并在渲染检查后交付。
+  i18n:
+    en:
+      title: Presentation report
+      description: Decide the audience and one conclusion per page, then generate slides within layout capacity and check the render.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/report-pptx/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: word-report
+  title: Word 文章与项目材料
+  description: 按用途选择文章、项目材料或报告结构，写入 Word 并核对正文与依据。
+  i18n:
+    en:
+      title: Word articles and project documents
+      description: Use article defaults or project document templates, write evidence-based content, and verify saved sections before delivery.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/word-report/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: excel-table
+  title: Excel 数据表
+  description: 用公式和数字格式做数据表，只写入可填写区域，并用计算引擎核对结果。
+  i18n:
+    en:
+      title: Spreadsheet table
+      description: Use formulas and number formats, write only input cells, and check recalculated results.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/excel-table/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: finished-check
+  title: 成品检查
+  description: 渲染全部页面，检查溢出、空页、样式偏离和数字不一致，并逐项修正。
+  i18n:
+    en:
+      title: Finished-file check
+      description: Render every page and correct overflow, blank pages, style drift and inconsistent figures.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/finished-check/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: theme-guide
+  title: 主题与模板引导
+  description: 采用明确选择或已有默认；需要选择时先预览，再生成；单页改版式直接应用。
+  i18n:
+    en:
+      title: Theme and template guide
+      description: Use explicit selections or saved defaults. Preview a requested whole-theme change, then apply it. Change one slide layout directly.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/theme-guide/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: template-pptx
+  title: 按模板生成 PPT
+  description: 按内容复用演示模板的版式，调整页数、卡片、表格和图表。
+  i18n:
+    en:
+      title: Presentation from a template
+      description: Reuse slide layouts to fit the outline, cards, tables and charts to the supplied material.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/template-pptx/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: official-doc
+  title: 公文
+  description: 按通知、请示、报告文种选择公文模板，核对行文内容、格式及待补要素。
+  i18n:
+    en:
+      title: Official document
+      description: Draft notices, requests and reports from the corresponding official-document templates and verify required content and formatting.
+  tags:
+    zh-CN:
+      - 办公
+      - 文档
+    en:
+      - Office
+      - Documents
+spec:
+  path: skills/official-doc/SKILL.md
+  hostEntry: keeco-office

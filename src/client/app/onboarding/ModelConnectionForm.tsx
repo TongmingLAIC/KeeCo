@@ -9,7 +9,7 @@ import {
   ProviderKeyField,
   changedConnectionOrigin
 } from '@keeco/components/advanced/ProviderConnectionFields';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,16 +22,27 @@ import {
   InputNumber,
   Modal,
   Select,
+  Switch,
   PrimaryActionButton
 } from '@keeco/components/basic';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import { selfMaasProvidersApi, type SelfMaasProviderView } from '@keeco/shared/api';
+import {
+  recommendedModelFields,
+  recommendedModelConfig
+} from '@keeco/shared/selfModelRecommendation';
+import {
+  selfMaasProvidersApi,
+  type SelfMaasCatalogView,
+  type SelfMaasProviderView
+} from '@keeco/shared/api';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
   saveModelSetup,
   saveModelSetupConnection,
@@ -40,6 +51,26 @@ import {
   type SetupProgress
 } from './modelSetup';
 import './modelSetup.css';
+
+const protocolPaths: Record<LanguageProtocol, string> = {
+  'openai.chat': '/chat/completions',
+  'openai.responses': '/responses',
+  'anthropic.messages': '/messages',
+  'gemini.generate_content': '/models'
+};
+
+function connectionProtocol(
+  models: readonly Pick<SelfMaasCatalogView, 'nativeProtocols'>[] | undefined,
+  fallback: LanguageProtocol
+): LanguageProtocol {
+  for (const model of models ?? []) {
+    const protocol = model.nativeProtocols?.find(
+      (item): item is LanguageProtocol => item in protocolPaths
+    );
+    if (protocol) return protocol;
+  }
+  return fallback;
+}
 
 export function ModelSetupWizard({
   onClose,
@@ -50,7 +81,10 @@ export function ModelSetupWizard({
   onBusyChange,
   fixedChoice,
   chatSetup = false,
-  manage = false
+  manage = false,
+  existingProvider,
+  existingModels,
+  leadingAction
 }: {
   onClose(): void;
   storageKey: string;
@@ -61,16 +95,54 @@ export function ModelSetupWizard({
   fixedChoice?: string;
   chatSetup?: boolean;
   manage?: boolean;
+  /** Saved connection opened from 模型服务. Switches edit that connection instead of creating one. */
+  existingProvider?: SelfMaasProviderView;
+  existingModels?: readonly SelfMaasCatalogView[];
+  leadingAction?: ReactNode;
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
+  const aliasEdited = useRef(Boolean(existingProvider?.alias));
   const protocol = Form.useWatch('protocol', form);
   const [selectedProvider, setSelectedProvider] = useState<string>();
   const [providerChoice, setProviderChoice] = useState<string | undefined>(fixedChoice);
-  const [savedConnection, setSavedConnection] = useState<SelfMaasProviderView>();
+  const [savedConnection, setSavedConnection] = useState<SelfMaasProviderView | undefined>(
+    existingProvider
+  );
   const preset = setupProviders.find((item) => item.id === providerChoice);
   const providerChosen = Boolean(selectedProvider || providerChoice);
+  const panel = manage && Boolean(fixedChoice);
+  const watchedBase = Form.useWatch('baseUrl', form);
+  const catalogPreset = matchSetupProvider(watchedBase ?? preset?.baseUrl) ?? preset;
+  const [extraModels, setExtraModels] = useState<string[]>(() => {
+    if (!existingProvider) return [];
+    const known = new Set(
+      omniRouteProviderModelIds((matchSetupProvider(existingProvider.baseUrl) ?? preset)?.id ?? '')
+    );
+    return (existingModels ?? [])
+      .map((model) => model.upstreamModelId)
+      .filter((id, index, all) => Boolean(id) && !known.has(id) && all.indexOf(id) === index);
+  });
+  const [enabledModels, setEnabledModels] = useState<ReadonlySet<string>>(() =>
+    existingProvider
+      ? new Set(
+          (existingModels ?? [])
+            .filter((model) => model.status === 'enabled')
+            .map((model) => model.upstreamModelId)
+        )
+      : new Set(preset?.suggestedModel ? [preset.suggestedModel] : [])
+  );
+  const [addingModel, setAddingModel] = useState(false);
+  const [draftModel, setDraftModel] = useState('');
+  const registeredModels = useRef(
+    new Set((existingModels ?? []).map((model) => model.upstreamModelId))
+  );
+  const declaredModels = catalogPreset ? omniRouteProviderModelIds(catalogPreset.id) : [];
+  const modelRows = [
+    ...declaredModels,
+    ...extraModels.filter((id) => !declaredModels.includes(id))
+  ];
   const [operation, setOperation] = useState(manage && !chatSetup ? 'connection' : 'chat');
   const catalogOnly = manage && operation !== 'chat';
   const [busy, setBusy] = useState(false);
@@ -78,6 +150,7 @@ export function ModelSetupWizard({
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredProviderModel[]>([]);
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
+  const [refreshedCount, setRefreshedCount] = useState(0);
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -85,7 +158,11 @@ export function ModelSetupWizard({
   const [error, setError] = useState('');
   const [complete, setComplete] = useState(false);
   const [progress] = useState<SetupProgress>(() => ({
-    providerKey: `setup-${createClientCorrelationToken().slice('client:'.length)}`
+    providerKey:
+      existingProvider?.providerKey ||
+      `setup-${createClientCorrelationToken().slice('client:'.length)}`,
+    providerId: existingProvider?.id,
+    savedProvider: existingProvider
   }));
   const mounted = useRef(true);
   const saving = useRef(false);
@@ -164,6 +241,68 @@ export function ModelSetupWizard({
       if (mounted.current) setDiscovering(false);
     }
   };
+  const refreshModels = async () => {
+    if (saving.current || !canConfigure || !providerChosen) return;
+    saving.current = true;
+    setDiscovering(true);
+    setError('');
+    setDiscoveryNotice('');
+    setDiscoveryFailed(false);
+    try {
+      const values = form.getFieldsValue(true) as ModelSetupValues;
+      const savedBase = progress.savedProvider?.baseUrl.replace(/\/+$/, '');
+      const nextBase = values.baseUrl.trim().replace(/\/+$/, '');
+      const needsSave =
+        !progress.providerId || savedBase !== nextBase || Boolean(values.apiKey?.trim());
+      if (needsSave) {
+        try {
+          await form.validateFields(['baseUrl', 'apiKey']);
+        } catch {
+          return;
+        }
+        await saveModelSetupConnection(values, progress);
+        if (!mounted.current) return;
+        setSavedConnection(progress.savedProvider);
+        form.setFieldValue('apiKey', '');
+      }
+      const providerId = progress.providerId;
+      if (!providerId) return;
+      const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
+      if (!mounted.current) return;
+      const models = [
+        ...new Map(
+          result.data.filter((model) => model.id.trim()).map((model) => [model.id, model])
+        ).values()
+      ];
+      setDiscoveredModels(models);
+      const known = new Set(modelRows);
+      const added = models.map((model) => model.id).filter((id) => !known.has(id));
+      if (added.length)
+        setExtraModels((current) => [...current, ...added.filter((id) => !current.includes(id))]);
+      setRefreshedCount(added.length);
+      setDiscoveryNotice(
+        !models.length
+          ? '服务未返回模型，可手动添加。'
+          : added.length
+            ? '已加入 {{count}} 个模型'
+            : '模型列表已刷新'
+      );
+    } catch {
+      if (mounted.current) {
+        setDiscoveryFailed(true);
+        setDiscoveryNotice('模型列表刷新失败，请检查地址、密钥与接口格式后重试。');
+      }
+    } finally {
+      saving.current = false;
+      if (mounted.current) setDiscovering(false);
+    }
+  };
+  const directoryRequested = useRef(false);
+  useEffect(() => {
+    if (!panel || !progress.providerId || directoryRequested.current) return;
+    directoryRequested.current = true;
+    void refreshModels();
+  }, [panel, progress.providerId, refreshModels]);
   const submit = async (values: ModelSetupValues) => {
     if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
@@ -187,10 +326,54 @@ export function ModelSetupWizard({
             modelFeatures:
               selected.protocol === 'dashscope.asr.realtime' ? ['realtime-transcription'] : []
           });
+        } else if (panel) {
+          const savedByUpstream = new Map(
+            (existingModels ?? []).map((model) => [model.upstreamModelId, model])
+          );
+          for (const upstreamModelId of enabledModels) {
+            if (!mounted.current) return;
+            const saved = savedByUpstream.get(upstreamModelId);
+            if (saved) {
+              if (saved.status !== 'enabled')
+                await selfMaasCatalogApi.update(saved.id, { status: 'enabled' });
+              continue;
+            }
+            if (registeredModels.current.has(upstreamModelId)) continue;
+            setStage('添加模型…');
+            const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
+            await selfMaasCatalogApi.create({
+              providerId,
+              modelId: `model-${createClientCorrelationToken().slice('client:'.length)}`,
+              upstreamModelId,
+              name: metadata?.displayName || upstreamModelId,
+              protocol: values.protocol,
+              modelTypes: ['text'],
+              ...recommendedModelFields(
+                recommendedModelConfig({
+                  baseUrl: values.baseUrl,
+                  upstreamModelId,
+                  discovered: metadata
+                }),
+                values.protocol
+              )
+            });
+            registeredModels.current.add(upstreamModelId);
+          }
+          for (const saved of existingModels ?? []) {
+            if (!mounted.current) return;
+            if (enabledModels.has(saved.upstreamModelId) || saved.status === 'disabled') continue;
+            await selfMaasCatalogApi.update(saved.id, { status: 'disabled' });
+          }
         }
       } else
         await saveModelSetup(
-          values,
+          panel
+            ? {
+                ...values,
+                upstreamModelId:
+                  values.upstreamModelId.trim() || [...enabledModels][0] || values.upstreamModelId
+              }
+            : values,
           progress,
           setStage,
           () => mounted.current,
@@ -246,7 +429,13 @@ export function ModelSetupWizard({
       requiredMark={false}
       onFinish={submit}
       disabled={working || !canConfigure}
-      onValuesChange={(changed) => {
+      onValuesChange={(changed, values) => {
+        if ('alias' in changed) aliasEdited.current = true;
+        if (manage && !aliasEdited.current && ('name' in changed || 'baseUrl' in changed)) {
+          const baseUrl = values.baseUrl?.trim();
+          const host = baseUrl && URL.canParse(baseUrl) ? new URL(baseUrl).hostname : '';
+          form.setFieldValue('alias', values.name?.trim() || host);
+        }
         if ('baseUrl' in changed || 'apiKey' in changed) {
           if (
             'baseUrl' in changed &&
@@ -259,13 +448,25 @@ export function ModelSetupWizard({
         else if ('upstreamModelId' in changed) setError('');
       }}
       initialValues={{
-        name: preset?.label ?? '',
-        baseUrl: preset?.baseUrl ?? '',
+        name: existingProvider?.name ?? preset?.label ?? '',
+        alias: existingProvider?.alias ?? existingProvider?.name ?? preset?.label ?? '',
+        baseUrl: existingProvider?.baseUrl ?? preset?.baseUrl ?? '',
         apiKey: '',
-        protocol: preset?.protocol ?? 'openai.chat',
+        protocol: existingProvider
+          ? connectionProtocol(
+              existingModels,
+              matchSetupProvider(existingProvider.baseUrl)?.protocol ??
+                preset?.protocol ??
+                'openai.chat'
+            )
+          : (preset?.protocol ?? 'openai.chat'),
         upstreamModelId: ''
       }}
-      className={fixedChoice ? 'model-setup-form model-settings-provider-form' : 'model-setup-form'}
+      className={
+        fixedChoice
+          ? `model-setup-form model-settings-provider-form${panel ? ' model-settings-provider-panel' : ''}`
+          : 'model-setup-form'
+      }
     >
       {!fixedChoice && !!providers.data?.data.filter((p) => p.status === 'active').length && (
         <Form.Item label={interfaceCopy('连接方式')}>
@@ -277,7 +478,7 @@ export function ModelSetupWizard({
               { value: 'new', label: interfaceCopy('添加新连接') },
               ...providers
                 .data!.data.filter((p) => p.status === 'active')
-                .map((p) => ({ value: p.id, label: p.name }))
+                .map((p) => ({ value: p.id, label: p.alias || p.name }))
             ]}
             onChange={(id) => {
               const provider = providers.data?.data.find((p) => p.id === id);
@@ -287,8 +488,10 @@ export function ModelSetupWizard({
               progress.savedProvider = provider;
               progress.providerId = provider?.id;
               clearDiscovery();
+              aliasEdited.current = Boolean(provider?.alias);
               form.setFieldsValue({
                 name: provider?.name ?? '',
+                alias: provider?.alias ?? provider?.name ?? '',
                 baseUrl: provider?.baseUrl ?? '',
                 protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
                 apiKey: '',
@@ -325,8 +528,10 @@ export function ModelSetupWizard({
             progress.modelId = undefined;
             progress.providerKey = `setup-${createClientCorrelationToken().slice('client:'.length)}`;
             clearDiscovery();
+            aliasEdited.current = false;
             form.setFieldsValue({
               name: next?.label ?? '',
+              alias: next?.label ?? '',
               baseUrl: next?.baseUrl ?? '',
               protocol: next?.protocol ?? 'openai.chat',
               apiKey: '',
@@ -338,7 +543,7 @@ export function ModelSetupWizard({
       )}
       {providerChosen && (
         <>
-          {manage && (
+          {manage && !panel && (
             <Form.Item className="model-setup-purpose" label={interfaceCopy('配置用途')}>
               <Select
                 showSearch={{ optionFilterProp: 'label' }}
@@ -366,30 +571,42 @@ export function ModelSetupWizard({
               />
             </Form.Item>
           )}
-          {manage && !selectedProvider && (
+          {manage && !selectedProvider && !panel && (
             <Form.Item className="model-setup-name" name="name" label={interfaceCopy('连接名称')}>
               <Input maxLength={128} />
             </Form.Item>
           )}
+          {panel && (
+            <Form.Item name="name" hidden>
+              <Input />
+            </Form.Item>
+          )}
+          {manage && (
+            <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+              <Input maxLength={256} />
+            </Form.Item>
+          )}
           <Form.Item
             name="baseUrl"
-            hidden={Boolean(preset)}
-            label={interfaceCopy('API 地址')}
+            hidden={Boolean(preset) && !panel}
+            label={interfaceCopy(panel ? 'Base URL' : 'API 地址')}
             rules={[
-              { required: true, message: '请填写 API 地址' },
+              { required: true, message: interfaceCopy('请填写 API 地址') },
               {
                 validator: (_, value: string) => {
                   if (!value?.trim()) return Promise.resolve();
                   if (/^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value))
                     return Promise.resolve();
-                  return Promise.reject(new Error('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'));
+                  return Promise.reject(
+                    new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
+                  );
                 }
               }
             ]}
           >
             <Input
-              size="large"
-              aria-label={interfaceCopy('API 地址')}
+              size={panel ? 'middle' : 'large'}
+              aria-label={interfaceCopy(panel ? 'Base URL' : 'API 地址')}
               type="url"
               autoComplete="url"
               placeholder="https://api.example.com/v1"
@@ -397,20 +614,149 @@ export function ModelSetupWizard({
           </Form.Item>
           <Form.Item
             name="protocol"
-            label={interfaceCopy('接口格式')}
-            hidden={Boolean(preset) || catalogOnly}
+            label={interfaceCopy(panel ? 'API 格式' : '接口格式')}
+            hidden={!panel && (Boolean(preset) || catalogOnly)}
           >
-            <Radio.Group
-              aria-label={interfaceCopy('接口格式')}
-              options={LANGUAGE_PROTOCOL_OPTIONS}
-            />
+            {panel ? (
+              <Select
+                aria-label={interfaceCopy('API 格式')}
+                options={LANGUAGE_PROTOCOL_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: `${option.label} (${protocolPaths[option.value]})`
+                }))}
+              />
+            ) : (
+              <Radio.Group
+                aria-label={interfaceCopy('接口格式')}
+                options={LANGUAGE_PROTOCOL_OPTIONS}
+              />
+            )}
           </Form.Item>
           <ProviderKeyField
             key={selectedProvider ?? providerChoice}
             saved={savedConnection}
             required={savedConnection?.credentialStatus !== 'ok'}
+            placeholder={panel ? '输入 API Key' : undefined}
           />
-          {catalogOnly && operation !== 'connection' && (
+          {panel && (
+            <section className="provider-model-list-section" aria-label={interfaceCopy('模型列表')}>
+              <div className="provider-model-list-heading">
+                <span>{interfaceCopy('模型列表')}</span>
+                <div className="provider-model-list-actions">
+                  <Button
+                    htmlType="button"
+                    size="small"
+                    variant="outlined"
+                    icon={<RefreshCw size={14} />}
+                    aria-label={interfaceCopy('刷新模型列表')}
+                    loading={discovering}
+                    disabled={busy || !canConfigure}
+                    onClick={() => void refreshModels()}
+                  >
+                    {interfaceCopy('刷新')}
+                  </Button>
+                  <Button
+                    htmlType="button"
+                    size="small"
+                    variant="outlined"
+                    icon={<Plus size={14} />}
+                    disabled={working || !canConfigure}
+                    onClick={() => setAddingModel(true)}
+                  >
+                    {interfaceCopy('添加模型')}
+                  </Button>
+                </div>
+              </div>
+              {discoveryNotice && (
+                <StatusNotice
+                  as="p"
+                  tone={discoveryFailed ? 'error' : 'info'}
+                  className="provider-model-list-notice"
+                  role={discoveryFailed ? 'alert' : 'status'}
+                >
+                  {interfaceCopy(discoveryNotice, { count: refreshedCount })}
+                </StatusNotice>
+              )}
+              <ul className="provider-model-list">
+                {addingModel && (
+                  <li>
+                    <Input
+                      autoFocus
+                      aria-label={interfaceCopy('模型 ID')}
+                      placeholder={interfaceCopy('输入模型 ID')}
+                      value={draftModel}
+                      onChange={(event) => setDraftModel(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setDraftModel('');
+                          setAddingModel(false);
+                          return;
+                        }
+                        if (event.key !== 'Enter') return;
+                        event.preventDefault();
+                        const id = draftModel.trim();
+                        if (id && !modelRows.includes(id)) {
+                          setExtraModels((current) =>
+                            current.includes(id) ? current : [...current, id]
+                          );
+                          setEnabledModels((current) => new Set(current).add(id));
+                        }
+                        setDraftModel('');
+                        setAddingModel(false);
+                      }}
+                      onBlur={() => {
+                        const id = draftModel.trim();
+                        if (id && !modelRows.includes(id)) {
+                          setExtraModels((current) =>
+                            current.includes(id) ? current : [...current, id]
+                          );
+                          setEnabledModels((current) => new Set(current).add(id));
+                        }
+                        setDraftModel('');
+                        setAddingModel(false);
+                      }}
+                    />
+                  </li>
+                )}
+                {modelRows.map((id) => {
+                  const discovered = discoveredModels.find((model) => model.id === id);
+                  const tags = [
+                    ...(discovered?.vision ? [interfaceCopy('视觉')] : []),
+                    ...(discovered?.reasoning ? [interfaceCopy('推理')] : [])
+                  ];
+                  return (
+                    <li key={id}>
+                      <span className="provider-model-name">{id}</span>
+                      {tags.map((tag) => (
+                        <span key={tag} className="provider-model-badge">
+                          {tag}
+                        </span>
+                      ))}
+                      <span className="provider-model-switch">
+                        <Switch
+                          aria-label={interfaceCopy('启用 {{model}}', { model: id })}
+                          checked={enabledModels.has(id)}
+                          disabled={working || !canConfigure}
+                          onChange={(checked) =>
+                            setEnabledModels((current) => {
+                              const next = new Set(current);
+                              if (checked) next.add(id);
+                              else next.delete(id);
+                              return next;
+                            })
+                          }
+                        />
+                      </span>
+                    </li>
+                  );
+                })}
+                {!modelRows.length && !addingModel && (
+                  <li className="provider-model-empty">{interfaceCopy('尚未添加模型')}</li>
+                )}
+              </ul>
+            </section>
+          )}
+          {catalogOnly && operation !== 'connection' && !panel && (
             <Form.Item
               name="upstreamModelId"
               label={interfaceCopy('上游模型 ID')}
@@ -419,7 +765,7 @@ export function ModelSetupWizard({
               <Input autoComplete="off" />
             </Form.Item>
           )}
-          {!catalogOnly && (
+          {!catalogOnly && !panel && (
             <Form.Item
               label={
                 <span>
@@ -490,7 +836,7 @@ export function ModelSetupWizard({
               </div>
             </Form.Item>
           )}
-          {!catalogOnly && protocol === 'anthropic.messages' && (
+          {!catalogOnly && !panel && protocol === 'anthropic.messages' && (
             <Form.Item
               name="maxOutputTokens"
               label={
@@ -500,7 +846,9 @@ export function ModelSetupWizard({
                 </span>
               }
               extra={interfaceCopy('供应商不支持容量查询时填写，例如 131072。')}
-              rules={[{ type: 'integer', min: 1, max: 2147483647, message: '请输入正整数' }]}
+              rules={[
+                { type: 'integer', min: 1, max: 2147483647, message: interfaceCopy('请输入正整数') }
+              ]}
             >
               <InputNumber
                 aria-label={interfaceCopy('最大输出 Token 数')}
@@ -520,6 +868,7 @@ export function ModelSetupWizard({
           )}
           {error && <Alert type="error" showIcon role="alert" title={error} />}
           <div className="model-setup-actions">
+            {leadingAction}
             {!catalogOnly && (
               <p className="model-setup-note">
                 {interfaceCopy('验证会产生少量用量，成功后设为默认模型。')}

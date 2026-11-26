@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { appweaveToolchainPath } from '../packages/plugins/src/modules/appweave-mcp/host/process-environment.js';
+import { appweaveToolchainPath } from '../packages/plugins/src/modules/appweave/host/toolchain-path.js';
 
 it('preserves platform PATH entries and the selected Node directory', () => {
   const paths = appweaveToolchainPath().split(delimiter);

@@ -54,7 +54,7 @@ function CapabilityPageContent() {
   const management = location.pathname.startsWith('/settings/capabilities/');
   const pluginPage =
     !management &&
-    (memoryMarketRoute(location, params, JSON.stringify([owner, user?.tenantId])) ??
+    (memoryMarketRoute(location, params) ??
       officeMarketRoute(location, params));
   if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;

@@ -1,0 +1,36 @@
+name: Contributor credit / 贡献者登记
+description: Add or correct recognition for any kind of contribution / 登记或更正各类贡献的署名
+type: Task
+labels: ['needs:triage', 'area:tooling', 'documentation']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        KeeCo follows the [All Contributors specification](https://allcontributors.org/en/project/specification/requirements/). Code, non-code and one-time contributions all count. You can nominate yourself or someone else, or request a correction or removal.
+
+        KeeCo 遵循 All Contributors 规范，认可代码、非代码和一次性贡献。可登记自己、推荐他人，或申请更正、移除署名。请只填写公开信息；安全问题按 SECURITY.md 私下报告。
+  - type: textarea
+    id: contributor
+    attributes:
+      label: Public name and profile / 公开署名与主页
+      description: Preferred display name and GitHub username or public profile URL. For changes, identify the current credit. / 希望使用的署名，以及 GitHub 用户名或公开主页；更正时请注明现有条目。
+    validations:
+      required: true
+  - type: input
+    id: types
+    attributes:
+      label: Contribution types / 贡献类型
+      description: Use the All Contributors emoji key, or describe the type in your own words. Leave blank for a removal. / 可填写规范中的类型，也可用自己的话描述；移除署名时可留空。
+      placeholder: 'code, doc, design, research, test, translation, ideas, bug, review…'
+  - type: textarea
+    id: contribution
+    attributes:
+      label: Contribution or requested correction / 贡献内容或更正说明
+      description: Link or describe the work, such as a PR, issue, experiment, design or community activity. A code commit is not required. / 提供 PR、Issue、实验、设计或社区活动的链接或说明，不要求有代码提交。
+    validations:
+      required: true
+  - type: textarea
+    id: preferences
+    attributes:
+      label: Display preferences / 展示偏好
+      description: Optional preferences for the public name, profile or avatar. / 可选：公开署名、主页或头像的展示偏好。

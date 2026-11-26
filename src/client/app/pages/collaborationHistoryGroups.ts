@@ -24,18 +24,21 @@ function startOfLocalDay(value: Date): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate());
 }
 
-function parseTimestamp(value?: string): number {
-  if (!value) return 0;
+function parseTimestamp(value?: string): number | undefined {
+  if (!value) return undefined;
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? 0 : parsed;
+  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 export function collaborationTimeGroupLabel(
   timestamp: string | undefined,
   now = new Date()
 ): string {
-  const millis = parseTimestamp(timestamp);
-  if (!millis) return '更早';
+  return labelForTimestamp(parseTimestamp(timestamp), now);
+}
+
+function labelForTimestamp(millis: number | undefined, now: Date): string {
+  if (millis === undefined) return '更早';
   const then = new Date(millis);
   const today = startOfLocalDay(now);
   const day = startOfLocalDay(then);
@@ -53,7 +56,8 @@ export function groupCollaborationsByTime<T extends HistoryItem>(
   const groups: CollaborationHistoryGroup<T>[] = [];
   const indexByLabel = new Map<string, number>();
   for (const item of items) {
-    const label = collaborationTimeGroupLabel(item.updatedAt || item.createdAt, now);
+    const timestamp = parseTimestamp(item.updatedAt) ?? parseTimestamp(item.createdAt);
+    const label = labelForTimestamp(timestamp, now);
     const existing = indexByLabel.get(label);
     if (existing === undefined) {
       indexByLabel.set(label, groups.length);

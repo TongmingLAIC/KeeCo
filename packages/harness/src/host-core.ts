@@ -185,6 +185,7 @@ export class HarnessGeneration {
   private loaderFiber: Fiber | undefined;
   /** Keep the owner reachable after its context is inactive, for cleanup retries. */
   private loader: Loader | undefined;
+  private readonly preparedModules = new Map<string, Plugin>();
   private readonly entryFibers = new Map<string, Fiber>();
   private readonly serviceFibers: { name: string; fiber: Fiber }[] = [];
   /** P07: in-place config updates by entry id — the live overlay over the mount-time roster. */
@@ -275,6 +276,11 @@ export class HarnessGeneration {
    * entry whose config was updated in place never left the generation, and
    * rewriting the spec would erase mount-time history.
    */
+  /** Already prepared code; discovery must never re-import an installation. */
+  preparedModule(name: string): Plugin | undefined {
+    return this.preparedModules.get(name);
+  }
+
   mountedEntries(): readonly EntryOptions[] {
     return this.spec.entries.map((entry) =>
       this.entryConfigUpdates.has(entry.id)
@@ -373,7 +379,7 @@ export class HarnessGeneration {
       }
       // 2. Preload the module table from the locked closure. Entry names that
       //    are not in the closure fail HERE, before anything mounts (C03.6).
-      const modules = new Map<string, Plugin>();
+      const modules = this.preparedModules;
       for (const entry of this.spec.entries) {
         if (entry.disabled) continue;
         if (modules.has(entry.name)) continue;

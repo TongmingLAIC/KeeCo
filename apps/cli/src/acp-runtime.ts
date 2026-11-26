@@ -33,6 +33,7 @@ import {
   createBudgetPlugin,
   createGovernedDispatchModelClient,
   resolveDefaultIdentifier,
+  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   type BudgetHost
 } from '@keeco/execution-plane';
@@ -691,14 +692,17 @@ export async function createAcpCliRuntime(
     if (generation) {
       void (async () => {
         try {
-          const recoverable = await scanBridgeRecoverableRuns(
-            stores.pool!,
-            generation.publicationId
-          );
-          for (const entry of recoverable) {
-            const outcome = await routeRun({ id: entry.runId, tenantId: entry.tenantId });
-            diagnostics(`adoption: acp run ${entry.runId} (${entry.tenantId}): ${outcome}`);
-          }
+          await adoptBridgeRecoverableRuns({
+            scan: () => scanBridgeRecoverableRuns(stores.pool!, generation.publicationId),
+            route: async (entry) => {
+              const outcome = await routeRun({ id: entry.runId, tenantId: entry.tenantId });
+              diagnostics(`adoption: acp run ${entry.runId} (${entry.tenantId}): ${outcome}`);
+            },
+            onFailed: (entry, error) =>
+              diagnostics(
+                `adoption failed for acp run ${entry.runId} (${entry.tenantId}); the remaining runs are still adopted: ${String(error)}`
+              )
+          });
         } catch (error) {
           diagnostics(`startup run adoption did not complete: ${String(error)}`);
         }

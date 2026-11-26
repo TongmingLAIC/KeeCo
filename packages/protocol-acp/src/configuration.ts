@@ -29,22 +29,20 @@ export function configurationOptions(
 ): AcpConfigOption[] {
   if (!options) return [];
   if (options.length > 64) throw new Error('acp_config_too_large');
-  const clean = (s: string) => {
-    if (!s || s.length > 512) throw new Error('acp_config_invalid');
+  const clean = (s: unknown): string => {
+    if (typeof s !== 'string' || !s || s.length > 512) throw new Error('acp_config_invalid');
     return s;
   };
   const result = options
     .filter((o) => o.type === 'select')
     .map((option) => {
-      if (option.type !== 'select') throw new Error('acp_config_invalid');
-      const values = option.options.flatMap((value) =>
-        'options' in value ? value.options : [value]
-      );
-      if (values.length > 256) throw new Error('acp_config_too_large');
-      const options = values.map((value) => ({
-        value: clean(value.value),
-        name: clean(value.name)
-      }));
+      const options: AcpConfigOption['options'] = [];
+      for (const entry of option.options) {
+        const values = 'options' in entry ? entry.options : [entry];
+        if (options.length + values.length > 256) throw new Error('acp_config_too_large');
+        for (const value of values)
+          options.push({ value: clean(value.value), name: clean(value.name) });
+      }
       if (new Set(options.map((o) => o.value)).size !== options.length)
         throw new Error('acp_config_duplicate');
       return {

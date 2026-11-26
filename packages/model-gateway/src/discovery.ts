@@ -68,6 +68,33 @@ function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: st
   return { spec, url: `${base}${spec.path}` };
 }
 
+function positiveCapacity(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function firstCapacity(...values: unknown[]): number | undefined {
+  return values.find(positiveCapacity);
+}
+
+/** Anthropic model lists report support as `{ supported: true }`. Absence is unknown, not a denial. */
+function capabilitySupported(node: unknown) {
+  if (node === true) return true;
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    (node as { supported?: unknown }).supported === true
+  );
+}
+
+function declaredCapabilities(value: unknown) {
+  if (typeof value !== 'object' || value === null) return {};
+  const capabilities = value as Record<string, unknown>;
+  return {
+    vision: capabilitySupported(capabilities.image_input),
+    reasoning: capabilitySupported(capabilities.thinking)
+  };
+}
+
 function headersFor(spec: ProbeSpec, credential: string): Record<string, string> {
   const headers: Record<string, string> = {
     ...(spec.auth === 'bearer'
@@ -154,15 +181,20 @@ export class ProviderProbe implements ProviderProbePort {
           : metadata.id;
       if (typeof id !== 'string' || id.length === 0) continue;
       const ownedBy = metadata.owned_by;
-      const contextLength = gemini ? metadata.inputTokenLimit : metadata.context_length;
-      const maxOutputTokens = gemini ? metadata.outputTokenLimit : metadata.max_output_tokens;
-      const positiveCapacity = (value: unknown): value is number =>
-        typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+      const contextLength = gemini
+        ? metadata.inputTokenLimit
+        : firstCapacity(metadata.context_length, metadata.max_input_tokens);
+      const maxOutputTokens = gemini
+        ? metadata.outputTokenLimit
+        : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
+      const declared = declaredCapabilities(metadata.capabilities);
       models.push({
         upstreamModelId: id,
         ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
         ...(positiveCapacity(contextLength) ? { contextLength } : {}),
-        ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {})
+        ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
+        ...(declared.vision ? { vision: true } : {}),
+        ...(declared.reasoning ? { reasoning: true } : {})
       });
     }
     return models;

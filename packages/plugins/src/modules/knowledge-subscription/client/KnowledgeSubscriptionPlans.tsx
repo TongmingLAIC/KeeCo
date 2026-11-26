@@ -26,6 +26,21 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const path = '/api/v1/knowledge-subscription/plans';
+const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+
+export interface SpeechPrefs {
+  provider: 'gateway-tts' | 'macos-speech';
+  modelId: string;
+  voice: string;
+  voices?: { provider: SpeechPrefs['provider']; modelId: string; voice: string }[];
+}
+interface TtsModelView {
+  modelId: string;
+  name: string;
+  source: string;
+  upstreamModelId: string;
+}
+
 export function useKnowledgePlans(enabled = true) {
   const { user } = useAuth();
   return useQuery({
@@ -87,6 +102,220 @@ function PlanLoadError({ retry }: { retry(): void }) {
 }
 
 type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
+
+/** Video narration picker: operator default, per-user override. */
+function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const prefs = useQuery({
+    queryKey: [speechPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<SpeechPrefs | null>(speechPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
+  const defaults = useQuery({
+    queryKey: ['knowledge-speech-defaults'],
+    queryFn: ({ signal }) =>
+      apiGet<{ provider: string; modelId: string; voice: string; macSupported?: boolean }>(
+        '/api/v1/knowledge-subscription/speech-defaults',
+        { signal }
+      ),
+    retry: false
+  });
+  const models = useQuery({
+    queryKey: ['knowledge-tts-models'],
+    queryFn: ({ signal }) =>
+      apiGet<{ models: TtsModelView[] }>('/api/v1/knowledge-subscription/tts-models', { signal }),
+    retry: false
+  });
+  const macSupported = Boolean(defaults.data?.macSupported);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [providerPreview, setProviderPreview] = useState<SpeechPrefs['provider'] | null>(null);
+  const provider =
+    providerPreview ?? prefs.data?.provider ?? defaults.data?.provider ?? '';
+  const modelId = prefs.data?.modelId ?? defaults.data?.modelId ?? '';
+  const savedVoice = prefs.data?.voice ?? defaults.data?.voice ?? '';
+  const voices = prefs.data?.voices ?? [];
+  // Local edit buffer: mirrors the saved voice so re-renders keep it filled;
+  // only a real edit diverges until blur commits.
+  const [voiceDraft, setVoiceDraft] = useState(savedVoice);
+  const [voiceSynced, setVoiceSynced] = useState('');
+  const [pending, setPending] = useState<{
+    provider: SpeechPrefs['provider'];
+    modelId: string;
+    voice: string;
+  } | null>(null);
+  if (savedVoice !== voiceSynced) {
+    setVoiceSynced(savedVoice);
+    setVoiceDraft(savedVoice);
+  }
+  const remembered = (nextProvider: string, nextModel: string) =>
+    voices.find((row) => row.provider === nextProvider && row.modelId === nextModel)?.voice ?? '';
+  const save = async (next: SpeechPrefs) => {
+    if (saving || !next.voice.trim()) return false;
+    if (next.provider === 'gateway-tts' && !next.modelId) return false;
+    setSaving(true);
+    setError('');
+    try {
+      await apiCommand(speechPath, {
+        provider: next.provider,
+        modelId: next.provider === 'gateway-tts' ? next.modelId : '',
+        voice: next.voice.trim()
+      });
+      setProviderPreview(null);
+      void client.invalidateQueries({ queryKey: [speechPath, authSubjectId(user)] });
+      return true;
+    } catch (cause) {
+      setProviderPreview(null);
+      setError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const choose = (nextProvider: SpeechPrefs['provider'], nextModel: string) => {
+    if (nextProvider === provider && nextModel === modelId && !providerPreview) return;
+    const voice = remembered(nextProvider, nextModel);
+    if (voice) {
+      void save({ provider: nextProvider, modelId: nextModel, voice });
+      return;
+    }
+    setPending({ provider: nextProvider, modelId: nextModel, voice: '' });
+  };
+  if (!videoAvailable) return null;
+  return (
+    <section className="knowledge-speech-settings" aria-label={copy('视频配音')}>
+      <h2 className="knowledge-speech-title">{copy('视频配音')}</h2>
+      <div className="knowledge-speech-form">
+        <div className="knowledge-speech-field">
+          <span>{copy('配音方式')}</span>
+          <Select
+            value={provider || undefined}
+            disabled={saving}
+            onChange={(value) => {
+              const nextProvider = value as SpeechPrefs['provider'];
+              if (nextProvider === provider && !providerPreview) return;
+              if (nextProvider === 'macos-speech') {
+                setProviderPreview(null);
+                choose('macos-speech', '');
+                return;
+              }
+              setProviderPreview('gateway-tts');
+            }}
+            options={[
+              { value: 'gateway-tts', label: copy('语音合成模型') },
+              ...(macSupported || provider === 'macos-speech'
+                ? [{ value: 'macos-speech', label: copy('Mac 原生语音') }]
+                : [])
+            ]}
+          />
+        </div>
+        {provider === 'gateway-tts' && (
+          <div className="knowledge-speech-field">
+            <span>{copy('语音模型')}</span>
+            <Select
+              value={providerPreview ? undefined : modelId || undefined}
+              disabled={saving || !models.data}
+              onChange={(value) => choose('gateway-tts', value)}
+              options={[
+                ...(modelId && !models.data?.models.some((m) => m.modelId === modelId)
+                  ? [{ value: modelId, label: copy('已选模型暂不可用'), disabled: true }]
+                  : []),
+                ...(models.data?.models ?? []).map((m) => ({
+                  value: m.modelId,
+                  label: `${m.name} · ${m.source}`
+                }))
+              ]}
+            />
+          </div>
+        )}
+        <div className="knowledge-speech-field">
+          <span>{copy('音色')}</span>
+          <Input
+            value={voiceDraft}
+            maxLength={64}
+            disabled={saving}
+            placeholder={copy('请为当前模型填写音色')}
+            onChange={(e) => setVoiceDraft(e.target.value)}
+            onBlur={() => {
+              const next = voiceDraft.trim();
+              if (next && next !== savedVoice)
+                void save({
+                  provider: provider as SpeechPrefs['provider'],
+                  modelId,
+                  voice: next
+                });
+            }}
+          />
+        </div>
+        <small>{copy('每个模型分别记住音色。切回已经设置过的模型会恢复原来的音色。')}</small>
+        {error && <Alert type="error" title={error} />}
+      </div>
+      {pending && (
+        <Modal
+          open
+          title={copy('填写音色')}
+          overlaySize="compact"
+          onCancel={() => {
+            if (!saving) {
+              setPending(null);
+              setProviderPreview(null);
+            }
+          }}
+          footer={
+            <>
+              <Button
+                type="text"
+                disabled={saving}
+                onClick={() => {
+                  setPending(null);
+                  setProviderPreview(null);
+                }}
+              >
+                {copy('取消')}
+              </Button>
+              <Button
+                variant="solid"
+                disabled={saving || !pending.voice.trim()}
+                onClick={() => {
+                  const voice = pending.voice.trim();
+                  void save({ provider: pending.provider, modelId: pending.modelId, voice }).then(
+                    (saved) => {
+                      if (saved) setPending(null);
+                    }
+                  );
+                }}
+              >
+                {copy('确认')}
+              </Button>
+            </>
+          }
+        >
+          <p>{copy('这个模型还没有音色。填写并确认后才会切换，取消则保持原来的选择。')}</p>
+          <Input
+            autoFocus
+            maxLength={64}
+            value={pending.voice}
+            placeholder={copy('请填写音色')}
+            onChange={(e) => setPending({ ...pending, voice: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || !pending.voice.trim() || saving) return;
+              e.preventDefault();
+              const voice = pending.voice.trim();
+              void save({ provider: pending.provider, modelId: pending.modelId, voice }).then(
+                (saved) => {
+                  if (saved) setPending(null);
+                }
+              );
+            }}
+          />
+        </Modal>
+      )}
+    </section>
+  );
+}
+
 export function KnowledgePlanManager() {
   const plans = useKnowledgePlans();
   const { user } = useAuth();
@@ -157,7 +386,10 @@ export function KnowledgePlanManager() {
                         'knowledge.plans.list',
                         'knowledge.plans.save',
                         'knowledge.sources.preview',
-                        'knowledge.sources.add'
+                        'knowledge.sources.add',
+                        ...(plans.data?.videoAvailable
+                          ? ['knowledge.speech.get', 'knowledge.speech.save']
+                          : [])
                       ]
                     }
                   ]
@@ -276,6 +508,7 @@ export function KnowledgePlanManager() {
               </div>
             </article>
           ))}
+          <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
         </>
       )}
       {addingSource && (

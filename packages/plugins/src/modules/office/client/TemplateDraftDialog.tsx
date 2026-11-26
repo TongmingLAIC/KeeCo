@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -152,12 +153,7 @@ export function TemplateDraftDialog({
             </StatusNotice>
           )}
           {files.isError && (
-            <StatusNotice as="p" tone="error" role="alert">
-              {copy('资料读取失败')}{' '}
-              <Button type="text" onClick={() => void files.refetch()}>
-                {copy('重试')}
-              </Button>
-            </StatusNotice>
+            <LoadFailure title={copy('资料读取失败')} onRetry={files.refetch} />
           )}
           {files.isSuccess && !items.length && (
             <StatusNotice as="p" tone="neutral">

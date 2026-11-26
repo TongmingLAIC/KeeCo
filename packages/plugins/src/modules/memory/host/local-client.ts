@@ -10,6 +10,7 @@ type Target = {
   subject: string;
   url: string;
   requires_auth: number;
+  serve_local: number;
   client_installation: string | null;
 };
 const component = 'mcp:linkeemem';
@@ -55,6 +56,11 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
   await db.migrate('linkeemem-client-installation', 1, [
     { sql: 'ALTER TABLE linkeemem_client_target ADD COLUMN client_installation TEXT' }
   ]);
+  await db.migrate('linkeemem-client-local-server', 1, [
+    {
+      sql: 'ALTER TABLE linkeemem_client_target ADD COLUMN serve_local INTEGER NOT NULL DEFAULT 0'
+    }
+  ]);
   let current: Target | undefined;
   const owned = (actor: StandardActor, target: Target) =>
     actor.subjectKind === 'user' &&
@@ -70,7 +76,7 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
   ) {
     const saved = (
       await db.query(
-        'SELECT installation,tenant,subject,url,requires_auth,client_installation FROM linkeemem_client_target WHERE installation=?',
+        'SELECT installation,tenant,subject,url,requires_auth,client_installation,serve_local FROM linkeemem_client_target WHERE installation=?',
         [installation]
       )
     ).rows[0] as Target | undefined;
@@ -95,7 +101,15 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
       return current && owned(actor, current) ? current : undefined;
     },
     clientOnly() {
-      return !!current;
+      return !!current && !current.serve_local;
+    },
+    async setServing(actor: StandardActor, serving: boolean) {
+      if (!current || !owned(actor, current)) return;
+      await db.query(
+        'UPDATE linkeemem_client_target SET serve_local=? WHERE installation=? AND tenant=? AND subject=?',
+        [Number(serving), current.installation, actor.tenantId, actor.subjectId]
+      );
+      current.serve_local = Number(serving);
     },
     async select(
       actor: StandardActor,
@@ -118,6 +132,7 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
         client_installation: await existingClient(actor, installation, server.url),
         tenant: actor.tenantId,
         subject: actor.subjectId,
+        serve_local: 0,
         requires_auth: server.requiresAuthorization ? 1 : 0,
         url: server.url
       };

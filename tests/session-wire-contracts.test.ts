@@ -38,7 +38,25 @@ describe('Session submission contracts', () => {
       text: '整理纪要'
     });
     expect(parsed.attachmentVersionIds).toEqual([]);
-    expect(parsed.plugins).toEqual([]);
+    expect(parsed.plugins).toBeUndefined();
+    expect(
+      sessionSubmissionRequestSchema.parse({
+        submissionToken: token,
+        kind: 'queue',
+        sessionId,
+        targetRunId: 'run-1',
+        text: '排队',
+        plugins: []
+      }).plugins
+    ).toEqual([]);
+    expect(
+      sessionSubmissionRequestSchema.safeParse({
+        submissionToken: token,
+        kind: 'queue',
+        targetRunId: 'run-1',
+        text: '缺少会话'
+      }).success
+    ).toBe(false);
     expect(parsed.sessionId).toBeUndefined();
     expect(
       sessionSubmissionRequestSchema.safeParse({

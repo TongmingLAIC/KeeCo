@@ -2,21 +2,26 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: sms
+  version: 1.0.0
   icon: icon.svg
-  displayName: 短信
-  summary: 填写收件人和正文，由用户在系统短信界面发送。
+  title: 短信
+  description: 填写收件人和正文，由用户在系统短信界面发送。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      displayName: sms
-      summary: sms
+      title: Text messages
+      description: Prepare a recipient and message for the user to send in the system messaging app.
   tags:
     zh-CN:
       - 短信
     en:
       - SMS
 spec:
+  patches:
+    insert:
+      - id: keeco-system-sms
+        name: '@keeco/plugins/sms'
   platforms: [ios, android]
   operations:
     sms.compose:

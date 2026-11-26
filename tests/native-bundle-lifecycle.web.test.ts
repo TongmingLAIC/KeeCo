@@ -27,11 +27,12 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       const routes = [
         ['sessions', '/api/v1/sessions'],
         ['projects', '/api/v1/projects'],
-        ['files', '/api/v1/files'],
         ['todos', '/api/v1/personal-todos'],
         ['notifications', '/api/v1/notifications']
       ] as const;
-      for (const [, route] of routes) {
+      // Files is a host-owned service, not an account-managed Bundle.
+      const readableRoutes = [...routes.map(([, route]) => route), '/api/v1/files'];
+      for (const route of readableRoutes) {
         const a = await call(first, route),
           b = await call(second, route);
         expect(a.statusCode, `${route}: ${a.body}`).toBe(200);
@@ -40,6 +41,12 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       const list = await call(first, '/api/v1/standard-plugins/installations');
       expect(list.statusCode, list.body).toBe(200);
       const installations = list.json();
+      expect(
+        installations.some(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === '@keeco/plugins/files'
+        )
+      ).toBe(false);
       for (const [name, route] of routes) {
         const entry = installations.find(
           (row: { revision: { packageKey: string } }) =>
@@ -52,6 +59,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         });
         expect(stopped.statusCode, stopped.body).toBe(200);
         expect((await call(first, route)).statusCode).toBe(503);
+        expect((await call(first, '/api/v1/files')).statusCode).toBe(200);
         expect((await call(second, route)).statusCode).toBe(200);
         const enabled = await call(first, path + '/enable', {
           expectedControlVersion: stopped.json().controlVersion
@@ -65,7 +73,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         expect([403, 404]).toContain(foreign.statusCode);
       }
       await world.restart();
-      for (const [, route] of routes) {
+      for (const route of readableRoutes) {
         expect((await call(first, route)).statusCode).toBe(200);
         expect((await call(second, route)).statusCode).toBe(200);
       }

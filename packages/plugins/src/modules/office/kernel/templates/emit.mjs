@@ -7,24 +7,20 @@ import { createNodeHost } from '../dist/node-host.js';
 import { storeOperatingWorkbook } from './store-operating-workbook.mjs';
 import { officialDocument, specialReportWord } from './word-templates.mjs';
 import { articleWord, projectWord, PROJECT_TEMPLATE_NAMES } from './project-templates.mjs';
-import { editorialPresentation } from './editorial-presentations.mjs';
+import { designedPresentation } from './designed-presentations.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 mkdirSync(dir, { recursive: true });
 const only = process.argv[2];
 if (!only || only === 'pptx') {
-  for (const kind of ['weekly', 'pitch']) {
-    writeFileSync(join(dir, kind + '.pptx'), editorialPresentation(kind));
-  }
+  for (const kind of ['weekly', 'pitch', 'special-report'])
+    writeFileSync(join(dir, `${kind}.pptx`), designedPresentation(kind));
 }
 if (!only || only === 'docx') {
   for (const kind of ['notice', 'request', 'report']) {
     writeFileSync(join(dir, `${kind}.docx`), officialDocument(kind));
   }
   writeFileSync(join(dir, 'special-report.docx'), specialReportWord());
-}
-if (!only || only === 'special-report' || only === 'pptx') {
-  writeFileSync(join(dir, 'special-report.pptx'), editorialPresentation('special-report'));
 }
 if (!only || only === 'xlsx')
   writeFileSync(join(dir, 'summary.xlsx'), storeOperatingWorkbook(createNodeHost()));

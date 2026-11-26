@@ -176,6 +176,15 @@ export interface DocumentProposal {
   readonly status: ProposalStatus;
 }
 
+export function validProposalStatus(value: unknown): value is ProposalStatus {
+  return (
+    value === 'pending' ||
+    value === 'committed' ||
+    value === 'partially_committed' ||
+    value === 'rejected'
+  );
+}
+
 export function validProposal(proposal: DocumentProposal): boolean {
   return (
     validId(proposal.id) &&
@@ -183,10 +192,7 @@ export function validProposal(proposal: DocumentProposal): boolean {
     validDocumentDigest(proposal.digest) &&
     proposal.content.length > 0 &&
     proposal.metadata !== undefined &&
-    (proposal.status === 'pending' ||
-      proposal.status === 'committed' ||
-      proposal.status === 'partially_committed' ||
-      proposal.status === 'rejected')
+    validProposalStatus(proposal.status)
   );
 }
 
@@ -595,7 +601,9 @@ export function validInvocationScope(scope: InvocationScope): boolean {
     (scope.readVersion > 0 &&
       (scope.baseVersion < scope.readVersion ||
         !validDocumentDigest(scope.readDigest) ||
-        (scope.operation !== 'undo' && scope.operation !== 'confirm')))
+        (scope.operation !== 'undo' &&
+          scope.operation !== 'redo' &&
+          scope.operation !== 'confirm')))
   )
     return false;
   if (

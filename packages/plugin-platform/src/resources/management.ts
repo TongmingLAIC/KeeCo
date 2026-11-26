@@ -13,6 +13,7 @@ import {
   type AppStoreUsageQuery,
   type AppStoreUninstallImpact,
   type AppStoreInstallation,
+  type AppStoreOperation,
   type AppStoreSessionSelection,
   type AppStoreOwner,
   type AppStoreItem,
@@ -54,6 +55,8 @@ export interface AppStoreManagementAdapters {
     /** Read-only validation of the resolved configuration against the original
      * host identities. Repeated at commit; grants no execution or resource access. */
     validatePlan?(plan: AppStorePlan): Promise<void>;
+    /** Signals discovery after a queued operation is durable. */
+    onOperationQueued?(operation: AppStoreOperation): void;
     /** Capability probe only. Configuration and version policy belong to plan validation. */
     requireSupported?(
       owner: AppStoreOwner,
@@ -441,7 +444,9 @@ export class AppStoreManagementService {
     await this.adapters.source?.revalidate(owner, plan.graph);
     await this.checkSecrets(owner, plan.graph);
     await this.adapters.host?.validatePlan?.(plan);
-    return this.installations.commit(owner, id, key);
+    const result = await this.installations.commit(owner, id, key);
+    this.adapters.host?.onOperationQueued?.(result.operation);
+    return result;
   }
   listInstallations(owner: AppStoreOwner, kind?: 'skill' | 'agent') {
     return this.installations.list(owner, kind);
@@ -547,7 +552,9 @@ export class AppStoreManagementService {
         operation.action === 'enable' ? this.preparationSettings(plan) : plan.graph
       );
     }
-    return this.installations.retry(owner, id);
+    const queued = await this.installations.retry(owner, id);
+    this.adapters.host?.onOperationQueued?.(queued);
+    return queued;
   }
   async control(owner: AppStoreOwner, id: string, input: AppStoreControlInput) {
     await this.rejectProductManaged(
@@ -563,7 +570,9 @@ export class AppStoreManagementService {
       if (detail.effective)
         await this.checkSecrets(owner, this.preparationSettings(detail.effective.plan));
     }
-    return this.installations.control(owner, id, input);
+    const result = await this.installations.control(owner, id, input);
+    this.adapters.host?.onOperationQueued?.(result.operation);
+    return result;
   }
   private async rejectProductManaged(owner: AppStoreOwner, itemId: string) {
     const item = await this.catalog.getItem(owner, itemId);

@@ -21,22 +21,33 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
         version: '0.1.0',
         active: routing,
         generation: routing ? generation : null
+      },
+      {
+        pluginKey: 'keeco.permission-control',
+        version: '0.1.0',
+        active: routing,
+        generation: routing ? generation : null
       }
     ]
   });
+  const permissionEntries = () =>
+    runtime.registry.core.snapshot().filter((entry) => entry.name === 'permission.records');
   try {
     await runtime.ready;
     await runtime.reconcile(state(true));
     const memory = runtime.registry.snapshot().find((b) => b.id === 'memory.calls');
     const route = runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')!;
+    expect(permissionEntries().map((entry) => entry.id)).toEqual(['link', 'activity']);
     await runtime.reconcile(state(false));
     expect(route.signal.aborted).toBe(true);
+    expect(permissionEntries()).toEqual([]);
     expect(
       runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')
     ).toBeUndefined();
     expect(runtime.registry.snapshot().find((b) => b.id === 'memory.calls')).toBe(memory);
     expect(memory?.signal.aborted).toBe(false);
     await runtime.reconcile(state(true, 'two'));
+    expect(permissionEntries()).toHaveLength(2);
     expect(
       runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')?.signal.aborted
     ).toBe(false);

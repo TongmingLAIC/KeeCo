@@ -1,6 +1,6 @@
 import { LocalPeerConnections } from '@keeco/plugins/connections/client/LocalPeerConnections';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, MonitorSmartphone } from 'lucide-react';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -8,6 +8,26 @@ import './ProfileConnectionsSection.css';
 
 export function nativeLinkSettings(key: 'enterprise-link' | 'device-link') {
   return '/settings/capabilities/plugins?plugin=' + encodeURIComponent('@keeco/plugins/' + key);
+}
+
+function ConnectionShortcut({
+  plugin,
+  label,
+  icon
+}: {
+  plugin: 'enterprise-link' | 'device-link';
+  label: string;
+  icon: ReactNode;
+}) {
+  return (
+    <Link className="native-link-shortcut" to={nativeLinkSettings(plugin)}>
+      <span className="native-link-icon" aria-hidden>
+        {icon}
+      </span>
+      <strong>{label}</strong>
+      <ChevronRight size={17} aria-hidden />
+    </Link>
+  );
 }
 
 /** Account settings open the owning plugin, without a second pairing flow. */
@@ -30,25 +50,28 @@ export default function ProfileDeviceConnections() {
       {user?.kind === 'local-owner' ? (
         <LocalPeerConnections
           connectOnOpen={connectOnOpen}
+          showCurrentDevice
           unavailableAction={
-            <Link className="native-link-shortcut" to={nativeLinkSettings('device-link')}>
-              {copy('启用设备连接')}
-            </Link>
+            <ConnectionShortcut
+              plugin="device-link"
+              label={copy('启用设备连接')}
+              icon={<MonitorSmartphone size={20} />}
+            />
           }
         />
       ) : (
-        <Link className="native-link-shortcut" to={nativeLinkSettings('device-link')}>
-          <MonitorSmartphone size={20} />
-          <span>{copy('KeeCo 设备连接')}</span>
-          <ChevronRight size={16} />
-        </Link>
+        <ConnectionShortcut
+          plugin="device-link"
+          label={copy('KeeCo 设备连接')}
+          icon={<MonitorSmartphone size={20} />}
+        />
       )}
       {user?.kind === 'local-owner' && (
-        <Link className="native-link-shortcut" to={nativeLinkSettings('enterprise-link')}>
-          <Building2 size={20} />
-          <span>{copy('KeeCo 企业连接')}</span>
-          <ChevronRight size={16} />
-        </Link>
+        <ConnectionShortcut
+          plugin="enterprise-link"
+          label={copy('KeeCo 企业连接')}
+          icon={<Building2 size={20} />}
+        />
       )}
     </section>
   );

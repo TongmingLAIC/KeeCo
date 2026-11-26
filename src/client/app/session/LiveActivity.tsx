@@ -1,8 +1,6 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
@@ -84,7 +82,8 @@ function useNow(intervalMs: number): number {
 /** Live activity is selected from durable events by the timeline projection.
  * Elapsed silence cannot prove that another step or a model thought occurred. */
 export function liveTaskStatus(live: LiveActivity): 'running' | 'waiting' {
-  if (live.kind === 'approval' || live.kind === 'question') return 'waiting';
+  if (live.kind === 'approval' || live.kind === 'question' || live.kind === 'connection')
+    return 'waiting';
   if (live.kind === 'decision')
     return record(record(live.item.payload)?.decision)?.status === 'answered'
       ? 'running'
@@ -191,17 +190,25 @@ export function TurnLiveStatus({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const status = liveTaskStatus(live);
-  const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
+  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );
   return (
-    <div className="sess-live" data-kind={live.kind} data-task-status={status}>
+    <div
+      className="sess-live"
+      data-kind={live.kind}
+      data-task-status={status}
+      aria-busy={status !== 'waiting' || undefined}
+    >
       <span className="sess-live-dot" aria-hidden />
-      <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
-        <span className="sess-live-label">
-          {interfaceCopy(
-            live.kind === 'continuing'
+      {/* The breathing dot is the only motion cue; the label itself stays
+          steady so one status reads as one fact. */}
+      <span className="sess-live-label" role="status">
+        {interfaceCopy(
+          live.kind === 'connection'
+            ? '等待你连接服务'
+            : live.kind === 'continuing'
               ? '正在继续执行'
               : live.kind === 'starting'
                 ? '正在启动'
@@ -220,11 +227,9 @@ export function TurnLiveStatus({
                               ? '等待你决定下一步'
                               : '正在继续执行'
                             : presentCall(live.item.payload).label
-          )}
-        </span>
-      </StatusNotice>
+        )}
+      </span>
       {status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
-      {!compact && <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
       {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}
     </div>

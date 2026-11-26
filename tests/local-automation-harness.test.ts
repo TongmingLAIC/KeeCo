@@ -199,6 +199,9 @@ it.each(['loop', 'graph', 'plugin'])(
           },
           201
         );
+        // Start the scheduling window after setup; authorization can take several
+        // seconds on CI, and an expired one-shot is correctly saved as disabled.
+        task.schedule.runAt = new Date(Date.now() + 30_000).toISOString();
         const receipt = await creator.invoke(
           'create',
           actor,
@@ -229,7 +232,7 @@ it.each(['loop', 'graph', 'plugin'])(
               await scheduler.runOnce();
               return (await scheduler.listRuns(actor, taskId))[0];
             },
-            { timeout: 18000, interval: 100 }
+            { timeout: 45000, interval: 100 }
           )
           .toMatchObject({ pendingInteraction: true });
         const [pending] = await scheduler.listRuns(actor, taskId);

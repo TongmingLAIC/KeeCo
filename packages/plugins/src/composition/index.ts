@@ -1,10 +1,6 @@
 export { authMethodRegistration } from './connection-auth.js';
 export { resolvePluginStdioContributions } from './stdio-contributions.js';
-export {
-  createLocalPluginContributions,
-  createGeneratedPluginServices,
-  sessionPluginSelectionPolicy
-} from './local-host.js';
+export { createLocalPluginContributions, sessionPluginSelectionPolicy } from './local-host.js';
 export type {
   LocalPluginContribution,
   LocalPluginHostPorts,
@@ -206,9 +202,12 @@ export { createSystemCalendarSource } from '../modules/system-apps/calendar-sour
 
 export {
   readHostBundle,
+  platformCatalogBundles,
+  runtimeHostFamily,
   supportsHostPlatform,
   shippedDeclaration,
   shippedBundleIcon,
+  shippedBundleReferences,
   shippedPermissionDefinitions,
   type HostBundle
 } from './host-bundle.js';

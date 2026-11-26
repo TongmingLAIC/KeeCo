@@ -5,7 +5,7 @@ import {
   extractedFileText,
   type DataProjectFilesPort
 } from '@keeco/plugins/data/host/project-files';
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import type { DelegationSource } from '@keeco/plugins/sessions';
 import { createHash } from 'node:crypto';
 import { RevisionSourceUpdating, type TaskSourceSnapshot } from './local-revision-tasks.js';

@@ -275,7 +275,7 @@ it('rechecks legacy delegation on recovery without waiving mandatory confirmatio
     approval: createCallApproval(run, call, 'authorization-required')
   } as never;
   expect(reconcilePendingCallApproval(run, pending, 'authorization-required', now)).toBe(false);
-  expect(reconcilePendingCallApproval(run, pending, 'confirmation-required', now)).toBe(false);
+
   expect(reconcilePendingCallApproval(run, pending, null, now)).toBe(true);
   expect((pending as { approval: unknown }).approval).toMatchObject({
     status: 'approved',
@@ -286,6 +286,7 @@ it('rechecks legacy delegation on recovery without waiving mandatory confirmatio
     approval: createCallApproval(run, call, 'confirmation-required')
   } as never;
   expect(reconcilePendingCallApproval(run, mandatory, 'confirmation-required', now)).toBe(false);
+  expect(reconcilePendingCallApproval(run, mandatory, null, now)).toBe(false);
   expect((mandatory as { approval: unknown }).approval).toMatchObject({
     status: 'pending',
     reason: 'mandatory-confirmation'

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, type ComponentType, type ReactNode } from 'react';
 import type { McpConnectionInfo } from '@keeco/contracts';
 export type ManagedMcpComponent = {
   id: string;
@@ -71,3 +71,11 @@ export interface CatalogMcpPresentation {
   defaultCredentialMethod?: 'bearer';
   tools?(context: { active: boolean; approval: ManagedMcpApproval | undefined }): ReactNode;
 }
+
+// Catalog and runtime surfaces use the same host-owned authorization editors.
+export type McpManagementContentProps = { packageKey: string; installationId: string } & (
+  | { kind: 'sharing'; onIssuing(busy: boolean): void; onComplete(): void }
+  | { kind: 'connection'; componentId: string }
+);
+export const McpManagementContentContext =
+  createContext<ComponentType<McpManagementContentProps> | null>(null);

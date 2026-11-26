@@ -2,15 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: projects
+  version: 1.0.0
   icon: icon.svg
-  displayName: 项目
-  summary: 维护项目、文件与工作区的共享存储及权限边界。
+  title: 项目
+  description: 维护项目、文件与工作区的共享存储及权限边界。
   purpose: content
   section: builtin
   i18n:
     en:
-      displayName: Project resources
-      summary: Maintain shared project, file and workspace storage with resource authorization.
+      title: Project resources
+      description: Maintain shared project, file and workspace storage with resource authorization.
   tags:
     zh-CN:
       - 项目管理
@@ -19,6 +20,10 @@ metadata:
       - Project management
       - Workspaces
 spec:
+  patches:
+    insert:
+      - id: keeco-projects
+        name: '@keeco/plugins/projects'
   platforms: [windows, macos, linux, ios, android, web]
   permissions:
     projects.read:

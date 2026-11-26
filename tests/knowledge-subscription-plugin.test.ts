@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { localizedAsset } from '@keeco/contracts';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { knowledgeBriefArguments } from '@keeco/plugins/knowledge-subscription/host/service';
 import { configSchema } from '@keeco/config';
@@ -63,7 +64,8 @@ it.each(['unconfigured', 'brief', 'video'])(
       const shipped = packages
         .json()
         .packages.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
-      expect(shipped?.name['zh-CN']).toBe('知识订阅');
+      expect(shipped).toBeDefined();
+      expect(localizedAsset(shipped, 'zh-CN').name).toBe('知识订阅');
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',
@@ -97,7 +99,7 @@ it.each(['unconfigured', 'brief', 'video'])(
       expect(shipped.hostRequirement).toBeUndefined();
       const operations = [
         'knowledge.brief',
-        ...(video ? ['knowledge.video'] : []),
+        'knowledge.video',
         'knowledge.plans.list',
         'knowledge.plans.save',
         'knowledge.sources.preview',

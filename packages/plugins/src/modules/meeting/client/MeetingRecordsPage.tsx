@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MeetingRecordsPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -143,12 +144,7 @@ export default function MeetingRecordsPage() {
         </StatusNotice>
       )}
       {(projects.isError || projects.data?.available === false) && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {interfaceCopy('项目列表读取失败')}{' '}
-          <Button type="text" onClick={() => void projects.refetch()}>
-            {interfaceCopy('重试')}
-          </Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('项目列表读取失败')} onRetry={projects.refetch} />
       )}
       {query.isPending && !invalidDates && (
         <ProductStatus domain="load" value="loading" layout="fill" />

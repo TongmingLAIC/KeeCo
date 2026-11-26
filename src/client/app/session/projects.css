@@ -323,6 +323,52 @@
   opacity: 1;
   pointer-events: auto;
 }
+/* Sidebar project rows keep marks, disclosure, and commands for the hovered row. */
+@media (hover: hover) and (pointer: fine) {
+  .sess-history .sess-project-heading .sess-section-toggle > svg,
+  .sess-history .sess-project-row-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-section-toggle > svg,
+  .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-project-row-actions,
+  .sess-history
+    .sess-project-heading:has(
+      .sess-project-row-actions :is([aria-expanded='true'], .ant-dropdown-open)
+    )
+    .sess-section-toggle
+    > svg,
+  .sess-history
+    .sess-project-heading:has(
+      .sess-project-row-actions :is([aria-expanded='true'], .ant-dropdown-open)
+    )
+    .sess-project-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sess-history .sess-project-toggle {
+    position: absolute;
+    inset-inline-end: 4px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sess-history .sess-project-tree-row:is(:hover, :focus-within) .sess-project-toggle,
+  .sess-history
+    .sess-project-tree-row:has(.sess-project-menu-trigger[aria-expanded='true'])
+    .sess-project-toggle {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sess-history
+    .sess-project-tree-row:not(:hover):not(:focus-within):not(
+      :has(.sess-project-menu-trigger[aria-expanded='true'])
+    )
+    .sess-project-tree-name
+    > :is(.native-agent-badge, svg) {
+    display: none;
+  }
+}
 @media (hover: none), (max-width: 720px) {
   .sess-project-hover-actions {
     position: static;
@@ -330,6 +376,12 @@
     pointer-events: auto;
   }
 }
+.sess-unavailable-pins ul {
+  margin: 0;
+  padding-inline-start: var(--keeco-space-4);
+  overflow-wrap: anywhere;
+}
+
 .sess-project-children {
   padding-left: 22px;
   margin-bottom: 8px;
@@ -360,11 +412,6 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-.sess-project-context > .sess-project-access {
-  margin-inline-start: auto;
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 .sess-project-local-context {
   flex-wrap: wrap;
@@ -722,4 +769,62 @@
 }
 .project-files-location > span {
   overflow-wrap: anywhere;
+}
+
+.sess-project-preview-overlay .sess-project-preview-surface {
+  width: min(19rem, calc(100vw - var(--keeco-space-8)));
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+}
+.sess-project-preview {
+  display: grid;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.sess-project-preview-heading,
+.sess-project-preview-summary,
+.sess-project-preview-summary > span,
+.sess-project-preview-path {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-project-preview-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-project-preview-sources {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--keeco-space-1);
+}
+.sess-project-preview-pin {
+  margin-inline-start: auto;
+}
+.sess-project-preview-summary {
+  flex-wrap: wrap;
+  column-gap: var(--keeco-space-3);
+}
+.sess-project-preview-path {
+  align-items: flex-start;
+  padding-block-start: var(--keeco-space-2);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-project-preview-path svg {
+  margin-block-start: calc((var(--keeco-leading-label) - 14px) / 2);
+}
+.sess-project-preview svg {
+  flex-shrink: 0;
+}
+.sess-project-preview-path span {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }

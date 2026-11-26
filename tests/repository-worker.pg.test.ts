@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { PgRunStore, type ExecutionPrincipal, type ModelClient } from '@keeco/agent-runtime';
 import type { RemoteRepositoryView } from '@keeco/contracts';
-import type { RepositoryHostingOptions } from '@keeco/connections';
+import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import {
   composeExecutionWorker,
   ProjectWorkspaceManager,

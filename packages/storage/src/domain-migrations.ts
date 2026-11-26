@@ -1,4 +1,5 @@
 import type { SqliteDriverStatement, SqliteDriverValue } from './driver.js';
+import { SqliteOwnerError } from './sqlite-errors.js';
 
 /** One numbered migration step a domain applies through the driver. */
 export interface DomainMigrationStep {
@@ -32,11 +33,13 @@ export async function applyDomainMigrations(
   domain: string,
   steps: readonly [DomainMigrationStep, ...DomainMigrationStep[]]
 ): Promise<void> {
+  const ordered = [...steps].sort((a, b) => a.version - b.version);
+  if (ordered.some((step, index) => step.version !== index + 1))
+    throw new SqliteOwnerError('sqlite_domain_migration_gap');
   const current = Number(
     (await database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
       .rows[0]?.['version'] ?? 0
   );
-  const ordered = [...steps].sort((a, b) => a.version - b.version);
   const latest = ordered.at(-1);
   for (const step of ordered) {
     if (step.version >= current || step === latest) {

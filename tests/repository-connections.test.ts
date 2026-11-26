@@ -1,9 +1,10 @@
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { expect, it, vi } from 'vitest';
+import { ConnectionsService } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
-  ConnectionsService,
   type RepositoryHostingTransport
-} from '@keeco/connections';
+} from '@keeco/repository-hosting';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
@@ -51,7 +52,9 @@ function fixture(provider: 'github' | 'gitee' = 'github') {
         };
       return { status: 200, json: rawRepo };
     });
-  const adapter = createRepositoryHostingConnector(provider, { transport: { get } });
+  const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
+    transport: { get }
+  });
   const store = new InMemoryCredentialStore();
   const ownerId = newEntityId(),
     otherId = newEntityId();

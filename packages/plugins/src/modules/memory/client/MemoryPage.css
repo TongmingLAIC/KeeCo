@@ -142,3 +142,13 @@
     display: none;
   }
 }
+
+.memory-catalog-section > [role='tablist'] {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  padding-block: var(--keeco-space-1);
+}
+.memory-catalog-section > [role='tablist'] > [role='tab'] {
+  flex: none;
+}

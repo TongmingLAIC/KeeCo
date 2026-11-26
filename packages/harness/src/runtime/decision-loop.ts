@@ -1,6 +1,6 @@
 import { utf8ByteLength } from '@keeco/contracts/utf8';
-import type { Context, Plugin } from '@keeco/cordis';
-import { DecisionService, type DecisionPolicy, type DecisionRecord } from './decision.js';
+import type { Context } from '@keeco/cordis';
+import type { DecisionRecord } from './decision.js';
 import { LlmDispatchBlockedError } from './models.js';
 import type { Session } from './session.js';
 import type { Agent } from './agent.js';
@@ -11,59 +11,8 @@ import { sealModelDispatchInput } from '../model-input.js';
 import { AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION } from './decision-protocol.js';
 export { AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION } from './decision-protocol.js';
 
-const policy: DecisionPolicy = {
-  version: '1',
-  provider: { id: 'keeco.loop-rules', version: '1' },
-  mode: 'enforce',
-  timeoutMs: 5000,
-  maxContinuations: 2
-};
-
-/** Core host plugin; providers and policies can be extended by later host/installation plugins. */
-export const agentDecisionPlugin: Plugin.Object = {
-  name: 'keeco-decisions',
-  inject: ['sessions', 'sessionProjections'],
-  apply(ctx) {
-    const service = new DecisionService(ctx);
-    const validateState = (state: JsonValue) => {
-      if (
-        !state ||
-        typeof state !== 'object' ||
-        Array.isArray(state) ||
-        typeof (state as Record<string, JsonValue>)['fallback'] !== 'string'
-      )
-        throw new Error('decision_invalid_loop_state');
-    };
-    service.registerPoint(
-      {
-        id: AGENT_COMPLETION_DECISION,
-        version: '1',
-        choices: ['complete', 'continue', 'block'],
-        validateState
-      },
-      policy
-    );
-    service.registerPoint(
-      {
-        id: AGENT_RECOVERY_DECISION,
-        version: '1',
-        choices: ['retry', 'replan', 'propagate', 'block'],
-        validateState
-      },
-      policy
-    );
-    service.registerProvider({
-      id: 'keeco.loop-rules',
-      version: '1',
-      kind: 'rule',
-      async evaluate({ request }) {
-        const fallback = (request.state as { fallback: string }).fallback;
-        if (!request.candidates.includes(fallback)) throw new Error('decision_invalid_fallback');
-        return { status: 'resolved', choice: fallback };
-      }
-    });
-  }
-};
+// Completion/recovery identifiers remain only for receipts written before retirement.
+export { toolDecisionPlugin as agentDecisionPlugin } from './tool-decision.js';
 
 /** An enforced unavailable/uncertain decision cannot turn idle into successful input processing. */
 export class DecisionBlockedError extends LlmDispatchBlockedError {
@@ -283,170 +232,9 @@ function authorizationFailure(error: { name?: string; code: string } | undefined
 
 /** Replaying a boundary uses its original evidence head. Later user inputs
  * belong to subsequent work and cannot rewrite an already recorded decision. */
-function boundaryEvidence(session: Session, turn: number, point: string, occurrence: string) {
-  const requested = session
-    .workingEvents()
-    .find(
-      (event) =>
-        event.type === 'decision/requested' &&
-        event.data.request.point === point &&
-        event.data.request.occurrence === occurrence
-    );
-  if (requested?.type === 'decision/requested') {
-    const state = requested.data.request.state;
-    if (state && typeof state === 'object' && !Array.isArray(state) && 'facts' in state)
-      return state.facts!;
-  }
-  return loopDecisionEvidence(session, turn, requested?.seq);
-}
-
-export async function decideLoopBoundary(
-  ctx: Context,
-  session: Session,
-  input: {
-    point: string;
-    turn: number;
-    step: number;
-    occurrence: string;
-    state: JsonValue;
-    candidates: readonly string[];
-    fallback: string;
-  },
-  signal: AbortSignal
-): Promise<{ choice: string; record?: DecisionRecord }> {
-  const service = ctx.get('decision');
-  if (!service) return { choice: input.fallback }; // Explicit compatibility for independently composed legacy hosts.
-  let record: DecisionRecord;
-  try {
-    record = await service.evaluate(
-      session,
-      {
-        point: input.point,
-        turn: input.turn,
-        step: input.step,
-        occurrence: input.occurrence,
-        state: { fallback: input.fallback, facts: input.state },
-        candidates: input.candidates
-      },
-      signal
-    );
-  } catch (cause) {
-    signal.throwIfAborted();
-    throw new DecisionBlockedError(null, 'evaluation_failed', { cause });
-  }
-  if (record.binding.policy.mode === 'shadow') return { choice: input.fallback };
-  if (
-    record.providerKind === 'human' &&
-    (record.outcome?.status === 'pending' || record.outcome?.status === 'resolved')
-  )
-    throw new DecisionWaitingError(record.id);
-  if (record.outcome?.status !== 'resolved')
-    throw new DecisionBlockedError(record.id, record.outcome?.status ?? 'unresolved');
-  const choice = record.outcome.choice;
-  if (choice === 'block')
-    throw new DecisionBlockedError(
-      record.id,
-      input.point === AGENT_RECOVERY_DECISION && input.fallback === 'block'
-        ? 'tool_recovery_exhausted'
-        : 'provider_blocked'
-    );
-  // The compatibility provider preserves the host's existing retry budget.
-  // Additional policies may only narrow that authority, never add a retry candidate.
-  if (
-    choice === 'continue' ||
-    (choice === 'retry' && record.binding.policy.provider.id !== 'keeco.loop-rules')
-  ) {
-    const previous = service
-      .records(session)
-      .filter(
-        (item) =>
-          item.id !== record.id &&
-          item.request.turn === input.turn &&
-          item.request.point === input.point &&
-          item.outcome?.status === 'resolved' &&
-          (item.outcome.choice === 'continue' || item.outcome.choice === 'retry')
-      );
-    if (previous.length >= record.binding.policy.maxContinuations)
-      throw new DecisionBlockedError(record.id, 'continuation_limit');
-  }
-  return { choice, record };
-}
-
-/** Shared by live execution and crash recovery, with the same durable occurrence and facts. */
-export async function reviewAgentCompletion(
-  agent: Agent,
-  ctx: Context,
-  position: { turn: number; step: number },
-  signal: AbortSignal
-): Promise<void> {
-  if (agent.inbox.nextStep.length) return;
-  const { turn, step } = position;
-  // Final delivery still obeys the user's completion preference. Other concluding
-  // tools retain their own wait/continuation protocol (e.g. session.question).
-  const finalDeliveryCalls = new Set(
-    agent.session
-      .workingEvents()
-      .flatMap((event) =>
-        event.type === 'assistant/message' && event.data.turn === turn && event.data.step === step
-          ? event.data.message.content.flatMap((block) =>
-              block.type === 'tool-call' && block.name === 'agent.finish' ? [block.id] : []
-            )
-          : []
-      )
-  );
-  if (
-    agent.session
-      .workingEvents()
-      .some(
-        (event) =>
-          event.type === 'tool/result' &&
-          event.data.turn === turn &&
-          event.data.step === step &&
-          event.data.continuation?.concludesTurn &&
-          !finalDeliveryCalls.has(event.data.message.toolCallId)
-      )
-  )
-    return;
-  const completion = await decideLoopBoundary(
-    ctx,
-    agent.session,
-    {
-      point: AGENT_COMPLETION_DECISION,
-      turn,
-      step,
-      occurrence: `turn:${turn}:step:${step}:complete`,
-      state: boundaryEvidence(
-        agent.session,
-        turn,
-        AGENT_COMPLETION_DECISION,
-        `turn:${turn}:step:${step}:complete`
-      ),
-      candidates: ['complete', 'continue', 'block'],
-      fallback: 'complete'
-    },
-    signal
-  );
-  signal.throwIfAborted();
-  if (completion.choice === 'continue' && !completion.record?.applied) {
-    agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
-      createUserMessage({
-        source: { kind: 'decision', decisionId: completion.record!.id },
-        content: [
-          {
-            type: 'text',
-            text: 'Completion checkpoint: inspect the current request and execution evidence, verify unresolved work, then continue or report a concrete blocker. Do not repeat completed external actions.'
-          }
-        ]
-      })
-    ]);
-  }
-  await applyLoopDecision(ctx, agent.session, completion.record, completion.choice);
-}
-
-/** Committed failures can trigger replanning, but cannot authorize replaying tool bodies. */
 export async function reviewAgentToolFailures(
   agent: Agent,
-  ctx: Context,
+  _ctx: Context,
   position: { turn: number; step: number },
   signal: AbortSignal
 ): Promise<void> {
@@ -464,12 +252,7 @@ export async function reviewAgentToolFailures(
     !results.some((event) => event.type === 'tool/result' && event.data.message.isError)
   )
     return;
-  const facts = boundaryEvidence(
-    agent.session,
-    turn,
-    AGENT_RECOVERY_DECISION,
-    `turn:${turn}:step:${step}:tool-failure`
-  );
+  const facts = loopDecisionEvidence(agent.session, turn);
   const repeated = (facts as { repeatedFailureSteps?: number }).repeatedFailureSteps ?? 0;
   const unresolved = (facts as { unresolvedFailureSteps?: number }).unresolvedFailureSteps ?? 0;
   // A refusal is not a transient execution failure. Let the model explain the
@@ -482,24 +265,9 @@ export async function reviewAgentToolFailures(
       throw new DecisionBlockedError(null, 'repeated_authorization_denial');
     return;
   }
-  const recovery = await decideLoopBoundary(
-    ctx,
-    agent.session,
-    {
-      point: AGENT_RECOVERY_DECISION,
-      turn,
-      step,
-      occurrence: `turn:${turn}:step:${step}:tool-failure`,
-      state: facts,
-      candidates: ['replan', 'block'],
-      fallback: repeated >= 3 || unresolved >= 6 ? 'block' : 'replan'
-    },
-    signal
-  );
   signal.throwIfAborted();
-  if (recovery.choice === 'block')
-    throw new DecisionBlockedError(recovery.record?.id ?? null, 'tool_recovery_exhausted');
-  await applyLoopDecision(ctx, agent.session, recovery.record, recovery.choice);
+  if (repeated >= 3 || unresolved >= 6)
+    throw new DecisionBlockedError(null, 'tool_recovery_exhausted');
 }
 
 export async function applyLoopDecision(

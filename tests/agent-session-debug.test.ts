@@ -1266,7 +1266,7 @@ describe('debug plugin full chain (T3)', () => {
       snapshotId: newEntityId(),
       behaviorDigest: `sha256:${'a'.repeat(64)}`
     };
-    const submit = (approvalMode: ToolApprovalMode) =>
+    const submit = (approvalMode: ToolApprovalMode, sessionId?: string) =>
       api.submit(
         {
           idempotencyKey: randomBytes(8).toString('hex'),
@@ -1275,7 +1275,11 @@ describe('debug plugin full chain (T3)', () => {
           budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 },
           approvalMode
         },
-        { principal: graphPrincipal, agentDebug: reference }
+        {
+          principal: graphPrincipal,
+          agentDebug: reference,
+          ...(sessionId ? { sessionContext: { sessionId, sourceInputSeq: 1 } } : {})
+        }
       );
     return {
       api,
@@ -1612,15 +1616,30 @@ describe('debug plugin full chain (T3)', () => {
           }
         })
       ).resolves.toMatchObject({ ok: true });
-      // A submission that CONTINUES the admitted run (steer/continuation
-      // surface: no agentDebug of its own, inherits the target's binding)
-      // never consumes a new slot — quota pressure cannot wedge an in-flight
-      // conversation.
-      await expect(preflight({ targetRunId: live.run.id })).resolves.toMatchObject({ ok: true });
+      // Without a matching sessionId, targetRunId cannot adopt a debug run.
+      await expect(
+        preflight({ kind: 'queue', targetRunId: live.run.id, plugins: [] })
+      ).resolves.toMatchObject({ ok: false, reason: 'target_not_authorized' });
       // Settling the live run frees the slot.
       await f.api.drain();
       expect((await f.store.getRun(live.run.id))?.status).toBe('succeeded');
       await expect(preflight({ agentDebug: f.reference })).resolves.toMatchObject({ ok: true });
+      // A submission that CONTINUES an admitted session debug run (matching
+      // sessionId + targetRunId) never consumes a new slot — quota pressure
+      // cannot wedge an in-flight conversation. Omitting sessionId still fails.
+      const debugSessionId = newEntityId();
+      const sessionLive = await f.submit('on_demand', debugSessionId);
+      if (sessionLive.outcome !== 'created') throw new Error('session debug run expected');
+      await expect(preflight({ agentDebug: f.reference })).resolves.toMatchObject({
+        ok: false,
+        reason: 'debug_quota_exceeded'
+      });
+      await expect(
+        preflight({ sessionId: debugSessionId, targetRunId: sessionLive.run.id })
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        preflight({ kind: 'queue', targetRunId: sessionLive.run.id, plugins: [] })
+      ).resolves.toMatchObject({ ok: false, reason: 'target_not_authorized' });
     } finally {
       await f.api.quiesce();
     }

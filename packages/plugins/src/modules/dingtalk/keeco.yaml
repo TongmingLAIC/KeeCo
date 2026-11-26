@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: dingtalk
+  version: 1.0.0
+  icon: icon.svg
+  title: 钉钉
+  description: 管理钉钉应用配置，接收已验证的消息并通过已授权会话回复。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      title: Dingtalk
+      description: Configure the application, receive verified messages and reply through authorized sessions.
+  tags:
+    zh-CN: [消息, 协作]
+    en: [Messaging, Collaboration]
+spec:
+  patches:
+    insert:
+      - id: keeco-channel-dingtalk
+        name: '@keeco/plugins/dingtalk'
+  platforms: [web]
+  publicActions:
+    messages.sendDingtalkMessage:
+      order: 1
+      requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+    message-ingress.decodeDingtalkEvent:
+      order: 2
+      requirements: 配置并验证应用回调、机器人身份和目标会话绑定。
+  operationGroups:
+    messages:
+      order: 1
+      title: 会话消息
+      description: 通过应用连接已授权会话
+      operations:
+        - messages.sendDingtalkMessage
+        - message-ingress.decodeDingtalkEvent
+  operations:
+    messages.sendDingtalkMessage:
+      kind: application
+      entry: keeco-channel-dingtalk
+      version: 1.0.0
+      title: 发送会话消息
+      description: 通过钉钉向已授权会话发送消息。
+      operation: sendDingtalkMessage
+      effect: external-unknown
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sendDingtalkMessage
+    message-ingress.decodeDingtalkEvent:
+      kind: application
+      entry: keeco-channel-dingtalk
+      version: 1.0.0
+      title: 接收会话消息
+      description: 验证钉钉回调并接入已绑定会话。
+      operation: decodeDingtalkEvent
+      effect: none
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: decodeDingtalkEvent

@@ -13,7 +13,7 @@ import type {
 } from '@keeco/contracts';
 import type {
   ProjectCatalogView,
-  ProjectFileEntry,
+  ProjectFileDirectory,
   ProjectFilePathIndex,
   ProjectFileView,
   ProjectFileRead,
@@ -116,9 +116,10 @@ export const listProjectSessions = (id: string) =>
     }[];
   }>('/api/v1/projects/' + encodeURIComponent(id) + '/sessions');
 /** Version-pinned materials explicitly added to an owned project. */
-export const listProjectMaterials = (id: string) =>
+export const listProjectMaterials = (id: string, signal?: AbortSignal) =>
   apiGet<{ materials: ProjectMaterialView[] }>(
-    '/api/v1/projects/' + encodeURIComponent(id) + '/materials'
+    '/api/v1/projects/' + encodeURIComponent(id) + '/materials',
+    { signal }
   );
 export const addProjectMaterial = (id: string, documentId: string, commandKey: string) =>
   apiCommand<{ material: ProjectMaterialView }>(
@@ -153,11 +154,16 @@ export const projectManagementHref = (id: string) => '/projects?project=' + enco
 export const announceProjectsChanged = () =>
   window.dispatchEvent(new Event('keeco-projects-changed'));
 /** Project file workspace (Phase 3): one-level listings and paginated reads. */
-export const listProjectFiles = (id: string, prefix?: string) =>
-  apiGet<{ prefix: string; entries: ProjectFileEntry[]; truncated: boolean }>(
-    '/api/v1/projects/' + encodeURIComponent(id) + '/files',
-    { query: { prefix: prefix || undefined } }
-  );
+export const listProjectFiles = (
+  id: string,
+  prefix?: string,
+  cursor?: string,
+  signal?: AbortSignal
+) =>
+  apiGet<ProjectFileDirectory>('/api/v1/projects/' + encodeURIComponent(id) + '/files', {
+    signal,
+    query: { prefix: prefix || undefined, page: '1', cursor }
+  });
 export const listProjectFilePaths = (id: string, signal: AbortSignal) =>
   apiGet<ProjectFilePathIndex>(`/api/v1/projects/${encodeURIComponent(id)}/files/paths`, {
     signal

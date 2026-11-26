@@ -91,8 +91,8 @@ export interface AcceptSubmissionInput {
   submissionToken: string;
   /** sha256 of the canonical request body (service computes it). */
   payloadDigest: string;
-  /** Receipt replay after retiring an empty selection field. Never written to new receipts. */
-  legacyEmptyApplicationsDigest?: string;
+  /** Accepted receipt digests from prior canonicalizations; never written to new receipts. */
+  legacyAcceptedDigests?: readonly string[];
   /** Target session; absent = create on first accept. */
   sessionId?: string;
   projectId?: string;
@@ -201,11 +201,23 @@ export interface SessionControlIntent {
   tenantId: string;
   actorType: PrincipalType;
   actorId: string;
-  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+  action:
+    | 'stop'
+    | 'continue'
+    | 'cancel_queued'
+    | 'edit_queued'
+    | 'steer_queued'
+    | 'send_queued'
+    | 'reorder_queued';
   expectedControlRevision: number;
   scope: 'session' | 'run';
   inputId: string | null;
   text?: string | undefined;
+  targetRunId?: string;
+  /** reorder_queued: the message this one precedes; null is the end of the queue. */
+  beforeInputId?: string | null | undefined;
+  /** Trusted preflight result; never accepted from a control request. */
+  steerAuthorityCeiling?: unknown;
   now: Date;
 }
 export interface SessionControlReceipt {
@@ -227,7 +239,31 @@ export const sameControlIntent = (a: SessionControlIntent, b: SessionControlInte
   a.scope === b.scope &&
   a.inputId === b.inputId &&
   a.text === b.text &&
+  a.targetRunId === b.targetRunId &&
+  (a.beforeInputId ?? null) === (b.beforeInputId ?? null) &&
   JSON.stringify(a.peerAccess ?? null) === JSON.stringify(b.peerAccess ?? null);
+
+/**
+ * A message the user sent now leads the queue and leaves a held queue on its own.
+ * Other positions only order messages that dispatch together.
+ */
+export const sentNowPosition = (input: { queuePosition: number | null }) =>
+  (input.queuePosition ?? 0) < 0;
+
+export const isPromotedInput = (input: Pick<SessionInputRecord, 'status' | 'queuePosition'>) =>
+  input.status === 'queued' && sentNowPosition(input);
+
+/** Dispatch order among queued messages: sent-now, assigned positions, then sequence. */
+export function compareQueuePosition(
+  a: Pick<SessionInputRecord, 'status' | 'queuePosition' | 'inputSeq'>,
+  b: Pick<SessionInputRecord, 'status' | 'queuePosition' | 'inputSeq'>
+): number {
+  const promoted = Number(isPromotedInput(b)) - Number(isPromotedInput(a));
+  if (promoted) return promoted;
+  if ((a.queuePosition === null) !== (b.queuePosition === null))
+    return a.queuePosition === null ? 1 : -1;
+  return (a.queuePosition ?? 0) - (b.queuePosition ?? 0) || a.inputSeq - b.inputSeq;
+}
 
 export interface SessionInputRecord {
   id: string;
@@ -243,10 +279,34 @@ export interface SessionInputRecord {
   content: unknown;
   attachmentVersionIds: string[];
   status: SessionInputStatus;
+  /** Dispatch order among queued messages; null follows the input sequence. */
+  queuePosition: number | null;
   claim: unknown;
   blockedReason: string | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface ListInputsOptions {
+  afterSeq?: number;
+  limit?: number;
+  pendingOnly?: boolean;
+  afterEventSeq?: number;
+  historyFromInputSeq?: number;
+  /**
+   * Defaults to `true`: the full `authorityCeiling` is materialized. Pass
+   * `false` only when the caller never reads `authorityCeiling`; the column is
+   * then projected away so large ceilings are not hydrated.
+   */
+  withAuthorityCeiling?: boolean;
+  /** Project only `authorityCeiling.continuationRunId` instead of the full ceiling. */
+  withContinuationRunId?: boolean;
+  /**
+   * Project only the ceiling facts detail surfaces read: `executionOptions.taskMode`,
+   * `continuationRunId`, `questionResponseMode` and `trigger`. Use for conversation
+   * projections and session detail, which never read the rest of the ceiling.
+   */
+  withDetailCeiling?: boolean;
 }
 
 export interface DraftCredential {
@@ -353,13 +413,7 @@ export interface SessionAdmissionStore {
   listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: {
-      afterSeq?: number;
-      limit?: number;
-      pendingOnly?: boolean;
-      afterEventSeq?: number;
-      historyFromInputSeq?: number;
-    }
+    options?: ListInputsOptions
   ): Promise<SessionInputRecord[]>;
 
   withdrawQueuedInput(
@@ -368,6 +422,15 @@ export interface SessionAdmissionStore {
     inputId: string,
     now: Date
   ): Promise<'withdrawn' | 'not_queued' | 'not_found'>;
+
+  /** Let a queued input leave a held queue ahead of everything still waiting,
+   * like a message the user sent now. False when it no longer waits. */
+  releaseQueuedInput?(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean>;
 
   markInputEvidence(
     scope: { tenantId: string },
@@ -440,7 +503,7 @@ export interface SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+    action: SessionControlIntent['action'];
     expectedControlRevision: number;
     now: Date;
   }): Promise<

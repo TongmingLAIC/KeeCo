@@ -6,7 +6,7 @@ import {
   PgRoleDirectoryStore,
   type IdentityAuthentication
 } from '@keeco/identity';
-import { permissionSource } from '../permissions/index.js';
+import { permissionSource } from '@keeco/plugin-permissions';
 
 /**
  * Shared support for the workflow-authoring and agent-authoring modules: the

@@ -257,7 +257,6 @@
 }
 .ix-surface-browser .ix-surface-canvas {
   container-type: size;
-  align-items: center;
   overflow: hidden;
 }
 .ix-surface-browser .ix-surface-canvas:has(> .sess-ix-frame-img) {
@@ -368,19 +367,20 @@
   width: clamp(8rem, 36cqi, 13rem);
   height: auto;
 }
+.ix-browser-search-engine {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-display);
+  font-weight: var(--keeco-weight-medium);
+}
 .ix-browser-google-search {
   width: 100%;
   margin: 0;
 }
-.ix-browser-start-hint,
 .ix-browser-home .sess-ix-error {
   text-align: center;
   overflow-wrap: anywhere;
   margin: 0;
-}
-.ix-browser-start-hint {
-  color: var(--ant-color-text-secondary);
-  font-size: var(--keeco-font-body);
 }
 
 .ix-app-search input {
@@ -433,19 +433,66 @@
   font-size: var(--keeco-font-caption);
 }
 
+/* Control card floats over the page's top-right corner. While the agent drives
+   it is a status pill with the takeover button; once the human holds control
+   it collapses to the handback icon so it never covers page rows. */
+.browser-control-anchor {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.browser-control-card {
+  position: absolute;
+  inset-block-start: var(--keeco-space-3);
+  inset-inline-end: var(--keeco-space-3);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--keeco-space-3));
+  padding: var(--keeco-space-1) var(--keeco-space-2) var(--keeco-space-1) var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--ant-color-bg-container);
+  color: var(--ant-color-text);
+  box-shadow: var(--ant-box-shadow-secondary);
+  pointer-events: auto;
+}
+/* Buttons keep the shared control sizing; the collapsed card is as tall as the
+   expanded one, so the handback button lands where the takeover button was. */
+.browser-control-card .workspace-browser-handoff {
+  flex: none;
+  white-space: nowrap;
+}
+.browser-control-card[data-mode='human'] {
+  padding: var(--keeco-space-1);
+}
+@container (max-width: 30rem) {
+  /* Narrow panels: stack so the card covers half as much of the page's top row. */
+  .browser-control-card {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--keeco-space-1);
+    padding-inline: var(--keeco-space-2);
+  }
+}
 .browser-control-owner {
   display: inline-flex;
   align-items: center;
-  gap: var(--keeco-space-1);
-  padding-inline: var(--keeco-space-1);
+  gap: var(--keeco-space-2);
   color: var(--ant-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  font-size: var(--keeco-font-label);
   white-space: nowrap;
 }
 .browser-control-owner i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  flex: none;
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-round);
   background: var(--ant-color-text-tertiary);
 }
 .browser-control-owner[data-mode='agent'] i {
@@ -491,15 +538,10 @@
   gap: var(--keeco-space-2);
   margin-inline-start: auto;
 }
-@container (max-width: 30rem) {
-  .browser-control-owner {
-    margin-inline-end: auto;
-  }
-}
 .ix-surface-browser .ix-surface-canvas[data-original-size] {
   display: grid;
   grid-template: var(--ix-view-height) / var(--ix-view-width);
-  place-content: safe center;
+  place-content: start safe center;
   overflow: auto;
 }
 .ix-surface-canvas[data-original-size]

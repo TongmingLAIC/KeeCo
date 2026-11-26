@@ -21,7 +21,7 @@ export const officeSkillEvaluationTasks: readonly OfficeEvaluationTask[] = [
     format: 'pptx',
     template: true,
     skill: 'builtin.office.template-pptx',
-    summary: '按产品发布评审模板整理上线条件'
+    summary: '按周例会汇报模板整理本周进展'
   },
   {
     id: 'notice-docx',

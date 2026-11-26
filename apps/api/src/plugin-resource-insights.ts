@@ -11,7 +11,7 @@ import {
   type AppStoreUsageInvestigation
 } from '@keeco/contracts';
 import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
-import { permissionDigest } from '@keeco/plugins/permissions';
+import { permissionDigest } from '@keeco/plugin-permissions';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ApplicationCallDeclaration } from '@keeco/execution-plane';
 

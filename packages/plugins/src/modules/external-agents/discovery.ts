@@ -1,11 +1,7 @@
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import {
-  discoverNativeAcp,
-  isNativeAcpProvider,
-  nativeAcpDefinitions,
-  nativeAcpProviders
-} from './native-acp-config.js';
+import { discoverNativeAcp, isNativeAcpProvider, nativeAcpCommands } from './native-acp-config.js';
+import { externalAgentPlugins } from './plugin-catalog.js';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
 import type { ExternalAgentAvailability, ExternalAgentProvider } from '@keeco/contracts';
 import { desktopCodexConfig, type CodexConnectionConfig } from './codex.js';
@@ -17,54 +13,24 @@ import {
   type DesktopAgentConnectionConfig
 } from './desktop-connection.js';
 
-export const externalAgentDefinitions = [
-  {
-    provider: 'codex',
-    connectionProtocol: 'Codex App Server',
-    name: 'Codex',
-    aliases: ['codex'],
-    installationUrl: 'https://developers.openai.com/codex/cli/'
-  },
-  {
-    provider: 'claude-code',
-    connectionProtocol: 'Claude Code structured print',
-    name: 'Claude Code',
-    aliases: ['claude', 'claude-code'],
-    installationUrl: 'https://code.claude.com/docs/en/setup'
-  },
-  {
-    provider: 'opencode',
-    connectionProtocol: 'ACP',
-    name: 'OpenCode',
-    aliases: ['opencode'],
-    installationUrl: 'https://opencode.ai/docs/'
-  },
-  {
-    provider: 'zcode',
-    connectionProtocol: 'ZCode App Server',
-    name: 'ZCode',
-    aliases: ['zcode'],
-    installationUrl: 'https://zcode.z.ai/'
-  },
-  {
-    provider: 'workbuddy',
-    connectionProtocol: 'WorkBuddy ACP / A2A',
-    name: 'WorkBuddy',
-    aliases: ['workbuddy'],
-    installationUrl: 'https://www.workbuddy.ai/'
-  },
-  ...nativeAcpProviders.map((provider) => ({
-    provider,
-    connectionProtocol: 'ACP',
-    ...nativeAcpDefinitions[provider]
-  })),
-  {
-    provider: 'kimi-work',
-    name: 'Kimi Work',
-    aliases: ['kimiwork', 'kimi-work', 'kimi办公'],
-    installationUrl: 'https://www.kimi.com/products/kimi-work'
-  }
-] as const;
+export const externalAgentDefinitions = externalAgentPlugins.map(({ definition }) => ({
+  ...definition,
+  ...(isNativeAcpProvider(definition.provider) ? nativeAcpCommands[definition.provider] : {})
+}));
+
+export const nativeAcpDefinitions = Object.fromEntries(
+  externalAgentPlugins.flatMap(({ definition }) =>
+    isNativeAcpProvider(definition.provider)
+      ? [
+          [
+            definition.provider,
+            { ...nativeAcpCommands[definition.provider], ...definition }
+          ] as const
+        ]
+      : []
+  )
+);
+
 export type ExternalAgentConfigurations = {
   cursor?: DesktopAgentConnectionConfig | null | undefined;
   'deepseek-harness'?: DesktopAgentConnectionConfig | null | undefined;
@@ -81,7 +47,8 @@ export class DesktopExternalAgentDiscovery {
   constructor(
     private readonly configured: ExternalAgentConfigurations,
     private readonly root: string,
-    private readonly path: string
+    private readonly path: string,
+    private readonly pluginActive: (provider: ExternalAgentProvider) => boolean = () => true
   ) {}
 
   scanPending() {
@@ -113,8 +80,8 @@ export class DesktopExternalAgentDiscovery {
 
   /** Read-only fixed-location discovery: never executes a candidate or reads credentials. */
   async scan(): Promise<ExternalAgentAvailability[]> {
-    return Promise.all(
-      externalAgentDefinitions.map(async (definition) => {
+    const agents = await Promise.all(
+      externalAgentPlugins.map(async ({ definition, nativeProtocol, configuredProtocol }) => {
         if (definition.provider === 'kimi-work') {
           const installed = await access(
             '/Applications/Kimi.app/Contents/Resources/resources/daimon-bundle/app/daimon/dist/src/runner/cli.js'
@@ -131,7 +98,6 @@ export class DesktopExternalAgentDiscovery {
             message: installed ? '可查看已有会话，受控续聊尚未接通' : '未检测到 Kimi Work 桌面版',
             authentication: 'not-checked'
           };
-          this.states.set(definition.provider, view);
           return view;
         }
         const config = await this.configuration(definition.provider);
@@ -182,14 +148,12 @@ export class DesktopExternalAgentDiscovery {
         }[state];
         const view: ExternalAgentAvailability = {
           ...definition,
-          ...(definition.provider === 'workbuddy'
+          ...(config && nativeProtocol && configuredProtocol
             ? {
                 connectionProtocol:
-                  config && 'nativeConfiguration' in config && config.nativeConfiguration
-                    ? 'ACP · Streamable HTTP'
-                    : config
-                      ? 'A2A · stdio'
-                      : definition.connectionProtocol
+                  'nativeConfiguration' in config && config.nativeConfiguration
+                    ? nativeProtocol
+                    : configuredProtocol
               }
             : {}),
           aliases: [...definition.aliases],
@@ -199,16 +163,24 @@ export class DesktopExternalAgentDiscovery {
           message,
           authentication: 'not-checked'
         };
-        this.states.set(definition.provider, view);
         return view;
       })
     );
+    return agents.map((agent) => {
+      this.states.set(agent.provider, agent);
+      if (agent.installed && !this.pluginActive(agent.provider)) {
+        return { ...agent, available: false, state: 'disabled', message: '智能体插件未启用' };
+      }
+      return agent;
+    });
   }
 
   capabilityAvailability(id: string): { registered?: false; unavailableReason?: string } {
-    const provider = externalAgentDefinitions.find((d) =>
-      id.startsWith(`external.${d.provider}.`)
-    )?.provider;
+    const provider = externalAgentPlugins.find(({ definition }) =>
+      id.startsWith(`external.${definition.provider}.`)
+    )?.definition.provider;
+    if (provider && !this.pluginActive(provider))
+      return { registered: false, unavailableReason: '智能体插件未启用' };
     const state = provider ? this.states.get(provider) : undefined;
     return state && !state.available ? { registered: false, unavailableReason: state.message } : {};
   }

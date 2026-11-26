@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
 import { NodeCatalog } from '@keeco/plugins/authoring/client/agentWorkflow/components/NodeCatalog';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { setupI18n } from './i18n';
@@ -39,6 +40,12 @@ it('keeps all fixed-copy keys and interpolation parameters aligned', () => {
     expect(en[key], key).toBeTruthy();
     expect(parameters(en[key]), key).toEqual(parameters(zh[key]));
   }
+});
+it('translates the meeting recording action shown in the composer', async () => {
+  const action = renderHook(() => useMeetingComposerContribution().action);
+  expect(action.result.current?.label).toBe('录音');
+  await language('en-US');
+  expect(action.result.current?.label).toBe('Record');
 });
 it('switches composer copy and plugin commands without replacing the input, draft, selection, or task mode', async () => {
   const submit = vi.fn(),

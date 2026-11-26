@@ -47,6 +47,9 @@ if (!staged) {
 const modes = new Map(
   entries.map((entry) => [entry.slice(entry.indexOf('\t') + 1), entry.slice(0, 6)])
 );
+if (!staged) {
+  for (const file of git(['ls-files', '--deleted', '-z']).split('\0')) modes.delete(file);
+}
 const isPrivate = (file) =>
   privatePaths.some((p) => (p.endsWith('/') ? file.startsWith(p) : file === p));
 let checked = 0;
@@ -107,12 +110,17 @@ for (const entry of entries) {
       violations.push(`${file}:${line}: ${name}`);
     }
   }
-  if (file.startsWith('docs/plans/') && extname(file) === '.md') {
-    const prose = body.replace(/```[\s\S]*?```/g, '');
+  if (file.startsWith('docs/') && extname(file) === '.md') {
+    // Links in the verbatim upstream notice resolve in the upstream repository.
+    const projectText =
+      file === 'docs/runtime/THIRD-PARTY-NOTICES.md'
+        ? body.split('\n# Third-Party Notices\n', 1)[0]
+        : body;
+    const prose = projectText.replace(/```[\s\S]*?```/g, '');
     for (const link of prose.matchAll(/\]\(([^)]+)\)/g)) {
       const href = link[1].split('#')[0].replace(/^<|>$/g, '');
       if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/')) continue;
-      const target = posix.normalize(posix.join(dirname(file), href));
+      const target = posix.join(dirname(file), href).replace(/\/$/, '');
       const publicTarget =
         modes.has(target) || [...modes.keys()].some((name) => name.startsWith(`${target}/`));
       if (!publicTarget || isPrivate(target))

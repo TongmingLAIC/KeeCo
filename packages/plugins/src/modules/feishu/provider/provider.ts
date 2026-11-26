@@ -282,6 +282,19 @@ export function feishuProviderDefinition(
         if (['oauth-pkce', 'device-code', 'secret-input'].includes(authMethod)) return 'user';
         return null;
       },
+      credentialReferenceIdentityAllowed: ({
+        identityKind,
+        clientId,
+        subject,
+        tenantKey,
+        grantedScopes,
+        expiresAt
+      }) =>
+        !!tenantKey &&
+        !!expiresAt &&
+        (identityKind === 'app'
+          ? subject === `app:${clientId}` && grantedScopes.includes('tenant:tenant:readonly')
+          : !!subject && !subject.startsWith('app:')),
       // Historical manual tokens have no verified scope/lifetime/app binding.
       // Keep their records for explicit OAuth renewal; refuse them at each
       // invocation authority fence, independently of advertised auth methods.

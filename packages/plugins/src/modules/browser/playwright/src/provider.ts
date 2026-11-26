@@ -1153,24 +1153,33 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     binding: ResourceBinding,
     assertCurrent: () => Promise<void>,
     consume: (page: unknown, check: () => Promise<void>) => Promise<T>,
-    workflow?: { fence: number; readOnly: boolean }
+    workflow?: { fence: number; readOnly: boolean; allowSameOriginPopups?: boolean }
   ): Promise<T> {
     const driver = this.requireSession(binding);
     const page = driver.registry.page;
     const selection = driver.pages.selectionSignal;
+    const popupScope = workflow?.allowSameOriginPopups
+      ? driver.pages.borrowPopupScope()
+      : undefined;
     const check = async () => {
       await assertCurrent();
       if (
         this.sessions.get(binding.resourceId) !== driver ||
-        selection.aborted ||
-        page !== driver.registry.page ||
+        (popupScope
+          ? !popupScope.isCurrent()
+          : selection.aborted || page !== driver.registry.page) ||
         page.isClosed() ||
         driver.binding?.activationId !== binding.activationId ||
         driver.binding?.generation !== binding.generation
       )
         throw new Error('target_changed: application browser binding expired');
     };
-    await check();
+    try {
+      await check();
+    } catch (error) {
+      popupScope?.dispose();
+      throw error;
+    }
     const activity =
       workflow && driver.pages.activity(workflow.readOnly ? 'read' : 'workflow', workflow.fence);
     const capture = workflow && !workflow.readOnly ? driver.screencast?.beginInput?.() : undefined;
@@ -1190,6 +1199,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       await check();
       return result;
     } finally {
+      popupScope?.dispose();
       delete driver.wheelAnchor;
       capture?.finish();
       activity?.finish();

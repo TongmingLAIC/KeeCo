@@ -1,5 +1,5 @@
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
-import { tagListForLanguage, type PluginCatalogTags } from '@keeco/contracts';
+import { tagListForLanguage, type PluginCatalogTags, type PluginReference } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   isProductTagLabel,
@@ -7,7 +7,7 @@ import {
   productTagLabel
 } from '@keeco/components/basic/ProductTags';
 import type { CatalogCategory } from '../workspace/capabilitySections';
-import { lingjiHostProduct, pluginProductTags } from '../plugins/catalog/pluginProductTags';
+import { linkeeHostProduct, pluginProductTags } from '../plugins/catalog/pluginProductTags';
 import type { CatalogInstall } from './capabilityInventory';
 import { pluginScenarios } from '../plugins/catalog/pluginScenarios';
 
@@ -35,6 +35,7 @@ export function activePackageInstall(pkg: PluginPackage, rows: CatalogInstall[])
 
 export type Localized = string | Record<string, string>;
 export type PluginMember = {
+  references?: PluginReference[];
   icon?: string;
   localizedTags?: PluginCatalogTags;
   linkComponent?: string;
@@ -48,6 +49,8 @@ export type PluginMember = {
 };
 type Feature = PluginMember;
 export type PluginPackage = {
+  externalAgentProvider?: import('@keeco/contracts').ExternalAgentProvider;
+  references?: PluginReference[];
   servicePanel?: import('@keeco/contracts').PluginServicePanel;
   icon?: string;
   section?: import('@keeco/contracts').PluginCatalogSection;
@@ -68,6 +71,7 @@ export type PluginPackage = {
   sharesMcpTools?: boolean;
   builtin?: string;
   hostKey?: string;
+  platformState?: 'active' | 'failed';
   hostRequirement?: 'desktop-host';
   command?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
@@ -88,6 +92,8 @@ export type PluginPackage = {
     workflows?: Feature[];
     templateLibrary?: string;
   };
+  onlineConfigurationKey?: string;
+  configurationTenantId?: string;
   localAccounts?: boolean;
   calendarSource?: string;
   enterpriseId?: string;
@@ -100,6 +106,7 @@ export type PluginPackage = {
     name: string;
     kind: string;
     displayName?: Localized;
+    references?: PluginReference[];
     icon?: string;
     localizedTags?: PluginCatalogTags;
     summary?: Localized;
@@ -114,6 +121,7 @@ export function componentMembers(pkg: PluginPackage, kinds: string[]) {
       slug: c.name,
       name: c.name,
       displayName: c.displayName ?? c.name,
+      ...(c.references ? { references: c.references } : {}),
       ...(c.icon ? { icon: c.icon } : {}),
       ...(c.localizedTags ? { localizedTags: c.localizedTags } : {}),
       summary: c.summary ?? '',
@@ -162,7 +170,7 @@ export const groups = {
   commands: '会话指令',
   other: '其他插件'
 } as const;
-export const catalogGroups = { lingji: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
+export const catalogGroups = { linkee: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
 
 export function suppliesCategory(
   pkg: Pick<PluginPackage, 'components' | 'contents' | 'sharesMcpTools' | 'clientMembers'>,
@@ -193,14 +201,14 @@ export function packageProductTags(
 ): ProductTagKind[] {
   const host = pkg.hostKey ?? pkg.builtin;
   if (category === 'plugins') {
-    if (pkg.section === 'lingji' || bundledCatalogDisplay(host)?.section === 'lingji')
-      return ['lingji'];
+    if (pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee')
+      return ['linkee'];
     if (host || pkg.command) return ['builtin'];
     return pkg.generatedBy === 'Klein' ? ['klein-generated'] : [];
   }
   return pluginProductTags(
     !!(host || pkg.command),
-    pkg.section === 'lingji' || bundledCatalogDisplay(host)?.section === 'lingji'
+    pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee'
   );
 }
 
@@ -220,7 +228,7 @@ function legacyKeywords(pkg: PluginPackage, category: CatalogCategory) {
 
 function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
   const host = pkg.hostKey ?? pkg.builtin;
-  if (pkg.section === 'lingji' || lingjiHostProduct(host)) return 'lingji';
+  if (pkg.section === 'linkee' || linkeeHostProduct(host)) return 'linkee';
   if (host || pkg.command) return 'builtin';
   return pluginGroup(pkg);
 }
@@ -303,7 +311,7 @@ export function pluginGroup(pkg: PluginPackage): keyof typeof groups {
       'device-link',
       'github',
       'gitee',
-      'lingji-community',
+      'linkee-community',
       'http-request',
       'tencent-meeting',
       'sms'
@@ -340,26 +348,31 @@ export function localText(value: Localized | undefined, language: string) {
         '');
 }
 export function pluginName(pkg: PluginPackage, language: string) {
-  const showcase = lingjiHostProduct(pkg.hostKey ?? pkg.builtin);
+  const showcase = linkeeHostProduct(pkg.hostKey ?? pkg.builtin);
   if (showcase) return copy(showcase.name, {}, language);
   const fallback = bundledCatalogDisplay(pkg.builtin)?.fallbackName;
   return (
     localText(pkg.name, language) || (fallback ? copy(fallback, {}, language) : pkg.packageKey)
   );
 }
-/** An offer can be installed before its release is recorded in the owner's package ledger. */
+/** Platform products have no account installation. Installable offers can predate a ledger entry. */
 export function pluginCatalog(revisions: PluginPackage[], offers: BuiltinOffer[]): PluginPackage[] {
   const candidates = [
-    ...offers.map(
-      (offer) =>
-        revisions.find((pkg) => pkg.builtin === offer.key && pkg.digest === offer.digest) ?? {
-          ...offer,
-          builtin: offer.key,
-          packageId: '',
-          originalVersion: offer.version,
-          components: offer.components ?? []
-        }
-    ),
+    ...offers.map((offer) => {
+      if (!offer.platformState) {
+        const revision = revisions.find(
+          (pkg) => pkg.builtin === offer.key && pkg.digest === offer.digest
+        );
+        if (revision) return revision;
+      }
+      return {
+        ...offer,
+        builtin: offer.key,
+        packageId: '',
+        originalVersion: offer.version,
+        components: offer.components ?? []
+      };
+    }),
     ...revisions.filter((pkg) => pkg.hostKey || pkg.command),
     ...revisions
   ];

@@ -2,7 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 import { Button } from '@keeco/components/basic';
 import type { AppStoreInstallation } from '@keeco/contracts';
-import { FeishuSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { CredentialSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
 import {
   PluginResourceContext,
   usePluginResourceClient
@@ -96,7 +96,7 @@ export function FeishuCalendarSources({
   });
   return (
     <PluginResourceContext.Provider value={api}>
-      <FeishuSourceAccount.Provider value={connectionId}>
+      <CredentialSourceAccount.Provider value={connectionId}>
         <section className="feishu-calendar-sources" aria-label={copy('日历来源与授权')}>
           <PluginConnectionRow
             icon={CalendarDays}
@@ -144,7 +144,7 @@ export function FeishuCalendarSources({
             </SourceRow>
           ))}
         </section>
-      </FeishuSourceAccount.Provider>
+      </CredentialSourceAccount.Provider>
     </PluginResourceContext.Provider>
   );
 }

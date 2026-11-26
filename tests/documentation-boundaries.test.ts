@@ -47,6 +47,19 @@ describe('public documentation boundary', () => {
     expect(repo.check().stderr).toContain('SECURITY.md:1: private-network-address');
     expect(repo.check('--staged').status).toBe(0);
   });
+  it('resolves runtime guide links against the selected worktree or index', () => {
+    const repo = repository();
+    repo.write(
+      'docs/runtime/session.md',
+      '[Source](../../src/)\n[Admission](../../src/admission.ts)'
+    );
+    repo.write('src/admission.ts', 'export {};');
+    repo.git('add', 'docs/runtime/session.md', 'src/admission.ts');
+    expect(repo.check().status).toBe(0);
+    rmSync(join(repo.root, 'src/admission.ts'));
+    expect(repo.check().stderr).toContain('docs/runtime/session.md: unresolved-public-design-link');
+    expect(repo.check('--staged').status).toBe(0);
+  });
   it('checks document symlink content and rejects links into private directories', () => {
     const repo = repository();
     repo.write('payload.json', 'http://10.23.45.67/service');

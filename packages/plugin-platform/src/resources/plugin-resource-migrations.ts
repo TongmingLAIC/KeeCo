@@ -165,6 +165,11 @@ async function migrate(db: AppStoreDatabase) {
     'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=1',
     ['plugin-resources']
   );
+  const externalUploadsIndex = [
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS plugin_resource_external_uploads_job_path_idx ON plugin_resource_external_uploads(job_id, path, id)'
+    }
+  ];
   // The first desktop build renamed the store tables in v1. Keep its ledger
   // verifiable and move the two remaining tables forward exactly once.
   if (
@@ -174,12 +179,14 @@ async function migrate(db: AppStoreDatabase) {
     await applyDomainMigrations(db, 'plugin-resources', [
       { version: 1, statements: cutover },
       { version: 2, statements: externalCutover },
-      { version: 3, statements: appStoreCatalogGuardSchema }
+      { version: 3, statements: appStoreCatalogGuardSchema },
+      { version: 4, statements: externalUploadsIndex }
     ]);
   } else {
     await applyDomainMigrations(db, 'plugin-resources', [
       { version: 1, statements: [...cutover, ...externalCutover] },
-      { version: 2, statements: appStoreCatalogGuardSchema }
+      { version: 2, statements: appStoreCatalogGuardSchema },
+      { version: 3, statements: externalUploadsIndex }
     ]);
   }
 }

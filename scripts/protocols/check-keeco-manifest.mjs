@@ -48,7 +48,8 @@ async function assembleDirectory(root) {
   const { files, directories } = await readReleaseDirectory(root);
   const { root: key, parts, entries, resource } = assembleManifestPackage(files, { directories });
   const operations = [...parts.values()].reduce(
-    (sum, { asset }) => sum + (asset.kind === 'Plugin' ? asset.contract.capabilities.length : 0),
+    (sum, { asset }) =>
+      sum + ('contract' in asset && asset.contract ? asset.contract.capabilities.length : 0),
     0
   );
   console.log(

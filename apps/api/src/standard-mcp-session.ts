@@ -32,17 +32,31 @@ export class StandardMcpSession {
     readonly workspaceId: string
   ) {}
 
-  async handles(actor: { tenantId: string; userId: string }, selection: SessionPluginSelection) {
+  async handles(
+    actor: { tenantId: string; userId: string },
+    selection: SessionPluginSelection,
+    metadataOnly = false
+  ) {
     if (!('installationId' in selection)) return false;
-    return (await this.service.listInstallations(standardActor(actor))).some(
+    return (
+      await (metadataOnly
+        ? this.service.installationContext(standardActor(actor), 'mcp-server')
+        : this.service.listInstallations(standardActor(actor), 'mcp-server'))
+    ).some(
       (row) =>
         row.installation.id === selection.installationId &&
         row.revision.components.some((c) => c.kind === 'mcp-server')
     );
   }
-  async catalog(actor: { tenantId: string; userId: string }): Promise<CordisPluginDocument[]> {
-    const rows = await this.service.listInstallations(standardActor(actor));
-    const ready = await this.owner.availableComponents({
+  async catalog(
+    actor: { tenantId: string; userId: string },
+    metadataOnly = false
+  ): Promise<CordisPluginDocument[]> {
+    const rows = await (metadataOnly
+      ? this.service.installationContext(standardActor(actor), 'mcp-server')
+      : this.service.listInstallations(standardActor(actor), 'mcp-server'));
+    if (!rows.length) return [];
+    const ready = await this.owner[metadataOnly ? 'componentContext' : 'availableComponents']({
       tenantId: actor.tenantId,
       workspaceId: this.workspaceId,
       subjectKind: 'user',
@@ -106,7 +120,8 @@ export class StandardMcpSession {
   }
   async compose(
     principal: ExecutionPrincipal,
-    selection: SessionPluginSelection
+    selection: SessionPluginSelection,
+    metadataOnly = false
   ): Promise<BoundTool[]> {
     if (
       !('installationId' in selection) ||
@@ -119,7 +134,13 @@ export class StandardMcpSession {
       subjectId: principal.subject.id,
       subjectKind: 'user' as const
     };
-    const snapshot = await this.service.inspect(actor, selection.installationId);
+    const installationId = selection.installationId;
+    const snapshot = metadataOnly
+      ? (await this.service.installationContext(actor, 'mcp-server')).find(
+          (row) => row.installation.id === installationId
+        )
+      : await this.service.inspect(actor, selection.installationId);
+    if (!snapshot) throw new Error('MCP installation unavailable');
     if (
       selection.versionPolicy === 'pinned' &&
       selection.controlVersion !== snapshot.installation.controlVersion
@@ -136,13 +157,16 @@ export class StandardMcpSession {
     )
       throw new Error('MCP operations required');
     const components = (
-      await this.owner.availableComponents({
-        tenantId: principal.tenantId,
-        workspaceId: principal.workspaceId,
-        subjectKind: 'user',
-        subjectId: principal.subject.id,
-        source: principal.source
-      })
+      await this.owner[metadataOnly ? 'componentContext' : 'availableComponents'](
+        {
+          tenantId: principal.tenantId,
+          workspaceId: principal.workspaceId,
+          subjectKind: 'user',
+          subjectId: principal.subject.id,
+          source: principal.source
+        },
+        selection.installationId
+      )
     ).filter(
       (c) =>
         c.tenantId === actor.tenantId &&
@@ -159,13 +183,14 @@ export class StandardMcpSession {
         selection.operations.includes(`${component.componentId}#${t.name}`)
       );
       if (!selected.length) continue;
-      await this.service.authorizeComponent(
-        actor,
-        component.installationId,
-        component.componentId,
-        component.controlVersion,
-        component.packageDigest
-      );
+      if (!metadataOnly)
+        await this.service.authorizeComponent(
+          actor,
+          component.installationId,
+          component.componentId,
+          component.controlVersion,
+          component.packageDigest
+        );
       const approval = await this.store.transact(actor.tenantId, (state) =>
         state.approvals.find(
           (a) =>

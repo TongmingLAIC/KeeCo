@@ -15,7 +15,7 @@ import {
 } from '@keeco/execution-plane';
 import { PgProjectFiles, PgProjects } from '@keeco/plugins/sessions';
 import type { RepositoryCloneView } from '@keeco/contracts';
-import type { RepositoryHostingOptions } from '@keeco/connections';
+import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 

@@ -102,6 +102,15 @@ export class InstallationPreparation {
     const scope = preparationScope(inputScope);
     return this.records.db.coordinate('app-store:catalog', async () => {
       const timestamp = this.now().toISOString();
+      const params = [
+        scope.owner.kind,
+        scope.owner.id,
+        scope.target.kind,
+        scope.target.host,
+        scope.target.hostId,
+        timestamp
+      ];
+      if (installationId !== undefined) params.push(installationId);
       const rows = (
         await this.records.db.query(
           `SELECT o.id FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
@@ -110,20 +119,14 @@ export class InstallationPreparation {
         AND json_extract(o.record_json,'$.target.kind')=?
         AND json_extract(o.record_json,'$.target.host')=?
         AND json_extract(o.record_json,'$.target.hostId')=?
-        AND (o.phase='pending' OR (o.phase='preparing' AND o.lease_until<=?)) ORDER BY o.rowid`,
-          [
-            scope.owner.kind,
-            scope.owner.id,
-            scope.target.kind,
-            scope.target.host,
-            scope.target.hostId,
-            timestamp
-          ]
+        AND (o.phase='pending' OR (o.phase='preparing' AND o.lease_until<=?))
+        ${installationId === undefined ? '' : 'AND o.installation_id=?'}
+        ORDER BY o.rowid`,
+          params
         )
       ).rows;
       for (const row of rows) {
         const operation = (await this.records.rawOperation(String(row['id'])))!;
-        if (installationId !== undefined && operation.installationId !== installationId) continue;
         if (!scopeCovers(scope, operation.owner, operation.target, operation.preparationBindings))
           continue;
         const installation = await this.records.requireInstallation(

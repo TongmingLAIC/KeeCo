@@ -21,7 +21,8 @@ import {
 import {
   sessionSurfaceSchema,
   intentSuggestionSchema,
-  sessionGoalCompletionReportSchema
+  sessionGoalCompletionReportSchema,
+  sessionTaskHandoffSchema
 } from '@keeco/contracts';
 import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
@@ -876,10 +877,9 @@ export function sessionRuntimeTools(options: {
       id: 'session.title',
       sideEffect: 'idempotent',
       description:
-        'Automatic-title compatibility tool for this conversation. For an authorized rename request, prefer session.update with the current session ID and revision. This compatibility entry never overrides a human-chosen or delegated title, even with mode requested. Ordinary conversations are titled automatically, so do not call it without a relevant title task. Write in the user’s language; call at most once per request and continue with the actual work.',
+        'Automatic-title compatibility tool for this conversation. For an authorized rename request, prefer session.update with the current session ID and revision. This compatibility entry never overrides a human-chosen or delegated title. Ordinary conversations are titled automatically, so do not call it without a relevant title task. Write in the user’s language; call at most once per request and continue with the actual work.',
       schema: z.strictObject({
-        title: z.string().min(1).max(200),
-        mode: z.enum(['auto', 'requested'])
+        title: z.string().min(1).max(200)
       }),
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
@@ -1017,6 +1017,9 @@ export function agentRuntimeTools(options: {
         const calls = (await store.listCalls(run.id, ['succeeded'])).filter(
           (call) => call.capabilityId === 'agent.plan' && call.result?.['steps']
         );
+        // 'round' is host-injected bookkeeping on historical records (a reserved
+        // key, never model vocabulary); createdAt and the UUIDv7 id keep the
+        // same chronological order for modern records without it.
         calls.sort(
           (a, b) =>
             Number(b.input['round']) - Number(a.input['round']) ||
@@ -1029,18 +1032,47 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.finish',
       description:
-        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. For a whole-file review proved by attachment tool receipts, set wholeAttachment on that criterion and cite the covering reads. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.',
-      schema: z.strictObject({
-        status: z.enum(['completed', 'blocked']),
-        summary: z.string().min(1).optional(),
-        reuseCheckpointReply: z.literal(true).optional(),
-        completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
-        goalCompletion: sessionGoalCompletionReportSchema
-          .describe(
-            'Only for a server-authorized automatic goal continuation. Omit this field for ordinary user requests, including multi-step tasks and document creation. A task description is not an authorized goal. For goal work, use the exact authorized objective and actual source call IDs from agent.result part=index; callIds is an array, never a string or invented tool-name label.'
-          )
-          .optional()
-      }),
+        'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. For a whole-file review proved by attachment tool receipts, set wholeAttachment on that criterion and cite the covering reads. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues in its next round. To hand unfinished work back for a different mode instead of only describing it in the summary, pass handoff.',
+      schema: z
+        .strictObject({
+          status: z.enum(['completed', 'blocked']),
+          summary: z
+            .string()
+            .min(1)
+            .describe(
+              'The final answer. Required unless reuseCheckpointReply is true; never send an empty summary.'
+            )
+            .optional(),
+          reuseCheckpointReply: z.literal(true).optional(),
+          completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
+          handoff: sessionTaskHandoffSchema
+            .describe(
+              'Propose how the top level should carry the task when this turn should not simply continue it. plan: an approach must be approved before anything changes, such as several coupled changes, unclear requirements, or risky and irreversible steps; propose instead of starting to change things. goal: the work needs sustained progress across turns or must wait for results over time; the person confirms every goal. execute: an approach was agreed in conversation and the work should now be done. Never propose for finished ordinary work, a simple answer, or to skip verification. Omit it in plan mode and in automatic goal continuations; a goal round that needs a different approach ends blocked. task restates the whole task on its own, because it becomes the next turn: goal, scope and constraints, with no reference to this reply. reason is one sentence for the person. A proposal grants no capability, permission or resource. status still describes the work of this turn.'
+            )
+            .optional(),
+          goalCompletion: sessionGoalCompletionReportSchema
+            .describe(
+              'Only for a server-authorized automatic goal continuation. Omit this field for ordinary user requests, including multi-step tasks and document creation. A task description is not an authorized goal. For goal work, use the exact authorized objective and actual source call IDs from agent.result part=index; callIds is an array, never a string or invented tool-name label.'
+            )
+            .optional()
+        })
+        .superRefine((value, ctx) => {
+          // Mirrors the runtime finish_summary_required refusal: the summary must
+          // exist and read as non-blank after trimming.
+          if (value.summary === undefined && value.reuseCheckpointReply !== true)
+            ctx.addIssue({
+              code: 'custom',
+              path: ['summary'],
+              message:
+                'Supply summary with the final answer, or set reuseCheckpointReply=true to reuse the checkpoint reply.'
+            });
+          else if (value.summary !== undefined && !value.summary.trim())
+            ctx.addIssue({
+              code: 'custom',
+              path: ['summary'],
+              message: 'summary must not be blank.'
+            });
+        }),
       async run(input, run, signal) {
         if (input.status === 'completed') await options.beforeFinish?.(run);
         const state = run.driverState as {
@@ -1128,11 +1160,16 @@ export function agentRuntimeTools(options: {
         const evidence = report
           ? await goalCompletionEvidence(report, (id) => store.readToolEvidence!(run.id, id))
           : undefined;
+        const handoff =
+          input['handoff'] === undefined
+            ? undefined
+            : sessionTaskHandoffSchema.parse(input['handoff']);
         return {
           status: input['status'],
           summary,
           ...(report ? { goalCompletion: { report, evidence } } : {}),
-          ...(indexes?.length ? { steps } : {})
+          ...(indexes?.length ? { steps } : {}),
+          ...(handoff ? { handoff } : {})
         };
       }
     },

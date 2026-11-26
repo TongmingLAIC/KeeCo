@@ -1,10 +1,14 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Plugin } from '@keeco/cordis';
 import type {
   AgentContextContributor,
   AgentContextService,
   AgentReferenceRequest
 } from '@keeco/agent-context';
-import { ReferenceMaterialChangedError } from '@keeco/agent-runtime/portable';
+import {
+  renderReferenceContent,
+  ReferenceMaterialChangedError
+} from '@keeco/agent-runtime/portable';
 import {
   contextPolicyPlugin,
   LINKEEMEM_RECALL,
@@ -12,13 +16,20 @@ import {
   type ContextPolicyService,
   type StrategyPin
 } from '@keeco/harness';
-import { parseResourceMemoryMaterials } from '@keeco/memory/portable';
+import {
+  parseResourceMemoryMaterials,
+  memoryMaterialDigest,
+  type ResourceMemoryMaterials
+} from '@keeco/memory/portable';
 import { readAgentMemory, type AgentMemorySource, type AgentMemoryContexts } from './context.js';
 
 export interface MemorySelectionOptions {
   readonly memory: AgentMemorySource;
   readonly contexts?: AgentMemoryContexts;
+  /** UTF-8 budget for selected original text. */
   readonly maxBytes?: number;
+  /** UTF-8 budget for the complete model-facing memory reference. */
+  readonly maxReferenceBytes?: number;
   readonly policy?: StrategyPin;
   /** Trusted host derives task intent; memory storage remains independent of the run ledger. */
   readonly queryFor?: (request: AgentReferenceRequest) => Promise<string>;
@@ -28,21 +39,98 @@ const keyOf = (source: { provider: string; resourceType: string; id: string; par
 const sourceDigest = (value: unknown) =>
   sealModelDispatchInput({ memorySources: value }).requestDigest;
 
+const DEFAULT_MEMORY_BYTES = 16_384;
+const MEMORY_SOURCE = { id: 'keeco.core-memory', version: '3' };
+
+// Measure the actual user-role reference, including the escaped inner JSON and its digest.
+function referenceBytes(content: string): number {
+  return utf8ByteLength(
+    renderReferenceContent({ ...MEMORY_SOURCE, content, digest: memoryMaterialDigest(content) })
+  );
+}
+
+type SelectionTrace = NonNullable<ResourceMemoryMaterials['selection']>;
+function emptyMemoryReference(
+  memory: ResourceMemoryMaterials,
+  trace: Omit<SelectionTrace, 'materials'>,
+  omittedMaterialCount: number
+) {
+  return {
+    ...memory,
+    materials: [] as ResourceMemoryMaterials['materials'][number][],
+    selection: {
+      ...trace,
+      materials: [] as SelectionTrace['materials'][number][],
+      omittedMaterialCount
+    }
+  };
+}
+
+function boundedMemoryReference(
+  memory: ResourceMemoryMaterials,
+  trace: SelectionTrace & { maxBytes: number },
+  rankedKeys: readonly string[],
+  limit: number
+): string | null {
+  const selected = new Set(
+    trace.materials.filter((entry) => entry.disposition === 'selected').map((entry) => entry.key)
+  );
+  const complete = JSON.stringify({
+    ...memory,
+    materials: memory.materials.filter((item) => selected.has(keyOf(item.source))),
+    selection: trace
+  });
+  if (complete.length <= limit && referenceBytes(complete) <= limit) return complete;
+
+  // The source digest still binds every candidate. Keep receipts for admitted
+  // material and the omission count when the full diagnostic list cannot fit.
+  const entries = new Map(trace.materials.map((entry) => [entry.key, entry]));
+  const candidates = new Map(memory.materials.map((item) => [keyOf(item.source), item]));
+  const compact = emptyMemoryReference(memory, trace, trace.materials.length);
+  let bytes = referenceBytes(JSON.stringify(compact));
+  if (bytes > limit) return null;
+  let textBytes = 0;
+  const kept = new Set<string>();
+  const escapedBytes = (value: unknown) =>
+    utf8ByteLength(JSON.stringify(JSON.stringify(value))) - 2;
+  for (const key of rankedKeys) {
+    const material = candidates.get(key)!;
+    const size = utf8ByteLength(material.text);
+    if (textBytes + size > trace.maxBytes) continue;
+    const entry = { ...entries.get(key)!, disposition: 'selected' as const };
+    const cost = escapedBytes(material) + escapedBytes(entry) + (kept.size ? 2 : 0);
+    if (bytes + cost > limit) continue;
+    kept.add(key);
+    textBytes += size;
+    bytes += cost;
+  }
+  compact.materials = memory.materials.filter((item) => kept.has(keyOf(item.source)));
+  compact.selection.materials = trace.materials
+    .filter((entry) => kept.has(entry.key))
+    .map((entry) => ({ ...entry, disposition: 'selected' }));
+  compact.selection.omittedMaterialCount -= kept.size;
+  return JSON.stringify(compact);
+}
+
 /** Selection reads through the original owner on both assembly and dispatch.
  * The trace belongs to the authorized reference snapshot, not a second memory store. */
 export function selectingMemoryContributor(
   selection: Pick<ContextPolicyService, 'select'>,
   options: MemorySelectionOptions
 ): AgentContextContributor {
+  const maxBytes = options.maxBytes ?? DEFAULT_MEMORY_BYTES;
+  const maxReferenceBytes = options.maxReferenceBytes ?? DEFAULT_MEMORY_BYTES;
+  if (!Number.isSafeInteger(maxReferenceBytes) || maxReferenceBytes < 0)
+    throw new Error('core_memory_reference_budget_invalid');
   const policy = Object.freeze({ ...(options.policy ?? LINKEEMEM_RECALL) });
   const read = async (request: AgentReferenceRequest) => {
     const text = await readAgentMemory(options.memory, request, options.contexts);
     return text === null ? null : parseResourceMemoryMaterials(JSON.parse(text));
   };
   return {
-    id: 'keeco.core-memory',
-    version: '3',
+    ...MEMORY_SOURCE,
     order: -100,
+    omitOnRetrievalTimeout: true,
     async contribute(request) {
       const original = await read(request);
       if (!original) return null;
@@ -57,33 +145,54 @@ export function selectingMemoryContributor(
         {
           query,
           materials,
-          maxBytes:
-            options.maxBytes ??
-            materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0)
+          maxBytes
         },
         request.signal ?? new AbortController().signal,
         policy
       );
-      const selected = new Set(chosen.selected);
-      // Preserve the source order; ranking affects admission, not authority precedence.
-      return JSON.stringify({
-        ...original,
-        materials: original.materials.filter((m) => selected.has(keyOf(m.source))),
-        selection: {
+      // Rank governs admission. The retained materials keep their original source order.
+      return boundedMemoryReference(
+        original,
+        {
           policy,
           inputDigest: chosen.receipt.inputDigest,
           sourceDigest: sourceDigest(original),
           queryDigest: sourceDigest(query),
-          maxBytes: options.maxBytes ?? null,
+          maxBytes,
           materials: chosen.materials
-        }
-      });
+        },
+        chosen.ranked ?? chosen.selected,
+        maxReferenceBytes
+      );
     },
     async validate(request, content) {
       const current = await read(request);
-      if (!content && !current) return;
-      const previous = content ? parseResourceMemoryMaterials(JSON.parse(content)) : null;
-      const trace = previous?.selection;
+      if (!content) {
+        if (!current) return;
+        // Reassemble newly available memory only if the smallest receipt fits.
+        // All three strategy digests have the same encoded size.
+        const digest = sourceDigest(null);
+        const empty = emptyMemoryReference(
+          current,
+          {
+            policy,
+            maxBytes,
+            inputDigest: digest,
+            sourceDigest: digest,
+            queryDigest: digest
+          },
+          current.materials.length
+        );
+        if (referenceBytes(JSON.stringify(empty)) > maxReferenceBytes) return;
+        throw new ReferenceMaterialChangedError(MEMORY_SOURCE.id, 'core_memory_selection_changed');
+      }
+      if (referenceBytes(content) > maxReferenceBytes)
+        throw new ReferenceMaterialChangedError(
+          MEMORY_SOURCE.id,
+          'core_memory_reference_budget_changed'
+        );
+      const previous = parseResourceMemoryMaterials(JSON.parse(content));
+      const trace = previous.selection;
       const query = (await options.queryFor?.(request)) ?? '';
       if (
         !trace ||
@@ -92,7 +201,7 @@ export function selectingMemoryContributor(
         trace.queryDigest !== sourceDigest(query) ||
         trace.policy.id !== policy.id ||
         trace.policy.version !== policy.version ||
-        trace.maxBytes !== (options.maxBytes ?? null)
+        trace.maxBytes !== maxBytes
       )
         throw new ReferenceMaterialChangedError(
           'keeco.core-memory',
@@ -109,29 +218,22 @@ export function selectingMemoryContributor(
         digest: m.source.digest,
         text: m.text
       }));
-      const maxBytes =
-        options.maxBytes ??
-        materials.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0);
       if (
-        expected.reduce((sum, m) => sum + new TextEncoder().encode(m.text).byteLength, 0) >
-          maxBytes ||
+        expected.reduce((sum, m) => sum + utf8ByteLength(m.text), 0) > maxBytes ||
         trace.inputDigest !==
           sealModelDispatchInput({ strategyInput: { query, materials, maxBytes } }).requestDigest
       )
         throw new Error('core_memory_selection_invalid');
+      const sourceByKey = new Map(materials.map((m) => [m.key, m]));
       if (
         selected.size !== expected.length ||
-        trace.materials.length !== current.materials.length ||
+        trace.materials.length + (trace.omittedMaterialCount ?? 0) !== current.materials.length ||
+        (trace.omittedMaterialCount !== undefined && selected.size !== trace.materials.length) ||
         new Set(trace.materials.map((m) => m.key)).size !== trace.materials.length ||
-        current.materials.some(
-          (m) =>
-            !trace.materials.some(
-              (entry) =>
-                entry.key === keyOf(m.source) &&
-                entry.revision === m.source.revision &&
-                entry.digest === m.source.digest
-            )
-        )
+        trace.materials.some((entry) => {
+          const source = sourceByKey.get(entry.key);
+          return !source || entry.revision !== source.revision || entry.digest !== source.digest;
+        })
       )
         throw new Error('core_memory_selection_invalid');
       if (

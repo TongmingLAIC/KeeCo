@@ -240,7 +240,13 @@ export const COMPUTER_TOOL_WHITELIST: readonly ComputerToolSpec[] = [
     schema: {
       type: 'object',
       properties: {
-        invocationId: { type: 'string', description: '调用方幂等键（UUID v7）' },
+        // An opaque idempotency key only: the operation ledger dedupes on its
+        // exact text and never parses a UUID version out of it.
+        invocationId: {
+          type: 'string',
+          description:
+            '调用方幂等键：一个 UUID，例如 3f2504e0-4f89-41d3-9a0c-0305e82c3301。每个新动作新建一个；重试同一个动作时复用原值。'
+        },
         action: semanticActionJsonSchema
       },
       required: ['invocationId', 'action'],
@@ -312,7 +318,13 @@ export function createComputerUseToolAccess(service: ComputerUseService): ToolIn
       case 'computer.observe': {
         requireResource(context.resourceId);
         const request = args['modes']
-          ? { modes: args['modes'], textBudgetBytes: args['textBudgetBytes'] }
+          ? {
+              modes: args['modes'],
+              textBudgetBytes: args['textBudgetBytes'],
+              ...(typeof args['imageLongEdgePx'] === 'number'
+                ? { imageLongEdgePx: args['imageLongEdgePx'] }
+                : {})
+            }
           : { modes: ['image'] };
         const result = await service.observe({
           context: context.run,

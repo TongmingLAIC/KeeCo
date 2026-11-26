@@ -70,6 +70,8 @@ export class PersonalFilesService {
       return result;
     };
     return {
+      search: (actor: Actor, input: Parameters<SqliteFileCatalog['search']>[1]) =>
+        call(actor, 'files.list', input, (catalog) => catalog.search(actor, input)),
       list: (
         actor: Actor,
         input: {

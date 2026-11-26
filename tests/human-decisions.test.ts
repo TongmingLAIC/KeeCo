@@ -1,3 +1,5 @@
+import { historicalLoopDecisions } from './helpers/historical-loop-decisions.js';
+import type { Agent } from '@keeco/harness/runtime/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -185,6 +187,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
       sessionPersistence: createSqliteSessionPersistencePlugin(db)
     });
     const ctx = generation.internalContext();
+    historicalLoopDecisions(ctx);
     ctx.decision.registerProvider(decisions.provider);
     ctx.llm.registerAdapter(['fixture'], model);
     if (allowRetry) ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }));
@@ -207,11 +210,29 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     });
     return ctx;
   };
+  // Reproduce the old producer only inside this migration fixture. Production setup is inert.
+  const setupHistorical = async (agent: Agent) => {
+    const prefs = await decisions.preferences(sessionId);
+    const policies: Record<string, import('@keeco/harness').DecisionPolicy> = {};
+    for (const [point, mode] of [
+      ['agent.turn.complete', prefs.completion],
+      ['agent.failure.recover', prefs.recovery]
+    ])
+      if (mode === 'human')
+        policies[point!] = {
+          version: `historical-${prefs.revision}`,
+          provider: { id: decisions.provider.id, version: decisions.provider.version },
+          mode: 'enforce',
+          timeoutMs: 5000,
+          maxContinuations: 10
+        };
+    agent.ctx.get('decision')!.configureSession(agent.session, policies);
+  };
   let ctx = await mount();
   const handle = await ctx.agents.create({
     sessionId: SessionId(runtimeId),
     agentOptions: { provider: 'fixture', model: 'fixture' },
-    setup: async (_ctx, agent) => decisions.setup(agent, runId)
+    setup: async (_ctx, agent) => setupHistorical(agent)
   });
   handle.agent.followup(
     createUserMessage({
@@ -226,7 +247,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     data: { reason: { kind: unrecoverable ? 'error' : 'waiting-decision' } }
   });
   expect(foldInputProcessing(handle.agent.session.workingEvents()).unresolved.has('input')).toBe(
-    !unrecoverable
+    true
   );
   const pending = (await decisions.list(sessionId, actor))[0]!;
   const restart = async () => {
@@ -244,7 +265,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     const resumed = await ctx.agents.resume({
       resumeSessionId: SessionId(runtimeId),
       agentOptions: { provider: 'fixture', model: 'fixture' },
-      setup: async (_ctx, agent) => decisions.setup(agent, runId),
+      setup: async (_ctx, agent) => setupHistorical(agent),
       recover: async (agent, signal) => {
         await resumeHumanLoopDecision(agent, signal);
       }
@@ -642,6 +663,7 @@ it.each([
             expiresAt: new Date(Date.now() + 60_000).toISOString()
           }
   };
+  historicalLoopDecisions(generation.internalContext());
   generation.internalContext().decision.registerProvider(provider);
   generation.internalContext().decision.configure(AGENT_COMPLETION_DECISION, {
     version: '1',
@@ -792,6 +814,7 @@ it('re-registers the human provider when the default generation is replaced', as
   await bootstrap.releaseDefault();
   const generation = await mount();
   const ctx = generation.internalContext();
+  historicalLoopDecisions(ctx);
   ctx.decision.configure(AGENT_COMPLETION_DECISION, {
     version: '1',
     provider: { id: 'reload-human', version: '1' },

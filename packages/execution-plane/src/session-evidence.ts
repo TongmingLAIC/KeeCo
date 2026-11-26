@@ -9,6 +9,7 @@ import {
   type SessionMaintenanceSourceAuthorizer
 } from './session-maintenance-evidence.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
+import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import {
   requireDefaultAgentRuntimeDeepEqual,
   sessionToolEvidence,
@@ -158,11 +159,26 @@ export class SessionEvidenceReader {
     const source = matches[0]!;
     if (['agent.result', 'session.evidence.read'].includes(source.tool))
       throw new Error('tool_evidence_read_original_source');
+    const originalPrincipal = run.input.principal;
+    const currentPrincipal = accessRun.input.principal;
+    // A later local request authenticates again. Only its verification timestamp
+    // may differ; owner, device, channel and every other authority fact stay equal.
+    // readDependency below still checks CURRENT membership and resource access.
+    const samePrincipal =
+      isDeepStrictEqual(originalPrincipal, currentPrincipal) ||
+      (sameLocalOwnerExecutionAuthority(
+        originalPrincipal?.localOwnerAuthentication,
+        currentPrincipal?.localOwnerAuthentication
+      ) &&
+        isDeepStrictEqual(
+          { ...originalPrincipal, localOwnerAuthentication: undefined },
+          { ...currentPrincipal, localOwnerAuthentication: undefined }
+        ));
     if (
       run.tenantId !== accessRun.tenantId ||
       run.workspaceId !== accessRun.workspaceId ||
       run.input.sessionContext?.sessionId !== accessRun.input.sessionContext?.sessionId ||
-      !isDeepStrictEqual(run.input.principal, accessRun.input.principal) ||
+      !samePrincipal ||
       !isDeepStrictEqual(run.input.principal, run.binding?.principal)
     )
       throw new Error('session_evidence_access_denied');

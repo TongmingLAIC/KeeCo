@@ -1,3 +1,4 @@
+import { agentPermissionOptions } from '@keeco/components/advanced/agentPermissionOptions';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
@@ -10,7 +11,6 @@ import {
 } from '@keeco/components/advanced/AppearanceSettings';
 import { LocalPerformanceSettings } from './LocalPerformanceSettings';
 import { useHostFeature } from '../../shared/host/useHostFeature';
-import { DecisionSettings } from './DecisionSettings';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
@@ -23,7 +23,6 @@ import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { HomeLayoutSettings } from '../settings/HomeLayoutSettings';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import {
   collaborationThinkingLabels,
@@ -40,40 +39,15 @@ import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 
-const permissionOptions: Array<{
-  value: CollaborationPermissionMode;
-  label: string;
-  hint: string;
-}> = [
-  {
-    value: 'always_ask',
-    get label() {
-      return interfaceCopy('请求批准');
-    },
-    get hint() {
-      return interfaceCopy('会话内部操作之外的工具调用均先询问');
-    }
+const permissionOptions = agentPermissionOptions.map((option) => ({
+  value: option.value,
+  get label() {
+    return interfaceCopy(option.label);
   },
-  {
-    value: 'on_demand',
-    get label() {
-      return interfaceCopy('帮我批准');
-    },
-    get hint() {
-      return interfaceCopy('修改已有数据或产生外部影响时询问');
-    }
-  },
-  {
-    value: 'full_access',
-    get label() {
-      return interfaceCopy('完全访问');
-    },
-    get hint() {
-      return interfaceCopy('免除工具批准询问，仍受资源权限和沙箱限制');
-    }
+  get hint() {
+    return interfaceCopy(option.hint);
   }
-];
-
+}));
 const thinkingOptions: CollaborationThinkingMode[] = ['low', 'standard', 'high'];
 const speedOptions: Array<{ value: CollaborationSpeedMode; label: string }> = [
   {
@@ -167,7 +141,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
       preferences: 'task-preferences',
       documents: 'document-operations',
       collaboration: 'task-preferences',
-      decisions: 'decisions',
+      decisions: 'task-preferences',
       about: 'about',
       voice: 'voice',
       performance: 'performance'
@@ -218,9 +192,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                 {...appearanceProps}
                 sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
                 themeModeDisplay="cards"
-              >
-                {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
-              </AppearanceSettings>
+              />
               {languageError ? (
                 <StatusNotice as="p" tone="error" role="alert">
                   {t('errors.language_save_failed')}
@@ -318,13 +290,6 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
           <SettingsSection title={interfaceCopy('文档')} className="general-settings-card">
             <div id="settings-document-operations">
               <DocumentOperationSettings subjectId={authSubjectId(user)} />
-            </div>
-          </SettingsSection>
-        )}
-        {show('preferences') && !nativeMobile && (
-          <SettingsSection title={interfaceCopy('决策')} className="general-settings-card">
-            <div className="keeco-appearance">
-              <DecisionSettings />
             </div>
           </SettingsSection>
         )}

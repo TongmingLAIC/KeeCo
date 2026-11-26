@@ -1,0 +1,5 @@
+/* Document surfaces own cell borders, fill and the active selection ring. */
+.keeco-document-cell-input {
+  border: 0;
+  background: transparent;
+}

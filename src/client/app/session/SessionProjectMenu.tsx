@@ -7,7 +7,17 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { FolderInput, FolderMinus, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  FolderInput,
+  FolderMinus,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Trash2
+} from 'lucide-react';
 import { ProjectMark } from './ProjectAppearance';
 import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -40,15 +50,17 @@ export function SessionProjectMenu({
   const [action, setAction] = useState<'choose' | 'remove' | 'rename' | 'delete'>();
   const [error, setError] = useState('');
   const pins = useSessionPins();
+  const pinned = pins.ids.includes(session.id);
   const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
   const menu = {
     items: [
       {
         key: 'pin',
-        label: pins.ids.includes(session.id) ? interfaceCopy('取消置顶') : interfaceCopy('置顶会话')
+        label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶会话'),
+        icon: pinned ? <PinOff size={14} aria-hidden /> : <Pin size={14} aria-hidden />
       },
       { type: 'divider' as const },
-      { key: 'rename', label: interfaceCopy('重命名会话') },
+      { key: 'rename', label: interfaceCopy('重命名会话'), icon: <Pencil size={14} aria-hidden /> },
       ...(!session.personalCompanion
         ? [
             { type: 'divider' as const },

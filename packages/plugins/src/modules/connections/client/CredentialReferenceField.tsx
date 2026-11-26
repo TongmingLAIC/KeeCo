@@ -15,10 +15,34 @@ import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
-import { ExternalAuthorization } from './ExternalAuthorization';
+import { GenericConnectionDialog } from './GenericConnectionDialog';
+
+import type {
+  CredentialAuthorizationProps,
+  CredentialAuthorizationPresentation
+} from '@keeco/shared/pluginUI/resourceInstallation';
+export type { CredentialAuthorizationPresentation } from '@keeco/shared/pluginUI/resourceInstallation';
+function StandardCredentialAuthorization({
+  providerId,
+  onAuthorized,
+  ...props
+}: CredentialAuthorizationProps) {
+  return (
+    <Modal open title={copy('连接应用')} footer={null} onCancel={props.onClose}>
+      <GenericConnectionDialog
+        open
+        contentOnly
+        providerId={providerId}
+        requestedScopes={[]}
+        onConnected={onAuthorized}
+        {...props}
+      />
+    </Modal>
+  );
+}
 
 const copy = (value: string) => interfaceCopy(value);
-export const FeishuSourceAccount = createContext<string | null>(null);
+export const CredentialSourceAccount = createContext<string | null>(null);
 
 export function useAppStoreCredentialPending() {
   const pending = useRef(new Set<string>());
@@ -40,6 +64,7 @@ type Props = {
   required?: boolean;
   allowRevoke?: boolean;
   authorizationProvider?: string;
+  authorization?: CredentialAuthorizationPresentation | undefined;
   onChange: (value: string | null) => void;
   onBusyChange: (busy: boolean) => void;
 };
@@ -92,7 +117,7 @@ function CredentialField(props: Props) {
   }, []);
   const valid = (saved: number) =>
     live.current && !current.current.disabled && generation.current === saved;
-  const boundAccount = useContext(FeishuSourceAccount);
+  const boundAccount = useContext(CredentialSourceAccount);
   const optionAvailable = (id: string) => {
     const fresh =
       client.getQueryState<Awaited<ReturnType<typeof pluginResourcesApi.credentialOptions>>>(
@@ -164,12 +189,12 @@ function CredentialField(props: Props) {
     entries.push(selected);
   const unavailable =
     disabled || state.isPending || state.isFetching || !!state.error || command.isPending;
-  const feishu =
-    !boundAccount &&
-    (props.authorizationProvider === 'feishu' || state.data?.authorizationProvider === 'feishu');
+  const provider = props.authorizationProvider ?? state.data?.authorizationProvider;
+  const canAuthorize = !boundAccount && !!provider;
+  const Authorization = props.authorization?.Dialog ?? StandardCredentialAuthorization;
   return (
     <>
-      {!feishu && !!state.data && (
+      {!canAuthorize && !!state.data && (
         <Select
           aria-label={label}
           value={selected?.externalAuthorizationId}
@@ -194,9 +219,9 @@ function CredentialField(props: Props) {
           }}
         />
       )}
-      {feishu && selected && (
+      {canAuthorize && selected && (
         <StatusNotice as="p" tone="info" role="status">
-          {selected.label || copy('已授权飞书账号')}
+          {selected.label || copy(props.authorization?.selectedLabel ?? '已授权账号')}
         </StatusNotice>
       )}
       {state.isPending && (
@@ -206,10 +231,14 @@ function CredentialField(props: Props) {
       )}
       {selected && !selected.available && (
         <StatusNotice as="p" tone="warning" role="status">
-          {copy(feishu ? '飞书授权已失效，请重新授权。' : '已选授权不可用，请重新选择。')}
+          {copy(
+            canAuthorize
+              ? (props.authorization?.unavailableLabel ?? '授权已失效，请重新授权。')
+              : '已选授权不可用，请重新选择。'
+          )}
         </StatusNotice>
       )}
-      {!feishu &&
+      {!canAuthorize &&
         !state.isPending &&
         !state.error &&
         !entries.some(
@@ -236,7 +265,8 @@ function CredentialField(props: Props) {
         </StatusNotice>
       )}
       {authorizing && (
-        <ExternalAuthorization
+        <Authorization
+          providerId={provider!}
           authMethod={state.data?.authorizationMethod}
           onClose={() => {
             authorizationGeneration.current = null;
@@ -252,7 +282,7 @@ function CredentialField(props: Props) {
         />
       )}
       <div className="plugin-resource-install-buttons">
-        {feishu && (
+        {canAuthorize && (
           <Button
             type={selected ? 'text' : 'default'}
             disabled={unavailable}
@@ -263,10 +293,14 @@ function CredentialField(props: Props) {
               setAuthorizing(true);
             }}
           >
-            {copy(selected?.available ? '更换飞书账号' : '授权飞书')}
+            {copy(
+              selected?.available
+                ? (props.authorization?.replaceLabel ?? '更换账号')
+                : (props.authorization?.connectLabel ?? '授权应用')
+            )}
           </Button>
         )}
-        {(!feishu || state.error || authorizationError) && (
+        {(!canAuthorize || state.error || authorizationError) && (
           <Button
             type="text"
             disabled={disabled || state.isFetching || command.isPending}
@@ -282,7 +316,7 @@ function CredentialField(props: Props) {
             {copy('重新读取授权')}
           </Button>
         )}
-        {feishu && command.error && command.variables?.kind === 'issue' && (
+        {canAuthorize && command.error && command.variables?.kind === 'issue' && (
           <Button
             type="text"
             disabled={unavailable}
@@ -294,7 +328,7 @@ function CredentialField(props: Props) {
             {copy('重试绑定')}
           </Button>
         )}
-        {!feishu && value && props.allowRevoke !== false && (
+        {!canAuthorize && value && props.allowRevoke !== false && (
           <Button
             type="text"
             danger

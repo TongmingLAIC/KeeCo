@@ -32,7 +32,12 @@ it('offers settings before launch and remembers the address engine without a Goo
     const settings = await screen.findByRole('menuitem', { name: '浏览器设置' });
     expect(screen.queryByRole('menuitem', { name: '登录 Google' })).toBeNull();
     fireEvent.click(settings);
-    fireEvent.click(await screen.findByRole('radio', { name: 'Bing' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '默认搜索引擎' }));
+    fireEvent.click(
+      await screen.findByText('Bing', { selector: '.ant-select-item-option-content' })
+    );
+    expect(JSON.parse(localStorage.getItem(key)!).searchEngine).toBe('Bing');
+    fireEvent.click(screen.getByRole('button', { name: '外观与显示' }));
     fireEvent.click(screen.getByRole('switch', { name: '显示完整网址' }));
     expect(launch).not.toHaveBeenCalled();
     view.unmount();
@@ -48,6 +53,33 @@ it('offers settings before launch and remembers the address engine without a Goo
         sessionId: props.sessionId
       })
     );
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+it('uses the selected engine on the new-tab search page and leaves a blank tab local', async () => {
+  const launch = vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);
+  const key = 'keeco.browser.preferences.v1:guest';
+  try {
+    localStorage.setItem(key, JSON.stringify({ searchEngine: 'Baidu' }));
+    const view = render(<BrowserTabStart onOpen={() => true} />);
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: '百度 搜索' });
+    fireEvent.change(search, { target: { value: 'C++ 文档' } });
+    expect(launch).not.toHaveBeenCalled();
+    fireEvent.submit(search.form!);
+    await waitFor(() =>
+      expect(launch).toHaveBeenCalledWith({
+        kind: 'browser',
+        url: 'https://www.baidu.com/s?wd=C%2B%2B+%E6%96%87%E6%A1%A3'
+      })
+    );
+    view.unmount();
+    launch.mockClear();
+    localStorage.setItem(key, JSON.stringify({ newTabPage: 'blank' }));
+    render(<BrowserTabStart onOpen={() => true} />);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('textbox', { name: '浏览器地址' })).toBeTruthy();
+    expect(launch).not.toHaveBeenCalled();
   } finally {
     localStorage.removeItem(key);
   }
@@ -146,9 +178,15 @@ it('keeps the failed address editable and retries the explicit navigation', asyn
   const open = vi.fn(() => true);
   render(<BrowserTabStart onOpen={open} />);
   submit();
+  const reload = screen.getByRole('button', { name: '刷新' });
+  expect(reload.getAttribute('aria-busy')).toBe('true');
+  expect(screen.queryByText('正在打开…')).toBeNull();
   expect((await screen.findByRole('alert')).textContent).toContain('无法连接网页');
+  expect(reload.getAttribute('aria-busy')).toBe('false');
   fireEvent.click(screen.getByRole('button', { name: '打开网页' }));
+  expect(reload.getAttribute('aria-busy')).toBe('true');
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  expect(reload.getAttribute('aria-busy')).toBe('false');
   expect(launch).toHaveBeenCalledTimes(2);
 });
 

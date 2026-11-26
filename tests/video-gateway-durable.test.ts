@@ -347,7 +347,7 @@ describe('native durable video gateway', () => {
       method === 'POST'
         ? Response.json({ id: 'job_123', status: 'queued' })
         : ++polls === 1
-          ? new Response(null, { status: 429, headers: { 'retry-after': '20' } })
+          ? new Response(null, { status: 429, headers: { 'retry-after': '60' } })
           : Response.json({ id: 'job_123', status: 'completed', usage: { video_seconds: 4 } })
     );
     const job = await f.gateway.create(f.actor, f.input, 'poll-retry');
@@ -359,10 +359,10 @@ describe('native durable video gateway', () => {
       errorCode: 'video_poll_retry'
     });
     await f.restart();
-    f.advance();
+    f.advance(30_000);
     await f.gateway.tick();
     expect(polls).toBe(1);
-    f.advance(20000);
+    f.advance(30_000);
     await f.gateway.tick();
     expect((await f.gateway.get(f.actor, job.id)).status).toBe('succeeded');
     expect(f.requests.filter((r) => r.method === 'POST')).toHaveLength(1);

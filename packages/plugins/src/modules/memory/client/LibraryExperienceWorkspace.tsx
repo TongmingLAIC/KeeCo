@@ -220,7 +220,7 @@ export function LibraryExperienceWorkspace({
   seed?: MemorySource;
   onCancelSeed: () => void;
   installationId: string;
-  onSettings: () => void;
+  onSettings?: (() => void) | undefined;
 }) {
   const client = useQueryClient();
   const base = ['linkeemem-content', identity, installationId, 'experience'];
@@ -312,9 +312,11 @@ export function LibraryExperienceWorkspace({
           actions={
             <>
               <Button onClick={() => void query.refetch()}>{copy('重试')}</Button>
-              <Button variant="outlined" onClick={onSettings}>
-                {copy('连接设置')}
-              </Button>
+              {onSettings && (
+                <Button variant="outlined" onClick={onSettings}>
+                  {copy('连接设置')}
+                </Button>
+              )}
             </>
           }
         />

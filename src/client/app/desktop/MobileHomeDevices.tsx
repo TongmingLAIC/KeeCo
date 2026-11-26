@@ -1,3 +1,4 @@
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
@@ -79,21 +80,16 @@ export function MobileHomeDevices({
     </StatusNotice>
   );
   const error = query.isError && (
-    <StatusNotice
-      tone="error"
-      actions={
-        <Button loading={query.isFetching} onClick={() => void query.refetch()}>
-          {interfaceCopy('重试')}
-        </Button>
-      }
-    >
-      {interfaceCopy('设备列表读取失败')}
-    </StatusNotice>
+    <LoadFailure
+      title={interfaceCopy(selected && !open ? '设备会话读取失败' : '设备列表读取失败')}
+      onRetry={query.refetchDirectory}
+      isFetching={query.isDirectoryFetching}
+    />
   );
   const options = (
     <>
       {loading}
-      {error}
+      {open && error}
       <nav className="mobile-device-picker" aria-label={interfaceCopy('设备')}>
         <ListItemButton
           variant={compact ? 'card' : 'navigation'}
@@ -149,7 +145,7 @@ export function MobileHomeDevices({
       ) : (
         <PickerPopover
           trigger="click"
-          placement="bottomLeft"
+          placement={variant === 'sidebar' ? 'topLeft' : 'bottomLeft'}
           open={open}
           onOpenChange={setOpen}
           afterOpenChange={(visible) => {
@@ -164,7 +160,7 @@ export function MobileHomeDevices({
               aria-label={interfaceCopy('设备')}
               onDismiss={closePicker}
             >
-              {options}
+              <LoadFailureScope>{options}</LoadFailureScope>
             </PickerPopoverDialog>
           }
         >
@@ -172,7 +168,7 @@ export function MobileHomeDevices({
         </PickerPopover>
       )}
       {loading}
-      {!selected && error}
+      {!open && (!selected || variant === 'sidebar') && error}
     </div>
   );
 }

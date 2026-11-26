@@ -17,8 +17,8 @@ import {
   findAdminMenuItem,
   findAdminMenuParent
 } from './AdminConsoleMenu';
-import { AdminConsoleHeader, ManagementScopeControl } from './AdminConsoleHeader';
-import type { SidebarAccountMenu } from './SidebarAccountMenu';
+import { AdminConsoleHeader } from './AdminConsoleHeader';
+import { SidebarAccountMenu, type SidebarAccountMenuProps } from './SidebarAccountMenu';
 import { AdminPageTabs, managementTabKey } from './AdminPageTabs';
 import { ManagementTabContext } from '../../shared/auth/managementDrafts';
 import { ManagementDraftBoundary } from './ManagementDraftBoundary';
@@ -35,10 +35,7 @@ export interface AdminConsoleLayoutProps {
   detailTitle?: string;
   localView?: { label: string; parentHref: string };
   excludedGroups?: AdminNavigationGroupKey[];
-  account: {
-    user: Parameters<typeof SidebarAccountMenu>[0]['user'];
-    onLogout: () => void;
-  };
+  account: SidebarAccountMenuProps;
   children: ReactNode;
 }
 
@@ -249,7 +246,13 @@ function ScopedAdminConsoleLayout({
     <div
       className="admin-console-shell console-frame"
       onKeyDown={(event) => {
-        if (compactNavOpen && event.key === 'Escape') {
+        if (
+          compactNavOpen &&
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          event.target instanceof Node &&
+          event.currentTarget.contains(event.target)
+        ) {
           event.preventDefault();
           closeCompactNavigation();
         }
@@ -258,9 +261,6 @@ function ScopedAdminConsoleLayout({
     >
       <AdminConsoleHeader
         rootLabel={rootLabel}
-        surface={surface}
-        account={account}
-        docsHref={docsHref}
         compact={compact}
         navigationRef={navigationRef}
         navigationOpen={compactNavOpen}
@@ -268,41 +268,51 @@ function ScopedAdminConsoleLayout({
         breadcrumbs={breadcrumbs}
       />
 
-      {!compact && (
-        <aside className="console-sidebar" data-collapsed={collapsed ? 'true' : 'false'}>
-          {navigation}
-          <Button
-            ref={collapseRef}
-            type="text"
-            htmlType="button"
-            className="console-sidebar-collapse"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? '展开菜单' : '收起菜单'}
-            onClick={toggleCollapsed}
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={18} aria-hidden />
-            ) : (
+      <aside
+        className={compact ? 'console-sidebar console-compact-navigation' : 'console-sidebar'}
+        data-collapsed={collapsed && !compact}
+        hidden={compact && !compactNavOpen}
+      >
+        {navigation}
+        <div className="console-sidebar-footer">
+          {compact ? (
+            <Button
+              type="text"
+              htmlType="button"
+              className="console-sidebar-collapse"
+              onClick={closeCompactNavigation}
+            >
               <PanelLeftClose size={18} aria-hidden />
-            )}
-            {!collapsed && <span>收起菜单</span>}
-          </Button>
-        </aside>
-      )}
-      {compact && (
-        <aside className="console-sidebar console-compact-navigation" hidden={!compactNavOpen}>
-          {navigation}
-          <Button
-            type="text"
-            htmlType="button"
-            className="console-sidebar-collapse"
-            onClick={closeCompactNavigation}
-          >
-            <PanelLeftClose size={18} aria-hidden />
-            关闭导航
-          </Button>
-        </aside>
-      )}
+              关闭导航
+            </Button>
+          ) : (
+            <Button
+              ref={collapseRef}
+              type="text"
+              htmlType="button"
+              className="console-sidebar-collapse"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? '展开菜单' : '收起菜单'}
+              onClick={toggleCollapsed}
+            >
+              {collapsed ? (
+                <PanelLeftOpen size={18} aria-hidden />
+              ) : (
+                <PanelLeftClose size={18} aria-hidden />
+              )}
+              {!collapsed && <span>收起菜单</span>}
+            </Button>
+          )}
+          {(!compact || compactNavOpen) && (
+            <SidebarAccountMenu
+              {...account}
+              compact={compact}
+              docsHref={docsHref}
+              showScope={surface === 'admin'}
+            />
+          )}
+        </div>
+      </aside>
       <section className="console-workspace" aria-label="管理工作区" hidden={compactNavOpen}>
         <AdminPageTabs
           onClosed={(keys) => scroll.forget(keys)}
@@ -319,7 +329,6 @@ function ScopedAdminConsoleLayout({
           key={location.pathname}
         >
           <div className="admin-pro-layout-content">
-            {compact && surface === 'admin' && <ManagementScopeControl />}
             <PageErrorBoundary pageLabel={title}>
               <ManagementTabContext.Provider value={tab}>
                 <Suspense fallback={<BrandLoading />}>{children}</Suspense>

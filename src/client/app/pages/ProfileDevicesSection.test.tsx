@@ -87,6 +87,20 @@ describe('login device management', () => {
       within(screen.getByRole('article', { name: 'Windows · Edge' })).getByText('已禁止访问')
     ).toBeTruthy();
   });
+  it('switches device filters from the keyboard and identifies the selected panel', async () => {
+    mount();
+    const other = await screen.findByRole('tab', { name: /其他设备/ });
+    other.focus();
+    fireEvent.keyDown(other, { key: 'ArrowRight' });
+    const blocked = screen.getByRole('tab', { name: /已禁止/ });
+    expect(document.activeElement).toBe(blocked);
+    const panel = screen.getByRole('tabpanel', { name: /已禁止/ });
+    expect(panel.id).toBe(blocked.getAttribute('aria-controls'));
+    expect(within(panel).getByRole('article', { name: 'Windows · Edge' })).toBeTruthy();
+    fireEvent.keyDown(blocked, { key: 'Home' });
+    expect(document.activeElement).toBe(other);
+    expect(screen.getByRole('tabpanel', { name: /其他设备/ })).toBeTruthy();
+  });
   it('separates old sessions and shows a stable browser device code', async () => {
     request.mockResolvedValue({ data: [devices[0]], legacySessions: 3 });
     mount();

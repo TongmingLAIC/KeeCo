@@ -183,6 +183,31 @@ it('unknown side effect with a durable receipt must block successful settlement'
   }
 });
 
+it('reports the model failure and retains the accepted input without a processing receipt', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  try {
+    const inputId = newEntityId();
+    const generate = vi
+      .spyOn(h.client, 'generate')
+      .mockRejectedValue(new Error('provider unavailable'));
+    await h.orchestrator.deliver(h.runId, inputId, 'one request');
+    await until(() => h.orchestrator.bridgedRunIds().length === 0);
+    expect(settled).toHaveBeenCalledWith(
+      h.runId,
+      expect.objectContaining({
+        controlFailure: expect.stringContaining('provider unavailable')
+      })
+    );
+    const [input] = await h.ledger.loadRunInputs(h.runId);
+    expect(input).toMatchObject({ inputId, sessionEventSeq: expect.any(Number) });
+    expect(input?.processedAt).toBeUndefined();
+    expect(generate).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.close();
+  }
+});
+
 it('retries a transient input acknowledgement without another model call or redelivery', async () => {
   let settlements = 0;
   const h = await loopFixture(async () => {

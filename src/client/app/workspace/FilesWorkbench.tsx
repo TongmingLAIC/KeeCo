@@ -252,7 +252,10 @@ export function FilesWorkbench({
               }}
             >
               {navigation && (
-                <FileNavigationRail key={`navigation:${user?.tenantId}:${user?.id}`}>
+                <FileNavigationRail
+                  key={`navigation:${user?.tenantId}:${user?.id}`}
+                  defaultCollapsed
+                >
                   {navigation}
                 </FileNavigationRail>
               )}

@@ -129,7 +129,7 @@ const common = {
   summary: text.max(4096),
   purpose: z.enum(['integrations', 'content', 'tasks', 'agents', 'platform', 'other'])
 };
-const catalogSection = z.enum(['lingji', 'builtin', 'apps', 'other']);
+const catalogSection = z.enum(['linkee', 'builtin', 'apps', 'other']);
 export type PluginCatalogSection = z.infer<typeof catalogSection>;
 const tagLabel = text.max(80);
 const catalogTag = z.strictObject({ 'zh-CN': tagLabel, en: tagLabel });

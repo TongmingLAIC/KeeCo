@@ -226,6 +226,16 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       ).rows[0]
     );
   }
+  async getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return [];
+    return (
+      await this.database.query(
+        `SELECT record FROM artifacts WHERE tenant_id=? AND id IN (${unique.map(() => '?').join(',')})`,
+        [tenantId, ...unique]
+      )
+    ).rows.map((row) => decode(row)!);
+  }
   async findById(id: string) {
     return decode(
       (await this.database.query('SELECT record FROM artifacts WHERE id=?', [id])).rows[0]

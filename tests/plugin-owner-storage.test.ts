@@ -115,7 +115,7 @@ it('upgrades the tenant-keyed plugin schema after the trusted host adopts existi
       { version: 1, checksum: 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583' },
       { version: 2, checksum: '3d4b6bb2a587733d43ea3db559f01ae960e52e1dfb8c330fc7ffd225ac8fe1f3' }
     ]);
-    expect(applied.map((r) => r.version)).toEqual([1, 2, 3]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4]);
     expect(
       (await db.query('SELECT owner,owner_key,revision FROM standard_plugin_state')).rows
     ).toEqual([

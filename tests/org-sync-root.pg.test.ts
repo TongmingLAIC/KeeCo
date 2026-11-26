@@ -21,7 +21,7 @@ it('refuses unverified DingTalk at the actual root without provider requests or 
   expect(response.statusCode, response.body).toBe(503);
   expect(response.json().error).toMatchObject({
     code: 'org_source_verification_unavailable',
-    message: '钉钉组织来源验证尚不可用，暂时无法同步组织目录。'
+    message: '该应用的组织来源验证尚不可用。'
   });
   expect(w.requests).toEqual([]);
   for (const table of ['org_sync_snapshots', 'org_sync_operations', 'org_sync_teams'])

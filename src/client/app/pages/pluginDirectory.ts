@@ -24,15 +24,40 @@ export const pluginPurposes = {
 export type PluginPurpose = keyof typeof pluginPurposes;
 
 export const pluginSections = {
-  lingji: '灵玑',
+  linkee: '灵玑OS',
   builtin: '内置',
-  apps: '应用插件',
+  apps: '应用',
   other: '其他'
 } as const satisfies Record<PluginCatalogSection, string>;
+const catalogOrder = ['linkee', 'builtin', 'apps', 'commands', 'klein', 'other'] as const;
+export type PluginCatalogFilter = (typeof catalogOrder)[number];
+export const pluginCatalogLabels = {
+  ...pluginSections,
+  commands: '指令分区',
+  klein: 'Klein'
+} as const;
+
+// Apply placement to installed revisions as well as current bundled offers.
+const applicationHosts = new Set([
+  'agenda',
+  'calendar',
+  'directory',
+  'documents',
+  'knowledge-subscription',
+  'meeting'
+]);
+
+export function pluginCatalogPlacement(pkg: PluginPackage): PluginCatalogFilter {
+  if (pkg.command) return 'commands';
+  if ((pkg.hostKey ?? pkg.builtin) === 'klein') return 'linkee';
+  if (pkg.generatedBy === 'Klein') return 'klein';
+  return packageSection(pkg);
+}
 
 export function packageSection(pkg: PluginPackage): PluginCatalogSection {
-  if (pkg.section) return pkg.section;
   const host = pkg.hostKey ?? pkg.builtin;
+  if (host && applicationHosts.has(host)) return 'apps';
+  if (pkg.section) return pkg.section;
   const section = bundledCatalogDisplay(host)?.section;
   if (section) return section;
   if (generatedPackageSection(pkg.generatedBy)) return 'apps';
@@ -122,11 +147,11 @@ export function pluginDirectorySections(
       .toLocaleLowerCase()
       .includes(term);
   }
-  const available = new Set<PluginCatalogSection>();
+  const available = new Set<PluginCatalogFilter>();
   const states = new Set<string>();
-  const rows = new Map<PluginCatalogSection, CatalogRow[]>();
+  const rows = new Map<PluginCatalogFilter, CatalogRow[]>();
   for (const pkg of packages) {
-    const section = packageSection(pkg);
+    const section = pluginCatalogPlacement(pkg);
     available.add(section);
     if (group && group !== section) continue;
     const state = statusOf(pkg);
@@ -140,14 +165,14 @@ export function pluginDirectorySections(
     list.push(row);
     rows.set(section, list);
   }
-  const filters = Object.entries(pluginSections).filter(([key]) =>
-    available.has(key as PluginCatalogSection)
-  );
+  const filters = catalogOrder
+    .filter((key) => available.has(key))
+    .map((key) => [key, pluginCatalogLabels[key]] as const);
   return {
     filters,
     states: [...states],
     sections: filters.flatMap(([key, label]) => {
-      const items = rows.get(key as PluginCatalogSection);
+      const items = rows.get(key);
       return items ? [{ key, label, rows: items }] : [];
     })
   };

@@ -10,10 +10,10 @@ import {
   Modal,
   Popconfirm,
   Radio,
-  Tag
+  Skeleton
 } from '@keeco/components/basic';
-import type { ColumnsType } from '@keeco/components/basic/types';
-import { Copy, KeyRound, Plus } from 'lucide-react';
+import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
   type CreateGatewayAPIKeyRequest,
@@ -26,9 +26,8 @@ import {
   useDeleteGatewayAPIKey,
   useGatewayAPIKeys
 } from '@keeco/shared/hooks';
-import { DataTable } from '@keeco/components/advanced';
 import { maskSensitiveKey } from '../components/sensitiveKey';
-import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { ProfilePageHeader } from './ProfilePageHeader';
 
 interface CreatedGatewayKeySecret {
   id: string;
@@ -61,7 +60,6 @@ function purposeLabel(purpose: GatewayAPIKeyPurpose): string {
 }
 
 export default function ProfileAPIKeysSection() {
-  const settings = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
@@ -132,77 +130,11 @@ export default function ProfileAPIKeysSection() {
     }
   }
 
-  const columns: ColumnsType<GatewayAPIKeyView> = [
-    {
-      title: interfaceCopy('名称'),
-      dataIndex: 'name',
-      render: (name: string) => <strong>{name}</strong>
-    },
-    {
-      title: interfaceCopy('用途'),
-      dataIndex: 'purpose',
-      width: 160,
-      render: (purpose: GatewayAPIKeyPurpose) => <Tag>{purposeLabel(purpose)}</Tag>
-    },
-    {
-      title: 'Key',
-      width: 320,
-      render: (_, record) => (
-        <span className="profile-api-key-cell">
-          <code>{maskSensitiveKey(record.token || record.tokenPreview)}</code>
-          <Button
-            aria-label={`${record.token ? '复制' : '创建替代密钥'} ${record.name}`}
-            icon={<Copy size={14} />}
-            onClick={() => void copyGatewayKey(record)}
-          >
-            {record.token ? interfaceCopy('复制') : interfaceCopy('创建替代密钥')}
-          </Button>
-          {!record.token ? (
-            <StatusNotice as="span" tone="warning">
-              {interfaceCopy('原密钥仍可使用，无法显示完整值')}
-            </StatusNotice>
-          ) : null}
-        </span>
-      )
-    },
-    {
-      title: interfaceCopy('创建时间'),
-      render: (_, record) => formatFullDateTime(record.createdAt)
-    },
-    {
-      title: interfaceCopy('最后使用'),
-      render: (_, record) =>
-        record.lastUsedAt ? formatFullDateTime(record.lastUsedAt) : '尚未使用'
-    },
-    {
-      title: interfaceCopy('操作'),
-      align: 'right',
-      render: (_, record) => (
-        <Popconfirm
-          title={interfaceCopy('删除 API Key')}
-          description={`确认删除 ${record.name}？删除后使用该 Key 的调用会立即失效，此操作不可恢复。`}
-          okText={interfaceCopy('确认删除')}
-          cancelText={interfaceCopy('取消')}
-          okType="danger"
-          onConfirm={() => handleDelete(record.id)}
-        >
-          <Button danger loading={deleteAPIKey.isPending && deleteAPIKey.variables === record.id}>
-            {interfaceCopy('删除')}
-          </Button>
-        </Popconfirm>
-      )
-    }
-  ];
-
   return (
     <section className="profile-single-page profile-api-keys-page" aria-label="API Keys">
-      <div className="profile-section-intro">
-        {!settings && (
-          <div>
-            <h1>API Keys</h1>
-          </div>
-        )}
-        <div className="profile-section-intro-aside">
+      <ProfilePageHeader
+        title="API Keys"
+        action={
           <Button
             type="primary"
             icon={<Plus size={14} />}
@@ -216,40 +148,8 @@ export default function ProfileAPIKeysSection() {
           >
             {interfaceCopy('新建 API Key')}
           </Button>
-        </div>
-      </div>
-
-      <div className="profile-panel profile-api-keys-panel">
-        <div className="profile-api-keys-panel-head">
-          <span className="profile-api-keys-panel-title">
-            <KeyRound size={16} aria-hidden />
-            {interfaceCopy('我的密钥')}
-          </span>
-        </div>
-
-        {apiKeysQuery.error ? (
-          <Alert
-            type="error"
-            title={interfaceCopy('API Key 加载失败')}
-            action={
-              <Button loading={apiKeysQuery.isFetching} onClick={() => void apiKeysQuery.refetch()}>
-                {interfaceCopy('重试')}
-              </Button>
-            }
-          />
-        ) : null}
-        {(!apiKeysQuery.error || apiKeys.length > 0) && (
-          <DataTable<GatewayAPIKeyView>
-            rowKey="id"
-            columns={columns}
-            dataSource={apiKeys}
-            loading={apiKeysQuery.isLoading || apiKeysQuery.isFetching || deleteAPIKey.isPending}
-            pagination={false}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: '暂无 API Key' }}
-          />
-        )}
-      </div>
+        }
+      />
 
       {createdSecret ? (
         <Alert
@@ -284,6 +184,108 @@ export default function ProfileAPIKeysSection() {
           }
         />
       ) : null}
+
+      <SettingsSection title={interfaceCopy('我的密钥')}>
+        {apiKeysQuery.error ? (
+          <Alert
+            type="error"
+            title={interfaceCopy('API Key 加载失败')}
+            action={
+              <Button loading={apiKeysQuery.isFetching} onClick={() => void apiKeysQuery.refetch()}>
+                {interfaceCopy('重试')}
+              </Button>
+            }
+          />
+        ) : null}
+        {apiKeysQuery.isLoading ? (
+          <Skeleton active paragraph={{ rows: 3 }} />
+        ) : apiKeys.length ? (
+          <ul className="profile-key-list">
+            {apiKeys.map((record) => (
+              <li key={record.id}>
+                <div className="profile-key-identity">
+                  <span className="profile-key-icon" aria-hidden>
+                    <KeyRound size={20} />
+                  </span>
+                  <div className="profile-key-info">
+                    <h3>{record.name}</h3>
+                    <span className="profile-key-purpose">
+                      <span>{interfaceCopy('用途')}</span>
+                      {purposeLabel(record.purpose)}
+                    </span>
+                  </div>
+                </div>
+                <div className="profile-key-secret">
+                  <code>{maskSensitiveKey(record.token || record.tokenPreview)}</code>
+                  {!record.token && (
+                    <StatusNotice as="p" tone="warning">
+                      {interfaceCopy('原密钥仍可使用，无法显示完整值')}
+                    </StatusNotice>
+                  )}
+                </div>
+                <div className="profile-key-actions">
+                  <Button
+                    variant="outlined"
+                    aria-label={`${interfaceCopy(record.token ? '复制' : '创建替代密钥')} ${record.name}`}
+                    icon={record.token ? <Copy size={14} /> : <Plus size={14} />}
+                    onClick={() => void copyGatewayKey(record)}
+                  >
+                    {interfaceCopy(record.token ? '复制' : '创建替代密钥')}
+                  </Button>
+                  <Popconfirm
+                    title={interfaceCopy('删除 API Key')}
+                    description={interfaceCopy(
+                      '确认删除 {{v0}}？删除后使用该 Key 的调用会立即失效，此操作不可恢复。',
+                      { v0: record.name }
+                    )}
+                    okText={interfaceCopy('确认删除')}
+                    cancelText={interfaceCopy('取消')}
+                    okType="danger"
+                    onConfirm={() => handleDelete(record.id)}
+                  >
+                    <Button
+                      type="text"
+                      danger
+                      icon={<Trash2 size={14} />}
+                      loading={deleteAPIKey.isPending && deleteAPIKey.variables === record.id}
+                    >
+                      {interfaceCopy('删除')}
+                    </Button>
+                  </Popconfirm>
+                </div>
+                <dl className="profile-key-meta">
+                  <div>
+                    <dt>{interfaceCopy('创建时间')}</dt>
+                    <dd>
+                      <time dateTime={record.createdAt}>
+                        {formatFullDateTime(record.createdAt)}
+                      </time>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{interfaceCopy('最后使用')}</dt>
+                    <dd>
+                      {record.lastUsedAt ? (
+                        <time dateTime={record.lastUsedAt}>
+                          {formatFullDateTime(record.lastUsedAt)}
+                        </time>
+                      ) : (
+                        interfaceCopy('尚未使用')
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          !apiKeysQuery.error && (
+            <StatusNotice as="p" tone="neutral">
+              {interfaceCopy('暂无 API Key')}
+            </StatusNotice>
+          )
+        )}
+      </SettingsSection>
 
       <Modal
         overlaySize="standard"

@@ -1,3 +1,4 @@
+import { messagingCredentialScope } from './authority.js';
 import {
   CredentialError,
   credentialKey,
@@ -10,17 +11,20 @@ import { type ChannelCredentialsReader, type ChannelCredentialsView } from './cr
 
 /**
  * Installation handle inside a channel plugin's credential key
- * (`feishu/default`). This is not the account id carried on a decoded
- * message: that id is the provider's external account, and for Telegram it
- * is the bot token.
+ * (`provider/default`). Explicit connections can select their own key.
+ * This handle is separate from the external account identity.
  */
 export const CHANNEL_CREDENTIAL_INSTALLATION = 'default';
 
-export function channelCredentialKey(provider: ChannelProvider): CredentialKey {
-  return credentialKey(provider, CHANNEL_CREDENTIAL_INSTALLATION);
+export function channelCredentialKey(
+  provider: ChannelProvider,
+  connectionId = CHANNEL_CREDENTIAL_INSTALLATION
+): CredentialKey {
+  return credentialKey(provider, connectionId);
 }
 
 export interface ChannelGrant {
+  readonly [field: string]: unknown;
   readonly appId: string;
   readonly appSecret: string;
   readonly verificationToken: string;
@@ -33,6 +37,7 @@ export interface ChannelGrant {
 
 export function channelGrantFromView(view: ChannelCredentialsView): ChannelGrant {
   return {
+    ...view,
     appId: view.appId,
     appSecret: view.appSecret,
     verificationToken: view.verificationToken,
@@ -52,6 +57,7 @@ export async function writeChannelGrant(
   grant: ChannelGrant
 ): Promise<void> {
   await store.modifyRecord(tenantId, channelCredentialKey(provider), () => ({
+    ...grant,
     appId: grant.appId,
     appSecret: grant.appSecret,
     verificationToken: grant.verificationToken,
@@ -70,14 +76,29 @@ export async function writeChannelGrant(
  */
 export class GrantChannelCredentialsReader implements ChannelCredentialsReader {
   constructor(
-    private readonly store: Pick<CredentialStore, 'readSole'>,
+    private readonly store: Pick<CredentialStore, 'readSole'> &
+      Partial<Pick<CredentialStore, 'readRecord'>>,
     private readonly legacy: ChannelCredentialsReader | null = null
   ) {}
 
-  async resolve(provider: ChannelProvider): Promise<ChannelCredentialsView | null> {
+  async resolve(
+    provider: ChannelProvider,
+    scope = messagingCredentialScope()
+  ): Promise<ChannelCredentialsView | null> {
     let opened: OpenedCredential | undefined;
     try {
-      opened = await this.store.readSole(channelCredentialKey(provider));
+      if (scope) {
+        if (!this.store.readRecord)
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Scoped credential storage unavailable.'
+          );
+        const payload = await this.store.readRecord(
+          scope.tenantId,
+          channelCredentialKey(provider, scope.connectionId)
+        );
+        opened = payload === undefined ? undefined : { tenantId: scope.tenantId, payload };
+      } else opened = await this.store.readSole(channelCredentialKey(provider));
     } catch (error) {
       if (error instanceof CredentialError && error.code === 'credential_ambiguous') {
         throw new ChannelError(
@@ -93,7 +114,7 @@ export class GrantChannelCredentialsReader implements ChannelCredentialsReader {
       }
       throw error;
     }
-    if (opened === undefined) return (await this.legacy?.resolve(provider)) ?? null;
+    if (opened === undefined) return (await this.legacy?.resolve(provider, scope)) ?? null;
     const grant = channelGrantFromPayload(opened.payload);
     if (grant === null) {
       throw new ChannelError(
@@ -101,7 +122,7 @@ export class GrantChannelCredentialsReader implements ChannelCredentialsReader {
         'Channel credential record is malformed.'
       );
     }
-    return { tenantId: opened.tenantId, provider, ...grant };
+    return { ...grant, tenantId: opened.tenantId, provider };
   }
 }
 
@@ -129,6 +150,7 @@ export function channelGrantFromPayload(payload: unknown): ChannelGrant | null {
     return null;
   }
   return {
+    ...record,
     appId,
     appSecret,
     verificationToken,

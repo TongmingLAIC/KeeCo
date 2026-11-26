@@ -333,6 +333,8 @@ async function world(
       }
     );
   const application = {
+    // The user's current component context, as the local authority reports it.
+    context: vi.fn(async () => laterBinding),
     resolve: vi.fn(async () => laterBinding),
     resolveHistorical: vi.fn(async (_actor: unknown, candidate: DataPluginBinding) => {
       expect(candidate).toEqual(binding);

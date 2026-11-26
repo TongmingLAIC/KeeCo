@@ -128,10 +128,14 @@ export const projectFileReadSchema = z
   )
   .meta({ not: { required: ['lines', 'offset'] } });
 
+type ProjectFileTool = BuiltinToolContribution & {
+  readonly sideEffect: 'none' | 'external-unknown';
+};
+
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null,
   beforeWrite?: (run: RunRecord) => Promise<void>
-): BuiltinToolContribution[] {
+): ProjectFileTool[] {
   const port = (
     run: RunRecord,
     dispatch?: { readonly callId: string }
@@ -145,6 +149,7 @@ export function projectFileNativeTools(
   return [
     {
       id: 'project.files.list',
+      sideEffect: 'none',
       taskReadScope: 'session-folder',
       description:
         'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Omit prefix for the root or pass a known directory. Use project.files.glob to find files by name or path pattern, or search for text in files. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
@@ -163,6 +168,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.read',
+      sideEffect: 'none',
       taskReadScope: 'session-folder',
       description:
         "Read one file of this session's project workspace, starting with up to 80 lines by default (20000 characters maximum per page). Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
@@ -208,6 +214,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.search',
+      sideEffect: 'none',
       taskReadScope: 'session-folder',
       description:
         'Search the project workspace files for a phrase, case-insensitive, with 1-based line and column per hit. Optionally scope to a path prefix. Use it to locate code before reading or editing.',
@@ -396,6 +403,21 @@ export function projectFileNativeTools(
     }
   ];
 }
+
+// The resource owner supplies the same declaration to dispatch and authorization.
+const projectFileDeclarations = new Map(
+  projectFileNativeTools(() => null).map(({ id, sideEffect, schema }) => [
+    id,
+    Object.freeze({
+      resourcePermission:
+        sideEffect === 'none'
+          ? ('projects.files.read' as const)
+          : ('projects.files.write' as const),
+      schema
+    })
+  ])
+);
+export const projectFileDeclaration = (id: string) => projectFileDeclarations.get(id);
 
 /**
  * `project.process.run`: one command in the session's isolated project

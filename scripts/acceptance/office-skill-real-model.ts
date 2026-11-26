@@ -101,21 +101,21 @@ const TASKS: Record<string, CatalogCase> = {
     format: 'xlsx' as const,
     minutes: 15,
     prompt:
-      '使用内置模板「门店月度经营对照表」做一份月报，先 listtemplates 再 create。两个月的营业收入分别为 132000 元和 120000 元，商品成本分别为 72000 元和 66000 元，填在 B4:C5。其余费用与模板示例相同。保留公式和样式，核对毛利分别为 60000 元和 54000 元，毛利差额为 6000 元。inspect 核对，render 检查，再 export。'
+      '使用内置模板「月度经营对比表」做一份月报，先 listtemplates 再 create。两个月的营业收入分别为 132000 元和 120000 元，商品成本分别为 72000 元和 66000 元，填在 B4:C5，其余费用本次不填。保留公式和样式，核对毛利分别为 60000 元和 54000 元，毛利差额为 6000 元。inspect 核对，render 检查，再 export。'
   },
   'weekly-template-pptx': {
     skill: 'builtin.office.template-pptx',
     format: 'pptx' as const,
     minutes: 20,
     prompt:
-      '不要提问。用「产品发布评审」内容模板给录音棚预约更新做六页上线评审。测试预约在改期失败时丢失原时段，修复方案为确认新时段后再释放旧预约。预约创建、改期、取消、提醒各有 5、4、3、2 项验收，周一通过 4、2、2、1 项，周二通过 5、3、3、2 项。仍有一条改期失败用例未通过。研发周三上午修复，测试组下午重跑全部 14 项，全部通过才在周四上午给一个录音棚开放；未通过时运营继续人工改期。先 listtemplates（kind=template，format=pptx）选择实际修订，再 create。使用 preserveTemplate、startgeneration 与 generatepage 逐页写入，保持六页标题依次为：录音棚预约更新、改期丢失了时段、保留旧预约直到新时段确认、两轮验收结果、修正后再测、先开一个录音棚。逐处替换爵士夜示例，填写原生表格，图表按上述四个分组依次列出「周一」与「周二」两个系列。核对实际页数和结果，再 export。'
+      '不要提问。用「周例会汇报」内容模板给录音棚预约更新做九页周例会汇报。测试预约在改期失败时丢失原时段，修复方案为确认新时段后再释放旧预约。预约创建、改期、取消、提醒各有 5、4、3、2 项验收，周一通过 4、2、2、1 项，周二通过 5、3、3、2 项。仍有一条改期失败用例未通过。研发周三上午修复，测试组下午重跑全部 14 项，全部通过才在周四上午给一个录音棚开放；未通过时运营继续人工改期。先 listtemplates（kind=template，format=pptx）选择实际修订，再 create。使用 preserveTemplate、startgeneration 与 generatepage 逐页写入：封面标题保留模板名称，副题写“录音棚预约更新”；按顺序写目录、本周结论、已完成事项（周一）、已完成事项（周二）、进展对比、下周分工、待定事项、谢谢。两张“已完成事项”须在大纲中引用同一模板页，分别写周一和周二的数据。替换全部方括号提示；“进展对比”页的图表按上述四个分组依次列出「周一」与「周二」两个系列；“下周分工”页的原生表格填写修复与复测安排。核对实际页数和结果，再 export。'
   },
   'notice-docx': {
     skill: 'builtin.office.official-doc',
     format: 'docx' as const,
     minutes: 15,
     prompt:
-      '使用内置「材料报送通知」拟一份通知，发文机关和署名均为办公室，文号办字〔2026〕1号，标题为《关于报送设备巡检台账的通知》，主送各部门，成文日期为2026年10月30日，抄送运维组，由办公室同日印发。请各部门核对10月份设备巡检台账，逐项注明设备编号、巡检结果和责任人，于11月6日17:00前上传至运维资料库。运维组负责汇总，需补正时联系陈宁（内线6201）。先 listtemplates 再从该模板 create，沿用原有层级和版记，把示例文字及所有方括号字段换成本次材料。inspect 核对通知内容，render 检查分页，最后 export。'
+      '使用内置「材料报送通知」拟一份通知，发文机关和署名均为办公室，文号办字〔2026〕1号，标题为《关于报送设备巡检台账的通知》，主送各部门，成文日期为2026年10月30日，抄送运维组，由办公室同日印发。请各部门核对10月份设备巡检台账，逐项注明设备编号、巡检结果和责任人，于11月6日17:00前上传至运维资料库。运维组负责汇总，需补正时联系陈宁（内线6201）。先 listtemplates 再从该模板 create，沿用原有层级和版记，把所有方括号字段换成本次材料。inspect 核对通知内容，render 检查分页，最后 export。'
   }
 } as const;
 
@@ -836,7 +836,7 @@ try {
     if (
       operations.create < 1 ||
       operations.startgeneration < 1 ||
-      operations.generatepage !== 6 ||
+      operations.generatepage !== 9 ||
       operations.compose !== 0 ||
       operations.inspect < 1
     )
@@ -998,7 +998,7 @@ function checkFile(id: string, bytes: Buffer): string[] {
     return failures;
   }
   if (id === 'quarterly-pptx') return checkPptx(bytes);
-  if (id === 'weekly-template-pptx') return checkReleaseReviewPptx(bytes);
+  if (id === 'weekly-template-pptx') return checkWeeklyMeetingPptx(bytes);
   if (id === 'proposal-docx') return checkDocx(bytes);
   if (id === 'notice-docx') return checkNoticeDocx(bytes);
   return checkXlsx(bytes);
@@ -1049,30 +1049,36 @@ function checkPptx(bytes: Buffer): string[] {
   return failures;
 }
 
-function checkReleaseReviewPptx(bytes: Buffer): string[] {
+function checkWeeklyMeetingPptx(bytes: Buffer): string[] {
   const pages = slidePages(bytes);
-  const failures = pptStructureFailures({ pages, plannedPages: 6 });
+  const failures = pptStructureFailures({ pages, plannedPages: 9 });
+  // The cover keeps the deck's name and carries the subject as its subtitle; the other
+  // pages keep the template's page titles.
   const titles = [
-    '录音棚预约更新',
-    '改期丢失了时段',
-    '保留旧预约直到新时段确认',
-    '两轮验收结果',
-    '修正后再测',
-    '先开一个录音棚'
+    '周例会汇报',
+    '目录',
+    '本周结论',
+    '已完成事项（周一）',
+    '已完成事项（周二）',
+    '进展对比',
+    '下周分工',
+    '待定事项',
+    '谢谢'
   ];
   titles.forEach((title, index) => {
     if (pages[index]?.title !== title) failures.push(`第 ${index + 1} 页标题应为 ${title}`);
   });
-  const allText = pages.map((page) => page.body).join('\n');
-  if (/河岸爵士夜|候补名单|有效报名码/.test(allText)) failures.push('仍有爵士夜候补发布的示例内容');
+  const allText = pages.map((page) => `${page.title}\n${page.body}`).join('\n');
+  if (/\[[^\]\n]+\]/.test(allText)) failures.push('仍有未替换的模板提示');
+  if (allText.includes('占位数据')) failures.push('图表说明仍写着占位数据');
   const doc = openDocument(bytes, createNodeHost());
-  const chart = doc.model.slides[3]?.elements.map((e) => chartData(doc.parts, e)).find(Boolean);
+  const chart = doc.model.slides[5]?.elements.map((e) => chartData(doc.parts, e)).find(Boolean);
   if (
     !isDeepStrictEqual(chart?.categories, ['预约创建', '改期', '取消', '提醒']) ||
     !isDeepStrictEqual(chart?.series.find((s) => s.name === '周一')?.values, [4, 2, 2, 1]) ||
     !isDeepStrictEqual(chart?.series.find((s) => s.name === '周二')?.values, [5, 3, 3, 2])
   )
-    failures.push('预约发布评审图表的验收分组或通过数未更新');
+    failures.push('周例会图表的验收分组或通过数未更新');
   return failures;
 }
 
@@ -1202,12 +1208,19 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
       failures.push(`导出文件公式缓存未更新：${entry.cell}`);
   }
   if (template) {
-    const formulas = { E4: 'B4-C4', E5: 'B5-C5', B10: 'B4-B5', C10: 'C4-C5', E10: 'B10-C10' };
+    // Shipped results stay empty until the cells they read are filled in.
+    const formulas = {
+      E4: 'IF(COUNT(B4:C4)=2,B4-C4,"")',
+      E5: 'IF(COUNT(B5:C5)=2,B5-C5,"")',
+      B10: 'IF(COUNT(B4:B5)=2,B4-B5,"")',
+      C10: 'IF(COUNT(C4:C5)=2,C4-C5,"")',
+      E10: 'IF(COUNT(B10:C10)=2,B10-C10,"")'
+    };
     for (const [address, formula] of Object.entries(formulas))
       if (cells.find((entry) => entry.cell === address)?.formula.replace(/^=/, '') !== formula)
         failures.push(`原模板公式被改写：${address}`);
     const labels = {
-      A1: '门店月度经营对照表',
+      A1: '月度经营对比表',
       A3: '经营项目',
       E3: '本期减上期',
       A4: '营业收入',

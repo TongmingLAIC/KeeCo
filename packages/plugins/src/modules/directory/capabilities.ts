@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CapabilityDefinition } from '../permissions/index.js';
+import type { CapabilityDefinition } from '@keeco/plugin-permissions';
 
 /** Shared with discovery, dispatch and approval matching. */
 export const directorySearchSchema = z.strictObject({

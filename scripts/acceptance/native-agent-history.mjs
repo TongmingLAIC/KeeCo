@@ -23,6 +23,7 @@ const port = socket.address().port;
 await new Promise((done) => socket.close(done));
 const origin = `http://127.0.0.1:${port}`;
 const key = randomBytes(32);
+const cookieName = `native_library_${randomBytes(6).toString('hex')}`;
 const report = {
   isolated: true,
   nativeHistory: true,
@@ -60,7 +61,7 @@ try {
       identity: {
         mode: 'local-default',
         localOrigin: origin,
-        cookieName: `native_library_${randomBytes(6).toString('hex')}`
+        cookieName
       },
       personal: { dataRoot: join(root, 'data'), externalAgents: launches },
       artifacts: { directory: join(root, 'attachments') },
@@ -83,15 +84,14 @@ try {
   );
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const boot = await context.request.post(`${origin}/api/v1/auth/local-default`, {
-    headers: {
-      origin,
-      'x-keeco-local-bootstrap': '1',
-      'x-keeco-local-proof': host.issueLocalBootstrapProof()
-    },
-    data: {}
+  const login = await host.accounts.localDefault({
+    ip: null,
+    userAgent: 'isolated-native-history'
   });
-  assert.equal(boot.status(), 200);
+  const owner = await host.accounts.ownerUser(login.login.principal.authentication.accountId);
+  assert.ok(owner);
+  const actor = { tenantId: owner.tenantId, userId: owner.userId };
+  await context.addCookies([{ name: cookieName, value: login.login.token, url: origin }]);
   const page = await context.newPage();
   const get = async (path) => {
     const response = await context.request.get(`${origin}${path}`, { timeout: 120000 });
@@ -102,29 +102,19 @@ try {
   for (const provider of providers) {
     const native = await get(`/api/v1/external-agents/${provider}/library`);
     assert.equal(native.state, 'ready');
-    const synced = await context.request.post(
-      `${origin}/api/v1/external-agents/${provider}/catalog/sync`,
-      { headers: { origin }, data: {}, timeout: 120000 }
-    );
-    assert.equal(synced.status(), 200);
-    const projects = (await get('/api/v1/projects')).projects.filter(
-      (row) => row.externalAgent?.provider === provider
-    );
     let selected;
-    for (const project of projects) {
-      const entries = (await get(`/api/v1/projects/${project.id}/sessions`)).sessions;
-      for (const entry of entries) {
-        const detail = (await get(`/api/v1/sessions/${entry.id}`)).session;
-        if (
-          detail.nativeHistory?.state === 'ready' &&
-          detail.nativeHistory.messages.some((row) => row.role === 'input') &&
-          detail.nativeHistory.messages.some((row) => row.role === 'agent')
-        ) {
-          selected = detail;
-          break;
-        }
+    const catalog = host.runtime.context.nativeAgentCatalog;
+    for (const entry of native.sessions) {
+      const history = await catalog.library.history(provider, entry.externalRef);
+      if (
+        history.state === 'ready' &&
+        history.messages.some((row) => row.role === 'input') &&
+        history.messages.some((row) => row.role === 'agent')
+      ) {
+        const id = await catalog.links.linkObservedSession(actor, provider, entry);
+        selected = (await get(`/api/v1/sessions/${id}`)).session;
+        break;
       }
-      if (selected) break;
     }
     assert.ok(selected, `${provider}: real user and assistant history required`);
     const before = selected.nativeHistory.messages;

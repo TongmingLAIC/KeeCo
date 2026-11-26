@@ -127,7 +127,7 @@ describe('personal providers in the collaboration model picker', () => {
     await act(async () => finish({ data: [] }));
     await waitFor(() => expect(result.current.selectedModelUnavailable).toBe(true));
   });
-  it('discovers models for direct execution without loading standard assets or writing catalog entries', async () => {
+  it('does not offer upstream models the user left switched off', async () => {
     const { listProviders, catalog, discovery, wrapper } = setup();
     // Discovery also works when the optional saved catalog cannot be loaded.
     catalog.mockRejectedValue(new Error('catalog unavailable'));
@@ -148,16 +148,10 @@ describe('personal providers in the collaboration model picker', () => {
     act(() => result.current.loadProviderModels('personal-a'));
     await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
     expect(discovery).toHaveBeenCalledWith('personal-a', 'anthropic.messages');
-    const discovered = result.current.data!.filter((model) => model.personalDirect);
-    expect(discovered.map((model) => model.modelId)).toEqual([
-      'personal/personal-a/GLM-5',
-      'personal/personal-a/vendor/unknown-model'
-    ]);
-    for (const model of discovered) {
-      expect(model.modelCatalogId).toBeUndefined();
-      expect(model.modelSpecId).toBeUndefined();
-      expect(model.unavailableReason).toBeUndefined();
-    }
+    expect(result.current.data!.some((model) => model.personalDirect)).toBe(false);
+    expect(
+      result.current.data!.some((model) => String(model.modelId).includes('vendor/unknown-model'))
+    ).toBe(false);
     expect(selfMaasModelAssetsApi.listModels).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
@@ -274,7 +268,7 @@ describe('personal providers in the collaboration model picker', () => {
     expect(result.current.providers[0].modelsLoaded).toBe(true);
   });
 
-  it('marks disabled models unavailable and keeps personal loading off while signed out', async () => {
+  it('omits switched-off models from the picker and keeps personal loading off while signed out', async () => {
     const { catalog, listProviders, wrapper } = setup();
     catalog.mockResolvedValue({ data: [{ ...personalModel('personal-a'), status: 'disabled' }] });
     const { result, rerender } = renderHook(
@@ -288,8 +282,7 @@ describe('personal providers in the collaboration model picker', () => {
     act(() => result.current.loadProviderModels('personal-a'));
     await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
     expect(
-      result.current.data?.find((model) => model.modelCatalogId === 'personal-a-model')
-        ?.unavailableReason
-    ).toBe('模型已停用');
+      result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')
+    ).toBe(false);
   });
 });

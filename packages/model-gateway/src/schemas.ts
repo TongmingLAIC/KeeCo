@@ -13,6 +13,7 @@ export const idBody = z.object({ id: z.string().min(1) });
 export const providerCreateSchema = z.object({
   providerKey: z.string().min(1).max(128),
   name: z.string().min(1).max(256),
+  alias: z.string().trim().min(1).max(256).optional(),
   baseUrl: z.string().url().max(2048),
   apiKey: z.string().max(4096).nullable().optional(),
   rpmLimit: z.number().int().positive().nullable().optional(),

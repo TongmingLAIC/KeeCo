@@ -2,13 +2,14 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: skill-optimizer
+  version: 0.1.0
   icon: icon.svg
-  displayName: 技能优化
-  summary: 在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。
+  title: 技能优化
+  description: 在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。
   i18n:
     en:
-      displayName: Skill optimizer
-      summary: Improve skill instructions using development cases and independent validation.
+      title: Skill optimizer
+      description: Improve skill instructions using development cases and independent validation.
   tags:
     zh-CN:
       - 技能
@@ -25,12 +26,12 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: skill-optimizer
-  displayName: 技能优化
-  summary: 评测并改进技能指令，保留用途、权限和依赖，由用户确认采用。
+  title: 技能优化
+  description: 评测并改进技能指令，保留用途、权限和依赖，由用户确认采用。
   i18n:
     en:
-      displayName: Skill optimization
-      summary: Evaluate and improve skill instructions while preserving purpose, permissions and dependencies; adoption requires user confirmation.
+      title: Skill optimization
+      description: Evaluate and improve skill instructions while preserving purpose, permissions and dependencies; adoption requires user confirmation.
   tags:
     zh-CN:
       - 能力创建

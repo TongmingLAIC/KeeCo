@@ -97,11 +97,16 @@ export function prepareSheetClipboard(
       for (const window of windows) {
         signal.throwIfAborted();
         if (!covers(window.rowStart, window.columnStart, window.rowCount, window.columnCount)) {
-          const received = await invokeOffice('inspect', {
-            documentId: document.documentId,
-            targetVersion: document.version,
-            target: { sheetId, ...window }
-          });
+          const received = await invokeOffice(
+            'inspect',
+            {
+              documentId: document.documentId,
+              targetVersion: document.version,
+              target: { sheetId, ...window }
+            },
+            undefined,
+            signal
+          );
           signal.throwIfAborted();
           if (
             received.documentId !== document.documentId ||

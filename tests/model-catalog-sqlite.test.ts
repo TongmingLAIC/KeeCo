@@ -99,6 +99,21 @@ afterEach(async () => {
 });
 
 describe('providers', () => {
+  it('persists provider aliases alongside existing connection data and supports clearing them', async () => {
+    await provider();
+    expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('alias');
+    await store.updateProvider(tenant, 'p1', { alias: 'Primary' });
+    const reopened = new SqliteModelCatalogStore(database);
+    await reopened.initialize();
+    expect(await reopened.getProvider(tenant, 'p1')).toMatchObject({
+      name: 'Acme',
+      alias: 'Primary',
+      credentialRef: 'sealed'
+    });
+    await reopened.updateProvider(tenant, 'p1', { alias: null });
+    expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('alias');
+  });
+
   it('reads only the model resource owner content policy and retains it across catalog recreation', async () => {
     const policy = {
       dlpEnabled: true,

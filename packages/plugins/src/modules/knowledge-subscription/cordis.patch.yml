@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-knowledge-subscription
-      name: '@keeco/plugins/knowledge-subscription'

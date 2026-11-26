@@ -12,13 +12,13 @@
     },
     "./whiteboard/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "cordis.patch.yml", "dist/plugin.mjs", "README.md"],
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "README.md"],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./whiteboard"
       }
     }

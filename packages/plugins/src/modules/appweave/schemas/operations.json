@@ -74,8 +74,7 @@
         },
         "durationMs": {
           "type": "integer",
-          "minimum": 1000,
-          "maximum": 120000
+          "minimum": 1000
         },
         "maxActions": {
           "type": "integer",
@@ -83,7 +82,7 @@
           "maximum": 100
         }
       },
-      "required": ["resourceId", "mode", "durationMs"],
+      "required": ["resourceId", "mode"],
       "additionalProperties": false
     },
     "appweave.context.prepare": {

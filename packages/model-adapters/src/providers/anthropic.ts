@@ -1,5 +1,7 @@
 import { materializeModelInput } from './content.js';
-import type { ModelClient } from '@keeco/agent-protocol';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
+import { validateModelDispatch, type ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
 import { classifyHttpStatus, versionedBase } from './http.js';
@@ -10,6 +12,7 @@ import {
   hasObjectArguments,
   mergeUsage,
   settleTurn,
+  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -22,7 +25,15 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
+// Messages-compatible servers may send no tool_use id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and
+// tool_result replays it.
+const newToolUseId = () => `toolu_${newEntityId()}`;
+
+function parseAnthropicBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string
+): ProviderTurn {
   const content = asArray(body['content']);
   if (!content)
     throw new ProviderHttpError(
@@ -45,17 +56,11 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     .join('');
   const toolCalls = content.flatMap((raw) => {
     const block = asRecord(raw);
-    if (
-      !block ||
-      block['type'] !== 'tool_use' ||
-      typeof block['id'] !== 'string' ||
-      typeof block['name'] !== 'string'
-    )
-      return [];
+    if (block?.type !== 'tool_use') return [];
     return [
       {
-        id: block['id'] as string,
-        name: block['name'] as string,
+        id: callId(block.id),
+        name: typeof block.name === 'string' ? block.name : '',
         arguments: JSON.stringify(block['input'] ?? {})
       }
     ];
@@ -74,7 +79,8 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
 
 async function consumeAnthropicSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string
 ): Promise<ProviderTurn> {
   let text = '';
   let reasoningSummary = '';
@@ -97,6 +103,7 @@ async function consumeAnthropicSse(
     }
   >();
   let ordered = true;
+  const streamedCallIds = new Set<string>();
   let stop: string | undefined;
   let stopped = false;
   let usage = usageFromUnknown(undefined, 'anthropic');
@@ -144,7 +151,7 @@ async function consumeAnthropicSse(
         payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
-        id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
+        id: typeof block?.id === 'string' && block.id.trim() ? callId(block.id) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         hasInput: !!asRecord(block?.['input']),
@@ -155,9 +162,12 @@ async function consumeAnthropicSse(
       blocks.set(index, started);
       if (started.type === 'thinking') appendThinking(block?.['thinking']);
       if (started.type === 'tool_use') {
-        if (started.id && started.name)
-          onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
-        else ordered = false;
+        // Only a provider-issued identity can confirm a read before settlement.
+        if (!started.id || !started.name || streamedCallIds.has(started.id)) ordered = false;
+        if (started.id) streamedCallIds.add(started.id);
+        onDelta?.({
+          toolCall: { index, ...(started.id ? { id: started.id } : {}), name: started.name }
+        });
       }
       if (started.type === 'text' && started.text) {
         text += started.text;
@@ -214,7 +224,6 @@ async function consumeAnthropicSse(
         ordered &&
         block?.type === 'tool_use' &&
         !block.closed &&
-        block.id &&
         block.name &&
         (block.hasInput || block.receivedFragment) &&
         hasObjectArguments(block.arguments)
@@ -233,10 +242,11 @@ async function consumeAnthropicSse(
     }
     if (type === 'message_stop') stopped = true;
   }
-  const toolCalls = [...blocks.values()]
-    .filter((block) => block.type === 'tool_use' && block.id && block.name)
-    .map((block) => ({
-      id: block.id,
+  const toolCalls = [...blocks.entries()]
+    .sort(([left], [right]) => left - right)
+    .filter(([, block]) => block.type === 'tool_use')
+    .map(([, block]) => ({
+      id: block.id || callId(undefined),
       name: block.name,
       arguments: block.arguments || '{}'
     }));
@@ -257,7 +267,7 @@ async function consumeAnthropicSse(
 export class AnthropicMessagesModelAdapter implements ModelClient {
   readonly id: string;
   private readonly options: ResolvedProviderOptions;
-  private modelMaxTokens: number | undefined;
+  private defaultOutputCapacity: number | undefined;
 
   constructor(options: ProviderModelOptions) {
     this.id = options.id ?? `anthropic-messages:${options.model}`;
@@ -266,20 +276,24 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const callId = toolCallIds(rendered.transcript, newToolUseId);
     const body: Record<string, unknown> = {
       ...anthropicInput(rendered, this.options.model),
       stream: request.stream === true
     };
+    let options = this.options;
     if (
-      !this.options.dispatch &&
-      !request.callBudget &&
-      this.options.requestedOutputTokens === undefined &&
-      this.options.generationParameters?.maxOutputTokens === undefined
+      !options.dispatch &&
+      options.modelOutputCapacity === undefined &&
+      request.callBudget?.maxOutputTokens === undefined &&
+      options.requestedOutputTokens === undefined &&
+      options.generationParameters?.maxOutputTokens === undefined
     ) {
-      this.modelMaxTokens ??=
-        this.options.modelOutputCapacity ??
-        (await resolveAnthropicRequestLimit(this.options, request.signal));
-      body.max_tokens = this.modelMaxTokens;
+      if (this.defaultOutputCapacity === undefined) {
+        await validateModelDispatch(request);
+        this.defaultOutputCapacity = await resolveAnthropicRequestLimit(options, request.signal);
+      }
+      options = { ...options, modelOutputCapacity: this.defaultOutputCapacity };
     }
     return completeProviderTurn({
       protocol: 'anthropic.messages',
@@ -289,10 +303,10 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
         'anthropic-version': '2023-06-01'
       },
       body,
-      options: this.options,
+      options,
       request,
-      parseJson: parseAnthropicBody,
-      consumeSse: consumeAnthropicSse
+      parseJson: (response) => parseAnthropicBody(response, callId),
+      consumeSse: (frames, onDelta) => consumeAnthropicSse(frames, onDelta, callId)
     });
   }
 }
@@ -305,7 +319,7 @@ export async function resolveAnthropicRequestLimit(
     return await fetchAnthropicOutputCapacity(...args);
   } catch (error) {
     if (error instanceof ProviderHttpError && error.code === 'provider_output_capacity_unknown')
-      return 8192;
+      return DEFAULT_MAX_TOKENS;
     throw error;
   }
 }

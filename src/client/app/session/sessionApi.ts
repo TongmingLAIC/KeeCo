@@ -80,7 +80,8 @@ export interface CreateSessionGoalRequest {
   draftId?: string;
   objective: string;
   nextWake?: string;
-  quota: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
+  /** Omitted for a natural goal, which ends when the objective is achieved. */
+  quota?: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
   continuationPolicy?: { intervalMs: number; maxWakes?: number };
 }
 
@@ -111,6 +112,15 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
+  /**
+   * 省略表示“本轮没有显式选择”：宿主默认的会话插件与连接工具仍然生效。
+   * 显式的空数组在 `queue` 轮次表示本轮不接纳任何插件：不附加宿主默认值、
+   * 不启用按需发现上下文，也不复用目标 Run 的会话插件工具（智能体、调试与
+   * 工作流绑定保留其已封装的绑定）。
+   *
+   * 主输入框在运行中、取消中或待启动状态下选择排队时发送 `kind: 'queue'` 并带上本轮的
+   * 实际选择；桌面本地会话总把选择序列化为数组，远端会话省略 `plugins` 字段。
+   */
   plugins?: SessionPluginSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;
@@ -640,10 +650,20 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     sessionId: string,
     body: {
       controlToken: string;
-      action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+      action:
+        | 'stop'
+        | 'continue'
+        | 'cancel_queued'
+        | 'edit_queued'
+        | 'steer_queued'
+        | 'send_queued'
+        | 'reorder_queued';
       expectedControlRevision?: number;
       inputId?: string;
+      targetRunId?: string;
       text?: string;
+      /** reorder_queued: the message this one precedes; null is the end of the queue. */
+      beforeInputId?: string | null;
       scope?: 'session' | 'run';
     }
   ): Promise<SessionControlResult> {

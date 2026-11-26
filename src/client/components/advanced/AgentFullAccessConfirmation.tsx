@@ -2,6 +2,39 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Checkbox, FormActions, Modal } from '@keeco/components/basic';
 import { ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
+import './AgentFullAccessConfirmation.css';
+
+export function AgentFullAccessNotice({
+  scope,
+  acknowledged,
+  onAcknowledgedChange
+}: {
+  scope: 'task' | 'defaults';
+  acknowledged: boolean;
+  onAcknowledgedChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="agent-home-full-access-content">
+      <div className="agent-home-full-access-warning">
+        <ShieldAlert size={20} aria-hidden />
+        <p>
+          {scope === 'defaults'
+            ? interfaceCopy('新建任务会默认使用完全访问，在任务可访问的范围内直接执行操作。')
+            : interfaceCopy(
+                '当前任务会立即切换为完全访问。待处理的授权和确认会按新级别重新判断。'
+              )}{' '}
+          {interfaceCopy('资源权限和安全规则仍然生效。系统要求确认时，KeeCo 仍会问你。')}
+        </p>
+      </div>
+      <Checkbox
+        checked={acknowledged}
+        onChange={(event) => onAcknowledgedChange(event.target.checked)}
+      >
+        {interfaceCopy('我了解减少操作前的确认可能带来的风险。')}
+      </Checkbox>
+    </div>
+  );
+}
 
 export function AgentFullAccessConfirmation({
   onCancel,
@@ -40,27 +73,11 @@ export function AgentFullAccessConfirmation({
         </FormActions>
       }
     >
-      <div className="agent-home-full-access-content">
-        <div className="agent-home-full-access-warning">
-          <ShieldAlert size={20} aria-hidden />
-          <p>
-            {scope === 'defaults'
-              ? interfaceCopy(
-                  '新建任务将默认使用完全访问；本任务内未停用的能力都可使用，不再普通询问。'
-                )
-              : interfaceCopy(
-                  '完全访问会立即应用于当前任务，未停用的能力都可使用，等待中的授权申请和普通确认会重新判定。'
-                )}
-            {interfaceCopy('仍受企业策略、资源权限和沙箱限制；必须逐次确认的操作仍会询问。')}
-          </p>
-        </div>
-        <Checkbox
-          checked={acknowledged}
-          onChange={(event) => setAcknowledged(event.target.checked)}
-        >
-          {interfaceCopy('我了解此设置会降低操作前的人工确认，并愿意承担相应风险。')}
-        </Checkbox>
-      </div>
+      <AgentFullAccessNotice
+        scope={scope}
+        acknowledged={acknowledged}
+        onAcknowledgedChange={setAcknowledged}
+      />
     </Modal>
   );
 }

@@ -157,11 +157,14 @@ it.each([
       blockId: string;
       editable?: boolean;
     }[];
-    const cells = blocks.filter((block) => block.type === 'cell');
-    expect(cells.length).toBeGreaterThan(10);
-    expect(cells.every((block) => block.editable)).toBe(true);
+    // Forms carry tables; minutes carry numbered paragraphs. Every field stays editable.
+    const editable = blocks.filter((block) => block.editable);
+    expect(editable.length).toBeGreaterThan(10);
+    const cells = editable.filter((block) => block.type === 'cell').length;
+    if (name === 'project-minutes') expect(cells).toBe(0);
+    else expect(cells).toBeGreaterThan(10);
     const changed = engine.apply(resolved.bytes, [
-      { type: 'setTextBody', blockId: cells.at(-1)!.blockId, text: '待负责人复核' }
+      { type: 'setTextBody', blockId: editable.at(-1)!.blockId, text: '待负责人复核' }
     ]);
     expect(xml(changed.document, 'word/document.xml')).toContain('待负责人复核');
     expect(xml(changed.document, 'word/styles.xml')).toBe(xml(resolved.bytes, 'word/styles.xml'));

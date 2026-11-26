@@ -1,4 +1,4 @@
 export {
   createTencentMeetingConnectionPlugin as createTencentMeetingProviderPlugin,
   tencentMeetingProviderDefinition
-} from '../../modules/connections/tencent-meeting/index.js';
+} from '../../modules/tencent-meeting/index.js';

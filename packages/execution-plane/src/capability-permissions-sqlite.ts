@@ -1,3 +1,5 @@
+import { TaskDelegationManagement } from './task-delegation-management.js';
+import type { ToolPermissionDecision } from './capability-permissions-core.js';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import {
   taskGrantCapability,
@@ -5,8 +7,9 @@ import {
   SYSTEM_PERMISSION_KEY
 } from './capability-permissions-core.js';
 import { OfficeTaskPermissionEvidence, officeTaskResourceKey } from './office-task-permission.js';
+import { readSessionTaskLineage, type TaskEvidenceQuery } from './session-task-lineage.js';
 import { newEntityId } from '@keeco/ids';
-import { permissionDigest, permissionSource } from '@keeco/plugins/permissions';
+import { permissionDigest, permissionSource } from '@keeco/plugin-permissions';
 import type { IdentityAuthentication } from '@keeco/identity';
 import { toolUserArguments, type RunRecord, type RunStore } from '@keeco/agent-runtime/portable';
 import type {
@@ -105,19 +108,22 @@ export class SqliteCapabilityPermissionStorage
   extends SqliteOwnerApplicationSettings
   implements CapabilityPermissionStorage
 {
+  private readonly queryTaskEvidence: TaskEvidenceQuery = (sql, values) => {
+    const params: unknown[] = [];
+    const query = sql.replace(/\$(\d+)/g, (_, index: string) => {
+      params.push(values[Number(index) - 1]);
+      return '?';
+    });
+    return this.db.query(query, params as Parameters<SqliteDatabase['query']>[1]);
+  };
+  sessionTaskLineage(run: RunRecord) {
+    return readSessionTaskLineage(run, this.runs, this.queryTaskEvidence, true);
+  }
+  get taskDelegations() {
+    return new TaskDelegationManagement(this.queryTaskEvidence, true);
+  }
   get officeTasks() {
-    return new OfficeTaskPermissionEvidence(
-      async (sql, values) => {
-        const params: unknown[] = [];
-        const query = sql.replace(/\$(\d+)/g, (_, index: string) => {
-          params.push(values[Number(index) - 1]);
-          return '?';
-        });
-        return this.db.query(query, params as Parameters<SqliteDatabase['query']>[1]);
-      },
-      this.runs,
-      true
-    );
+    return new OfficeTaskPermissionEvidence(this.queryTaskEvidence, this.runs, true);
   }
   private constructor(
     db: SqliteDatabase,
@@ -253,10 +259,11 @@ export class SqliteCapabilityPermissionStorage
     `
         }
       ]);
-    await db.migrate('capability-permissions', 7, [
-      {
-        script: true,
-        sql: `
+    if (version <= 7)
+      await db.migrate('capability-permissions', 7, [
+        {
+          script: true,
+          sql: `
       CREATE TABLE capability_task_delegations_resources (
         id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES agent_runs(id),executor_key TEXT NOT NULL,
         capability TEXT NOT NULL,scope TEXT NOT NULL,settings_revision INTEGER NOT NULL,
@@ -266,6 +273,29 @@ export class SqliteCapabilityPermissionStorage
       DROP TABLE capability_task_delegations;
       ALTER TABLE capability_task_delegations_resources RENAME TO capability_task_delegations;
     `
+        }
+      ]);
+    await db.migrate('capability-permissions', 8, [
+      {
+        script: true,
+        sql: `
+CREATE TABLE tool_permission_decisions (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES agent_runs(id),
+  session_id TEXT,
+  call_id TEXT NOT NULL,
+  capability TEXT NOT NULL,
+  executor_key TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  rule TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('allow','ask','deny')),
+  created_at TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  UNIQUE(run_id,call_id,evidence)
+);
+CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_id,created_at DESC,id DESC);
+`
       }
     ]);
     await migrateLocalOwnerTables(db, 'capability_permissions', [
@@ -433,6 +463,43 @@ export class SqliteCapabilityPermissionStorage
       ]
     );
   }
+  async recordToolDecision(owner: string, evidence: string, row: ToolPermissionDecision) {
+    await this.db.query(
+      `INSERT INTO tool_permission_decisions(id,owner_id,run_id,session_id,call_id,capability,executor_key,mode,rule,decision,created_at,evidence)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,call_id,evidence) DO NOTHING`,
+      [
+        row.id,
+        owner,
+        row.runId,
+        row.sessionId,
+        row.callId,
+        row.capability,
+        row.executorKey,
+        row.mode,
+        row.rule,
+        row.decision,
+        row.createdAt,
+        evidence
+      ]
+    );
+  }
+  async toolDecisions(owner: string, executor: string | null, before?: string, sessionId?: string) {
+    return (
+      await this.db.query(
+        `SELECT id,run_id AS runId,session_id AS sessionId,call_id AS callId,capability,executor_key AS executorKey,mode,rule,decision,created_at AS createdAt
+       FROM tool_permission_decisions WHERE owner_id=? AND (? IS NULL OR executor_key=?) AND (? IS NULL OR id < ?) AND (? IS NULL OR session_id=?) ORDER BY id DESC LIMIT 100`,
+        [
+          owner,
+          executor,
+          executor,
+          before ?? null,
+          before ?? null,
+          sessionId ?? null,
+          sessionId ?? null
+        ]
+      )
+    ).rows as unknown as ToolPermissionDecision[];
+  }
   async records(ownerId: string, executorKey: string): Promise<CapabilityAuthorizationRecord[]> {
     const result = await this.db.query(
       `SELECT id,run_id AS runId,call_id AS callId,capability,executor_key AS executorKey,basis,revision,created_at AS createdAt
@@ -441,18 +508,12 @@ export class SqliteCapabilityPermissionStorage
     );
     return result.rows as unknown as CapabilityAuthorizationRecord[];
   }
-  async refused(
-    runId: string,
-    executorKey: string,
-    capability: string,
-    settingsRevision: number,
-    policyRevision: number
-  ) {
+  async refused(runId: string, executorKey: string, capability: string, settingsRevision: number) {
     return (
       (
         await this.db.query(
-          'SELECT 1 FROM capability_run_refusals WHERE run_id=? AND executor_key=? AND capability=? AND settings_revision=? AND policy_revision=?',
-          [runId, executorKey, capability, settingsRevision, policyRevision]
+          'SELECT 1 FROM capability_run_refusals WHERE run_id=? AND executor_key=? AND capability=? AND settings_revision=?',
+          [runId, executorKey, capability, settingsRevision]
         )
       ).rows.length > 0
     );
@@ -477,7 +538,7 @@ export class SqliteCapabilityPermissionStorage
   async taskGrant(runId: string, executorKey: string, capability: string) {
     const row = (
       await this.db.query(
-        "SELECT * FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=''",
+        "SELECT * FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key='' AND json_extract(scope,'$.revokedAt') IS NULL",
         [runId, executorKey, capability]
       )
     ).rows[0];
@@ -742,6 +803,8 @@ export class SqliteCapabilityPermissionStorage
             if (!authorization) throw new Error('permission_request_stale');
             return [];
           }
+          if (call.approval?.reason === 'mandatory-confirmation')
+            throw new Error('persistent_permission_not_allowed');
           const prepared = await this.grantStatements(
             input,
             current,
@@ -790,6 +853,8 @@ export class SqliteCapabilityPermissionStorage
         }
         throw new Error('permission_request_stale');
       }
+      if (row.reason === 'mandatory-confirmation')
+        throw new Error('persistent_permission_not_allowed');
       const prepared = await this.grantStatements(
         input,
         current,
@@ -819,11 +884,11 @@ export class SqliteCapabilityPermissionStorage
       return prepared.authorization;
     });
   }
-  async taskDecision(runId: string, callId: string) {
+  async grantDecision(runId: string, callId: string) {
     return (
       (
         await this.db.query(
-          'SELECT 1 FROM capability_permission_decisions WHERE run_id=? AND call_id=? AND task_only=1',
+          'SELECT 1 FROM capability_permission_decisions WHERE run_id=? AND call_id=?',
           [runId, callId]
         )
       ).rows.length > 0

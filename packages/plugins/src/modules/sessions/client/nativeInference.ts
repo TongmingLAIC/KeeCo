@@ -288,9 +288,9 @@ function buildAnthropicMessages(request: ChatCompletionRequest): NativeInference
   const body: Record<string, unknown> = {
     model: request.model,
     messages: anthropicMessages(request),
-    stream: request.stream === true,
-    max_tokens: request.max_tokens ?? 4096
+    stream: request.stream === true
   };
+  if (request.max_tokens !== undefined) body.max_tokens = request.max_tokens;
   if (systems.length > 0) body.system = systems.join('\n\n');
   if (request.temperature !== undefined) body.temperature = request.temperature;
   if (request.top_p !== undefined) body.top_p = request.top_p;

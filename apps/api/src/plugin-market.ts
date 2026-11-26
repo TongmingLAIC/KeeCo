@@ -20,16 +20,25 @@ import {
 } from '@keeco/harness';
 import {
   parseDshMarketIndex,
+  matchManifestDependency,
+  importManifestPackage,
   dshInstallSource,
   verifyDshBundleSource,
   toBundlePackageSupply
 } from '@keeco/imports';
-import { pluginPackageNameSchema, UnsupportedManifestPluginDeclaration } from '@keeco/contracts';
+import { parseManifest } from '@keeco/imports/manifest';
+import {
+  pluginPackagePathSchema,
+  pluginPackageNameSchema,
+  UnsupportedManifestPluginDeclaration
+} from '@keeco/contracts';
 import { buildPluginTarget, pluginTargetDigest } from '@keeco/plugins/compatibility/dsh';
 import { SafeWebTransport, type ACLPolicy } from '@keeco/websearch';
 import {
   StandardPluginError,
   type StandardActor,
+  type StandardPackageSupply,
+  type StandardRevision,
   type StandardPluginService
 } from '@keeco/plugin-platform';
 
@@ -54,11 +63,19 @@ const installInput = indexInput.extend({
   allowedOrigins: z.array(sourceUrl).max(16).default([])
 });
 
+const dependencyInput = z.strictObject({
+  parentManifest: z.string().max(2 * 1024 * 1024),
+  alias: z.string().min(1).max(253),
+  source: z.string().min(1).max(4096),
+  idempotencyKey: z.string().min(1).max(170)
+});
+
 /** Public indexes are data. Every byte request uses the existing DNS-pinned host egress transport. */
 export class PluginMarketAcquisition {
   constructor(
     private readonly options: {
       service: StandardPluginService;
+      hostBundles?: readonly { supply: StandardPackageSupply }[] | undefined;
       hostPeers: readonly Pick<RuntimeHostPeer, 'name' | 'version'>[];
       transport: Pick<SafeWebTransport, 'request'>;
       policy?(actor: StandardActor): Promise<ACLPolicy>;
@@ -133,6 +150,142 @@ export class PluginMarketAcquisition {
           .filter((entry) => entry.path.startsWith(prefix) && entry.path.length > prefix.length)
           .map((entry) => ({ ...entry, path: entry.path.slice(prefix.length) }));
       }
+    };
+  }
+
+  /** Materialize a published directory without running its code or resolving npm dependencies. */
+  private async remoteManifest(actor: StandardActor, url: URL, pin?: string) {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-manifest-'));
+    try {
+      const options = {
+        ...this.optionsFor(actor, root, new Set([url.origin])),
+        signal: AbortSignal.timeout(60_000)
+      };
+      let remaining = 64 * 1024 * 1024;
+      const file = async (path: string, limit: number) => {
+        const location = new URL(path.split('/').map(encodeURIComponent).join('/'), url);
+        const content = await fetchPackageBytes(location, options, Math.min(remaining, limit));
+        remaining -= content.length;
+        return { path, content };
+      };
+      const manifest = await file('keeco.yaml', 2 * 1024 * 1024);
+      const child = parseManifest(
+        new TextDecoder('utf-8', { fatal: true }).decode(manifest.content)
+      );
+      if (pin) {
+        const digest = 'sha256:' + createHash('sha256').update(manifest.content).digest('hex');
+        const node = child.resources.get(child.root)!;
+        const assetPath =
+          node.kind === 'Skill' && node.spec.path === 'SKILL.md'
+            ? 'skills/' + (node.spec.sourceName ?? node.metadata.name) + '/keeco.yaml'
+            : 'keeco.yaml';
+        const match = (await this.options.service.listInstallations(actor)).find(
+          ({ revision, installation }) =>
+            installation.scopeKind === 'user' &&
+            installation.scopeId === actor.subjectId &&
+            installation.observedState !== 'tombstoned' &&
+            revision.digest === pin &&
+            revision.assets.some((asset) => asset.path === assetPath && asset.digest === digest)
+        );
+        if (match) return { child, release: match.revision };
+      }
+      const pkg = await file('package.json', 1024 * 1024);
+      const inventory = z
+        .object({
+          files: z.array(pluginPackagePathSchema).min(1).max(4095)
+        })
+        .parse(JSON.parse(pkg.content.toString('utf8'))).files;
+      if (
+        !inventory.includes('keeco.yaml') ||
+        new Set(inventory).size !== inventory.length ||
+        inventory.some((path) => /[*?[\]{}]/.test(path) || path.split('/').includes('node_modules'))
+      )
+        throw Error('Expected explicit release files in package.json');
+      const files = [manifest, pkg];
+      for (const path of inventory)
+        if (path !== 'keeco.yaml' && path !== 'package.json')
+          files.push(await file(path, 8 * 1024 * 1024));
+      return { child, release: importManifestPackage(files).supply };
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  async installManifestDependency(actor: StandardActor, value: z.input<typeof dependencyInput>) {
+    const input = dependencyInput.parse(value);
+    const parent = parseManifest(input.parentManifest);
+    const declared = parent.resources.get(parent.root)!.spec.dependencies;
+    if (
+      !declared ||
+      !Object.hasOwn(declared, input.alias) ||
+      declared[input.alias]?.manifest !== input.source
+    )
+      throw new StandardPluginError(
+        'invalid_package',
+        'Dependency source differs from the declaration'
+      );
+    await this.options.service.assertAction(actor, 'import');
+    const url = new URL(input.source);
+    let child: ReturnType<typeof parseManifest>;
+    let release: StandardPackageSupply | StandardRevision;
+    if (url.protocol === 'keeco:') {
+      const key = '@keeco/plugins/' + url.pathname.split('/')[1];
+      const bundle = this.options.hostBundles?.find(({ supply }) => supply.packageKey === key);
+      if (!bundle) throw new StandardPluginError('not_found', 'Plugin is unavailable on this host');
+      release = bundle.supply;
+      const file = release.files.find((item) => item.path === 'keeco.yaml');
+      if (!file) throw new StandardPluginError('invalid_package', 'Missing published manifest');
+      child = parseManifest(new TextDecoder('utf-8', { fatal: true }).decode(file.content));
+    } else {
+      ({ child, release } = await this.remoteManifest(actor, url, declared[input.alias]!.digest));
+    }
+    const namespace = child.resources.get(child.root)!.metadata.namespace;
+    const members = matchManifestDependency(parent, input.alias, {
+      ...(namespace ? { namespace } : {}),
+      manifest: input.source,
+      packageKey: release.packageKey,
+      version: release.originalVersion,
+      revisionDigest: release.digest,
+      members: [...child.resources.keys()]
+    });
+    await this.options.service.assertAction(actor, 'install', {
+      packageKey: release.packageKey,
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    const revision =
+      'packageId' in release
+        ? release
+        : await this.options.service.importPackage(
+            actor,
+            release,
+            input.idempotencyKey + ':import'
+          );
+    const installation = await this.options.service.install(
+      actor,
+      {
+        packageId: revision.packageId,
+        scopeKind: 'user',
+        scopeId: actor.subjectId,
+        idempotencyKey: input.idempotencyKey + ':install'
+      },
+      {
+        url: input.source,
+        root: child.root,
+        members: [...child.resources.keys()],
+        ...(namespace ? { namespace } : {})
+      }
+    );
+    return {
+      root: child.root,
+      ...(namespace ? { namespace } : {}),
+      members,
+      manifest: input.source,
+      alias: input.alias,
+      packageKey: revision.packageKey,
+      version: revision.originalVersion,
+      revisionDigest: revision.digest,
+      installationId: installation.id
     };
   }
 
@@ -239,6 +392,7 @@ export function registerPluginMarketRoutes(
   app: FastifyInstance,
   options: {
     community?: ResolveCommunity | undefined;
+    hostBundles?: readonly { supply: StandardPackageSupply }[] | undefined;
     service: StandardPluginService;
     resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
     hostPeers: readonly Pick<RuntimeHostPeer, 'name' | 'version'>[];
@@ -248,6 +402,25 @@ export function registerPluginMarketRoutes(
   registerCommunityPluginCatalog(app, options.community ?? (async () => null));
   const market = new PluginMarketAcquisition({ ...options, transport });
   app.addHook('onClose', () => transport.close());
+  app.post(
+    '/api/v1/standard-plugins/manifest-dependencies/installations',
+    { bodyLimit: 4 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await options.resolveActor(request);
+      if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+      try {
+        return await market.installManifestDependency(actor, dependencyInput.parse(request.body));
+      } catch (cause) {
+        if (cause instanceof StandardPluginError) {
+          const status = { unauthorized: 403, not_found: 404, invalid_package: 400 } as const;
+          return reply
+            .code(status[cause.code as keyof typeof status] ?? 409)
+            .send({ error: { code: cause.code } });
+        }
+        return reply.code(400).send({ error: { code: 'manifest_dependency_unresolved' } });
+      }
+    }
+  );
   for (const action of ['index', 'imports'] as const)
     app.post(`/api/v1/plugins/markets/dsh/${action}`, async (request, reply) => {
       const actor = await options.resolveActor(request);

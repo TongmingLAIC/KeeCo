@@ -148,9 +148,15 @@ export const DEFAULT_MCP_LIMITS: McpLimits = {
   maxProgress: 256
 };
 export class McpBoundaryError extends Error {
-  constructor(readonly code: string) {
-    super(`MCP boundary: ${code}`);
+  /** Field-level detail (e.g. validator violations) so callers can correct the call. */
+  readonly detail?: string;
+  constructor(
+    readonly code: string,
+    detail?: string
+  ) {
+    super(`MCP boundary: ${code}${detail ? `: ${detail.slice(0, 500)}` : ''}`);
     this.name = 'McpBoundaryError';
+    if (detail !== undefined) this.detail = detail.slice(0, 500);
   }
 }
 function canonicalize(value: unknown, ancestors: Set<object>): string {

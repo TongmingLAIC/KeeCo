@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { refreshUIPlugins } from './uiPluginRefresh';
 import { Button, Modal } from '@keeco/components/basic';
@@ -119,12 +120,7 @@ function ManagementContent({
         </StatusNotice>
       ) : null}
       {query.isError ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {interfaceCopy('插件状态读取失败')}{' '}
-          <Button type="text" onClick={() => void query.refetch()}>
-            {interfaceCopy('重试')}
-          </Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('插件状态读取失败')} onRetry={query.refetch} />
       ) : null}
       {error ? (
         <StatusNotice as="p" tone="error" role="alert">

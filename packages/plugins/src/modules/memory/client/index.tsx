@@ -1,6 +1,4 @@
-import type { ComponentType } from 'react';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
-import { memoryManagement } from '../public.js';
+import { linkeeMemConnection, memoryManagement } from '../public.js';
 import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
 import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI/index';
@@ -8,35 +6,40 @@ export { useMemoryLibraries } from './useMemoryLibraries';
 export { scopedMemorySections } from './sections';
 export type { MemoryUIHost } from './host';
 
+function workspaceContribution(librariesOnly: boolean): UIContribution {
+  return {
+    pluginKey: librariesOnly ? linkeeMemConnection.serverName : memoryManagement.key,
+    version: memoryManagement.version,
+    contractVersion: 1,
+    id: 'linkeemem.workspace',
+    slot: 'market.section',
+    load: async () => {
+      const { default: Workspace } = await import('./LinkeeMemWorkspace');
+      return () => <Workspace librariesOnly={librariesOnly} />;
+    }
+  };
+}
+
+/** An authorized MCP library can own the workspace while the embedded engine is stopped. */
+export function createLinkeeMemLibraryUIPlugin(): Plugin.Object {
+  return {
+    name: 'linkeemem-library-ui',
+    inject: ['uiSurfaces'],
+    apply(ctx) {
+      ctx.uiSurfaces.register(ctx, workspaceContribution(true));
+    }
+  };
+}
+
 /** Browser-only entry: no engine/storage imports. The host chooses this installed version. */
-export function createMemoryUIPlugin(
-  host: MemoryUIHost & { loadLibraries?: () => Promise<ComponentType> }
-): Plugin.Object {
+export function createMemoryUIPlugin(host: MemoryUIHost): Plugin.Object {
   const common = {
     pluginKey: memoryManagement.key,
     version: memoryManagement.version,
     contractVersion: 1 as const
   };
   const entries: UIContribution[] = [
-    {
-      ...common,
-      id: 'linkeemem.shortcut',
-      slot: 'memory.catalog.action',
-      matches: () => !hasMobileNativeCarrier(),
-      load: async () => (await import('./MemoryLibraryShortcut')).MemoryLibraryShortcut
-    },
-    {
-      ...common,
-      id: 'linkeemem.libraries',
-      slot: 'market.section',
-      matches: () => !hasMobileNativeCarrier(),
-      load:
-        host.loadLibraries ??
-        (async () => {
-          const { MemoryLibraries } = await import('./MemoryLibraries');
-          return () => <MemoryLibraries />;
-        })
-    },
+    workspaceContribution(false),
     {
       ...common,
       id: 'memory.calls',

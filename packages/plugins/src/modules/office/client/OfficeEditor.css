@@ -1394,6 +1394,12 @@
   border-bottom: 1px solid #e6ebef;
   padding: 0;
 }
+/* Hidden gridlines keep the header separators and the active-cell ring so the
+   sheet stays navigable; only the cell-to-cell rules disappear. */
+.office-grid-table.is-gridlines-hidden td {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+}
 .office-grid-table td.is-active {
   box-shadow: inset 0 0 0 1.5px #368476;
   background: #f6fbf8;
@@ -1418,6 +1424,16 @@
 }
 .office-grid-pages small {
   color: #7b8492;
+}
+.office-sheet-rename-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.office-sheet-rename-error {
+  margin: 8px 0 0;
+  color: var(--keeco-color-error);
+  font-size: 12px;
 }
 .office-annotation-popover {
   display: grid;
@@ -1712,7 +1728,10 @@
   cursor: text;
 }
 .office-grid-table td[data-focus-cell][aria-selected='true'] {
-  background: color-mix(in srgb, var(--brand-primary, #7c5ac7) 9%, white);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--brand-primary, #7c5ac7) 18%, transparent),
+    color-mix(in srgb, var(--brand-primary, #7c5ac7) 18%, transparent)
+  );
 }
 
 .office-grid-editor {

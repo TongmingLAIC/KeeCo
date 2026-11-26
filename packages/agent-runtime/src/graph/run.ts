@@ -12,7 +12,12 @@ import {
   type GraphNodeReceipt,
   type GraphNodeTransition
 } from './driver.js';
-import { GRAPH_DRIVER_VERSION, GraphDriverError, type GraphDriverState } from './driver-state.js';
+import {
+  GRAPH_DRIVER_VERSION,
+  GraphDriverError,
+  graphReducerFailure,
+  type GraphDriverState
+} from './driver-state.js';
 import type { GraphPlan } from './plan-types.js';
 import { encodeGraphValue, type GraphValue } from './value.js';
 import { graphSequenceCallKey } from './request-key.js';
@@ -31,6 +36,11 @@ export type GraphPortPollResult =
   | { kind: 'ready'; outcome: 'failed' | 'unknown'; code: string; message: string };
 
 type GraphPreparedCall = Omit<CreateCallInput, 'callId' | 'runId' | 'idempotencyKey' | 'now'>;
+
+/** Committed transitions between yields to the event loop. */
+const STEP_SLICE = 64;
+/** Lost optimistic writes in a row before a step returns to the periodic recovery pass. */
+const STEP_STALE_WRITES = 64;
 
 export type GraphPortAdvanceResult =
   GraphPortPollResult | { kind: 'call'; sequence: number; call: GraphPreparedCall };
@@ -252,11 +262,19 @@ export class GraphRunDriver {
     this.checkBinding(run, loaded.plan);
     const driver =
       this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
-    const state = await driver.initial({
-      runId: run.id,
-      generation: run.leaseGeneration,
-      value: loaded.input
-    });
+    let state: GraphDriverState;
+    try {
+      state = await driver.initial({
+        runId: run.id,
+        generation: run.leaseGeneration,
+        value: loaded.input
+      });
+    } catch (error) {
+      const failure = graphReducerFailure(error);
+      if (!failure) throw error;
+      await this.fail(run, failure);
+      return true;
+    }
     const result = await this.options.store.commitDriver({
       runId: run.id,
       expectedVersion: run.driverVersion,
@@ -277,9 +295,12 @@ export class GraphRunDriver {
     return true;
   }
 
+  /** Drains ready work until a call is in flight, the run ends or another writer keeps winning. */
   async step(runId: string): Promise<void> {
-    const { store, execution, makeId, now } = this.options;
-    for (let guard = 0; guard < 64; guard++) {
+    const { store, execution } = this.options;
+    let committed = 0;
+    let stale = 0;
+    for (;;) {
       const run = await store.getRun(runId);
       if (
         !run ||
@@ -294,364 +315,397 @@ export class GraphRunDriver {
           'graph_state_invalid',
           'A persisted graph requires its sealed plan'
         );
-      const driver =
-        this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
+      const driver = execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
       this.checkBinding(run, loaded.plan);
-      let state = await driver.rebase(run.driverState, run.leaseGeneration);
+      // A checkpoint this runtime's plan cannot read is refused, never failed:
+      // the run stays open for a runtime that can read it.
+      const state = await driver.rebase(run.driverState, run.leaseGeneration);
       if (state.runId !== run.id)
         throw new GraphDriverError(
           'graph_state_invalid',
           'Graph checkpoint belongs to another run'
         );
-      let changed = (run.driverState as GraphDriverState).generation !== state.generation;
-      let checkpointName: string | null = null;
-      const nodeTransitions: GraphNodeTransition[] = [];
-      const calls = await store.listCalls(runId);
-      const graphWallTime = loaded.plan.definition.graph.limits.maxWallTimeSeconds;
-      const deadlineAtMs = Math.min(
-        runDeadlineAt(run) ?? Infinity,
-        graphWallTime > 0
-          ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
-          : Infinity
-      );
-      if (now().getTime() >= deadlineAtMs) {
-        // An in-flight effect still needs its receipt/lease recovery. Do not
-        // label it failed or retry it merely because the graph deadline elapsed.
-        if (
-          calls.some(
-            (call) => call.generation === run.leaseGeneration && call.status === 'dispatched'
-          )
+      try {
+        const settled = await this.settle(run, driver, loaded.plan, state);
+        if (settled === 'done') return;
+        if (settled === 'lost') {
+          // Another writer owns the newer state: read it again, but stop chasing a run that keeps losing.
+          if (++stale >= STEP_STALE_WRITES) return;
+          continue;
+        }
+      } catch (error) {
+        const failure = graphReducerFailure(error);
+        if (!failure) throw error;
+        await this.fail(run, failure);
+        return;
+      }
+      stale = 0;
+      // Data-only work has no receipt to wake the run, so keep going; yield between slices.
+      if (++committed % STEP_SLICE === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  /** One transition over an admitted checkpoint: `lost` retries a stale write, `again` committed and
+   * may have more ready work, `done` ends stepping. */
+  private async settle(
+    run: RunRecord,
+    driver: GraphDriverPort,
+    plan: GraphPlan,
+    admitted: GraphDriverState
+  ): Promise<'lost' | 'again' | 'done'> {
+    const { store, execution, makeId, now } = this.options;
+    const runId = run.id;
+    let state = admitted;
+    let changed = (run.driverState as GraphDriverState).generation !== state.generation;
+    let checkpointName: string | null = null;
+    const nodeTransitions: GraphNodeTransition[] = [];
+    const calls = await store.listCalls(runId);
+    const graphWallTime = plan.definition.graph.limits.maxWallTimeSeconds;
+    const deadlineAtMs = Math.min(
+      runDeadlineAt(run) ?? Infinity,
+      graphWallTime > 0
+        ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
+        : Infinity
+    );
+    if (now().getTime() >= deadlineAtMs) {
+      // An in-flight effect still needs its receipt/lease recovery. Do not
+      // label it failed or retry it merely because the graph deadline elapsed.
+      if (
+        calls.some(
+          (call) => call.generation === run.leaseGeneration && call.status === 'dispatched'
         )
-          return;
-        state.status = 'failed';
-        state.ready = [];
-        state.failures.push({
-          nodeId: loaded.plan.entryNodeId,
-          path: [],
-          code: 'graph_deadline',
-          message: 'Graph execution deadline exceeded'
+      )
+        return 'done';
+      state.status = 'failed';
+      state.ready = [];
+      state.failures.push({
+        nodeId: plan.entryNodeId,
+        path: [],
+        code: 'graph_deadline',
+        message: 'Graph execution deadline exceeded'
+      });
+      await store.commitDriver({
+        runId,
+        expectedVersion: run.driverVersion,
+        expectedGeneration: run.leaseGeneration,
+        patch: {
+          driverState: state,
+          status: 'failed',
+          failure: { code: 'budget_exhausted', message: 'Graph execution deadline exceeded' },
+          event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
+        },
+        calls: [],
+        now: now()
+      });
+      return 'done';
+    }
+    // A receipt may have committed before the advancing process died.
+    // Reconstruct continuation from exact key+generation, never node ID alone.
+    const pending = await driver.pendingRequests(state);
+    const polled = new Map<string, GraphPortAdvanceResult>();
+    const advance = async (request: GraphNodeRequest) =>
+      execution.advance?.(
+        request,
+        { ...run, driverState: state },
+        calls.filter((call) => {
+          const sequence = (call.input.graphRequest as { sequence?: unknown } | undefined)
+            ?.sequence;
+          return (
+            Number.isSafeInteger(sequence) &&
+            Number(sequence) >= 0 &&
+            Number(sequence) <= 100_000 &&
+            call.generation === run.leaseGeneration &&
+            call.idempotencyKey === graphSequenceCallKey(request.key, Number(sequence))
+          );
+        })
+      );
+    for (const request of pending) {
+      const next = await advance(request);
+      if (next) {
+        polled.set(request.key, next);
+        continue;
+      }
+      const call = calls.find(
+        (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
+      );
+      if (!call || call.status === 'unknown') {
+        const result = await execution.poll?.(request, run, call, {
+          deadlineAt: new Date(deadlineAtMs)
         });
+        if (result) polled.set(request.key, result);
+      }
+    }
+    const settled = pending
+      .map((request) => ({
+        request,
+        call: calls.find(
+          (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
+        )
+      }))
+      .find(
+        ({ request, call }) =>
+          call &&
+          ['succeeded', 'failed', 'unknown'].includes(call.status) &&
+          !polled.has(request.key)
+      );
+    const ready = pending.find((request) => polled.get(request.key)?.kind === 'ready');
+    if (ready) {
+      const result = polled.get(ready.key)!;
+      if (result.kind !== 'ready') throw new Error('invalid graph poll result');
+      const { kind: _kind, ...receipt } = result;
+      const accepted = await driver.accept(state, {
+        ...receipt,
+        key: ready.key,
+        runId: run.id,
+        generation: run.leaseGeneration,
+        planDigest: state.planDigest
+      });
+      state = accepted.state;
+      nodeTransitions.push(...accepted.nodeTransitions);
+      changed = true;
+    } else if (settled?.call) {
+      const { request, call } = settled;
+      const identity = {
+        key: request.key,
+        runId: run.id,
+        generation: run.leaseGeneration,
+        planDigest: state.planDigest
+      };
+      let receipt: GraphNodeReceipt;
+      if (call.status === 'succeeded') {
+        try {
+          receipt = {
+            ...identity,
+            outcome: 'succeeded',
+            ...execution.decode(request, call, run)
+          };
+        } catch (error) {
+          receipt = {
+            ...identity,
+            outcome: 'failed',
+            code: 'graph_receipt_invalid',
+            message: error instanceof Error ? error.message : 'Graph receipt could not be decoded'
+          };
+        }
+      } else if (call.status === 'unknown')
+        receipt = {
+          ...identity,
+          outcome: 'unknown',
+          code: call.error?.code ?? 'graph_call_failed',
+          message: call.error?.message ?? 'Graph call failed'
+        };
+      else
+        receipt = {
+          ...identity,
+          outcome: 'failed',
+          code: call.error?.code ?? 'graph_call_failed',
+          message: call.error?.message ?? 'Graph call failed',
+          retryable:
+            (call.sideEffect === 'none' || call.sideEffect === 'idempotent') &&
+            request.attempt + call.attemptCount <= (run.budget.maxAttemptsPerCall ?? Infinity),
+          attempts: Math.max(1, call.attemptCount)
+        };
+      const accepted = await driver.accept(state, receipt);
+      state = accepted.state;
+      nodeTransitions.push(...accepted.nodeTransitions);
+      changed = true;
+    } else if (state.ready.length) {
+      const advanced = await driver.advance(state);
+      state = advanced.state;
+      changed = advanced.changed || changed;
+      checkpointName = advanced.checkpointName;
+      nodeTransitions.push(...advanced.nodeTransitions);
+    }
+    const missing = (await driver.pendingRequests(state)).filter(
+      (request) =>
+        !calls.some(
+          (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
+        )
+    );
+    const intents: CreateCallInput[] = [];
+    for (const request of missing) {
+      const poll =
+        polled.get(request.key) ??
+        (await advance(request)) ??
+        (await execution.poll?.(request, run, undefined, {
+          deadlineAt: new Date(deadlineAtMs)
+        }));
+      if (poll && poll.kind !== 'call') {
+        if (poll.kind === 'ready') {
+          const { kind: _kind, ...receipt } = poll;
+          const accepted = await driver.accept(state, {
+            ...receipt,
+            key: request.key,
+            runId: run.id,
+            generation: run.leaseGeneration,
+            planDigest: state.planDigest
+          });
+          state = accepted.state;
+          nodeTransitions.push(...accepted.nodeTransitions);
+          changed = true;
+        }
+        continue;
+      }
+      const prepared = poll?.kind === 'call' ? poll.call : await execution.prepare(request, run);
+      const callKey =
+        poll?.kind === 'call' ? graphSequenceCallKey(request.key, poll.sequence) : request.key;
+      if (
+        calls.some(
+          (call) => call.generation === run.leaseGeneration && call.idempotencyKey === callKey
+        )
+      )
+        throw new GraphDriverError(
+          'graph_state_invalid',
+          'Graph continuation proposed an existing call'
+        );
+      const nodeTimeout = request.node.failurePolicy.timeoutSeconds;
+      const timeoutAt =
+        nodeTimeout && nodeTimeout > 0 ? new Date(now().getTime() + nodeTimeout * 1000) : null;
+      const deadlineAt = new Date(
+        Math.min(
+          deadlineAtMs,
+          prepared.deadlineAt?.getTime() ?? Infinity,
+          timeoutAt?.getTime() ?? Infinity
+        )
+      );
+      intents.push({
+        ...prepared,
+        sideEffect:
+          this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
+          prepared.sideEffect,
+        deadlineAt,
+        callId: makeId('call'),
+        runId,
+        now: now(),
+        idempotencyKey: callKey,
+        input: {
+          ...prepared.input,
+          graphRequest: {
+            version: GRAPH_DRIVER_VERSION,
+            key: request.key,
+            ...(poll?.kind === 'call' ? { sequence: poll.sequence } : {}),
+            attempt: request.attempt,
+            planDigest: request.planDigest,
+            nodeId: request.node.id,
+            // Adapter-owned absolute expiry must survive approval suspension.
+            absoluteDeadlineAt: prepared.deadlineAt?.getTime() ?? null,
+            maxAttempts: Math.max(
+              1,
+              Math.min(
+                (run.budget.maxAttemptsPerCall ?? Infinity) - request.attempt + 1,
+                Math.max(1, request.node.failurePolicy.maxAttempts ?? 1) - request.attempt + 1
+              )
+            ),
+            path: request.path
+          }
+        }
+      });
+    }
+    if (!changed && !intents.length) return 'done';
+    // The journal and driver state share the existing CAS transaction.
+    // A rejected/stale transition must never leave a visible execution fact.
+    for (const intent of intents) {
+      if (intent.kind !== 'model' || !store.transitionModelInput) continue;
+      const identity = intent.input.graphRequest as { key: string };
+      intent.input = initializeModelInput({
+        ...intent.input,
+        graphContextFence: graphModelFence(state, identity.key)
+      });
+    }
+    const transitionPayload = {
+      driver: GRAPH_DRIVER_VERSION,
+      planDigest: state.planDigest,
+      generation: state.generation,
+      nodeTransitions
+    };
+    const terminal =
+      state.status === 'succeeded'
+        ? {
+            status: 'succeeded' as const,
+            output: encodeGraphValue(state.output!),
+            event: {
+              type: 'run.succeeded',
+              payload: transitionPayload
+            }
+          }
+        : state.status === 'failed'
+          ? {
+              status: 'failed' as const,
+              failure: {
+                code:
+                  state.failures.at(-1)?.code === 'unknown_side_effect'
+                    ? ('unknown_side_effect' as const)
+                    : ('internal_error' as const),
+                message: state.failures.at(-1)?.message ?? 'Graph execution failed'
+              },
+              event: {
+                type: 'run.failed',
+                payload: { ...transitionPayload, failures: state.failures }
+              }
+            }
+          : nodeTransitions.length
+            ? { event: { type: 'graph.transition', payload: transitionPayload } }
+            : {};
+    const result = await store.commitDriver({
+      runId,
+      expectedVersion: run.driverVersion,
+      expectedGeneration: run.leaseGeneration,
+      patch: { driverState: state, ...terminal },
+      calls: intents,
+      ...(checkpointName !== null
+        ? { checkpoint: { id: makeId('cp'), reason: checkpointName } }
+        : {}),
+      now: now()
+    });
+    if (result.outcome === 'rejected') {
+      if (
+        result.reason === 'version-conflict' ||
+        result.reason === 'generation-conflict' ||
+        result.reason === 'duplicate'
+      )
+        return 'lost';
+      if (result.reason === 'budget')
         await store.commitDriver({
           runId,
           expectedVersion: run.driverVersion,
           expectedGeneration: run.leaseGeneration,
           patch: {
-            driverState: state,
             status: 'failed',
-            failure: { code: 'budget_exhausted', message: 'Graph execution deadline exceeded' },
+            failure: {
+              code: 'budget_exhausted',
+              message: 'Graph call batch exceeds the run budget'
+            },
             event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
           },
           calls: [],
           now: now()
         });
-        return;
-      }
-      // A receipt may have committed before the advancing process died.
-      // Reconstruct continuation from exact key+generation, never node ID alone.
-      const pending = await driver.pendingRequests(state);
-      const polled = new Map<string, GraphPortAdvanceResult>();
-      const advance = async (request: GraphNodeRequest) =>
-        execution.advance?.(
-          request,
-          { ...run, driverState: state },
-          calls.filter((call) => {
-            const sequence = (call.input.graphRequest as { sequence?: unknown } | undefined)
-              ?.sequence;
-            return (
-              Number.isSafeInteger(sequence) &&
-              Number(sequence) >= 0 &&
-              Number(sequence) <= 100_000 &&
-              call.generation === run.leaseGeneration &&
-              call.idempotencyKey === graphSequenceCallKey(request.key, Number(sequence))
-            );
-          })
-        );
-      for (const request of pending) {
-        const next = await advance(request);
-        if (next) {
-          polled.set(request.key, next);
-          continue;
-        }
-        const call = calls.find(
-          (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
-        );
-        if (!call || call.status === 'unknown') {
-          const result = await execution.poll?.(request, run, call, {
-            deadlineAt: new Date(deadlineAtMs)
-          });
-          if (result) polled.set(request.key, result);
-        }
-      }
-      const settled = pending
-        .map((request) => ({
-          request,
-          call: calls.find(
-            (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
-          )
-        }))
-        .find(
-          ({ request, call }) =>
-            call &&
-            ['succeeded', 'failed', 'unknown'].includes(call.status) &&
-            !polled.has(request.key)
-        );
-      const ready = pending.find((request) => polled.get(request.key)?.kind === 'ready');
-      try {
-        if (ready) {
-          const result = polled.get(ready.key)!;
-          if (result.kind !== 'ready') throw new Error('invalid graph poll result');
-          const { kind: _kind, ...receipt } = result;
-          const accepted = await driver.accept(state, {
-            ...receipt,
-            key: ready.key,
-            runId: run.id,
-            generation: run.leaseGeneration,
-            planDigest: state.planDigest
-          });
-          state = accepted.state;
-          nodeTransitions.push(...accepted.nodeTransitions);
-          changed = true;
-        } else if (settled?.call) {
-          const { request, call } = settled;
-          const identity = {
-            key: request.key,
-            runId: run.id,
-            generation: run.leaseGeneration,
-            planDigest: state.planDigest
-          };
-          let receipt: GraphNodeReceipt;
-          if (call.status === 'succeeded') {
-            try {
-              receipt = {
-                ...identity,
-                outcome: 'succeeded',
-                ...execution.decode(request, call, run)
-              };
-            } catch (error) {
-              receipt = {
-                ...identity,
-                outcome: 'failed',
-                code: 'graph_receipt_invalid',
-                message:
-                  error instanceof Error ? error.message : 'Graph receipt could not be decoded'
-              };
-            }
-          } else if (call.status === 'unknown')
-            receipt = {
-              ...identity,
-              outcome: 'unknown',
-              code: call.error?.code ?? 'graph_call_failed',
-              message: call.error?.message ?? 'Graph call failed'
-            };
-          else
-            receipt = {
-              ...identity,
-              outcome: 'failed',
-              code: call.error?.code ?? 'graph_call_failed',
-              message: call.error?.message ?? 'Graph call failed',
-              retryable:
-                (call.sideEffect === 'none' || call.sideEffect === 'idempotent') &&
-                request.attempt + call.attemptCount <= (run.budget.maxAttemptsPerCall ?? Infinity),
-              attempts: Math.max(1, call.attemptCount)
-            };
-          const accepted = await driver.accept(state, receipt);
-          state = accepted.state;
-          nodeTransitions.push(...accepted.nodeTransitions);
-          changed = true;
-        } else if (state.ready.length) {
-          const advanced = await driver.advance(state);
-          state = advanced.state;
-          changed = advanced.changed || changed;
-          checkpointName = advanced.checkpointName;
-          nodeTransitions.push(...advanced.nodeTransitions);
-        }
-      } catch (error) {
-        if (!(error instanceof GraphDriverError) || error.code !== 'graph_state_budget')
-          throw error;
-        // Keep the last bounded checkpoint state and the real call receipts.
-        // Terminate the Run so recovery cannot repeat an unpersistable step.
-        await store.commitDriver({
-          runId,
-          expectedVersion: run.driverVersion,
-          expectedGeneration: run.leaseGeneration,
-          patch: {
-            status: 'failed',
-            failure: { code: 'budget_exhausted', message: 'Graph state storage budget exceeded' },
-            event: { type: 'run.failed', payload: { code: 'graph_state_budget' } }
-          },
-          calls: [],
-          now: now()
-        });
-        return;
-      }
-      const missing = (await driver.pendingRequests(state)).filter(
-        (request) =>
-          !calls.some(
-            (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
-          )
-      );
-      const intents: CreateCallInput[] = [];
-      for (const request of missing) {
-        const poll =
-          polled.get(request.key) ??
-          (await advance(request)) ??
-          (await execution.poll?.(request, run, undefined, {
-            deadlineAt: new Date(deadlineAtMs)
-          }));
-        if (poll && poll.kind !== 'call') {
-          if (poll.kind === 'ready') {
-            const { kind: _kind, ...receipt } = poll;
-            const accepted = await driver.accept(state, {
-              ...receipt,
-              key: request.key,
-              runId: run.id,
-              generation: run.leaseGeneration,
-              planDigest: state.planDigest
-            });
-            state = accepted.state;
-            nodeTransitions.push(...accepted.nodeTransitions);
-            changed = true;
-          }
-          continue;
-        }
-        const prepared = poll?.kind === 'call' ? poll.call : await execution.prepare(request, run);
-        const callKey =
-          poll?.kind === 'call' ? graphSequenceCallKey(request.key, poll.sequence) : request.key;
-        if (
-          calls.some(
-            (call) => call.generation === run.leaseGeneration && call.idempotencyKey === callKey
-          )
-        )
-          throw new GraphDriverError(
-            'graph_state_invalid',
-            'Graph continuation proposed an existing call'
-          );
-        const nodeTimeout = request.node.failurePolicy.timeoutSeconds;
-        const timeoutAt =
-          nodeTimeout && nodeTimeout > 0 ? new Date(now().getTime() + nodeTimeout * 1000) : null;
-        const deadlineAt = new Date(
-          Math.min(
-            deadlineAtMs,
-            prepared.deadlineAt?.getTime() ?? Infinity,
-            timeoutAt?.getTime() ?? Infinity
-          )
-        );
-        intents.push({
-          ...prepared,
-          sideEffect:
-            this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
-            prepared.sideEffect,
-          deadlineAt,
-          callId: makeId('call'),
-          runId,
-          now: now(),
-          idempotencyKey: callKey,
-          input: {
-            ...prepared.input,
-            graphRequest: {
-              version: GRAPH_DRIVER_VERSION,
-              key: request.key,
-              ...(poll?.kind === 'call' ? { sequence: poll.sequence } : {}),
-              attempt: request.attempt,
-              planDigest: request.planDigest,
-              nodeId: request.node.id,
-              // Adapter-owned absolute expiry must survive approval suspension.
-              absoluteDeadlineAt: prepared.deadlineAt?.getTime() ?? null,
-              maxAttempts: Math.max(
-                1,
-                Math.min(
-                  (run.budget.maxAttemptsPerCall ?? Infinity) - request.attempt + 1,
-                  Math.max(1, request.node.failurePolicy.maxAttempts ?? 1) - request.attempt + 1
-                )
-              ),
-              path: request.path
-            }
-          }
-        });
-      }
-      if (!changed && !intents.length) return;
-      // The journal and driver state share the existing CAS transaction.
-      // A rejected/stale transition must never leave a visible execution fact.
-      for (const intent of intents) {
-        if (intent.kind !== 'model' || !store.transitionModelInput) continue;
-        const identity = intent.input.graphRequest as { key: string };
-        intent.input = initializeModelInput({
-          ...intent.input,
-          graphContextFence: graphModelFence(state, identity.key)
-        });
-      }
-      const transitionPayload = {
-        driver: GRAPH_DRIVER_VERSION,
-        planDigest: state.planDigest,
-        generation: state.generation,
-        nodeTransitions
-      };
-      const terminal =
-        state.status === 'succeeded'
-          ? {
-              status: 'succeeded' as const,
-              output: encodeGraphValue(state.output!),
-              event: {
-                type: 'run.succeeded',
-                payload: transitionPayload
-              }
-            }
-          : state.status === 'failed'
-            ? {
-                status: 'failed' as const,
-                failure: {
-                  code:
-                    state.failures.at(-1)?.code === 'unknown_side_effect'
-                      ? ('unknown_side_effect' as const)
-                      : ('internal_error' as const),
-                  message: state.failures.at(-1)?.message ?? 'Graph execution failed'
-                },
-                event: {
-                  type: 'run.failed',
-                  payload: { ...transitionPayload, failures: state.failures }
-                }
-              }
-            : nodeTransitions.length
-              ? { event: { type: 'graph.transition', payload: transitionPayload } }
-              : {};
-      const result = await store.commitDriver({
-        runId,
-        expectedVersion: run.driverVersion,
-        expectedGeneration: run.leaseGeneration,
-        patch: { driverState: state, ...terminal },
-        calls: intents,
-        ...(checkpointName !== null
-          ? { checkpoint: { id: makeId('cp'), reason: checkpointName } }
-          : {}),
-        now: now()
-      });
-      if (result.outcome === 'rejected') {
-        if (
-          result.reason === 'version-conflict' ||
-          result.reason === 'generation-conflict' ||
-          result.reason === 'duplicate'
-        )
-          continue;
-        if (result.reason === 'budget')
-          await store.commitDriver({
-            runId,
-            expectedVersion: run.driverVersion,
-            expectedGeneration: run.leaseGeneration,
-            patch: {
-              status: 'failed',
-              failure: {
-                code: 'budget_exhausted',
-                message: 'Graph call batch exceeds the run budget'
-              },
-              event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
-            },
-            calls: [],
-            now: now()
-          });
-        return;
-      }
-      if (state.status !== 'running') return;
+      return 'done';
     }
+    return state.status === 'running' ? 'again' : 'done';
+  }
+
+  /** Keep the last bounded checkpoint state and the real call receipts, and end the
+   * Run so recovery cannot repeat a step that can never commit. */
+  private async fail(
+    run: RunRecord,
+    failure: NonNullable<ReturnType<typeof graphReducerFailure>>
+  ): Promise<void> {
+    await this.options.store.commitDriver({
+      runId: run.id,
+      expectedVersion: run.driverVersion,
+      expectedGeneration: run.leaseGeneration,
+      patch: {
+        status: 'failed',
+        failure:
+          failure.code === 'graph_state_budget'
+            ? { code: 'budget_exhausted', message: 'Graph state storage budget exceeded' }
+            : { code: 'internal_error', message: `${failure.code}: ${failure.message}` },
+        event: { type: 'run.failed', payload: { code: failure.code } }
+      },
+      calls: [],
+      now: this.options.now()
+    });
   }
 
   private checkBinding(run: RunRecord, plan: GraphPlan): void {

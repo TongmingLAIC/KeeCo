@@ -143,6 +143,7 @@ export function mapMcpOutcome(
     intentId: record.id,
     state: record.state,
     failure: record.failure,
+    ...(record.failureDetail ? { failureDetail: record.failureDetail } : {}),
     sendAttempts: record.sendAttempts,
     wireRequestIds: [...record.wireRequestIds],
     cancelRequested: record.cancelRequested,
@@ -154,7 +155,13 @@ export function mapMcpOutcome(
     case 'tool-error':
       return { ...evidence, isError: true, result: record.result };
     case 'refused':
-      return refuse(`mcp_refused:${record.failure ?? 'refused'}`);
+      // Field-level violations ride along so the caller can correct the call
+      // instead of retrying identical arguments.
+      return refuse(
+        `mcp_refused:${record.failure ?? 'refused'}${
+          record.failureDetail ? `: ${record.failureDetail}` : ''
+        }`
+      );
     default:
       // unknown, or a crash-recovered sent/input-required/intended observation: the
       // external effect may have happened; the runtime settles the call UNKNOWN.

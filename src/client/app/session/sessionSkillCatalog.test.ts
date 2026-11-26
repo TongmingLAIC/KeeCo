@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { InstalledSkillEntry } from '@keeco/contracts';
 import {
   loadInstalledSessionAgents,
   sessionSkillCatalog,
@@ -101,6 +102,47 @@ it('projects the complete backend selection and keeps all usable acquired revisi
     availableRevisionIds: ['new', 'old']
   });
 });
+it('lets a person name only the skills that stand on their own', () => {
+  const entry = (
+    source: InstalledSkillEntry['source'],
+    invocation?: InstalledSkillEntry['invocation']
+  ) => ({
+    name: 'Skill',
+    state: 'active',
+    skillId: null,
+    source,
+    ...(invocation ? { invocation } : {}),
+    versions: [{ label: 'v1', selections: [{ skillId: 'skill', revisionId: 'revision' }] }]
+  });
+  const plugin = {
+    kind: 'standard',
+    installationId,
+    packageId: 'package',
+    packageKey: 'pdf-tools',
+    memberKey: 'docx',
+    slug: 'docx',
+    publisher: { name: 'Documents' }
+  } as const;
+  expect(
+    sessionSkillCatalog({
+      unavailable: [],
+      data: [
+        entry({ ...plugin, packageKey: `local-skill-${'a'.repeat(32)}` }),
+        entry({ ...plugin, memberKey: 'pptx', slug: 'pptx' }),
+        entry({ ...plugin, memberKey: 'sheet', slug: 'sheet' }, { model: true, user: false }),
+        entry({ kind: 'imported', remoteAssetId: 'file' }),
+        entry({ kind: 'community', sourceKey: 'public.https', remoteAssetId: 'repo' }),
+        entry({
+          kind: 'published',
+          installationId,
+          itemId: 'catalog',
+          publisher: 'Owner',
+          enterprise: false
+        })
+      ]
+    }).skills.map((skill) => skill.userInvocable)
+  ).toEqual([true, false, false, true, true, true]);
+});
 it('rechecks a local selection only against the installed catalog and refuses a withdrawn version', async () => {
   api.standard.mockResolvedValue({ unavailable: [], data: [] });
   await expect(
@@ -112,7 +154,8 @@ it('rechecks a local selection only against the installed catalog and refuses a 
       enterpriseProvided: false,
       status: 'active',
       latestRevisionStatus: 'ready',
-      latestRevisionRevoked: false
+      latestRevisionRevoked: false,
+      userInvocable: true
     })
   ).rejects.toThrow();
   expect(api.standard).toHaveBeenCalledWith('/api/v1/skill/installed', { signal: undefined });

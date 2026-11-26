@@ -27,18 +27,23 @@ import type {
  * serve a key, calls fail closed with a stable code. There is deliberately no
  * `allowDevFallback` path here.
  *
- * Self-contained (Node builtins + node:crypto only) so it can be imported by
- * the API, the CLI worker and the isolated acceptance runner without pulling in
- * Electron or desktop workspace code.
+ * Only Node builtins and shared wire contracts are used here, so the API, CLI
+ * worker and isolated acceptance runner can import this module without
+ * pulling in Electron or desktop workspace code.
  */
 
 import { readFile, stat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
+import { performance } from 'node:perf_hooks';
 
 /** Must match apps/desktop/src/protocol.ts CONTROL_MAX_LINE_BYTES. */
 const MAX_CONTROL_LINE_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_KEY_ID = 'master';
+/** Must stay comfortably below AgendaNotifications.expire()'s 60_000ms lease across 15s pump ticks. */
+const AGENDA_HEARTBEAT_REFRESH_MS = 25_000;
+const DEFAULT_PROXY_CACHE_TTL_MS = 15_000;
+const MAX_PROXY_CACHE_ENTRIES = 256;
 
 export type HostKeyErrorCode =
   | 'host_key_unavailable'
@@ -85,8 +90,15 @@ export function parseHostControlOptions(argv: readonly string[]): HostControlOpt
 }
 
 export interface HostControlTransport {
-  request(op: string, body: Record<string, unknown>, timeoutMs: number): Promise<unknown>;
+  request(
+    op: string,
+    body: Record<string, unknown>,
+    timeoutMs: number,
+    options?: { resetOnTimeout: boolean }
+  ): Promise<unknown>;
   close(): Promise<void>;
+  readonly disposed?: boolean;
+  connectionGeneration?(): number;
 }
 
 export interface SocketTransportOptions {
@@ -115,15 +127,30 @@ export class SocketHostControlTransport implements HostControlTransport {
   private nextId = 0;
   private readonly pending = new Map<string, PendingRequest>();
   private closed = false;
+  private incompatibleNonce: string | null = null;
+  private connectionGen = 0;
   private readonly shutdown = new AbortController();
 
   constructor(options: SocketTransportOptions) {
     this.options = options;
   }
 
-  async request(op: string, body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+  connectionGeneration(): number {
+    return this.connectionGen;
+  }
+
+  get disposed(): boolean {
+    return this.closed;
+  }
+
+  async request(
+    op: string,
+    body: Record<string, unknown>,
+    timeoutMs: number,
+    options?: { resetOnTimeout: boolean }
+  ): Promise<unknown> {
     await this.ensureConnected();
-    return this.send(op, body, timeoutMs);
+    return this.send(op, body, timeoutMs, options?.resetOnTimeout);
   }
 
   async close(): Promise<void> {
@@ -131,13 +158,10 @@ export class SocketHostControlTransport implements HostControlTransport {
     this.shutdown.abort(
       new HostKeyError('host_control_closed', 'The host-control channel was closed.')
     );
-    const socket = this.socket;
-    this.socket = null;
-    this.connectPromise = null;
-    if (socket !== null) {
-      socket.destroy();
-    }
-    this.rejectAll(new HostKeyError('host_control_closed', 'The host-control channel was closed.'));
+    this.resetSocket(
+      this.socket,
+      new HostKeyError('host_control_closed', 'The host-control channel was closed.')
+    );
   }
 
   private async ensureConnected(): Promise<void> {
@@ -147,21 +171,61 @@ export class SocketHostControlTransport implements HostControlTransport {
     // A socket exists while connect/hello are still pending. Only the complete
     // authenticated handshake authorizes requests to use that connection.
     if (this.connectPromise !== null) return this.connectPromise;
-    if (this.socket !== null) return;
-    const attempt = this.connect().catch((error: unknown) => {
+    if (this.socket !== null) {
+      if (!this.socket.destroyed && this.socket.writable) return;
+      this.resetSocket(
+        this.socket,
+        new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
+      );
+    }
+    const attempt = this.connect().finally(() => {
       if (this.connectPromise === attempt) {
         this.connectPromise = null;
-        this.rejectAll(asHostKeyError(error));
       }
-      throw asHostKeyError(error);
     });
     this.connectPromise = attempt;
     return attempt;
   }
 
   private async connect(): Promise<void> {
+    let socket: Socket | null = null;
+    try {
+      const nonce = await this.readConnectionNonce();
+      this.shutdown.signal.throwIfAborted();
+      // A replacement host writes a new nonce. Do not reopen a channel to
+      // the same host after it has advertised an incompatible protocol.
+      if (nonce === this.incompatibleNonce) {
+        throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+      }
+      socket = createConnection({ path: this.options.socketPath });
+      await this.waitForSocket(socket);
+      const hello = await this.send(
+        'hello',
+        { nonce },
+        this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS
+      );
+      if (
+        hello === null ||
+        typeof hello !== 'object' ||
+        Array.isArray(hello) ||
+        (hello as { protocol?: unknown }).protocol !== 1
+      ) {
+        this.incompatibleNonce = nonce;
+        throw new HostKeyError(
+          'host_control_protocol_error',
+          'The desktop host speaks an incompatible control protocol.'
+        );
+      }
+    } catch (error) {
+      const hostError = asHostKeyError(error);
+      this.resetSocket(socket, hostError);
+      throw hostError;
+    }
+  }
+
+  private readConnectionNonce(): Promise<string> {
     const signal = this.shutdown.signal;
-    const nonce = await new Promise<string>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
       const abort = () => {
         signal.removeEventListener('abort', abort);
         reject(signal.reason);
@@ -178,8 +242,9 @@ export class SocketHostControlTransport implements HostControlTransport {
         }
       );
     });
-    signal.throwIfAborted();
-    const socket = createConnection({ path: this.options.socketPath });
+  }
+
+  private waitForSocket(socket: Socket): Promise<void> {
     this.socket = socket;
     socket.setEncoding('utf8');
     socket.setNoDelay(true);
@@ -187,8 +252,8 @@ export class SocketHostControlTransport implements HostControlTransport {
       if (this.socket === socket) this.onData(chunk);
     });
     socket.on('error', (error: NodeJS.ErrnoException) => {
-      if (!this.finishSocket(socket)) return;
-      this.rejectAll(
+      this.resetSocket(
+        socket,
         new HostKeyError(
           error.code === 'ENOENT' ? 'host_key_unavailable' : 'host_control_closed',
           'The host-control channel is not reachable.'
@@ -196,15 +261,13 @@ export class SocketHostControlTransport implements HostControlTransport {
       );
     });
     socket.on('close', () => {
-      if (!this.finishSocket(socket)) return;
-      if (!this.closed) {
-        this.rejectAll(
-          new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
-        );
-      }
+      this.resetSocket(
+        socket,
+        new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
+      );
     });
 
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
         socket.off('connect', connected);
@@ -233,43 +296,20 @@ export class SocketHostControlTransport implements HostControlTransport {
             'Connecting to the host-control channel timed out.'
           )
         );
-        socket.destroy();
       }, this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS);
       timer.unref?.();
       socket.once('connect', connected);
       socket.once('error', failed);
       socket.once('close', closed);
     });
-
-    try {
-      const hello = await this.send(
-        'hello',
-        { nonce },
-        this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS
-      );
-      // Mixed-version safety (D/08): a host that answers a different control
-      // protocol must not be used further, even if the nonce was accepted.
-      if (
-        hello === null ||
-        typeof hello !== 'object' ||
-        Array.isArray(hello) ||
-        (hello as { protocol?: unknown }).protocol !== 1
-      ) {
-        throw new HostKeyError(
-          'host_control_protocol_error',
-          'The desktop host speaks an incompatible control protocol.'
-        );
-      }
-    } catch (error) {
-      // A failed handshake closes its own connection. A late failure from an
-      // already-disconnected socket must not close a newer explicit reconnect.
-      if (this.socket === socket) await this.close();
-      socket.destroy();
-      throw asHostKeyError(error);
-    }
   }
 
-  private send(op: string, body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+  private send(
+    op: string,
+    body: Record<string, unknown>,
+    timeoutMs: number,
+    resetOnTimeout = false
+  ): Promise<unknown> {
     const socket = this.socket;
     if (this.closed || socket === null || socket.destroyed) {
       return Promise.reject(
@@ -280,8 +320,13 @@ export class SocketHostControlTransport implements HostControlTransport {
     const id = `req-${this.nextId}`;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
+        const error = new HostKeyError(
+          'host_control_timeout',
+          'The host-control request timed out.'
+        );
         this.pending.delete(id);
-        reject(new HostKeyError('host_control_timeout', 'The host-control request timed out.'));
+        reject(error);
+        if (resetOnTimeout) this.resetSocket(socket, error);
       }, timeoutMs);
       timer.unref?.();
       this.pending.set(id, { resolve, reject, timer });
@@ -292,8 +337,8 @@ export class SocketHostControlTransport implements HostControlTransport {
   private onData(chunk: string): void {
     this.buffer += chunk;
     if (this.buffer.length > MAX_CONTROL_LINE_BYTES * 2 && !this.buffer.includes('\n')) {
-      this.socket?.destroy();
-      this.rejectAll(
+      this.resetSocket(
+        this.socket,
         new HostKeyError('host_control_protocol_error', 'Host-control response exceeded the limit.')
       );
       return;
@@ -312,14 +357,15 @@ export class SocketHostControlTransport implements HostControlTransport {
     try {
       parsed = JSON.parse(line);
     } catch {
-      this.socket?.destroy();
-      this.rejectAll(
+      this.resetSocket(
+        this.socket,
         new HostKeyError('host_control_protocol_error', 'Host-control response was not valid JSON.')
       );
       return;
     }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      this.rejectAll(
+      this.resetSocket(
+        this.socket,
         new HostKeyError(
           'host_control_protocol_error',
           'Host-control response has an unexpected shape.'
@@ -374,14 +420,24 @@ export class SocketHostControlTransport implements HostControlTransport {
     return nonce;
   }
 
-  private finishSocket(socket: Socket): boolean {
-    // error and close can arrive in different turns; the old close must not
-    // erase a replacement connection or reject its pending requests.
-    if (this.socket !== socket) return false;
+  private resetSocket(socket: Socket | null, error: Error): void {
+    if (socket !== null) {
+      // A late error or close from an old socket must not reject replacement requests.
+      if (this.socket === socket) {
+        this.rejectAll(error);
+        this.finishSocket();
+      }
+      socket.destroy();
+      return;
+    }
+    this.rejectAll(error);
+    this.connectionGen += 1;
+  }
+
+  private finishSocket(): void {
     this.socket = null;
-    this.connectPromise = null;
     this.buffer = '';
-    return true;
+    this.connectionGen += 1;
   }
 
   private rejectAll(error: Error): void {
@@ -430,9 +486,21 @@ export interface HostMasterKeyProvider {
 
 export interface HostKeyProviderOptions {
   projectTransport?: () => HostControlTransport;
+  proxyTransport?: HostControlTransport;
+  createProxyTransport?: () => HostControlTransport;
   transport: HostControlTransport;
   keyId?: string;
   timeoutMs?: number;
+  proxyCacheTtlMs?: number;
+  /** Monotonic milliseconds for cache and reminder lease expiry. Defaults to performance.now(). */
+  now?: () => number;
+}
+
+interface AgendaSyncCacheEntry {
+  serialized: string;
+  hasItems: boolean;
+  sentAt: number;
+  shownKeys: Set<string>;
 }
 
 /**
@@ -441,14 +509,32 @@ export interface HostKeyProviderOptions {
  */
 export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider {
   private readonly transport: HostControlTransport;
+  private readonly proxyTransport: HostControlTransport | undefined;
   private readonly keyId: string;
   private readonly timeoutMs: number;
+  private readonly proxyCacheTtlMs: number;
+  private readonly monotonicNow: () => number;
+  private closed = false;
   private agendaRemindersSupported: boolean | undefined;
+  private systemProxySupported: boolean | undefined;
+  private systemProxyProbeWork: Promise<void> | null = null;
+  private proxyTransportBusy = false;
+  private lastProxyConnGen = 0;
+  private proxyCacheEpoch = 0;
+  private lastAgendaConnGen = 0;
+  private agendaCache: AgendaSyncCacheEntry | null = null;
+  private agendaSyncGen = 0;
+  private readonly proxyCache = new Map<string, { route: HostNetworkRoute; expiresAt: number }>();
+  private readonly proxyInFlight = new Map<string, Promise<HostNetworkRoute>>();
+  private readonly activeOverflowTransports = new Set<HostControlTransport>();
 
   constructor(private readonly options: HostKeyProviderOptions) {
     this.transport = options.transport;
+    this.proxyTransport = options.proxyTransport;
     this.keyId = options.keyId ?? DEFAULT_KEY_ID;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.proxyCacheTtlMs = options.proxyCacheTtlMs ?? 0;
+    this.monotonicNow = options.now ?? (() => performance.now());
   }
 
   async chooseProjectDirectory(): Promise<string | null> {
@@ -507,33 +593,74 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   }
 
   async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
-    if (this.agendaRemindersSupported === undefined) {
-      const info = await this.transport.request('host.info', {}, this.timeoutMs);
-      this.agendaRemindersSupported =
-        !!info &&
-        typeof info === 'object' &&
-        'agendaReminders' in info &&
-        info.agendaReminders === true;
+    const connGen = this.transport.connectionGeneration?.() ?? 0;
+    if (this.lastAgendaConnGen !== connGen) {
+      this.lastAgendaConnGen = connGen;
+      this.agendaCache = null;
+      this.agendaRemindersSupported = undefined;
     }
-    if (!this.agendaRemindersSupported) return { supported: false, shown: [], failed: [] };
-    const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
+    if (this.agendaRemindersSupported === undefined) {
+      try {
+        const info = await this.transport.request('host.info', {}, this.timeoutMs);
+        this.agendaRemindersSupported =
+          !!info &&
+          typeof info === 'object' &&
+          'agendaReminders' in info &&
+          info.agendaReminders === true;
+      } catch (error) {
+        this.agendaRemindersSupported = undefined;
+        this.agendaCache = null;
+        throw error;
+      }
+    }
+    if (!this.agendaRemindersSupported) {
+      this.agendaCache = null;
+      this.agendaSyncGen += 1;
+      return { supported: false, shown: [], failed: [] };
+    }
+
+    const items = Array.isArray(batch?.reminders) ? batch.reminders : [];
+    const serialized = serializeAgendaBatch(batch, items);
+    const hasItems = items.length > 0;
+    const announceKeys = items
+      .filter((item) => item && item.announce === true && typeof item.eventId === 'string')
+      .map((item) => `${item.eventId}\0${String(item.revision ?? '')}`);
+    const cached = this.agendaCache;
     if (
-      !result ||
-      typeof result !== 'object' ||
-      !('supported' in result) ||
-      typeof result.supported !== 'boolean' ||
-      !('shown' in result) ||
-      !Array.isArray(result.shown) ||
-      result.shown.length > 32 ||
-      !('failed' in result) ||
-      !Array.isArray(result.failed) ||
-      result.failed.length > 32 ||
-      [...result.shown, ...result.failed].some(
-        (item) => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'
-      )
-    )
-      throw new HostKeyError('host_control_protocol_error', 'Invalid agenda notification receipt.');
-    return result as AgendaReminderReceipt;
+      cached !== null &&
+      cached.serialized === serialized &&
+      (!cached.hasItems || this.monotonicNow() - cached.sentAt < AGENDA_HEARTBEAT_REFRESH_MS) &&
+      announceKeys.every((key) => cached.shownKeys.has(key))
+    ) {
+      return { supported: true, shown: [], failed: [] };
+    }
+
+    this.agendaCache = null;
+    const syncGen = ++this.agendaSyncGen;
+    const sentAt = this.monotonicNow();
+    try {
+      const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
+      const receipt = parseAgendaReminderReceipt(result);
+      const postConnGen = this.transport.connectionGeneration?.() ?? 0;
+      if (
+        syncGen === this.agendaSyncGen &&
+        postConnGen === connGen &&
+        receipt.supported &&
+        receipt.failed.length === 0
+      ) {
+        this.agendaCache = {
+          serialized,
+          hasItems,
+          sentAt,
+          shownKeys: new Set(receipt.shown.map((item) => `${item.eventId}\0${item.revision}`))
+        };
+      }
+      return receipt;
+    } catch (error) {
+      if (syncGen === this.agendaSyncGen) this.agendaCache = null;
+      this.agendaRemindersSupported = undefined;
+      throw error;
+    }
   }
 
   async systemCalendar(body: SystemCalendarRequest): Promise<SystemCalendarReply> {
@@ -589,26 +716,203 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   }
 
   async resolveSystemProxy(url: string): Promise<HostNetworkRoute> {
-    const target = hostNetworkTarget.parse(url);
-    const transport = this.options.projectTransport?.() ?? this.transport;
-    try {
-      const info = await transport.request('host.info', {}, this.timeoutMs);
-      if (
-        !info ||
-        typeof info !== 'object' ||
-        !('systemProxy' in info) ||
-        info.systemProxy !== true
-      )
-        throw new HostKeyError(
-          'system_proxy_unavailable',
-          'The desktop host does not support system proxy resolution.'
-        );
-      return hostNetworkRoute.parse(
-        await transport.request('network.resolveProxy', { url: target }, this.timeoutMs)
-      );
-    } finally {
-      if (transport !== this.transport) await transport.close();
+    if (this.closed) {
+      throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
     }
+    const target = hostNetworkTarget.parse(url);
+    if (this.proxyCacheTtlMs <= 0) {
+      return this.fetchSystemProxy(target);
+    }
+    this.refreshProxyConnection();
+    const key = normalizeProxyCacheKey(target);
+    const cached = this.getCachedProxyRoute(key);
+    if (cached !== null) return cached;
+
+    let pending = this.proxyInFlight.get(key);
+    if (!pending) {
+      const requestEpoch = this.proxyCacheEpoch;
+      const requestPromise = this.fetchSystemProxy(target, requestEpoch)
+        .then((route) => {
+          this.refreshProxyConnection();
+          if (this.proxyCacheEpoch === requestEpoch) this.setCachedProxyRoute(key, route);
+          return route;
+        })
+        .finally(() => {
+          if (this.proxyInFlight.get(key) === requestPromise) {
+            this.proxyInFlight.delete(key);
+          }
+        });
+      pending = requestPromise;
+      this.proxyInFlight.set(key, pending);
+    }
+    return { ...(await pending) };
+  }
+
+  private async fetchSystemProxy(target: string, requestEpoch?: number): Promise<HostNetworkRoute> {
+    const persistent = this.proxyTransport;
+    if (persistent && !persistent.disposed && !this.proxyTransportBusy) {
+      this.proxyTransportBusy = true;
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            return await this.requestSystemProxy(persistent, target, requestEpoch);
+          } catch (error) {
+            if (
+              this.closed ||
+              !(error instanceof HostKeyError) ||
+              error.code !== 'host_control_closed'
+            ) {
+              throw error;
+            }
+            if (persistent.disposed) break;
+            if (attempt > 0) throw error;
+          }
+        }
+      } finally {
+        this.proxyTransportBusy = false;
+      }
+    }
+    if (this.closed) {
+      throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+    }
+    const createOverflow = this.options.createProxyTransport ?? this.options.projectTransport;
+    const transport =
+      createOverflow?.() ?? (persistent && !persistent.disposed ? persistent : this.transport);
+    const ownsTransport = transport !== this.transport && transport !== this.proxyTransport;
+    try {
+      if (this.closed) {
+        throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+      }
+      if (ownsTransport) this.activeOverflowTransports.add(transport);
+      return await this.requestSystemProxy(transport, target, requestEpoch);
+    } finally {
+      if (ownsTransport) {
+        this.activeOverflowTransports.delete(transport);
+        await transport.close();
+      }
+    }
+  }
+
+  private async requestSystemProxy(
+    transport: HostControlTransport,
+    target: string,
+    requestEpoch?: number
+  ): Promise<HostNetworkRoute> {
+    try {
+      await this.ensureSystemProxySupported(transport);
+      const route = hostNetworkRoute.safeParse(
+        await this.requestProxyControl(transport, 'network.resolveProxy', { url: target })
+      );
+      if (!route.success) {
+        throw new HostKeyError(
+          'host_control_protocol_error',
+          'The host returned an invalid proxy route.'
+        );
+      }
+      return route.data;
+    } catch (error) {
+      if (
+        !(error instanceof HostKeyError) ||
+        (error.code !== 'system_proxy_unavailable' && error.code !== 'system_proxy_failed')
+      ) {
+        this.refreshProxyConnection();
+        if (requestEpoch === undefined || this.proxyCacheEpoch === requestEpoch) {
+          this.invalidateProxyCache();
+        }
+      }
+      throw error;
+    }
+  }
+
+  private requestProxyControl(
+    transport: HostControlTransport,
+    op: string,
+    body: Record<string, unknown>
+  ): Promise<unknown> {
+    // The desktop serves each socket sequentially. Retire the dedicated socket
+    // on timeout so the next lookup does not wait behind the timed-out PAC call.
+    return transport.request(op, body, this.timeoutMs, {
+      resetOnTimeout: transport === this.proxyTransport
+    });
+  }
+
+  private async ensureSystemProxySupported(transport: HostControlTransport): Promise<void> {
+    if (this.proxyCacheTtlMs <= 0) {
+      await this.probeSystemProxySupport(transport);
+      return;
+    }
+    if (this.systemProxySupported === true) return;
+    if (transport !== this.proxyTransport) {
+      await this.probeSystemProxySupport(transport);
+      return;
+    }
+    if (!this.systemProxyProbeWork) {
+      const probe = this.probeSystemProxySupport(transport)
+        .then(() => {
+          if (this.systemProxyProbeWork === probe) this.systemProxySupported = true;
+        })
+        .finally(() => {
+          if (this.systemProxyProbeWork === probe) {
+            this.systemProxyProbeWork = null;
+          }
+        });
+      this.systemProxyProbeWork = probe;
+    }
+    await this.systemProxyProbeWork;
+  }
+
+  private async probeSystemProxySupport(transport: HostControlTransport): Promise<void> {
+    const info = await this.requestProxyControl(transport, 'host.info', {});
+    if (
+      !info ||
+      typeof info !== 'object' ||
+      !('systemProxy' in info) ||
+      info.systemProxy !== true
+    ) {
+      throw new HostKeyError(
+        'system_proxy_unavailable',
+        'The desktop host does not support system proxy resolution.'
+      );
+    }
+  }
+
+  private refreshProxyConnection(): void {
+    const connGen = this.proxyTransport?.connectionGeneration?.() ?? 0;
+    if (connGen === this.lastProxyConnGen) return;
+    this.lastProxyConnGen = connGen;
+    this.invalidateProxyCache();
+  }
+
+  private invalidateProxyCache(): void {
+    this.proxyCacheEpoch += 1;
+    this.proxyCache.clear();
+    this.proxyInFlight.clear();
+    this.systemProxySupported = undefined;
+    this.systemProxyProbeWork = null;
+  }
+
+  private getCachedProxyRoute(key: string): HostNetworkRoute | null {
+    const entry = this.proxyCache.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= this.monotonicNow()) {
+      this.proxyCache.delete(key);
+      return null;
+    }
+    return { ...entry.route };
+  }
+
+  private setCachedProxyRoute(key: string, route: HostNetworkRoute): void {
+    const now = this.monotonicNow();
+    if (this.proxyCache.size >= MAX_PROXY_CACHE_ENTRIES && !this.proxyCache.has(key)) {
+      for (const [entryKey, entry] of this.proxyCache) {
+        if (entry.expiresAt <= now) this.proxyCache.delete(entryKey);
+      }
+      if (this.proxyCache.size >= MAX_PROXY_CACHE_ENTRIES) {
+        const oldestKey = this.proxyCache.keys().next().value;
+        if (oldestKey !== undefined) this.proxyCache.delete(oldestKey);
+      }
+    }
+    this.proxyCache.set(key, { route: { ...route }, expiresAt: now + this.proxyCacheTtlMs });
   }
 
   async resolveMasterKey(): Promise<string> {
@@ -703,7 +1007,18 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   }
 
   async close(): Promise<void> {
-    await this.transport.close();
+    this.closed = true;
+    this.invalidateProxyCache();
+    this.agendaCache = null;
+    this.agendaSyncGen += 1;
+    this.agendaRemindersSupported = undefined;
+    await Promise.all([
+      this.transport.close(),
+      this.proxyTransport && this.proxyTransport !== this.transport
+        ? this.proxyTransport.close()
+        : Promise.resolve(),
+      ...Array.from(this.activeOverflowTransports, (transport) => transport.close())
+    ]);
   }
 
   private async read(keyId: string, createIfMissing = false): Promise<string> {
@@ -740,16 +1055,29 @@ export function createHostKeyProviderFromArgv(
 ): HostKeyProvider | null {
   const parsed = parseHostControlOptions(argv);
   if (parsed === null) return null;
-  const transport = new SocketHostControlTransport({
+  const transportOptions: SocketTransportOptions = {
     socketPath: parsed.socketPath,
     handshakePath: parsed.handshakePath,
     ...(options?.timeoutMs !== undefined ? { connectTimeoutMs: options.timeoutMs } : {})
-  });
+  };
+  const transport = new SocketHostControlTransport(transportOptions);
+  const proxyTransport = new SocketHostControlTransport(transportOptions);
   return new HostKeyProvider({
-    projectTransport: () => new SocketHostControlTransport(parsed),
+    projectTransport: () => new SocketHostControlTransport(transportOptions),
+    proxyTransport,
     transport,
+    proxyCacheTtlMs: DEFAULT_PROXY_CACHE_TTL_MS,
     ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
   });
+}
+
+function normalizeProxyCacheKey(target: string): string {
+  const url = new URL(target);
+  // Chromium strips HTTPS paths and queries before PAC evaluation, but HTTP
+  // scripts can still inspect both.
+  if (url.protocol === 'https:') return url.origin;
+  url.hash = '';
+  return url.href;
 }
 
 /** Resolves `{masterKey, previousMasterKeys}` for SecretsBox wiring. */
@@ -764,6 +1092,43 @@ export async function loadSecretsOptionsFromHostControl(
   } finally {
     await provider.close().catch(() => undefined);
   }
+}
+
+function serializeAgendaBatch(
+  batch: AgendaReminderBatch,
+  items: AgendaReminderBatch['reminders']
+): string {
+  return JSON.stringify([
+    batch?.accountId ?? null,
+    items.map((item) => [
+      item?.eventId ?? '',
+      item?.revision ?? '',
+      item?.title ?? '',
+      item?.startsAt ?? null,
+      item?.announce === true
+    ])
+  ]);
+}
+
+function parseAgendaReminderReceipt(result: unknown): AgendaReminderReceipt {
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !('supported' in result) ||
+    typeof result.supported !== 'boolean' ||
+    !('shown' in result) ||
+    !Array.isArray(result.shown) ||
+    result.shown.length > 32 ||
+    !('failed' in result) ||
+    !Array.isArray(result.failed) ||
+    result.failed.length > 32 ||
+    [...result.shown, ...result.failed].some(
+      (item) => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'
+    )
+  ) {
+    throw new HostKeyError('host_control_protocol_error', 'Invalid agenda notification receipt.');
+  }
+  return result as AgendaReminderReceipt;
 }
 
 export function isCanonicalMasterKey(value: unknown): value is string {

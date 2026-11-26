@@ -5,15 +5,11 @@ import {
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { LocalPeerConnections } from './LocalPeerConnections';
-import { bundledAccountProvider } from './catalogProviders';
-import { PluginAccountSlot } from './PluginAccountSlot';
-import { PluginServiceAccounts } from './PluginServiceAccounts';
 
 export const connectionCatalogDetail: CatalogDetailProvider = ({
   pkg,
   enabledId,
   installed,
-  manageAccounts,
   localOwner,
   hostAccountConnection
 }) => {
@@ -31,31 +27,5 @@ export const connectionCatalogDetail: CatalogDetailProvider = ({
       );
     return { accountLayout: true, accounts };
   }
-  const provider = bundledAccountProvider(key ?? '');
-  if (!provider || provider === 'feishu') return;
-  const repository = provider === 'github' || provider === 'gitee';
-  const settings = repository || provider === 'tencent-meeting';
-  const showAccounts = (enabledId && settings) || (installed && !pkg.declaredConnections?.length);
-  return {
-    accountLayout: true,
-    settingsStyle: settings,
-    ...(repository && { accessTitle: copy('代码仓库访问权限') }),
-    handlesDeclaredAccess: !!(settings && (enabledId || pkg.capabilityGroups?.length)),
-    accounts:
-      showAccounts &&
-      (enabledId ? (
-        <PluginAccountSlot>
-          <PluginServiceAccounts
-            provider={provider}
-            embedded={!settings}
-            summary={!manageAccounts}
-            compact={manageAccounts && settings}
-          />
-        </PluginAccountSlot>
-      ) : (
-        <PluginConnectionSection title={copy('账号认证')}>
-          <PluginConnectionMessage>{copy('启用插件后可连接账号。')}</PluginConnectionMessage>
-        </PluginConnectionSection>
-      ))
-  };
+  return undefined;
 };

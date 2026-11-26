@@ -184,6 +184,23 @@ export function createUtf8StreamDecoder(options?: { fatal?: boolean }): Utf8Stre
 }
 
 /**
+ * Truncate `text` to at most `max` UTF-16 code units without splitting a
+ * surrogate pair. `String.prototype.slice` counts code units, so slicing at a
+ * boundary that falls inside an astral character (emoji, CJK extension)
+ * leaves an unpaired high surrogate that renders as U+FFFD (�) and ends up
+ * persisted or serialized as-is. When the cut would land between a pair, the
+ * whole pair is dropped, so the result never ends in a lone surrogate.
+ */
+export function truncateText(text: string, max: number): string {
+  if (max <= 0) return '';
+  if (text.length <= max) return text;
+  let end = max;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return text.slice(0, end);
+}
+
+/**
  * Byte length of `text`'s UTF-8 encoding — the exact number
  * `Buffer.byteLength(text, 'utf8')` / `new TextEncoder().encode(text).length`
  * reports, computed without allocating the encoded bytes. Lone surrogates

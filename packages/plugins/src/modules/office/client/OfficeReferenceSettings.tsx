@@ -12,8 +12,12 @@ import {
 } from 'react';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
-import { Button, IconButton, Select } from '@keeco/components/basic';
-import { ArrowLeft, FileText, Settings2, TextQuote } from 'lucide-react';
+import { Button, IconButton, ListItemButton, Select } from '@keeco/components/basic';
+import {
+  AppearanceRow,
+  appearanceSelectProps
+} from '@keeco/components/advanced/AppearanceSettings';
+import { ArrowLeft, FileText, Settings2, Quote } from 'lucide-react';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
@@ -100,9 +104,17 @@ export function DocumentOperationSettings({
   const [mode, update] = useDocumentOperationMode(subjectId);
   const [failed, setFailed] = useState(false);
   return (
-    <div className="office-document-operation-settings">
-      <label>
-        <span>{interfaceCopy('文档操作方式')}</span>
+    <div className="office-document-operation-settings keeco-appearance">
+      <AppearanceRow
+        title={interfaceCopy('文档操作方式')}
+        description={
+          mode === 'edit'
+            ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
+            : mode === 'analyze'
+              ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
+              : interfaceCopy('AI 生成修改建议，由你核对后应用。')
+        }
+      >
         <Select
           aria-label={interfaceCopy('文档操作方式')}
           value={mode}
@@ -113,18 +125,9 @@ export function DocumentOperationSettings({
             { value: 'analyze', label: interfaceCopy('仅分析') },
             { value: 'edit', label: interfaceCopy('直接修改并保存') }
           ]}
+          {...appearanceSelectProps}
         />
-      </label>
-      <p>
-        {mode === 'edit'
-          ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
-          : mode === 'analyze'
-            ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
-            : interfaceCopy('AI 生成修改建议，由你核对后应用。')}
-      </p>
-      <p>
-        {interfaceCopy('按用户在本机保存，应用于当前未发送和今后的文档引用。只读内容仍仅供分析。')}
-      </p>
+      </AppearanceRow>
       {failed ? (
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('设置未保存，请检查本机存储后重试。')}
@@ -170,7 +173,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
           aria-label={interfaceCopy('查看 {{v0}} 处引用', { v0: references.length })}
           aria-expanded={expanded}
         >
-          <TextQuote size={16} aria-hidden />
+          <Quote size={16} aria-hidden />
           <span>{interfaceCopy('引用')}</span>
           <span className="office-reference-count">{references.length}</span>
         </Button>
@@ -203,8 +206,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
           <ul onMouseLeave={() => show()}>
             {references.map((reference) => (
               <li key={JSON.stringify(reference.selection)}>
-                <Button
-                  htmlType="button"
+                <ListItemButton
                   className="office-reference-list-item"
                   aria-label={`${reference.selection.name} ${reference.selection.label}`}
                   onMouseEnter={() => show(reference.selection)}
@@ -220,7 +222,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
                     <span>{reference.selection.name}</span>
                     <small>{reference.selection.label}</small>
                   </span>
-                </Button>
+                </ListItemButton>
               </li>
             ))}
           </ul>

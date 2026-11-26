@@ -2,9 +2,7 @@
 
 > 2026-10-06 范围取代：WorkItem 已正式退役，原 2026-09-29「迁入 Session」设计及 B10 产品承诺由 [工作项退役决定](WORK-ITEM-RETIREMENT.md) 取代。保留旧数据和历史回归；不以占位表、旧用例或 delegation 声称 Session 工作项已实现。本文其余历史验证记录不因此成为当前验证结果。
 
-上位：[Harness—Session 全系统设计](../plans/2026-09-29-harness-session-system-design.md)。通用执行、模型治理、服务贡献、持久等待和资源释放详见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)；本文专管产品身份、受理、访问与投影，不创建第二个执行引擎。
-
-日期：2026-09-29。状态：设计基线，未实现、未执行验证。配套 [总设计](../plans/2026-09-29-unified-session-runtime-design.md)、[验收](UNIFIED-SESSION-ACCEPTANCE.md)。本文补齐总设计的可实现边界；与旧 assistant/outer-run 模式冲突的目标定义由本轮方案替代。既有台账、持有权、输入处理证据和 Cordis 安全约束继续有效。
+本文保留 2026-09-29 的产品身份、受理、访问与投影设计。维护会话受理时，从 [Session 服务](../../packages/plugins/src/modules/sessions/service/src/)、[受理用例](../../tests/unified-session-admission.test.ts)和 [PostgreSQL 事务用例](../../tests/unified-session-admission.pg.test.ts)核对。任务推进、持久等待与资源释放见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)。
 
 ## 1. 一个身份，三种不同的生命周期
 
@@ -101,24 +99,24 @@ Tenant / Workspace
 
 以下为逻辑名称，研发可对现有表作增量演进；必须提供逐表映射，不得并存两份权威数据。所有外键和查询带 tenant 条件；跨租户引用以复合外键或等价约束拒绝。
 
-| 表/聚合                          | 关键字段与约束                                                                                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| sessions                         | id、tenant_id、workspace_id、owner_id、lifecycle、revision、policy_revision、stop_epoch、main_run_id、next_input_seq、next_event_seq；无 mode          |
-| session_aliases                  | UNIQUE(tenant_id,source_kind,source_id) → session_id；记录迁移来源，不能按标题合并                                                                     |
-| session_memberships              | session_id、principal、role、history_grant、status、policy_revision；至少有效 owner，避免移除最后 owner                                                |
-| session_submissions              | UNIQUE(tenant_id,actor_id,submission_token)、payload_digest、receipt、session/input_id；同 token 不同内容冲突                                          |
-| session_inputs                   | id、session_id、input_seq、actor、kind、target_run、expected_control_revision、authority_ceiling、content、status、claim；UNIQUE(session_id,input_seq) |
-| session_items                    | id、session_id、source_event_id、kind、parent_item_id、audience、revision；消息/过程/问题/产物引用的产品投影，不存第二份执行状态机                     |
-| session_events                   | UNIQUE(session_id,seq)、event_id、source_event_id、schema_version、type、payload、audience、cause；seq 在事务中分配                                    |
-| session_projection_offsets       | 来源日志/partition 和持久 offset；UNIQUE(source_kind,source_event_id,projection_kind)，可重建                                                          |
-| agent_runs（扩展）               | session_id、parent_run_id、run_role、sealed_strategy、stop_epoch、context_snapshot_ref；复用既有 binding/driver_version/lease/预算                     |
-| session_interactions             | id、run/node/call、kind、state、revision、response_token_hash、expires_at、audience、授权范围/参数摘要、blocking_scope、dependency_refs、answer_target |
-| session_goals                    | id、session_id、revision、status、next_wake、stop_epoch、额度、续行策略；不另设执行循环                                                                |
-| session_work_items（退役占位表） | 0164 历史设计遗留；无当前 Session API、业务状态机或 PgSessionStore 写者，不属于产品聚合；保留数据，不补造迁移                                          |
-| session_resource_links           | session、artifact/document/version、来源和 audience；复用现有 artifacts/document 权威，不复制字节表                                                    |
-| artifact_versions / dependencies | 不可变内容摘要、对象引用、base_version、producer_receipt、参数/资料/文本版本依赖；现有文档版本模型优先复用                                             |
-| surfaces / surface_actions       | schema版本、数据revision、绑定参数版本、允许动作、action token、接纳结果；复用交互账本，无单独执行引擎                                                 |
-| delivery_manifest                | 指定资源版本/摘要/目标/授权/外部请求键与回执；复用 call/attempt 记录外部效果                                                                           |
+| 表/聚合                          | 关键字段与约束                                                                                                                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sessions                         | id、tenant_id、workspace_id、owner_id、lifecycle、revision、policy_revision、stop_epoch、main_run_id、next_input_seq、next_event_seq；无 mode                                                                                 |
+| session_aliases                  | UNIQUE(tenant_id,source_kind,source_id) → session_id；记录迁移来源，不能按标题合并                                                                                                                                            |
+| session_memberships              | session_id、principal、role、history_grant、status、policy_revision；至少有效 owner，避免移除最后 owner                                                                                                                       |
+| session_submissions              | UNIQUE(tenant_id,actor_id,submission_token)、payload_digest、receipt、session/input_id；同 token 不同内容冲突                                                                                                                 |
+| session_inputs                   | id、session_id、input_seq、actor、kind、target_run、expected_control_revision、authority_ceiling、content、status、claim；UNIQUE(session_id,input_seq)                                                                        |
+| session_items                    | id、session_id、source_event_id、kind、parent_item_id、audience、revision；消息/过程/问题/产物引用的产品投影，不存第二份执行状态机                                                                                            |
+| session_events                   | UNIQUE(session_id,seq)、event_id、source_event_id、schema_version、type、payload、audience、cause；seq 在事务中分配                                                                                                           |
+| session_projection_offsets       | 来源日志/partition 和持久 offset；UNIQUE(source_kind,source_event_id,projection_kind)，可重建                                                                                                                                 |
+| agent_runs（扩展）               | session_id、parent_run_id、run_role、sealed_strategy、stop_epoch、context_snapshot_ref；复用既有 binding/driver_version/lease/预算                                                                                            |
+| session_interactions             | id、run/node/call、kind、state、revision、response_token_hash、expires_at、audience、授权范围/参数摘要、blocking_scope、dependency_refs、answer_target                                                                        |
+| session_goals                    | id、session_id、revision、status、next_wake、stop_epoch、额度、续行策略、authorization（发起人、来源输入、执行选择、轮次记录）、attention（待处理原因）、completion（完成报告）；自然目标的额度与续行策略为空；不另设执行循环 |
+| session_work_items（退役占位表） | 0164 历史设计遗留；无当前 Session API、业务状态机或 PgSessionStore 写者，不属于产品聚合；保留数据，不补造迁移                                                                                                                 |
+| session_resource_links           | session、artifact/document/version、来源和 audience；复用现有 artifacts/document 权威，不复制字节表                                                                                                                           |
+| artifact_versions / dependencies | 不可变内容摘要、对象引用、base_version、producer_receipt、参数/资料/文本版本依赖；现有文档版本模型优先复用                                                                                                                    |
+| surfaces / surface_actions       | schema版本、数据revision、绑定参数版本、允许动作、action token、接纳结果；复用交互账本，无单独执行引擎                                                                                                                        |
+| delivery_manifest                | 指定资源版本/摘要/目标/授权/外部请求键与回执；复用 call/attempt 记录外部效果                                                                                                                                                  |
 
 扩展数据库迁移使用编码时的下一个可用编号，不预抢固定编号。已应用 0159 等脚本不可改写。旧 ID 值能无歧义保留则保留；同值不同对象需有来源命名空间的 alias。未知旧格式迁移到可读隔离状态，不能重放未证明的外部动作。
 
@@ -131,9 +129,10 @@ Tenant / Workspace
 type SubmitInput = {
   submissionToken: string; // 服务端签发；首次输入时可预取
   sessionId?: SessionId; // 缺失：本次首次受理同事务创建
-  kind: 'advance' | 'steer' | 'queue';
+  kind: 'advance' | 'steer' | 'queue' | 'context'; // context 只附加内容，不开启也不排队一轮
   targetRunId?: RunId; // steer 必填
   expectedControlRevision?: number; // steer/控制/交互，不用流式 token 序号
+  executionOptions?: { taskMode?: 'ask' | 'plan' | 'execute' }; // 模式属于这一轮，见 §13
   content: ContentBlock[];
   attachmentVersionIds: string[]; // 真实已上传、可读的版本
 };
@@ -141,10 +140,12 @@ type Accepted = {
   status: 'accepted';
   sessionId: SessionId;
   inputId: InputId;
-  disposition: 'scheduled' | 'queued' | 'steer_pending';
+  inputSeq: number;
+  disposition: 'scheduled' | 'queued' | 'steer_pending' | 'attached';
   commandReceiptId: string;
-  cursor: string;
+  eventCursor: string;
   runId?: RunId;
+  goalId?: string; // 行首 /goal 为这条输入开启目标时出现
 };
 ```
 
@@ -425,3 +426,106 @@ Surface/工具 Item 保存渲染协议版本、可信 renderer key、数据版�
 “已确认发现”须有实际来源或验证；无依据模型陈述仍按未验证结论表达。后台操作来自现有 Call/operation/child 归属，不因为主页面关闭而丢失，不因页面显示正在运行就判定资源仍存活。执行环境以受权引用关联，凭据和进程句柄不写入公开视图。
 
 跨轮续行从该投影指向的权威事实重新准备上下文，重新检查待决交互、unknown和依赖；读模型可供导航，不能直接授权或判定完成。用户可以定位、回答、修改、停止或查看产物；所有动作仍走原命令路径。多人看到各自权限内的投影，不暴露不可见问题的数量、正文或资源名称。
+
+## 13. 任务模式、命令与顶层路由
+
+一条人工输入以四种方式之一推进：执行、问答、计划、目标。本人可以直接说明要做的事，由助手在完整上下文里判断更合适的方式并提出建议；显式命令是精确覆盖，不是唯一入口。模式属于一轮：它随输入的 `executionOptions.taskMode` 封存进这一轮的权限上限，运行中不改写已封存的权限，切换模式即以新模式开下一轮。模式只收窄执行，不授予任何能力，也不绕过审批。
+
+### 13.1 四种工作方式
+
+| 方式 | 进入方式                                           | 行为                                                                                                               |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 执行 | 默认；`/execute <任务>`；采用助手“开始执行”的建议  | 读取资料并实施变更；工具逐项按权限和审批策略放行                                                                   |
+| 问答 | `/ask <问题>`                                      | 只读取已授权的资料、代码和状态并回答；不修改项目或外部资源，不运行有副作用的命令；需要实施时说明下一步，等待新输入 |
+| 计划 | `/plan <任务>`；采用助手“先制定方案”的建议         | 读取实际资料与代码、澄清必要问题、产出可审阅的实施方案；不实施变更，最终答复给出步骤、约束和验证方式               |
+| 目标 | `/goal <目标>`；采用助手“设为目标”的建议；目标面板 | 跨轮持续推进同一目标，直到报告完成或需要本人处理；没有轮数、时长或 Token 上限                                      |
+
+问答和计划模式下，只有无副作用的工具和会话内部的记录能力可派发：`session.question`、`agent.finish`，计划模式另有 `agent.plan`。`agent.plan` 只记录调查、澄清和编写方案的实际进度，待实施的步骤不能标为已完成。子运行继承父运行的模式：问答下仍是问答，计划下只能是问答或计划。
+
+### 13.2 顶层路由
+
+顶层不在发送前按关键词或额外的模型调用猜测意图。输入框按下面的次序决定一条消息的走向：
+
+1. **行首命令。** 文本以 `/ask`、`/plan`、`/execute` 或 `/goal` 开头，命令名后是空白或文本结尾，且命令在当前启用的命令表内时，按命令发送。前三个命令设定这一轮的模式并保留其余执行选择；`/goal` 进入设定目标，从扩展菜单选择“目标”与直接写命令是同一条路径。路径、`/plan做X` 这样的连写以及未启用的名称都是普通文字。`/goal pause`、`/goal resume`、`/goal clear` 只在动词是全部参数时视为目标控制。
+2. **插件卡片约定的用语。** 有且只有一个待处理的创建任务或优化结果卡片时，“确认发布”“取消创建”“确认采用优化”等用语作为对该卡片的决定发送，不成为一轮。
+3. **本人当前的常驻模式，否则默认执行。** 普通消息以输入框选定的模式发送；输入框没有选定时沿用会话最近一轮的模式（快照的 `lastTaskMode`），再没有则执行。
+
+助手提出的工作交接建议不改变消息的走向，只提供一个入口（见 §13.3）：“采用”把对应命令填入输入框，仍由本人发送；本人另发消息时，建议作废。
+
+宿主在受理时只识别行首命令，其余输入保持原样：
+
+- 只对本人（`human`）的 `advance`、`queue` 输入识别命令，且输入不带已审阅方案、讨论引用或重试引用；`text` 与内容对象里的文字不一致时也不识别。
+- 命令表由宿主提供。没有提供命令表的宿主（CLI worker、移动端受信宿主、云端 worker）把命令文字当作普通输入。
+- 命令缺少内容返回 422 `session_command_argument_required`；`/goal pause` 这类由输入框执行的命令返回 422 `session_command_client_required`。
+- `/goal` 不能与外部智能体、智能体调试、多智能体选择或文档修改引用同时提交（422 `session_command_incompatible_selection`）；会话已暂停调度，或在分身会话里开启自然目标，返回 422 `goal_launch_refused`。
+- 受理凭据和回执按实际发送的请求计算，同一凭据重试得到同一结果；目标没有随受理启动时，重试原提交会补上启动。`disposition` 为 `scheduled` 时接口返回 202，其余受理结果返回 200；开启目标的那条输入带 `goalId`。
+
+### 13.3 助手声明的转化
+
+助手在一轮结束时通过 `agent.finish` 的 `handoff` 字段说明这个任务更适合的方式：`{ mode: 'plan' | 'execute' | 'goal', task, reason? }`。`task` 是交给下一种方式的任务内容，`reason` 是理由。它只是建议，是否转换由本人决定。
+
+- 建议只对本人自己的输入生效：人工的 `advance` 或 `queue` 输入，已处理完成，其根运行成功结束。计划轮自己提出的建议不产生交接，否则会循环。
+- **先制定方案**可以在会话空闲时直接开始：会话未暂停调度、没有进行中的根运行，且运行的负责人就是本人时，由 `task-handoff` 代表本人提交下一轮（来源标记为自动化，模式为计划）。它不授予任何新的权限；提交被拒时同样只留下建议卡片。
+- **开始执行**和**设为目标**只显示建议卡片，等待本人确认。目标没有上限，因此必须由本人明确开启。
+- 问答轮或以阻塞式提问结束的一轮、会话已暂停调度或有进行中的根运行、本人已另发未被采纳为补充的消息，这三种情况下“先制定方案”也只留下卡片。
+- 卡片是事件 `task.handoff`，一轮最多一张。点“暂不”只在当前页面隐藏，不写入会话事实。
+
+### 13.4 自然目标
+
+自然目标是没有额度和续行策略的目标（`quota`、`continuationPolicy` 均为空）：没有轮数、时长或 Token 上限，也没有固定间隔。一人为本会话只持有一个自然目标，新目标使本人未结束的旧目标以 `replaced` 停止。
+
+每一轮是一次以本人名义提交的 `advance` 输入，正文为 `[goal continuation N] <目标>`，权限上限带 `goalContinuation: { goalId, revision, wake, policyRevision, controlRevision }`。轮次结算的结局决定目标的走向：
+
+| 轮次结局                                                                            | 目标的走向                                                             |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `continued`：本轮有实际工作；或提出完成声明之后有更新的输入、受委派的子运行尚未结束 | 立即开始下一轮；有未结束的委派时等 15 秒再判定                         |
+| `completed`：完成声明通过核对                                                       | 目标完成，记录完成报告和依据                                           |
+| `stalled`：一轮只使用规划、提问等记录类工具而没有实际工作，或完成声明无法核对       | 继续下一轮；连续两轮如此，暂停为 `no_progress`                         |
+| `asked`：本轮提出了需要本人回答的问题                                               | 暂停为 `awaiting_answer`                                               |
+| `blocked`：助手以缺少本人决定为由结束本轮                                           | 暂停为 `needs_user`                                                    |
+| `failed`：本轮运行失败                                                              | 15 秒后重试，再失败 60 秒后重试；连续三轮失败暂停为 `execution_failed` |
+| `interrupted`：会话被停止、暂停调度，或停止纪元已变化                               | 暂停，等待本人明确继续                                                 |
+
+- 轮次记录、暂停和 `goal.updated` 事件共用目标行的乐观并发更新；连续计数只统计相邻的同种结局，本人明确继续后从新计数。
+- 本人的回答、补充或执行已审阅的方案，使等待中的目标（`awaiting_answer`、`needs_user`、`plan_review`）恢复并立即到期；这一轮再次提问时目标继续等待。`no_progress`、`execution_failed` 和被中断的目标只由本人“继续”恢复。
+- 计划轮产出的方案使自然目标停在 `plan_review`，执行方案或点“继续”后恢复。
+- 完成的判定只发生在目标的轮次内：`goalCompletion.objective` 须与目标一致；每条完成条件引用本轮的工具调用，依据重新计算并与模型给出的比对。之后有新输入，或控制、策略修订变化时，留到下一轮重新判定。目标轮以外的一轮不能报告目标完成；本人可以标记完成。
+- 停止会话或暂停调度使目标暂停，只有本人明确继续才恢复。
+- 目标面板创建的自然目标不带执行选择，沿用本人最近一次输入记录的执行选择，模式为执行。分身会话只接受带预算的目标，没有额度的续行计划被拒绝。
+- 轮次提交后 `next_wake` 记为 5 分钟后的兜底时间；正常情况下该轮的结算先把下一轮提前到当前。唤醒序号是已提交的 `goal.woken` 事件数，每个序号有确定的提交凭据。
+- 会话忙时本轮等待，30 秒后重试，或在当前一轮结束时提前。受理被拒（例如所选模型不可用）时目标暂停为 `admission_refused` 并记录原因，不调用模型；处理后点“继续”。
+
+### 13.5 中途切换
+
+- **一轮进行中切换模式。** 在输入框选择另一种模式，只是约定“当前这一轮结束后切换”：之后发送的普通消息排为下一轮，以新模式运行，不再作为当前一轮的补充；输入框提示这一约定并提供取消。重新选回当前一轮的模式时约定作废，这一轮结束后提示消失，选定的模式保留为常驻模式。
+- **补充当前一轮。** 消息追加方式默认是等待当前任务结束后处理。本人把它设为在下一次工具调用时读取后，运行中发送的普通消息是对当前一轮的补充（`steer`），沿用当前一轮已封存的权限和模式。有待切换的约定、行首命令或正在设定目标时，消息一律排为下一轮。
+- **回答与补充延续原轮的模式。** 回答问题或被采纳的补充属于提问或被补充的那一轮，根运行和模式都不变。
+- **切换不是授权。** 新模式下的执行仍按当时的权限和审批策略逐项校验。
+
+### 13.6 方案的审阅与更新
+
+计划轮的最终答复就是可审阅的方案。可审阅的条件：方案属于会话的最后一条输入，这一轮的根运行以计划模式成功结束且有正文，会话里没有其他运行在进行，本人有权发送输入。审阅入口引用 `{ sourceInputId, runId, digest, nextInputSeq, controlRevision, policyRevision, projectId }`，摘要计入目标、方案正文和项目。
+
+- **执行方案**是一次以执行模式提交的新输入，携带 `reviewedPlan` 引用。服务端重新读取当前方案并逐项比对引用：方案或会话已经变化返回 409 `plan_review_stale`，须重新审阅；不是同一会话的执行输入返回 422 `plan_review_invalid`。
+- 方案正文追加在这条输入的提示之后，并封存进权限上限。执行前须重新核对当前项目、文件版本和实际权限；方案内容不代表工作已经完成，也不授予额外权限。
+- **更新方案**通过继续对话完成：对方案提出修改、补充或纠正后，下一轮计划产出新的方案，先前的引用随摘要变化失效。会话里已有更新的输入时，旧方案不能再执行。
+- 执行已审阅的方案使等待中的自然目标自动继续。
+
+### 13.7 界面入口
+
+- 输入框的任务方式选择切换问答、计划、执行；扩展菜单的“目标”或直接写 `/goal` 进入设定目标，此时输入框只要求写下目标内容。
+- 助手的建议显示在输入框上方，提供“制定方案”“开始执行”“设为目标”和“暂不”。
+- 会话时间线里，计划、目标和待处理原因各是独立条目。目标面板在工作区：`打开工作区 → 更多工具 → 目标与续行`，或 `/session/:id?panel=goals`，提供暂停、继续、标记完成、停止和查看完成依据；窄屏上面板以整页抽屉呈现。
+
+### 13.8 当前边界
+
+以下是已知的取舍，不是隐含保证：
+
+- 行首命令只在命令表加载后识别；没有命令表的宿主把命令文字当作普通输入。
+- `/goal <目标>` 发到正在运行的会话时，目标内容先作为上下文附加，目标等当前一轮结束后启动。目标启动失败时内容仍保留在会话里（409 `goal_launch_failed`）。
+- 自然目标没有轮数和 Token 上限，需要上限的场合使用带预算的目标。带预算的目标只读取最后一条输入的执行选择。
+- 失败后的定时重试依赖宿主的调度周期。回答问题时如果没有随后发起一轮（回答不带后续输入，或后续输入被拒），目标保持等待，需要手动“继续”。
+- 助手的“先制定方案”在智能体调试、图编排、外部智能体绑定，或运行的负责人不是本人时不自动开始，只留下建议卡片。
+- 从方案直接转为目标没有专门入口：在输入框写 `/goal …` 并引用方案。
+- 问答和计划模式不支持外部智能体。
+- 时间线不显示任务模式标签；窄屏的添加菜单提供“方案模式”和“设定目标”，不提供问答。

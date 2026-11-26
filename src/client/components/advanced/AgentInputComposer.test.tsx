@@ -9,6 +9,7 @@ import {
   type AgentInputComposerCommand,
   type AgentInputComposerContentReference,
   type AgentInputComposerCollaborationMode,
+  type AgentInputComposerExtensionAction,
   type AgentInputComposerParticipant,
   type AgentInputComposerPermissionMode
 } from './AgentInputComposer';
@@ -21,7 +22,7 @@ vi.mock('./ComposerCommandCatalog', () => ({
       command: '/permission',
       name: '权限',
       description: '切换操作批准方式',
-      plugin: 'command-permission',
+      plugin: '@keeco/plugins/permission-control',
       version: '0.1.0',
       action: { type: 'permission' }
     }
@@ -32,12 +33,14 @@ function ComposerHarness({
   onSubmit = vi.fn(),
   onFilesSelected,
   commands,
-  onCommandSelect
+  onCommandSelect,
+  extensionActions
 }: {
   onSubmit?: () => void;
   onFilesSelected?: (files: File[]) => void;
   commands?: readonly AgentInputComposerCommand[];
   onCommandSelect?: (command: AgentInputComposerCommand) => void;
+  extensionActions?: readonly AgentInputComposerExtensionAction[];
 }) {
   const [value, setValue] = useState('');
   const [permission, setPermission] = useState<AgentInputComposerPermissionMode>('on_demand');
@@ -56,6 +59,7 @@ function ComposerHarness({
         onFilesSelected={onFilesSelected}
         commands={commands}
         onCommandSelect={onCommandSelect}
+        extensionActions={extensionActions}
         agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
         modelId="model-1"
         models={[
@@ -93,7 +97,7 @@ describe('AgentInputComposer', () => {
     expect(onValueChange).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onPermissionChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问权限/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问/ }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(onPermissionChange).not.toHaveBeenCalled();
   });
@@ -152,7 +156,31 @@ describe('AgentInputComposer', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('marks an enterprise selected model before its name and keeps a personal model unmarked', () => {
+  it('sends the same draft with the opposite delivery on ⌘/Ctrl+Enter or a modified click', () => {
+    const onSubmit = vi.fn();
+    const onModifiedSubmit = vi.fn();
+    const props = { value: '插队处理', onValueChange: vi.fn(), onSubmit, onModifiedSubmit };
+    const { rerender } = render(<AgentInputComposer {...props} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    const send = screen.getByRole('button', { name: '发送消息' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onModifiedSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(send, { metaKey: true });
+    fireEvent.click(send, { ctrlKey: true });
+    expect(onModifiedSubmit).toHaveBeenCalledTimes(4);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // Without the handler the modifier changes nothing.
+    rerender(<AgentInputComposer {...props} onModifiedSubmit={undefined} />);
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+    fireEvent.click(send, { ctrlKey: true });
+    expect(onModifiedSubmit).toHaveBeenCalledTimes(4);
+    expect(onSubmit).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows the selected model name without an origin mark', () => {
     const props = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn(), modelId: 'model-1' };
     const { rerender } = render(
       <AgentInputComposer
@@ -161,12 +189,8 @@ describe('AgentInputComposer', () => {
       />
     );
     const trigger = screen.getByRole('button', { name: '配置模型与执行偏好' });
-    const mark = within(trigger).getByRole('img', { name: '云端企业模型' });
-    expect(mark.querySelectorAll('svg')).toHaveLength(1);
-    expect(
-      mark.compareDocumentPosition(within(trigger).getByText('工作模型')) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(within(trigger).getByText('工作模型')).toBeTruthy();
+    expect(within(trigger).queryByRole('img', { name: '云端企业模型' })).toBeNull();
     rerender(
       <AgentInputComposer
         {...props}
@@ -174,6 +198,7 @@ describe('AgentInputComposer', () => {
       />
     );
     expect(within(trigger).queryByRole('img', { name: '云端企业模型' })).toBeNull();
+    expect(within(trigger).getByText('工作模型')).toBeTruthy();
   });
 
   it('describes full access as applying immediately to the active task', () => {
@@ -188,8 +213,8 @@ describe('AgentInputComposer', () => {
     );
     const trigger = screen.getByRole('button', { name: '选择执行权限' });
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问权限/ }));
-    expect(screen.getByText(/完全访问会立即应用于当前任务/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问/ }));
+    expect(screen.getByText(/当前任务会立即切换为完全访问/)).toBeTruthy();
   });
 
   it('restores a pasted leading agent mention with spaces as a real selection before sending', async () => {
@@ -371,7 +396,7 @@ describe('AgentInputComposer', () => {
       fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
       const permission = screen.getByRole('menu', { name: '执行权限' });
       expect(permission.closest('.agent-home-composer')).toBeNull();
-      expect(within(permission).getAllByRole('menuitemradio')).toHaveLength(3);
+      expect(within(permission).getAllByRole('menuitemradio')).toHaveLength(4);
     } finally {
       cleanup();
       userAgent.mockRestore();
@@ -429,6 +454,216 @@ describe('AgentInputComposer', () => {
     expect(screen.queryByLabelText('已选执行机制')).toBeNull();
   });
 
+  it('opens the default model provider directly and returns keyboard focus within the same menu', async () => {
+    const loadProvider = vi.fn();
+    const changeModel = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="保留草稿"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="auto"
+          defaultModelId="z-model"
+          onModelProviderSelect={loadProvider}
+          onModelChange={changeModel}
+          models={[
+            { modelId: 'a-model', providerId: 'a', providerName: 'Alpha' },
+            { modelId: 'z-model', providerId: 'z', providerName: 'Zeta' }
+          ]}
+        />
+      </AntdApp>
+    );
+    const trigger = screen.getByRole('button', { name: '配置模型与执行偏好' });
+    fireEvent.click(trigger);
+    const provider = await screen.findByRole('menuitem', { name: '模型供应商' });
+    expect(provider.textContent).toContain('Zeta');
+    expect(loadProvider).toHaveBeenCalledWith('z');
+    expect(screen.getByRole('menuitemradio', { name: 'z-model，供应商：Zeta' })).toBeTruthy();
+    expect(screen.queryByRole('menuitemradio', { name: 'a-model，供应商：Alpha' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(provider));
+    fireEvent.keyDown(provider, { key: 'ArrowDown' });
+    const search = screen.getByRole('searchbox', { name: '搜索模型' });
+    expect(document.activeElement).toBe(search);
+    fireEvent.click(provider);
+    const firstChoice = within(screen.getByRole('navigation', { name: '模型供应商' })).getByRole(
+      'button',
+      { name: 'Alpha，1 个模型' }
+    );
+    await waitFor(() => expect(document.activeElement).toBe(firstChoice));
+    expect(screen.getByRole('searchbox', { name: '搜索模型' })).toBe(search);
+    fireEvent.keyDown(firstChoice, { key: 'Escape' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '模型供应商' }))
+    );
+    expect(screen.queryByText('跟随默认模型')).toBeNull();
+    expect(
+      screen
+        .getByRole('menuitemradio', { name: 'z-model，供应商：Zeta' })
+        .getAttribute('aria-checked')
+    ).toBe('true');
+    expect(changeModel).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索模型' }), { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '保留草稿'
+    );
+  });
+
+  it('keeps models visible while hovering between side panels and distinguishes same-name providers', async () => {
+    const loadProvider = vi.fn();
+    const changeModel = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="current"
+          onModelChange={changeModel}
+          onModelProviderSelect={loadProvider}
+          modelProviders={[
+            { id: 'first', name: '同名服务', personal: true, modelsLoaded: true },
+            { id: 'second', name: '同名服务', personal: true, alias: '  ' }
+          ]}
+          models={[
+            { modelId: 'alternative', providerId: 'first', providerName: '同名服务' },
+            { modelId: 'current', providerId: 'first', providerName: '同名服务' }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const trigger = await screen.findByRole('menuitem', { name: '模型供应商' });
+    expect(within(trigger).getByText('同名服务')).toBeTruthy();
+    expect(within(trigger).queryByText(/供应商配置/)).toBeNull();
+    const model = screen.getByRole('menuitemradio', { name: /current/ });
+    expect(screen.getAllByRole('menuitemradio')[0]).toBe(model);
+    fireEvent.pointerOver(trigger, { pointerType: 'mouse' });
+    const providers = screen.getByRole('navigation', { name: '模型供应商' });
+    const second = within(providers).getByRole('button', { name: /供应商配置 2/ });
+    fireEvent.pointerOut(trigger, { pointerType: 'mouse', relatedTarget: second });
+    fireEvent.pointerOver(second, { pointerType: 'mouse', relatedTarget: trigger });
+    expect(screen.getByRole('navigation', { name: '模型供应商' })).toBe(providers);
+    expect(screen.getByRole('menuitemradio', { name: /current/ })).toBe(model);
+    expect(within(second).getByText('同名服务')).toBeTruthy();
+    expect(within(second).getByText(/供应商配置 2/)).toBeTruthy();
+    expect(
+      within(within(providers).getByRole('button', { name: /供应商配置 1/ })).getByText(
+        /供应商配置 1/
+      )
+    ).toBeTruthy();
+    fireEvent.pointerOut(second, { pointerType: 'mouse', relatedTarget: document.body });
+    expect(screen.queryByRole('navigation', { name: '模型供应商' })).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: /current/ })).toBe(model);
+    fireEvent.pointerOver(trigger, { pointerType: 'mouse', relatedTarget: document.body });
+    fireEvent.click(screen.getByRole('button', { name: /供应商配置 2/ }));
+    expect(loadProvider).toHaveBeenLastCalledWith('second');
+    expect(within(trigger).getByText('同名服务')).toBeTruthy();
+    expect(changeModel).not.toHaveBeenCalled();
+  });
+
+  it('uses the saved alias to distinguish and find personal provider models', async () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="selected"
+          modelProviders={[
+            { id: 'a', name: 'Acme', personal: true, alias: '主账号' },
+            { id: 'b', name: 'Acme', personal: true, alias: '备用账号' }
+          ]}
+          models={[
+            { modelId: 'selected', providerId: 'a', providerName: 'Acme' },
+            { modelId: 'alternate', providerId: 'b', providerName: 'Acme' }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const supplier = await screen.findByRole('menuitem', { name: '模型供应商' });
+    expect(supplier.querySelector('b')?.textContent).toBe('主账号');
+    fireEvent.click(supplier);
+    const backup = screen.getByRole('button', { name: 'Acme，个人供应商，备用账号' });
+    expect(within(backup).getByText('备用账号')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
+      target: { value: '备用账号' }
+    });
+    const results = screen.getByRole('group', { name: '模型搜索结果' });
+    expect(within(results).getByRole('menuitemradio', { name: /alternate/ })).toBeTruthy();
+    expect(within(results).queryByRole('menuitemradio', { name: /selected/ })).toBeNull();
+  });
+
+  it('loads matching provider models from alias search without clearing the query', async () => {
+    const loadProvider = vi.fn();
+    const composer = (loaded: boolean) => (
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="current"
+          onModelProviderSelect={loadProvider}
+          modelProviders={[
+            { id: 'current', name: 'Acme', modelsLoaded: true },
+            { id: 'travel', name: 'Acme', alias: '出差专用', personal: true, modelsLoaded: loaded }
+          ]}
+          models={[
+            { modelId: 'current', providerId: 'current', providerName: 'Acme' },
+            ...(loaded
+              ? [{ modelId: 'travel-model', providerId: 'travel', providerName: 'Acme' }]
+              : [])
+          ]}
+        />
+      </AntdApp>
+    );
+    const view = render(composer(false));
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const search = await screen.findByRole('searchbox', { name: '搜索模型' });
+    fireEvent.change(search, { target: { value: '出差专用' } });
+    const results = within(screen.getByRole('group', { name: '模型搜索结果' }));
+    expect(results.getByText(/出差专用/)).toBeTruthy();
+    fireEvent.click(results.getByRole('button', { name: '加载模型' }));
+    expect(loadProvider).toHaveBeenLastCalledWith('travel');
+    view.rerender(composer(true));
+    expect((search as HTMLInputElement).value).toBe('出差专用');
+    expect(results.getByRole('menuitemradio', { name: /travel-model/ })).toBeTruthy();
+    expect(results.queryByRole('button', { name: '加载模型' })).toBeNull();
+  });
+
+  it('selects the first available model when the default is missing', async () => {
+    const changeModel = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="auto"
+          modelUnavailableReason="默认模型暂不可用"
+          onModelChange={changeModel}
+          models={[
+            {
+              modelId: 'gone',
+              displayName: '已失效',
+              providerName: '智谱',
+              unavailableReason: '模型已停用'
+            },
+            { modelId: 'glm-5.4', displayName: 'glm-5.4', providerName: '智谱' },
+            { modelId: 'glm-5.3', displayName: 'glm-5.3', providerName: '智谱' }
+          ]}
+        />
+      </AntdApp>
+    );
+    await waitFor(() => expect(changeModel).toHaveBeenCalledWith('glm-5.4'));
+    expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).toContain(
+      '模型'
+    );
+  });
+
   it('searches loaded models across providers even when the selected provider failed to load', async () => {
     const onModelChange = vi.fn();
     render(
@@ -464,13 +699,14 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*deepseek/ }));
     expect(screen.getByText('加载失败')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
       target: { value: ' QWEN ' }
     });
     const results = screen.getByRole('group', { name: '模型搜索结果' });
     expect(screen.queryByText('加载失败')).toBeNull();
+    expect(within(results).getByRole('group', { name: 'Qwen' })).toBeTruthy();
+    expect(within(results).getAllByText('Qwen')).toHaveLength(1);
     const disabled = within(results).getByRole('menuitemradio', {
       name: 'Qwen Disabled，供应商：Qwen'
     }) as HTMLButtonElement;
@@ -487,6 +723,9 @@ describe('AgentInputComposer', () => {
     });
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Qwen Plus，供应商：Qwen' }));
     expect(onModelChange).toHaveBeenCalledWith('qwen-catalog');
+    expect(
+      screen.getByRole('button', { name: '配置模型与执行偏好' }).getAttribute('aria-expanded')
+    ).toBe('false');
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '保留草稿'
     );
@@ -523,7 +762,7 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '模型供应商' }));
     expect(screen.getByRole('button', { name: 'DeepSeek，1 个模型' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'SophNet，1 个模型' }));
     expect(
@@ -558,8 +797,9 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
-    expect(screen.getByText('个人供应商 · 直接使用')).toBeTruthy();
+    expect(
+      screen.getByRole('menuitemradio', { name: 'upstream，供应商：自建供应商' }).title
+    ).toContain('个人供应商 · 直接使用');
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'upstream，供应商：自建供应商' }));
     expect(onModelChange).toHaveBeenCalledWith('personal/mine/vendor/upstream');
   });
@@ -584,9 +824,9 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
     expect(reloadProviders).toHaveBeenCalledTimes(1);
     expect(loadProvider).toHaveBeenCalledWith('personal');
+    fireEvent.click(await screen.findByRole('menuitem', { name: '模型供应商' }));
     const supplier = screen.getByRole('button', { name: '我的供应商，个人供应商' });
     fireEvent.click(supplier);
     expect(loadProvider).toHaveBeenCalledTimes(2);
@@ -659,6 +899,7 @@ describe('AgentInputComposer', () => {
           onSubmit={vi.fn()}
           modelId="qwen"
           onModelParameterChange={onModelParameterChange}
+          modelParameters={{ 'reasoning.effort': 'medium' }}
           models={[
             {
               modelId: 'qwen',
@@ -674,15 +915,16 @@ describe('AgentInputComposer', () => {
                         id: 'reasoning.effort',
                         label: '思考强度',
                         widget: 'select',
+                        default: 'low',
                         options: [
                           { value: 'low', label: '低' },
-                          { value: 'high', label: '高' }
+                          { value: 'max', label: '最高' }
                         ],
                         bindings: [
                           {
                             target: 'body',
                             path: 'reasoning_effort',
-                            values: { low: 'low', high: 'high' }
+                            values: { low: 'low', max: 'max' }
                           }
                         ]
                       }
@@ -696,9 +938,16 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /思考强度/ }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '高' }));
-    expect(onModelParameterChange).toHaveBeenCalledWith('reasoning.effort', 'high');
+    const effort = await screen.findByRole('group', { name: '思考强度' });
+    const low = within(effort).getByRole('menuitemradio', { name: '低' });
+    const max = within(effort).getByRole('menuitemradio', { name: '最高' });
+    expect(within(effort).getAllByRole('menuitemradio')).toHaveLength(2);
+    expect(low.getAttribute('aria-checked')).toBe('true');
+    low.focus();
+    fireEvent.keyDown(low, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(max);
+    fireEvent.click(max);
+    expect(onModelParameterChange).toHaveBeenCalledWith('reasoning.effort', 'max');
     expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
   });
 
@@ -730,9 +979,8 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    expect(screen.queryByRole('menuitem', { name: /思考强度/ })).toBeNull();
+    expect(screen.queryByRole('group', { name: '思考强度' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*可用模型/ }));
     const unconfigured = await screen.findByRole('menuitemradio', {
       name: '未配置模型，供应商：供应商'
     });
@@ -788,18 +1036,21 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    const summary = await screen.findByLabelText('模型能力');
-    expect(summary.textContent).toContain('图片理解');
-    expect(summary.textContent).toContain('工具调用');
-    expect(summary.textContent).not.toContain('图片生成');
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型.*跟随默认模型/ }));
+    const vision = await screen.findByRole('menuitemradio', { name: '视觉模型，供应商：测试服务' });
+    expect(vision.getAttribute('aria-checked')).toBe('true');
+    expect(vision.querySelector('.agent-home-model-badge')?.textContent).toBe('视觉');
+    expect(vision.textContent).not.toContain('图片理解');
+    expect(vision.textContent).not.toContain('工具调用');
     const media = await screen.findByRole('menuitemradio', { name: '媒体模型，供应商：测试服务' });
-    expect(media.textContent).toContain('图片生成');
-    expect(media.textContent).toContain('视频生成');
-    expect(media.textContent).not.toContain('视频理解');
+    expect(media.querySelector('.agent-home-model-badge')).toBeNull();
+    expect(media.textContent).not.toContain('图片生成');
+    expect(media.textContent).not.toContain('视频生成');
     expect(
       screen.getByRole('menuitemradio', { name: '自定义模型，供应商：测试服务' }).textContent
-    ).toContain('能力未标注');
+    ).not.toContain('能力未标注');
+    expect(
+      screen.getByRole('menuitemradio', { name: '自定义模型，供应商：测试服务' }).textContent
+    ).not.toContain('文本输入');
   });
 
   it('preserves a draft and send guard while keeping model recovery in the model menu', async () => {
@@ -823,7 +1074,7 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: '重新加载模型' }));
+    fireEvent.click(await screen.findByRole('button', { name: '刷新模型' }));
     expect(onModelsReload).toHaveBeenCalledOnce();
 
     rerender(<AgentInputComposer {...props} />);
@@ -905,7 +1156,7 @@ describe('AgentInputComposer', () => {
     fireEvent.click(
       within(screen.getByRole('menu', { name: '执行权限' })).getAllByRole('menuitemradio')[0]
     );
-    expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('请求批准');
+    expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('始终询问');
 
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -976,6 +1227,87 @@ describe('AgentInputComposer', () => {
     expect(openPicker).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(screen.queryByRole('listbox', { name: '附件' })).toBeNull();
+  });
+
+  it('titles the Add menu and leads it with attachments before the other add actions', () => {
+    const onExtension = vi.fn();
+    render(
+      <ComposerHarness
+        onFilesSelected={vi.fn()}
+        commands={[{ id: 'ask', command: '/ask', name: '问答', description: '读取资料' }]}
+        extensionActions={[
+          {
+            id: 'find-skills',
+            label: '查找技能',
+            description: '搜索技能或从公开链接安装',
+            icon: Plug,
+            onSelect: onExtension
+          }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    expect(panel.classList.contains('is-add')).toBe(true);
+    expect(within(panel).getByText('添加')).toBeTruthy();
+    const attachments = within(panel).getByRole('option', { name: /^附件/ });
+    expect(document.activeElement).toBe(attachments);
+    expect(
+      within(panel)
+        .getAllByRole('option')
+        .map((option) => option.querySelector('b')?.textContent)
+        .slice(0, 2)
+    ).toEqual(['附件', '查找技能']);
+    expect(
+      within(within(panel).getByRole('region', { name: '指令' }))
+        .getAllByRole('option')
+        .map((option) => option.querySelector('b')?.textContent)
+    ).toEqual(['权限', '问答']);
+    fireEvent.click(within(panel).getByRole('option', { name: /^查找技能/ }));
+    expect(onExtension).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+
+    // The slash palette keeps its untitled groups and its own attachment group.
+    fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), {
+      target: { value: '/' }
+    });
+    const slash = screen.getByRole('listbox', { name: '选择快捷指令' });
+    expect(slash.classList.contains('is-add')).toBe(false);
+    expect(within(slash).queryByText('添加')).toBeNull();
+    expect(
+      within(slash)
+        .getAllByRole('region')
+        .map((section) => section.getAttribute('aria-label'))
+    ).toEqual(['附件', '指令', '智能体', '执行机制', '技能']);
+    expect(
+      within(slash)
+        .getAllByRole('option')
+        .map((option) => option.querySelector('b')?.textContent)
+        .slice(0, 2)
+    ).toEqual(['查找技能', '附件']);
+  });
+
+  it('names the editor triggers at the foot of the Add menu without adding candidates', () => {
+    render(<ComposerHarness onFilesSelected={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    const footer = panel.querySelector('footer') as HTMLElement;
+    expect(footer).toBeTruthy();
+    expect(
+      [...footer.querySelectorAll('.agent-home-palette-shortcut')].map((item) => item.textContent)
+    ).toEqual(['@添加上下文', '/选择能力', '$选择技能', '输入内容以搜索插件、智能体和技能']);
+    expect(within(footer).queryAllByRole('option')).toHaveLength(0);
+    expect(within(footer).queryAllByRole('button')).toHaveLength(0);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), {
+      target: { value: '/' }
+    });
+    expect(
+      screen.getByRole('listbox', { name: '选择快捷指令' }).querySelector('footer')
+    ).toBeNull();
   });
 
   it('exposes explicit host commands in their own plus-menu category', () => {
@@ -1809,7 +2141,8 @@ describe('AgentInputComposer', () => {
     expect(start?.contains(permission)).toBe(true);
     expect(end?.contains(plugin)).toBe(true);
     expect(end?.contains(model)).toBe(true);
-    expect(model.querySelector('.lucide-sparkles')).toBeTruthy();
+    expect(model.querySelector('.lucide-sparkles')).toBeNull();
+    expect(model.querySelector('.model-origin-mark')).toBeNull();
     expect(model.querySelector('img')).toBeNull();
     expect(composer.querySelector('.agent-home-composer-actions')?.childElementCount).toBe(2);
   });
@@ -2003,6 +2336,120 @@ describe('AgentInputComposer capabilities', () => {
     expect(selected.getAttribute('aria-selected')).toBe('true');
     fireEvent.click(selected);
     expect(screen.queryByRole('button', { name: '移除工具 转换为大写' })).toBeNull();
+  });
+
+  it('offers only skills from a dollar sign and inserts the picked skill in its place', () => {
+    const onOpen = vi.fn();
+    render(<CapabilityHarness onOpen={onOpen} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: '整理 $表' } });
+    const picker = screen.getByRole('listbox', { name: '选择技能' });
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((option) => option.querySelector('b')?.textContent)
+    ).toEqual(['表格整理']);
+    expect(within(picker).queryByRole('region', { name: '指令' })).toBeNull();
+    expect(within(picker).queryByText('工具')).toBeNull();
+    expect(onOpen).toHaveBeenCalled();
+
+    fireEvent.click(within(picker).getByRole('option', { name: /表格整理/ }));
+    expect(input.value).toBe('整理 /表格整理 ');
+    expect(screen.queryByRole('listbox', { name: '选择技能' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: '整理 $演示' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('整理 ');
+    expect(screen.queryByRole('listbox', { name: '选择技能' })).toBeNull();
+
+    // A dollar sign inside a word is ordinary text.
+    fireEvent.change(input, { target: { value: 'a$b' } });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  function SkillKindHarness({ standalone = true }: { standalone?: boolean }) {
+    const [value, setValue] = useState('');
+    const [selected, setSelected] = useState<string[]>([]);
+    return (
+      <AgentInputComposer
+        value={value}
+        onValueChange={setValue}
+        onSubmit={vi.fn()}
+        features={{ quickCommands: false }}
+        capabilities={[
+          {
+            id: 'skill',
+            label: '技能',
+            description: '',
+            icon: Sparkles,
+            emptyText: '还没有可用的技能，可先在技能目录安装',
+            onToggle: (item, next) =>
+              setSelected((prior) =>
+                next ? [...prior, item.id] : prior.filter((id) => id !== item.id)
+              ),
+            items: [
+              ...(standalone
+                ? [
+                    {
+                      id: 'standalone',
+                      name: '周报助手',
+                      selected: selected.includes('standalone')
+                    }
+                  ]
+                : []),
+              {
+                id: 'plugin-doc',
+                name: 'Word文档',
+                description: '插件内的技能',
+                selected: selected.includes('plugin-doc'),
+                userInvocable: false
+              }
+            ]
+          }
+        ]}
+      />
+    );
+  }
+
+  it('keeps a plugin skill out of the dollar picker while it stays available for the turn', () => {
+    render(<SkillKindHarness />);
+    let input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const add = screen.getByRole('listbox', { name: '添加内容' });
+    expect(within(add).getByRole('option', { name: /Word文档/ })).toBeTruthy();
+    fireEvent.click(within(add).getByRole('option', { name: /Word文档/ }));
+    expect(input.value).toBe('/Word文档 ');
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+
+    cleanup();
+    render(<SkillKindHarness />);
+    input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '$' } });
+    const picker = screen.getByRole('listbox', { name: '选择技能' });
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((option) => option.querySelector('b')?.textContent)
+    ).toEqual(['周报助手']);
+  });
+
+  it('does not offer plugin skills from a dollar sign even when they are the only installed skills', () => {
+    render(<SkillKindHarness standalone={false} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: '$' } });
+    const picker = screen.getByRole('listbox', { name: '选择技能' });
+    expect(within(picker).queryByRole('option')).toBeNull();
+    expect(within(picker).getByText('暂无可用的技能')).toBeTruthy();
+    expect(within(picker).queryByText('还没有可用的技能，可先在技能目录安装')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    expect(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('option', {
+        name: /Word文档/
+      })
+    ).toBeTruthy();
   });
 
   it('keeps the draft unchanged until an asynchronous skill choice is accepted', () => {

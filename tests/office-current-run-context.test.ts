@@ -833,7 +833,13 @@ describe('current Run Office working window', () => {
         await selected.run.whenIdle();
         const final = seen.at(-1)!;
         expect(final.contextPack?.historyAdoption).toBeUndefined();
-        expect(final.transcript.filter((entry) => entry.role === 'tool')).toHaveLength(4);
+        const toolResults = final.transcript.filter((entry) => entry.role === 'tool');
+        expect(
+          toolResults.filter((entry) => entry.toolCallId?.startsWith('native-write-'))
+        ).toHaveLength(4);
+        expect(
+          toolResults.filter((entry) => entry.toolCallId?.startsWith('history_'))
+        ).toHaveLength(combined ? 1 : 0);
         expect(writes).toBe(4);
         expect(
           (await ledger.loadCorrelations(f.run.id)).filter((row) => row.kind === 'tool')

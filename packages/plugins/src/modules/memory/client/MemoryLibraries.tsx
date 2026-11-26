@@ -1,24 +1,25 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { pluginMemberHref, registeredMcpHref } from '@keeco/shared/pluginUI/catalogLinks';
+import { MemoryManagementDialog, type MemoryManagementTarget } from './MemoryManagementDialog';
 import './MemoryPage.css';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { MemoryLibraryBrowser } from '@keeco/plugins/memory/client/MemoryLibraryBrowser';
 import { Button, ContentState } from '@keeco/components/basic';
 import { useMemoryLibraries } from '@keeco/plugins/memory/client';
-import { pluginMemoryLibraryHref } from '@keeco/plugins/memory/client/sections';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   linkeeMemWorkspaceHref,
+  type LibrarySection,
   type MemoryLibraryRegistration
 } from '@keeco/plugins/memory/public';
 import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
 
-export function MemoryLibraries({ inPlugin = false }: { inPlugin?: boolean }) {
+export function MemoryLibraries() {
   const { user } = useAuth();
   // Drop registration drafts and credential fields on an identity change.
   return (
@@ -26,25 +27,23 @@ export function MemoryLibraries({ inPlugin = false }: { inPlugin?: boolean }) {
       key={JSON.stringify([user?.tenantId, authSubjectId(user)])}
       owner={authSubjectId(user)}
       tenant={user?.tenantId}
-      inPlugin={inPlugin}
     />
   );
 }
 
 function Libraries({
   owner,
-  tenant,
-  inPlugin
+  tenant
 }: {
   owner: string | undefined;
   tenant: string | null | undefined;
-  inPlugin: boolean;
 }) {
   const { libraries } = useMemoryLibraries();
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<MemoryManagementTarget | null>(null);
   const view = params.get('view');
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const materials = pathname === '/memory/personal';
   const catalogSearch =
     typeof state?.pluginCatalogSearch === 'string' ? state.pluginCatalogSearch : '';
   const registryReturn =
@@ -53,21 +52,13 @@ function Libraries({
       ? state.mcpRegistryReturn
       : undefined;
   const navigationState = { pluginCatalogSearch: catalogSearch, mcpRegistryReturn: registryReturn };
-  const libraryHref = inPlugin ? pluginMemoryLibraryHref : linkeeMemWorkspaceHref;
+  const libraryHref = (id?: string | null, view?: LibrarySection) =>
+    linkeeMemWorkspaceHref(id, view, materials);
   const lastLibrary = useRef('');
   const id = params.get('library');
   const current = libraries.data?.connections.find((row) => row.installationId === id);
-  const settings = (row: MemoryLibraryRegistration) => {
-    if (row.coreMemoryClient)
-      navigate(
-        pluginMemberHref('linkeemem', 'mcp', {
-          member: 'mcp:linkeemem',
-          installation: row.installationId,
-          packageId: row.packageId
-        })
-      );
-    else navigate(registeredMcpHref(row.installationId, 'mcp:linkeemem'));
-  };
+  const settings = (row: MemoryLibraryRegistration) =>
+    setDialog({ kind: 'connection', connection: row });
   const identity = JSON.stringify([tenant, owner]);
   return (
     <section className="memory-catalog memory-catalog-section">
@@ -75,28 +66,29 @@ function Libraries({
         <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
           <ol>
             <li>
-              <Link to={registryReturn ?? { pathname: '/market/plugins', search: catalogSearch }}>
-                {copy(registryReturn ? 'MCP 注册中心' : '插件')}
+              <Link
+                to={
+                  registryReturn ??
+                  (materials ? '/files' : { pathname: '/market/plugins', search: catalogSearch })
+                }
+              >
+                {copy(registryReturn ? 'MCP 注册中心' : materials ? '资料' : '插件')}
               </Link>
             </li>
             <li>
               <ChevronRight size={14} aria-hidden />
               {id ? (
                 <Link
-                  to={
-                    current?.coreMemoryClient || inPlugin
-                      ? '/market/plugins?plugin=linkeemem'
-                      : libraryHref()
-                  }
+                  to={!materials ? '/market/plugins?plugin=linkeemem' : libraryHref()}
                   state={navigationState}
                   onClick={() => {
                     lastLibrary.current = id;
                   }}
                 >
-                  LinkeeMem
+                  {materials ? copy('记忆库') : 'LinkeeMem'}
                 </Link>
               ) : (
-                <h1 aria-current="page">LinkeeMem</h1>
+                <h1 aria-current="page">{copy('全部记忆库')}</h1>
               )}
             </li>
             {id && (
@@ -109,20 +101,18 @@ function Libraries({
             )}
           </ol>
         </nav>
-        {current ? (
+        {current?.hostedMemory ? null : current ? (
           <Button icon={<Settings2 size={16} aria-hidden />} onClick={() => settings(current)}>
             {copy('连接设置')}
           </Button>
         ) : (
-          !id && <Link to="/market/plugins?plugin=linkeemem">{copy('管理 LinkeeMem')}</Link>
+          !id && (
+            <Button onClick={() => setDialog({ kind: 'connections' })}>{copy('管理连接')}</Button>
+          )
         )}
       </header>
       {libraries.isError ? (
-        <ContentState
-          tone="error"
-          title={copy('无法读取独立记忆库')}
-          actions={<Button onClick={() => void libraries.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('无法读取独立记忆库')} onRetry={libraries.refetch} />
       ) : libraries.isPending ? (
         <ContentState busy title={copy('正在读取连接配置…')} />
       ) : current ? (
@@ -147,7 +137,7 @@ function Libraries({
               setParams(updated, { state: navigationState });
             }}
             identity={identity}
-            onSettings={() => settings(current)}
+            onSettings={current.hostedMemory ? undefined : () => settings(current)}
           />
         ) : (
           <ContentState title={copy('当前连接无法读取此内容')} />
@@ -198,6 +188,7 @@ function Libraries({
           {copy('尚未连接独立记忆库')}
         </StatusNotice>
       )}
+      {dialog && <MemoryManagementDialog target={dialog} onClose={() => setDialog(null)} />}
     </section>
   );
 }

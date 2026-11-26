@@ -8,6 +8,7 @@ import {
   generateWithEmptyCompletionRetry as generateWithRetry,
   withEmptyCompletionRetry,
   type ModelGenerateRequest,
+  type ModelResponse,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
 
@@ -269,5 +270,60 @@ describe('empty completion retry', () => {
     const client = withEmptyCompletionRetry({ id: 'm', generate: async () => answer });
     expect(client.id).toBe('m');
     expect(await client.generate(request())).toBe(answer);
+  });
+});
+
+describe('transient refusal retry', () => {
+  const policy = { transientHttpRetries: 2 as const };
+
+  it('repeats a transient refusal up to the policy, then rethrows the last one', async () => {
+    const waits: number[] = [];
+    const generate = vi.fn(async () => {
+      throw new ProviderHttpError('provider_http_error', 503, 'model provider HTTP 503');
+    });
+    await expect(
+      generateWithRetry(
+        generate,
+        request(),
+        async (attempt) => {
+          waits.push(attempt);
+        },
+        policy
+      )
+    ).rejects.toMatchObject({ code: 'provider_http_error', status: 503 });
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(waits).toEqual([1, 2]);
+  });
+
+  it('keeps reported usage, cut streams, timeouts and unreachable providers out of the policy', async () => {
+    for (const error of [
+      new ProviderHttpError('provider_http_error', 503, 'model provider HTTP 503', {
+        promptTokens: 1,
+        completionTokens: 0,
+        totalTokens: 1
+      }),
+      new ProviderHttpError('provider_stream_interrupted', 200, 'cut'),
+      new ProviderHttpError('provider_timeout', 0, 'timed out'),
+      new ProviderHttpError('provider_unreachable', 0, 'model provider unreachable')
+    ]) {
+      const generate = vi.fn(async () => {
+        throw error;
+      });
+      await expect(generateWithRetry(generate, request(), async () => {}, policy)).rejects.toBe(
+        error
+      );
+      expect(generate).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('repeats a refusal a device-model peer already classified', async () => {
+    const answer: ModelResponse = { content: 'ok', toolCalls: [] };
+    const generate = vi.fn(async (): Promise<ModelResponse> => {
+      if (generate.mock.calls.length < 2)
+        throw Object.assign(new Error('provider_rate_limited'), { code: 'provider_rate_limited' });
+      return answer;
+    });
+    expect(await generateWithRetry(generate, request(), async () => {}, policy)).toBe(answer);
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 });

@@ -228,7 +228,7 @@ ledger.recordReceipt = async (record, result) => {
   if (
     record.kind === 'model' &&
     ['model-receipt', 'failed-model-receipt'].includes(scenario.boundary) &&
-    (!scenario.queuedFollowup || (await effects('model')) === 3)
+    (!scenario.queuedFollowup || (await effects('model')) === 2)
   )
     await pause(scenario.boundary, record.callId);
 };
@@ -433,16 +433,6 @@ try {
             content: [{ type: 'text', text: 'Continue after the output limit' }]
           })
         );
-    });
-  // Output limits now continue inside the turn, so crash after the consumed
-  // partial response at the next pre-step instead of waiting for turn stopping.
-  if (scenario.boundary === 'model-consumed' && scenario.modelBehavior === 'max-tokens')
-    generation.internalContext().on('agent/pre-step', async ({ agent }, next) => {
-      if ((await effects('model')) === 1) {
-        await generation.internalContext().sessions.flush(agent.session);
-        await pause('model-consumed');
-      }
-      return next();
     });
   if (scenario.boundary === 'tool-consumed' || scenario.boundary === 'model-consumed')
     generation.internalContext().on('agent/turn-stopping', async () => {
@@ -778,8 +768,19 @@ try {
   await selection.run.whenIdle();
   if (!scenario.resume && scenario.boundary.endsWith('-unconfirmed'))
     await pause(scenario.boundary);
+  const end = selection.run.agent.session
+    .workingEvents()
+    .findLast((event) => event.type === 'turn/end');
+  const truncated = end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens';
   const settlement = await ledger.settleBridgedRun(scenario.runId, {
     output: null,
+    ...(truncated
+      ? {
+          failureCode: 'bridge_settled_failed',
+          failureMessage: 'provider_truncated',
+          forceFailure: true
+        }
+      : {}),
     writerFence: selection.run.ownership.writerFence
   });
   if (!scenario.resume && scenario.boundary === 'settled') await pause('settled');

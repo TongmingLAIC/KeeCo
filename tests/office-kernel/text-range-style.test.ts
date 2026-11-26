@@ -194,9 +194,8 @@ test('applies character spacing to only the selected range and rejects out-of-ra
 test('empty textColor and baseline 0 clear formatting back to inherited styling', () => {
   const original = openDocument(createPresentation('AB'), testHost);
   const elementId = original.model.slides[0]!.elements[0]!.elementId;
-  const style = (document: ReturnType<typeof openDocument>) => document.parts.get(
-    document.model.slides[0]!.partName
-  )!;
+  const style = (document: ReturnType<typeof openDocument>) =>
+    document.parts.get(document.model.slides[0]!.partName)!;
   const styled = applyCommands(
     original,
     [

@@ -170,7 +170,7 @@ it('selects directly on the settings page and gives a nameless legacy source a r
   mount(false, vi.fn(), true);
   const row = await screen.findByRole('button', { name: '将 GLM 设为默认' });
   expect(screen.getByText('本地个人模型')).toBeTruthy();
-  expect(screen.getByText('文本输入')).toBeTruthy();
+  expect(screen.queryByText('文本输入')).toBeNull();
   expect(row).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
