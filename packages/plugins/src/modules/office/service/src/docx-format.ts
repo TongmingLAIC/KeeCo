@@ -2752,14 +2752,26 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const cols = child(section, 'cols');
-    if (cols)
-      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
-    else
+    if (!cols)
       patches.push({
         start: section.closeStart,
         end: section.closeStart,
         bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
       });
+    else {
+      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+      // CT_Cols: `num` counts the columns while each `w:col` pins one column's
+      // width. A themed section ships a single `w:col` sized to the whole text
+      // width; raising `num` to 2 would leave column 1 taking all of it and
+      // column 2 zero-wide, so the two-column command would look like it did
+      // nothing. Drop the explicit widths whenever they no longer match the
+      // requested count and let Word divide the text width evenly.
+      const widths = directChildren(cols, WORD, 'col');
+      if (widths.length !== layout.columns)
+        patches.push(
+          ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
+        );
+    }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }

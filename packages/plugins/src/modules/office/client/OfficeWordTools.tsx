@@ -247,8 +247,16 @@ export function OfficeWordTools({
             key: 'columns',
             label: interfaceCopy('分栏'),
             icon: Columns3,
-            disabled: true,
-            groupStart: true
+            disabled: locked,
+            groupStart: true,
+            children: [1, 2, 3, 4].map((value) => ({
+              key: 'columns:' + value,
+              label:
+                (layout?.columns === value ? '✓ ' : '') +
+                (value === 1
+                  ? interfaceCopy('一栏（不分栏）')
+                  : interfaceCopy('{{v0}} 栏', { v0: value }))
+            }))
           },
           {
             key: 'page-settings',
@@ -364,18 +372,20 @@ export function OfficeWordTools({
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
-        kind === 'size'
-          ? { pageSize: value }
-          : kind === 'orientation'
-            ? { orientation: value }
-            : kind === 'margin'
-              ? {
-                  marginTopPt: Number(value),
-                  marginBottomPt: Number(value),
-                  marginLeftPt: value === '72' ? 90 : Number(value),
-                  marginRightPt: value === '72' ? 90 : Number(value)
-                }
-              : undefined;
+        kind === 'columns'
+          ? { columns: Number(value) }
+          : kind === 'size'
+            ? { pageSize: value }
+            : kind === 'orientation'
+              ? { orientation: value }
+              : kind === 'margin'
+                ? {
+                    marginTopPt: Number(value),
+                    marginBottomPt: Number(value),
+                    marginLeftPt: value === '72' ? 90 : Number(value),
+                    marginRightPt: value === '72' ? 90 : Number(value)
+                  }
+                : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -409,7 +419,20 @@ export function OfficeWordTools({
           icon: Settings2,
           groupStart: true
         },
-        { key: 'columns', label: interfaceCopy('分栏'), icon: Columns3, disabled: true },
+        {
+          key: 'columns',
+          label: interfaceCopy('分栏'),
+          icon: Columns3,
+          disabled: locked,
+          children: [1, 2, 3, 4].map((value) => ({
+            key: 'columns:' + value,
+            label:
+              (layout?.columns === value ? '✓ ' : '') +
+              (value === 1
+                ? interfaceCopy('一栏（不分栏）')
+                : interfaceCopy('{{v0}} 栏', { v0: value }))
+          }))
+        },
         {
           key: 'page-number',
           label: interfaceCopy('页码'),

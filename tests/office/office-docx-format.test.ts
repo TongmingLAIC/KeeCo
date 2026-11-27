@@ -1417,6 +1417,30 @@ describe('Word format computation', () => {
   });
 });
 
+test('drops stale column widths when the requested count changes', () => {
+  // A themed section ships one `w:col` sized to the whole text width. Raising
+  // `num` alone would leave column 1 taking every point and column 2 zero-wide,
+  // so the two-column command must drop the explicit widths.
+  const engine = new DocxFormatEngine();
+  const themed = engine.create('栏', 'plain').document;
+  const two = engine.apply(themed, [
+    { type: 'setPageLayout', pageLayout: { columns: 2 } }
+  ]).document;
+  const xml = new TextDecoder().decode(new OoxmlPackage(two).part('word/document.xml'));
+  const sections = [...xml.matchAll(/<w:cols\b[^>]*>/g)].map((match) => match[0]);
+  const last = sections.at(-1)!;
+  expect(last).toContain('w:num="2"');
+  // The trailing section no longer carries a single whole-width `w:col`.
+  const tail = xml.slice(xml.lastIndexOf('<w:sectPr'));
+  expect(tail).not.toContain('<w:col ');
+  expect(engine.inspect(two).metadata).toMatchObject({ pageLayout: { columns: 2 } });
+  // Going back to one column is also consistent: no widths remain.
+  const one = engine.apply(two, [{ type: 'setPageLayout', pageLayout: { columns: 1 } }]).document;
+  expect(new TextDecoder().decode(new OoxmlPackage(one).part('word/document.xml'))).toContain(
+    'w:num="1"'
+  );
+});
+
 test('adds text columns inside a self-closing section exactly once', () => {
   const engine = new DocxFormatEngine();
   const source = zipFromParts({

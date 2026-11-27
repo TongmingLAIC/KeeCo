@@ -213,3 +213,15 @@ it('enables the footer page number entry only when a page number tool is supplie
   fireEvent.click(within(numbers).getByRole('button', { name: '位于页脚' }));
   expect(insert).toHaveBeenCalledTimes(2);
 });
+
+it('applies a column count from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分栏/ }));
+  const two = await screen.findByRole('menuitem', { name: '2 栏' });
+  fireEvent.click(two);
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]
+  });
+});
