@@ -1073,6 +1073,8 @@ interface InsertTableOfContentsCommand {
   type: 'insertTableOfContents';
   /** Insert the generated entries after this paragraph; omit to append. */
   afterBlockId?: string;
+  /** Insert the entries at the very start of the body, before any content. */
+  position?: 'start';
 }
 
 interface SplitParagraphCommand {
@@ -1385,10 +1387,11 @@ function textCommands(raw: unknown): WordCommand[] {
     }
     if (command['type'] === 'insertTableOfContents') {
       if (
-        Object.keys(command).some((key) => !['type', 'afterBlockId'].includes(key)) ||
+        Object.keys(command).some((key) => !['type', 'afterBlockId', 'position'].includes(key)) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
-          !validParagraphId(command['afterBlockId']))
+          !validParagraphId(command['afterBlockId'])) ||
+        (command['position'] !== undefined && command['position'] !== 'start')
       )
         throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
       parsed.push(command as unknown as InsertTableOfContentsCommand);
@@ -2101,6 +2104,12 @@ function applyTableOfContents(
       )
     )
     .join('');
+  // `position: 'start'` inserts the entries before any body content, so a
+  // document whose first paragraph is a heading still gets its TOC at the top.
+  if (command.position === 'start')
+    return applyBytePatches(document, [
+      { start: updatedBody.openEnd, end: updatedBody.openEnd, bytes: new TextEncoder().encode(entries) }
+    ]);
   return insertAt(document, updatedBody, updatedAnchor, entries);
 }
 
@@ -4323,6 +4332,10 @@ export class DocxFormatEngine {
               type: 'string',
               pattern: '^(?:p[1-9]\\d{0,9})?$',
               description: 'Insert the entries after this paragraph; omit to append to the body.'
+            },
+            position: {
+              const: 'start',
+              description: 'Insert the entries at the very start of the body, before any content.'
             }
           }
         },

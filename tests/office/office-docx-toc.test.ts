@@ -78,6 +78,18 @@ it('inserts the entries after the requested anchor paragraph', () => {
   expect(firstEntry).toBe(1);
 });
 
+it('inserts the entries at the very start of the body with position start', () => {
+  // A document whose first paragraph is a heading has no cover paragraph to
+  // anchor after; `position: 'start'` puts the TOC before every body paragraph.
+  const result = engine.apply(headingsDoc(), [
+    { type: 'insertTableOfContents', position: 'start' }
+  ]).document;
+  const order = (engine.inspect(result).metadata.blocks as Block[]).map((b) => b.text);
+  expect(order.slice(0, 3)).toEqual(['第一章', '第一节', '目录']);
+  // Entries still hyperlink to the heading bookmarks.
+  expect(documentXml(result)).toContain('wl:anchor="_Toc_1"');
+});
+
 it('excludes headings inside table cells, like Word', () => {
   const withTable = engine.apply(headingsDoc(), [
     { type: 'insertTable', rows: 1, columns: 1 }

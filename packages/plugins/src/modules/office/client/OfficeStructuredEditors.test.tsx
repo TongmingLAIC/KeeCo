@@ -4526,7 +4526,7 @@ it('keeps OfficeSheetEditor hook order stable when transitioning between zero an
   expect(screen.getByText('暂无工作表')).toBeTruthy();
 });
 
-it('inserts a table of contents from the Insert menu and disables it without headings', async () => {
+it('inserts a table of contents at the document start when it opens with a heading', async () => {
   view = {
     ...view,
     result: {
@@ -4545,6 +4545,38 @@ it('inserts a table of contents from the Insert menu and disables it without hea
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
   const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
   expect(toc.disabled).toBe(false);
+  fireEvent.click(toc);
+  // A document that opens with a heading gets its TOC at the very top, not
+  // wedged between that heading and its body text.
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', position: 'start' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('inserts a table of contents after a leading title paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '封面', style: 'Title', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '标题', style: 'Heading1', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
   fireEvent.click(toc);
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(

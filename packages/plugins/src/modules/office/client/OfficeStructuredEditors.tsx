@@ -1035,16 +1035,19 @@ export function OfficeTextEditor({
   const insertToc = () => {
     if (tocUnavailable) return;
     cancelPainter();
-    // Place the entries after the leading title paragraph when there is one,
-    // otherwise append them to the end of the body.
-    const firstParagraph = blocks.find((block) => block.type === 'paragraph' && !block.table);
+    // Place the entries after a leading title/cover paragraph when the document
+    // opens with one; otherwise insert at the very start so the TOC is not
+    // wedged between the first heading and its body text.
+    const first = blocks.find((block) => block.type === 'paragraph' && !block.table);
+    const leadingCover =
+      first && /^(title|subtitle)$/i.test(first.style ?? '') && first.editable !== false;
     setSplittingParagraph(true);
     void session
       .run('transact', {
         commands: [
           {
             type: 'insertTableOfContents',
-            ...(firstParagraph ? { afterBlockId: firstParagraph.blockId } : {})
+            ...(leadingCover ? { afterBlockId: first.blockId } : { position: 'start' })
           }
         ]
       })
