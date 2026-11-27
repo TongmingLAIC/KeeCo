@@ -25,33 +25,47 @@ export function officeTextPatch(before: string, after: string) {
 
 export function pptTextCommands(element: OfficeElement, text: string): OfficeCommand[] {
   if (element.text === text) return [];
-  const paragraphs = text.split('\n');
+  const lines = text.split('\n');
   const patch = officeTextPatch(element.text, text);
   // PowerPoint displays overflowing text, so a direct user edit never fails
   // on layout grounds; the kernel's overflow guard stays on for agent edits.
-  if (!patch.expectedText.includes('\n') && !patch.text.includes('\n'))
+  //
+  // The line-by-line path only holds when each paragraph is one line of the same
+  // text: a paragraph holding a soft break (`a:br`, exposed as '\n' inside
+  // `paragraph.text`) spans several lines, so zipping lines onto paragraph
+  // indices shifts every later paragraph and rewrites the wrong one.
+  const aligned = element.paragraphs.map((paragraph) => paragraph.text).join('\n');
+  const singleLine =
+    !patch.expectedText.includes('\n') &&
+    !patch.text.includes('\n') &&
+    element.paragraphs.length > 0 &&
+    aligned === element.text &&
+    element.paragraphs.every((paragraph) => !paragraph.text.includes('\n'));
+  if (singleLine)
     return element.paragraphs.flatMap((paragraph, index) =>
-      paragraph.text === paragraphs[index]
+      paragraph.text === lines[index]
         ? []
         : [
             {
               type: 'replaceTextRange',
               elementId: element.elementId,
               paragraphId: paragraph.paragraphId,
-              ...officeTextPatch(paragraph.text, paragraphs[index]!),
+              ...officeTextPatch(paragraph.text, lines[index]!),
               stylePolicy: 'inheritRangeStart',
               allowOverflow: true
             }
           ]
     );
   // Structural changes retain native run XML and exact source-text preconditions.
+  // An empty text body has no runs to preserve and nothing to match, so those
+  // preconditions would make the kernel reject an otherwise valid edit.
+  const structured = element.paragraphs.length > 0;
   return [
     {
       type: 'setTextBody',
       elementId: element.elementId,
-      stylePolicy: 'preserveRuns',
-      expectedText: element.text,
-      paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] })),
+      ...(structured ? { stylePolicy: 'preserveRuns' as const, expectedText: element.text } : {}),
+      paragraphs: lines.map((line) => ({ runs: [{ text: line }] })),
       allowOverflow: true
     }
   ];
