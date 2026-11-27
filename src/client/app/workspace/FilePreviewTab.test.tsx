@@ -85,7 +85,11 @@ it('shares ordinary file actions outside the tab bar and hides inactive file act
   expect(screen.queryByRole('button', { name: '更多文件操作' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '下载附件' }));
   await waitFor(() =>
-    expect(downloadAgentAttachment).toHaveBeenCalledWith('attachment', 'notes.txt')
+    expect(downloadAgentAttachment).toHaveBeenCalledWith(
+      'attachment',
+      'notes.txt',
+      expect.any(AbortSignal)
+    )
   );
   rerender(<SessionTabs {...props} active="start" />);
   expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();

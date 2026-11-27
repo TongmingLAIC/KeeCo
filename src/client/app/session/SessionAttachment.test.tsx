@@ -249,7 +249,9 @@ describe('Session attachment preview', () => {
     expect(await screen.findByText(/文件超过当前预览大小限制/)).toBeTruthy();
     expect(api.blob).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
-    await waitFor(() => expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png'));
+    await waitFor(() =>
+      expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png', expect.any(AbortSignal))
+    );
   });
   it('rejects an image that differs from the stored render receipt before reading its bytes', async () => {
     api.read.mockResolvedValue({
