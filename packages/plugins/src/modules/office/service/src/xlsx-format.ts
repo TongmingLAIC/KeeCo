@@ -1631,10 +1631,38 @@ function childMarkup(prefix: string, local: string, attributes: Record<string, s
   return `<${name}${attrs}/>`;
 }
 
+/** The ranges of every table part that belongs to one worksheet, discovered
+ * through its relationships so another sheet's tables are never considered. */
+function worksheetTableRanges(archive: OoxmlPackage, worksheetPart: string): string[] {
+  const ownerDirectory = worksheetPart.slice(0, worksheetPart.lastIndexOf('/'));
+  const relationPart = posix.join(ownerDirectory, '_rels', `${posix.basename(worksheetPart)}.rels`);
+  if (!archive.has(relationPart)) return [];
+  const root = parseXml(archive.part(relationPart));
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return [];
+  const ranges: string[] = [];
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    if (!attr(relationship, 'Type')?.endsWith('/table')) continue;
+    if (attr(relationship, 'TargetMode') === 'External') continue;
+    const target = attr(relationship, 'Target');
+    if (!target) continue;
+    const part = target.startsWith('/')
+      ? posix.normalize(target).slice(1)
+      : posix.normalize(posix.join(ownerDirectory, target));
+    if (!archive.has(part)) continue;
+    const table = parseXml(archive.part(part));
+    if (table.ns !== SHEET || table.localName !== 'table') continue;
+    const ref = attr(table, 'ref');
+    if (ref) ranges.push(ref);
+  }
+  return ranges;
+}
+
 function patchMergeCells(
   source: Uint8Array,
   command: Extract<CellEdit, { type: 'mergeCells' | 'unmergeCells' }>,
-  parsed: ParsedSheet
+  parsed: ParsedSheet,
+  /** Ranges of the worksheet's tables: Excel forbids a merge inside a table. */
+  tableRanges: readonly string[] = []
 ): Uint8Array {
   const bounds = rangeBounds(command.range)!;
   if (
@@ -1681,6 +1709,19 @@ function patchMergeCells(
     bounds.right >= other.left &&
     bounds.top <= other.bottom &&
     bounds.bottom >= other.top;
+  // A table owns its cells and cannot hold a merge; Excel rejects the edit.
+  // Checked in both directions: `placeExcelTable` refuses a merge it would
+  // cover, and this refuses a merge laid over an existing table.
+  if (command.type === 'mergeCells') {
+    for (const ref of tableRanges) {
+      const table = rangeBounds(ref);
+      if (table && intersects(table))
+        throw new OfficeError(
+          'operationInvalid',
+          '所选区域与表格重叠，表格内不能合并单元格。请先移除表格或选择表格之外的区域。'
+        );
+    }
+  }
   if (command.type === 'unmergeCells') {
     const exact = entries.find(
       ({ other }) =>
@@ -3704,6 +3745,23 @@ function placeExcelTable(
     })
   )
     throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+  // Excel refuses a table whose range covers a merged cell: the merge and the
+  // table's own merge semantics cannot coexist, and Excel offers to remove the
+  // table on open. Reject it here instead of writing a package it will repair.
+  for (const merge of parsed.mergedCells) {
+    const merged = rangeBounds(merge);
+    if (
+      merged &&
+      merged.left <= bounds.right &&
+      merged.right >= bounds.left &&
+      merged.top <= bounds.bottom &&
+      merged.bottom >= bounds.top
+    )
+      throw new OfficeError(
+        'operationInvalid',
+        '所选区域包含合并单元格，不能创建表格。请先取消合并。'
+      );
+  }
   const sheetSource = archive.part(entry.part);
   const sheetRoot = parseXml(sheetSource);
   const tableParts = child(sheetRoot, 'tableParts');
@@ -5608,7 +5666,12 @@ export class XlsxFormatEngine {
         refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, cells);
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);
       } else if (command.type === 'mergeCells' || command.type === 'unmergeCells') {
-        replacement = patchMergeCells(archive.part(entry.part), command, parsed);
+        replacement = patchMergeCells(
+          archive.part(entry.part),
+          command,
+          parsed,
+          worksheetTableRanges(archive, entry.part)
+        );
         if (command.type === 'mergeCells') {
           const bounds = rangeBounds(command.range)!;
           const origin = parsed.cells.find(

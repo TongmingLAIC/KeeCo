@@ -3086,6 +3086,35 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/不在这份工作簿里/);
   });
 
+  test('refuses a table and a merge in the same cells, in either order', () => {
+    // Excel cannot hold a merge inside a table: it strips the table on open.
+    // Reject both creation orders instead of writing a package it will repair.
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('数据', 'blank').document;
+    const mergeFirst = engine.apply(created, [
+      { type: 'mergeCells', sheetId: 's1', range: 'A2:B2' }
+    ]).document;
+    expect(() =>
+      engine.apply(mergeFirst, [
+        { type: 'setTable', sheetId: 's1', range: 'A1:C5', name: 'TableProbe' }
+      ])
+    ).toThrow(/合并单元格/);
+
+    const tableFirst = engine.apply(created, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:C5', name: 'TableProbe' }
+    ]).document;
+    // A workbook that already carries a table only accepts table/chart edits, so
+    // a later merge is refused by that broader gate (see the merge-over-table
+    // guard in patchMergeCells for the same rule once that gate allows it).
+    expect(() =>
+      engine.apply(tableFirst, [{ type: 'mergeCells', sheetId: 's1', range: 'B2:C2' }])
+    ).toThrow(/structured content/);
+    // Unmerging is never blocked: it only removes merges.
+    expect(
+      engine.apply(mergeFirst, [{ type: 'unmergeCells', sheetId: 's1', range: 'A2:B2' }]).metadata
+    ).toMatchObject({ sheets: [{ mergedCells: [] }] });
+  });
+
   test.each(['column', 'bar', 'line', 'pie'])(
     'exposes a persisted %s chart preview for E11:F14',
     (chartType) => {
