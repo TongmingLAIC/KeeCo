@@ -104,11 +104,10 @@ export class PgVideoJobStore implements VideoJobStore {
     ).rows[0];
     return row ? decode(row) : null;
   }
-  async nextPollAt(now: number): Promise<number | null> {
+  async nextPollAt(_now: number): Promise<number | null> {
     const row = (
       await this.pool.query(
-        'SELECT MIN(next_poll_at) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL AND lease_until <= $1',
-        [now]
+        'SELECT MIN(GREATEST(next_poll_at, COALESCE(lease_until, next_poll_at))) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL'
       )
     ).rows[0];
     return row?.next_poll_at == null ? null : Number(row.next_poll_at);
@@ -229,11 +228,10 @@ export class SqliteVideoJobStore implements VideoJobStore {
     ).rows[0];
     return row ? decode(row) : null;
   }
-  async nextPollAt(now: number): Promise<number | null> {
+  async nextPollAt(_now: number): Promise<number | null> {
     const row = (
       await this.db.query(
-        'SELECT MIN(next_poll_at) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL AND lease_until <= ?',
-        [now]
+        'SELECT MIN(MAX(next_poll_at, COALESCE(lease_until, next_poll_at))) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL'
       )
     ).rows[0];
     return row?.next_poll_at == null ? null : Number(row.next_poll_at);

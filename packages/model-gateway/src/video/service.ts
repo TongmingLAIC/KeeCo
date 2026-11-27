@@ -398,7 +398,7 @@ export class VideoGateway {
     const dueAt = await this.deps.jobs.nextPollAt?.(this.now());
     if (dueAt == null) return null;
     const remaining = dueAt - this.now();
-    return remaining > 0 ? remaining : null;
+    return remaining > 0 ? remaining : 0;
   }
   /** One bounded pass; every network boundary is preceded by a durable state and fenced lease. */
   async tick(limit = 4): Promise<number> {
@@ -709,6 +709,7 @@ export function startVideoGatewayPump(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let scheduledAt: number | undefined;
   let delayMs = baseMs;
+  let overdueRetries = 0;
   let wakePending = false;
   let wakeVersion = 0;
   const scheduleDelay = (ms: number) => {
@@ -718,7 +719,11 @@ export function startVideoGatewayPump(
     if (timer && scheduledAt !== undefined && scheduledAt <= targetAt) return;
     if (timer) clearTimeout(timer);
     scheduledAt = targetAt;
-    timer = setTimeout(run, bounded);
+    timer = setTimeout(() => {
+      timer = undefined;
+      scheduledAt = undefined;
+      run();
+    }, bounded);
     timer.unref();
   };
   const run = () => {
@@ -728,46 +733,63 @@ export function startVideoGatewayPump(
       timer = undefined;
       scheduledAt = undefined;
     }
+    const epoch = wakeVersion;
     let processed = 0;
     let failed = false;
-    active = gateway
-      .tick()
-      .then((count) => {
-        processed = count;
-      })
-      .catch(() => {
+    let runImmediately = false;
+    const currentPass = (async () => {
+      try {
+        processed = await gateway.tick();
+      } catch {
         failed = true;
         onError?.('video_pump_retry');
-      })
-      .finally(async () => {
-        active = undefined;
-        if (closed) return;
-        if (wakePending) {
-          wakePending = false;
-          delayMs = baseMs;
-          run();
-          return;
+      }
+      if (closed) return;
+      if (wakePending) {
+        wakePending = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        runImmediately = true;
+        return;
+      }
+      if (processed > 0 && !failed) {
+        delayMs = baseMs;
+        overdueRetries = 0;
+        scheduleDelay(baseMs);
+        return;
+      }
+      const next = delayMs;
+      delayMs = Math.min(maxMs, delayMs * 2);
+      const dueDelayMs = await gateway.nextPollDelayMs().catch(() => null);
+      if (closed) return;
+      if (wakePending || wakeVersion !== epoch) {
+        wakePending = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        runImmediately = true;
+        return;
+      }
+      if (dueDelayMs === 0) {
+        if (overdueRetries === 0) {
+          overdueRetries = 1;
+          scheduleDelay(Math.min(next, baseMs, 100));
+        } else {
+          scheduleDelay(next);
         }
-        if (processed > 0 && !failed) {
-          delayMs = baseMs;
-          scheduleDelay(baseMs);
-          return;
-        }
-        const next = delayMs;
-        delayMs = Math.min(maxMs, delayMs * 2);
-        const epoch = wakeVersion;
-        const dueDelayMs = await gateway.nextPollDelayMs().catch(() => null);
-        if (closed) return;
-        if (wakePending || wakeVersion !== epoch) {
-          if (wakePending) {
-            wakePending = false;
-            delayMs = baseMs;
-            run();
-          }
-          return;
-        }
-        scheduleDelay(dueDelayMs === null ? next : Math.min(next, dueDelayMs));
-      });
+        return;
+      }
+      overdueRetries = 0;
+      scheduleDelay(dueDelayMs === null ? next : Math.min(next, dueDelayMs));
+    })().finally(() => {
+      if (active === currentPass) active = undefined;
+      if (!closed && (runImmediately || wakePending)) {
+        wakePending = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        run();
+      }
+    });
+    active = currentPass;
   };
   const unsubscribe = gateway.onWake(() => {
     if (closed) return;

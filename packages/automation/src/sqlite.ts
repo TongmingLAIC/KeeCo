@@ -1042,7 +1042,6 @@ export class SqliteAutomationStore implements AutomationStore {
     });
   }
   async nextWorkAt(): Promise<number | null> {
-    const now = this.now().getTime();
     let earliest: number | null = null;
     const push = (value: number | null | undefined) => {
       if (value !== null && value !== undefined && Number.isFinite(value)) {
@@ -1052,7 +1051,7 @@ export class SqliteAutomationStore implements AutomationStore {
     const parseIso = (value: unknown) => {
       if (typeof value !== 'string') return;
       const ms = Date.parse(value);
-      push(Number.isFinite(ms) ? ms : now);
+      if (Number.isFinite(ms)) push(ms);
     };
     const canonical = (
       await this.db.query(
@@ -1078,17 +1077,16 @@ export class SqliteAutomationStore implements AutomationStore {
         parseIso(task.nextDueAt);
       }
     }
+    const leaseUntilExpr =
+      "CASE WHEN json_valid(facts) AND json_type(facts, '$.leaseUntil') IN ('integer', 'real') THEN json_extract(facts, '$.leaseUntil') END";
+    const nextRunExpr = `max(${availableAtExpr}, coalesce(${leaseUntilExpr}, ${availableAtExpr}))`;
     const runRow = (
       await this.db.query(
-        `SELECT ${availableAtExpr} AS available_at FROM automation_runs
+        `SELECT ${nextRunExpr} AS available_at FROM automation_runs
          WHERE ${jsonFieldExpr('facts', '$.run.status')} IN ('pending', 'running')
-           AND (
-             ${jsonType('$.leaseUntil')} = 'null'
-             OR ${jsonFieldExpr('facts', '$.leaseUntil')} <= ?
-           )
-         ORDER BY ${availableAtExpr}, id
-         LIMIT 1`,
-        [now]
+           AND ${availableAtExpr} IS NOT NULL
+         ORDER BY ${nextRunExpr}, id
+         LIMIT 1`
       )
     ).rows[0];
     if (runRow) {
@@ -1096,12 +1094,12 @@ export class SqliteAutomationStore implements AutomationStore {
     }
     for (const fallback of await this.nonSqlRuns(undefined, true)) {
       const availableAt = normalizeAvailableAt(fallback.availableAt);
-      if (
-        isActiveRun(fallback) &&
-        availableAt !== null &&
-        (fallback.leaseUntil === null || fallback.leaseUntil <= now)
-      ) {
-        push(availableAt);
+      if (isActiveRun(fallback) && availableAt !== null) {
+        const deadline =
+          typeof fallback.leaseUntil === 'number' && Number.isFinite(fallback.leaseUntil)
+            ? Math.max(availableAt, fallback.leaseUntil)
+            : availableAt;
+        push(deadline);
       }
     }
     return earliest;

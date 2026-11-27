@@ -10999,13 +10999,12 @@ export async function startPersonalLocal(
       return new Proxy(target, {
         get(t, prop) {
           const value = Reflect.get(t, prop, t);
-          if (typeof value !== 'function' || !methodSet.has(prop)) return value;
+          if (typeof value !== 'function') return value;
+          if (!methodSet.has(prop)) return value.bind(t);
           return async (...args: unknown[]) => {
-            try {
-              return await (value as (...a: unknown[]) => Promise<unknown>).apply(t, args);
-            } finally {
-              wakeRecovery?.();
-            }
+            const result = await (value as (...a: unknown[]) => Promise<unknown>).apply(t, args);
+            wakeRecovery?.();
+            return result;
           };
         }
       });
@@ -11119,7 +11118,10 @@ export async function startPersonalLocal(
     // this recovery — no second ledger gets minted beside it. The 'delegations'
     // domain migrates strictly +1, so the outbox v2 store initializes between
     // the inbox (v1, above) and the usage ledger (v3).
-    const outbox = withDelegationWake(new SqliteDelegationOutboxStore(database), ['recordOrder']);
+    const outbox = withDelegationWake(new SqliteDelegationOutboxStore(database), [
+      'recordOrder',
+      'markCancelRequested'
+    ]);
     delegationOutbox = outbox;
     await outbox.initialize();
     const usage = new SqliteDelegationUsageStore(database);
@@ -11482,7 +11484,7 @@ export async function startPersonalLocal(
           recoveryWakeRequested = true;
           return;
         }
-        scheduleRecovery(recoveryIntervalMs);
+        scheduleRecovery(0);
       };
       const runRecoveryPass = () => {
         if (recoveryStopped || recoveryPass) return;
@@ -11497,6 +11499,7 @@ export async function startPersonalLocal(
         // beat uses the original handoff records and paired device identity.
         // A sealed source never resumes merely because its transport recovered.
         let hasWork = false;
+        let failed = false;
         recoveryPass = resolveActor()
           .then(async (actor) => {
             if (!actor) return;
@@ -11514,11 +11517,14 @@ export async function startPersonalLocal(
             // delay the target-side recover/fence passes above.
             if (await reconcileRemoteOrders(actor.tenantId)) hasWork = true;
           })
-          .catch((error) => app.log.warn(error, 'delegation recovery pass failed'))
+          .catch((error) => {
+            failed = true;
+            app.log.warn(error, 'delegation recovery pass failed');
+          })
           .finally(() => {
             recoveryPass = undefined;
             if (recoveryStopped) return;
-            if (recoveryWakeRequested || hasWork) {
+            if (recoveryWakeRequested || (hasWork && !failed)) {
               recoveryWakeRequested = false;
               recoveryDelayMs = recoveryIntervalMs;
               scheduleRecovery(recoveryIntervalMs);

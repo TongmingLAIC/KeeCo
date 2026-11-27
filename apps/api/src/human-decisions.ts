@@ -73,10 +73,11 @@ export function registerHumanDecisionRoutes(
   });
   let running = false;
   let closed = false;
-  let pass: Promise<void> = Promise.resolve();
+  let pass: Promise<unknown> | undefined = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let scheduledAt: number | undefined;
   let delayMs = baseMs;
+  let overdueRetries = 0;
   let wakeRequested = false;
   let wakeVersion = 0;
   const scheduleDelay = (ms: number) => {
@@ -86,7 +87,11 @@ export function registerHumanDecisionRoutes(
     if (timer && scheduledAt !== undefined && scheduledAt <= targetAt) return;
     if (timer) clearTimeout(timer);
     scheduledAt = targetAt;
-    timer = setTimeout(sweep, bounded);
+    timer = setTimeout(() => {
+      timer = undefined;
+      scheduledAt = undefined;
+      sweep();
+    }, bounded);
     timer.unref();
   };
   const requestFastRetry = () => {
@@ -143,57 +148,82 @@ export function registerHumanDecisionRoutes(
       scheduledAt = undefined;
     }
     running = true;
+    const epoch = wakeVersion;
     let readyCount = 0;
     let failed = false;
-    pass = (async () => {
-      const ready = await decisions.readyRunIds();
-      readyCount = ready.length;
-      for (const runId of ready) {
-        if (closed) break;
-        try {
-          await options.wake(runId);
-        } catch (error) {
-          failed = true;
-          app.log.warn(error, 'human decision wake will retry');
+    let sweepImmediately = false;
+    const currentPass = (async () => {
+      try {
+        const ready = await decisions.readyRunIds();
+        readyCount = ready.length;
+        for (const runId of ready) {
+          if (closed) break;
+          try {
+            await options.wake(runId);
+          } catch (error) {
+            failed = true;
+            app.log.warn(error, 'human decision wake will retry');
+          }
         }
-      }
-    })()
-      .catch((error) => {
+      } catch (error) {
         failed = true;
         app.log.warn(error, 'human decision recovery will retry');
-      })
-      .finally(async () => {
-        running = false;
-        if (closed) return;
-        if (wakeRequested) {
-          wakeRequested = false;
-          delayMs = baseMs;
-          scheduleDelay(baseMs);
-          return;
-        }
-        if (readyCount > 0 && !failed) {
-          delayMs = baseMs;
-          scheduleDelay(baseMs);
-          return;
-        }
-        const next = delayMs;
-        delayMs = Math.min(maxMs, delayMs * 2);
-        const epoch = wakeVersion;
-        const expiryAt = await decisions.nextExpiryAt?.().catch(() => null);
-        if (closed) return;
-        if (wakeRequested || wakeVersion !== epoch) {
-          if (wakeRequested) {
-            wakeRequested = false;
-            delayMs = baseMs;
-            scheduleDelay(baseMs);
+      }
+      if (closed) return;
+      if (wakeRequested) {
+        wakeRequested = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        sweepImmediately = true;
+        return;
+      }
+      if (readyCount > 0 && !failed) {
+        delayMs = baseMs;
+        overdueRetries = 0;
+        scheduleDelay(baseMs);
+        return;
+      }
+      const next = delayMs;
+      delayMs = Math.min(maxMs, delayMs * 2);
+      const expiryAt = await decisions.nextExpiryAt?.().catch(() => null);
+      if (closed) return;
+      if (wakeRequested || wakeVersion !== epoch) {
+        wakeRequested = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        sweepImmediately = true;
+        return;
+      }
+      if (expiryAt != null) {
+        const remaining = expiryAt - Date.now();
+        if (remaining <= 0) {
+          if (overdueRetries === 0) {
+            overdueRetries = 1;
+            scheduleDelay(Math.min(next, baseMs, 100));
+          } else {
+            scheduleDelay(next);
           }
           return;
         }
-        const remaining = expiryAt == null ? null : expiryAt - Date.now();
-        const waitMs =
-          remaining === null || remaining <= 0 ? next : Math.min(next, Math.max(10, remaining));
-        scheduleDelay(waitMs);
-      });
+        overdueRetries = 0;
+        scheduleDelay(Math.min(next, Math.max(10, remaining)));
+        return;
+      }
+      overdueRetries = 0;
+      scheduleDelay(next);
+    })().finally(() => {
+      if (pass === currentPass) {
+        pass = undefined;
+        running = false;
+      }
+      if (!closed && (sweepImmediately || wakeRequested)) {
+        wakeRequested = false;
+        delayMs = baseMs;
+        overdueRetries = 0;
+        sweep();
+      }
+    });
+    pass = currentPass;
   };
   scheduleDelay(baseMs);
   app.addHook('onReady', async () => {

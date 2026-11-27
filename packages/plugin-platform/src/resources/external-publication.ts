@@ -310,13 +310,12 @@ export class ExternalPublicationService {
       action === 'retry' || action === 'rescan' ? structuredClone(proof) : undefined
     );
     if (this.activeJob === id && ['cancel', 'revoke'].includes(action)) this.controller?.abort();
-    try {
-      await this.bytes.cleanup(job);
-    } finally {
-      if (action === 'retry' || action === 'rescan') this.wake();
-    }
+    if (action === 'retry' || action === 'rescan') this.wake();
+    await this.bytes.cleanup(job);
     return this.status(job);
   }
+  private sweepHasProgress = false;
+  private loopRunning = false;
   start(): void {
     this.live();
     if (this.started) return;
@@ -327,7 +326,7 @@ export class ExternalPublicationService {
   private wake(): void {
     if (this.disposed || !this.started) return;
     this.idleDelayMs = 1000;
-    if (this.active) {
+    if (this.active || this.loopRunning) {
       this.wakeRequested = true;
       return;
     }
@@ -344,7 +343,8 @@ export class ExternalPublicationService {
     this.timer.unref();
   }
   private tickLoop(): void {
-    if (this.disposed || !this.started) return;
+    if (this.disposed || !this.started || this.loopRunning) return;
+    this.loopRunning = true;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -359,6 +359,7 @@ export class ExternalPublicationService {
         failed = true;
       })
       .finally(() => {
+        this.loopRunning = false;
         if (this.disposed || !this.started) return;
         if (this.wakeRequested) {
           this.wakeRequested = false;
@@ -366,11 +367,10 @@ export class ExternalPublicationService {
           this.tickLoop();
           return;
         }
-        const active =
-          worked ||
-          this.recoveryAfter !== '' ||
-          (this.cleanupAfter !== '' && this.lastRecoverWorked);
-        if (active && !failed) {
+        const sweepIncomplete = this.recoveryAfter !== '' || this.cleanupAfter !== '';
+        const shouldContinueQuickly =
+          worked || (sweepIncomplete && (this.lastRecoverWorked || this.sweepHasProgress));
+        if (shouldContinueQuickly && !failed) {
           this.idleDelayMs = 1000;
           this.scheduleTick(1000);
         } else {
@@ -384,15 +384,23 @@ export class ExternalPublicationService {
     this.live();
     if (this.active) return this.active;
     const active = this.work().finally(() => {
-      this.active = undefined;
+      if (this.active === active) this.active = undefined;
       this.controller = undefined;
       this.activeJob = undefined;
+      if (!this.loopRunning && this.wakeRequested && this.started && !this.disposed) {
+        this.wakeRequested = false;
+        this.idleDelayMs = 1000;
+        this.tickLoop();
+      }
     });
     this.active = active;
     return active;
   }
   private async recover(): Promise<boolean> {
     let didWork = false;
+    if (this.recoveryAfter === '' && this.cleanupAfter === '') {
+      this.sweepHasProgress = false;
+    }
     // A finite high-water sweep reaches later retained jobs despite abandoned/live
     // uploads, then wraps to revisit expired leases even while new jobs arrive.
     // These cursors schedule visits only; restart safely begins a new sweep.
@@ -435,6 +443,7 @@ export class ExternalPublicationService {
       if (await this.bytes.cleanup(job)) didWork = true;
     }
     this.cleanupAfter = cleanup.length === 100 ? cleanup.at(-1)!.definition.id : '';
+    if (didWork) this.sweepHasProgress = true;
     return didWork;
   }
   private async work(): Promise<boolean> {

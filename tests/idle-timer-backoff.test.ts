@@ -14,7 +14,14 @@ import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, SqliteArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { registerHumanDecisionRoutes } from '../apps/api/src/human-decisions.js';
 import type { SqliteHumanDecisions } from '@keeco/plugin-platform';
-import { VideoGateway, startVideoGatewayPump, type VideoJobStore } from '@keeco/model-gateway';
+import { SqliteAutomationStore } from '@keeco/automation';
+import {
+  SqliteVideoJobStore,
+  VideoGateway,
+  startVideoGatewayPump,
+  type VideoJob,
+  type VideoJobStore
+} from '@keeco/model-gateway';
 
 describe('Idle timer exponential backoff and immediate wake', () => {
   afterEach(() => {
@@ -168,7 +175,8 @@ describe('Idle timer exponential backoff and immediate wake', () => {
 
   it('registerHumanDecisionRoutes backs off idle sweeps, wakes on unrouted/failed wake, and honors pending expiry', async () => {
     const readyRunIds = vi.fn(async () => [] as string[]);
-    const nextExpiryAt = vi.fn(async () => null as number | null);
+    let nextExpiry: number | null = Date.now() + 90;
+    const nextExpiryAt = vi.fn(async () => nextExpiry);
     const decisions = {
       readyRunIds,
       nextExpiryAt,
@@ -184,12 +192,13 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       sweepMaxMs: 5000
     });
     await app.ready();
-    await vi.waitFor(() => expect(readyRunIds.mock.calls.length).toBeGreaterThanOrEqual(1));
+    await vi.waitFor(() => expect(readyRunIds.mock.calls.length).toBeGreaterThanOrEqual(2));
+    nextExpiry = null;
 
-    // Over 250ms (30 + 60 + 120 + 240ms) only a handful of idle sweeps run, then backoff > 400ms.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // Over 250ms (30 + 60 + 120 + 240ms) idle sweeps back off > 200ms.
+    await new Promise((resolve) => setTimeout(resolve, 420));
     const countAfterIdle = readyRunIds.mock.calls.length;
-    expect(countAfterIdle).toBeLessThanOrEqual(5);
+    expect(countAfterIdle).toBeLessThanOrEqual(7);
 
     wake.mockRejectedValueOnce(new Error('temporary'));
     await app.inject({
@@ -201,6 +210,8 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       timeout: 150
     });
 
+    // Wait out backoff before testing 'unrouted' wake so only requestFastRetry can wake inside 100ms.
+    await new Promise((resolve) => setTimeout(resolve, 260));
     const countAfterReject = readyRunIds.mock.calls.length;
     wake.mockResolvedValueOnce('unrouted');
     await app.inject({
@@ -211,7 +222,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await vi.waitFor(
       () => expect(readyRunIds.mock.calls.length).toBeGreaterThan(countAfterReject),
       {
-        timeout: 150
+        timeout: 100
       }
     );
     await app.close();
@@ -278,11 +289,197 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(materializeDue.mock.calls.length).toBeGreaterThan(countAfterIdle);
 
-    // Cap backoff at nextWorkAt deadline instead of sleeping full idleMaxTickMs.
+    // Cap backoff at nextWorkAt deadline instead of sleeping full idleMaxTickMs, and check strictly before uncapped (+300ms) tick.
     nextWorkAtValue = Date.now() + 250;
-    await vi.advanceTimersByTimeAsync(350);
-    expect(materializeDue.mock.calls.length).toBeGreaterThanOrEqual(countAfterIdle + 3);
+    await vi.advanceTimersByTimeAsync(260);
+    expect(materializeDue.mock.calls.length).toBe(countAfterIdle + 3);
     nextWorkAtValue = null;
     await fork.dispose();
+  });
+
+  it('retains backoff after repeated overdue no-progress passes and retries once prompts when deadline slips mid-pass', async () => {
+    vi.useFakeTimers();
+    let dueAt: number | null = null;
+    const jobs = {
+      claim: vi.fn(async () => null),
+      nextPollAt: vi.fn(async () => dueAt)
+    } as unknown as VideoJobStore;
+    const gateway = new VideoGateway({
+      jobs,
+      store: {} as never,
+      policy: {
+        canUse: async () => true,
+        subjects: async () => [{ tenantId: 't1', userId: 'u1' }],
+        personalModelOrigin: 'local-personal'
+      } as never,
+      credentials: { resolve: () => 'tok' } as never,
+      artifacts: {} as never,
+      lifecycle: async () => ({ settle: async () => undefined })
+    });
+    const stop = startVideoGatewayPump(gateway, undefined, {
+      baseIntervalMs: 100,
+      maxIntervalMs: 1600
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // Advance into 400ms backoff window.
+    await vi.advanceTimersByTimeAsync(310);
+    const claimsBeforeOverdue = jobs.claim.mock.calls.length;
+    // Deadline already overdue: first no-progress overdue check schedules prompt capped retry (<=100ms), subsequent overdue checks back off.
+    dueAt = Date.now() - 5;
+    await vi.advanceTimersByTimeAsync(410);
+    const afterPromptRetry = jobs.claim.mock.calls.length;
+    expect(afterPromptRetry).toBeGreaterThan(claimsBeforeOverdue);
+    await vi.advanceTimersByTimeAsync(110);
+    expect(jobs.claim.mock.calls.length).toBeGreaterThan(afterPromptRetry);
+    const countAfterFirstOverdue = jobs.claim.mock.calls.length;
+    // Subsequent persistent overdue no-progress does NOT tight-spin at <=100ms; backs off (800ms next).
+    await vi.advanceTimersByTimeAsync(200);
+    expect(jobs.claim.mock.calls.length).toBe(countAfterFirstOverdue);
+    await stop();
+  });
+
+  it('does not lose wakes arriving while deadline lookup is in flight (human-decisions & video)', async () => {
+    let releaseExpiry!: (val: number | null) => void;
+    let expiryCalls = 0;
+    const readyRunIds = vi.fn(async () => [] as string[]);
+    const nextExpiryAt = vi.fn(async () => {
+      expiryCalls += 1;
+      if (expiryCalls === 2) {
+        return new Promise<number | null>((resolve) => {
+          releaseExpiry = resolve;
+        });
+      }
+      return Date.now() + 60;
+    });
+    const decisions = {
+      readyRunIds,
+      nextExpiryAt,
+      answer: vi.fn(async () => ({ runId: 'run-wake', duplicate: false }))
+    } as unknown as SqliteHumanDecisions;
+    const wake = vi.fn(async () => 'unrouted' as unknown);
+    const app = Fastify();
+    registerHumanDecisionRoutes(app, {
+      decisions,
+      actorOf: () => ({ tenantId: 't1', userId: 'u1', ownerId: 'o1' }),
+      wake,
+      sweepBaseMs: 40,
+      sweepMaxMs: 5000
+    });
+    await app.ready();
+    await vi.waitFor(() => expect(expiryCalls).toBe(2));
+    const countBeforeAnswer = readyRunIds.mock.calls.length;
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/s1/human-decisions/d-race/answer',
+      payload: { digest: 'c'.repeat(64), choice: 'ok' }
+    });
+    releaseExpiry(null);
+    await vi.waitFor(
+      () => expect(readyRunIds.mock.calls.length).toBeGreaterThan(countBeforeAnswer),
+      {
+        timeout: 200
+      }
+    );
+    await app.close();
+  });
+
+  it('SQLite nextPollAt and nextWorkAt include live leases and ignore missing/corrupt deadlines', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-sqlite-nextwork-'));
+    const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
+    try {
+      const now = 10_000;
+      const videoStore = await SqliteVideoJobStore.open(db);
+      const job: VideoJob = {
+        id: '01900000-0000-7000-8000-000000000099',
+        principal: { tenantId: 't1', userId: 'u1' },
+        binding: {
+          model: { tenantId: 't1', id: '' },
+          provider: { tenantId: 't1', id: 'p1' },
+          route: { protocol: 'sora.video' }
+        },
+        state: 'running',
+        delivery: 'pending',
+        billing: 'pending',
+        cancelRequested: false,
+        errorCode: null,
+        pollFailures: 0,
+        version: 0,
+        createdAt: new Date(now).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+        nextPollAt: now - 500,
+        leaseToken: 'tok-1',
+        leaseUntil: now + 8_000,
+        inputDigest: 'd',
+        input: { model: 'm', prompt: 'p' },
+        graphSnapshot: '{}',
+        eventId: 'e1',
+        reservationId: 'r1',
+        idempotencyKey: 'k-lease'
+      };
+      await db.query(
+        'INSERT INTO model_video_jobs(id, tenant_id, user_id, model_identifier, idempotency_key, record, version, next_poll_at, lease_token, lease_until, cancel_requested) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        [
+          job.id,
+          job.principal.tenantId,
+          job.principal.userId,
+          'm',
+          job.idempotencyKey,
+          JSON.stringify(job),
+          job.version,
+          job.nextPollAt,
+          job.leaseToken,
+          now + 8_000,
+          0
+        ]
+      );
+      expect(await videoStore.nextPollAt(now)).toBe(now + 8_000);
+
+      const autoStore = await SqliteAutomationStore.open(db, { now: () => new Date(now) });
+      // Corrupt legacy nextDueAt must be ignored (not coerced to now); run without availableAt ignored; leased run uses max(availableAt, leaseUntil).
+      await db.query(
+        'INSERT INTO automation_tasks(id, tenant_id, owner_user_id, facts) VALUES(?,?,?,?)',
+        [
+          'task-bad-due',
+          't1',
+          'u1',
+          JSON.stringify({
+            id: 'task-bad-due',
+            enabled: true,
+            deleted: false,
+            nextDueAt: 'not-a-date'
+          })
+        ]
+      );
+      await db.query(
+        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
+        [
+          'run-null-avail',
+          'task-bad-due',
+          't1',
+          'u1',
+          new Date(now).toISOString(),
+          JSON.stringify({ run: { id: 'run-null-avail', status: 'pending' }, leaseUntil: null })
+        ]
+      );
+      await db.query(
+        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
+        [
+          'run-leased',
+          'task-bad-due',
+          't1',
+          'u1',
+          new Date(now + 1).toISOString(),
+          JSON.stringify({
+            run: { id: 'run-leased', status: 'running' },
+            availableAt: now + 1000,
+            leaseUntil: now + 6000
+          })
+        ]
+      );
+      expect(await autoStore.nextWorkAt()).toBe(now + 6000);
+    } finally {
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
