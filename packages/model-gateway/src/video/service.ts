@@ -114,8 +114,11 @@ export class VideoGateway {
         fail('video_idempotency_conflict');
       await this.authorize(actor, existing);
       if (
-        !['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(existing.state) ||
-        existing.delivery === 'pending'
+        (!['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(existing.state) ||
+          existing.delivery === 'pending') &&
+        existing.nextPollAt !== null &&
+        existing.nextPollAt <= this.now() &&
+        existing.leaseUntil <= this.now()
       ) {
         this.notifyWake();
       }
@@ -390,6 +393,12 @@ export class VideoGateway {
         upstreamRequestId: observation.taskId,
         ...(observation.measurements ? { measurements: observation.measurements } : {})
       });
+  }
+  async nextPollDelayMs(): Promise<number | null> {
+    const dueAt = await this.deps.jobs.nextPollAt?.(this.now());
+    if (dueAt == null) return null;
+    const remaining = dueAt - this.now();
+    return remaining > 0 ? remaining : null;
   }
   /** One bounded pass; every network boundary is preceded by a durable state and fenced lease. */
   async tick(limit = 4): Promise<number> {
@@ -683,17 +692,33 @@ export function startVideoGatewayPump(
   onError?: (code: string) => void,
   options: VideoGatewayPumpOptions = {}
 ) {
-  const baseMs = Math.max(10, options.baseIntervalMs ?? 1000);
-  const maxMs = Math.max(baseMs, options.maxIntervalMs ?? 30_000);
+  const baseMs = options.baseIntervalMs ?? 1000;
+  const maxMs = options.maxIntervalMs ?? 30_000;
+  if (
+    !Number.isInteger(baseMs) ||
+    baseMs < 10 ||
+    baseMs > 86_400_000 ||
+    !Number.isInteger(maxMs) ||
+    maxMs < baseMs ||
+    maxMs > 86_400_000
+  ) {
+    throw new Error('Invalid video gateway pump intervals');
+  }
   let closed = false;
   let active: Promise<unknown> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let scheduledAt: number | undefined;
   let delayMs = baseMs;
   let wakePending = false;
-  const schedule = (ms: number) => {
+  let wakeVersion = 0;
+  const scheduleDelay = (ms: number) => {
     if (closed) return;
+    const bounded = Math.max(0, Math.ceil(ms));
+    const targetAt = Date.now() + bounded;
+    if (timer && scheduledAt !== undefined && scheduledAt <= targetAt) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(run, ms);
+    scheduledAt = targetAt;
+    timer = setTimeout(run, bounded);
     timer.unref();
   };
   const run = () => {
@@ -701,6 +726,7 @@ export function startVideoGatewayPump(
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
+      scheduledAt = undefined;
     }
     let processed = 0;
     let failed = false;
@@ -713,7 +739,7 @@ export function startVideoGatewayPump(
         failed = true;
         onError?.('video_pump_retry');
       })
-      .finally(() => {
+      .finally(async () => {
         active = undefined;
         if (closed) return;
         if (wakePending) {
@@ -724,16 +750,28 @@ export function startVideoGatewayPump(
         }
         if (processed > 0 && !failed) {
           delayMs = baseMs;
-          schedule(baseMs);
-        } else {
-          const next = delayMs;
-          delayMs = Math.min(maxMs, delayMs * 2);
-          schedule(next);
+          scheduleDelay(baseMs);
+          return;
         }
+        const next = delayMs;
+        delayMs = Math.min(maxMs, delayMs * 2);
+        const epoch = wakeVersion;
+        const dueDelayMs = await gateway.nextPollDelayMs().catch(() => null);
+        if (closed) return;
+        if (wakePending || wakeVersion !== epoch) {
+          if (wakePending) {
+            wakePending = false;
+            delayMs = baseMs;
+            run();
+          }
+          return;
+        }
+        scheduleDelay(dueDelayMs === null ? next : Math.min(next, dueDelayMs));
       });
   };
   const unsubscribe = gateway.onWake(() => {
     if (closed) return;
+    wakeVersion += 1;
     delayMs = baseMs;
     if (active) {
       wakePending = true;
@@ -748,6 +786,7 @@ export function startVideoGatewayPump(
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
+      scheduledAt = undefined;
     }
     await active;
   };

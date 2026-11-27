@@ -40,4 +40,5 @@ export interface AutomationStore {
     reason?: string | null
   ): Promise<boolean>;
   release(work: AutomationWork, delayMs: number): Promise<boolean>;
+  nextWorkAt?(): Promise<number | null>;
 }

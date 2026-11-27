@@ -10993,12 +10993,32 @@ export async function startPersonalLocal(
       ? { execution: runtime.context.personalLocalRuns.execution }
       : undefined);
   if (delegationOptions) {
+    let wakeRecovery: (() => void) | undefined;
+    const withDelegationWake = <T extends object>(target: T, methods: readonly (keyof T)[]): T => {
+      const methodSet = new Set<PropertyKey>(methods);
+      return new Proxy(target, {
+        get(t, prop) {
+          const value = Reflect.get(t, prop, t);
+          if (typeof value !== 'function' || !methodSet.has(prop)) return value;
+          return async (...args: unknown[]) => {
+            try {
+              return await (value as (...a: unknown[]) => Promise<unknown>).apply(t, args);
+            } finally {
+              wakeRecovery?.();
+            }
+          };
+        }
+      });
+    };
     delegationCommands = new SqliteDelegationCommands(database);
     await delegationCommands.initialize();
-    const inbox = new SqliteDelegationInboxStore(database, {
-      captureUnknownCancellations: Boolean(outboundSealer),
-      maxLiveOrders: 50
-    });
+    const inbox = withDelegationWake(
+      new SqliteDelegationInboxStore(database, {
+        captureUnknownCancellations: Boolean(outboundSealer),
+        maxLiveOrders: 50
+      }),
+      ['receiveOrder', 'receiveCancel', 'renewOrder']
+    );
     await inbox.initialize();
     // R16/R24 budget seam (A04 round 12): injected ledger wins; otherwise the
     // SQLite composition inserts A03's SqliteBudgetReservations over the SAME
@@ -11099,7 +11119,7 @@ export async function startPersonalLocal(
     // this recovery — no second ledger gets minted beside it. The 'delegations'
     // domain migrates strictly +1, so the outbox v2 store initializes between
     // the inbox (v1, above) and the usage ledger (v3).
-    const outbox = new SqliteDelegationOutboxStore(database);
+    const outbox = withDelegationWake(new SqliteDelegationOutboxStore(database), ['recordOrder']);
     delegationOutbox = outbox;
     await outbox.initialize();
     const usage = new SqliteDelegationUsageStore(database);
@@ -11422,6 +11442,7 @@ export async function startPersonalLocal(
       return page.length > 0;
     };
     let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+    let recoveryScheduledAt: number | undefined;
     let recoveryPass: Promise<unknown> | undefined;
     let recoveryStopped = false;
     const stopRecoveryTimer = () => {
@@ -11429,6 +11450,7 @@ export async function startPersonalLocal(
       if (recoveryTimer) {
         clearTimeout(recoveryTimer);
         recoveryTimer = null;
+        recoveryScheduledAt = undefined;
       }
     };
     app.addHook('onClose', async () => {
@@ -11441,18 +11463,33 @@ export async function startPersonalLocal(
       const maxRecoveryIntervalMs =
         delegationOptions.recoveryIntervalMs !== undefined ? recoveryIntervalMs : 15_000;
       let recoveryDelayMs = recoveryIntervalMs;
-      let lastWriteRevision = database.writeRevision();
+      let recoveryWakeRequested = false;
       const scheduleRecovery = (delayMs: number) => {
         if (recoveryStopped) return;
+        const bounded = Math.max(0, Math.ceil(delayMs));
+        const targetAt = Date.now() + bounded;
+        if (recoveryTimer && recoveryScheduledAt !== undefined && recoveryScheduledAt <= targetAt)
+          return;
         if (recoveryTimer) clearTimeout(recoveryTimer);
-        recoveryTimer = setTimeout(runRecoveryPass, delayMs);
+        recoveryScheduledAt = targetAt;
+        recoveryTimer = setTimeout(runRecoveryPass, bounded);
         recoveryTimer.unref?.();
+      };
+      wakeRecovery = () => {
+        if (recoveryStopped) return;
+        recoveryDelayMs = recoveryIntervalMs;
+        if (recoveryPass) {
+          recoveryWakeRequested = true;
+          return;
+        }
+        scheduleRecovery(recoveryIntervalMs);
       };
       const runRecoveryPass = () => {
         if (recoveryStopped || recoveryPass) return;
         if (recoveryTimer) {
           clearTimeout(recoveryTimer);
           recoveryTimer = null;
+          recoveryScheduledAt = undefined;
         }
         // The passes are scoped to THIS host's singleton tenant — resolved,
         // not assumed; before first bootstrap there is no tenant and nothing
@@ -11464,7 +11501,9 @@ export async function startPersonalLocal(
           .then(async (actor) => {
             if (!actor) return;
             const recovered = await service.recover(actor.tenantId, 50);
+            if (recovered.length > 0) hasWork = true;
             const fenced = await service.fenceAndRecover(actor.tenantId, 50);
+            if (fenced.length > 0) hasWork = true;
             // A04 request 17: the terminal true-up rides the same beat —
             // pending reservations whose runs ended settle with their real
             // (or conservatively full) totals on every pass.
@@ -11473,20 +11512,14 @@ export async function startPersonalLocal(
             // target has not admitted yet (R01-safe re-send by the same key
             // and digest). Last on the beat so a transport stall can never
             // delay the target-side recover/fence passes above.
-            const reconciled = await reconcileRemoteOrders(actor.tenantId);
-            const nextWriteRevision = database.writeRevision();
-            hasWork =
-              recovered.length > 0 ||
-              fenced.length > 0 ||
-              reconciled ||
-              nextWriteRevision !== lastWriteRevision;
-            lastWriteRevision = nextWriteRevision;
+            if (await reconcileRemoteOrders(actor.tenantId)) hasWork = true;
           })
           .catch((error) => app.log.warn(error, 'delegation recovery pass failed'))
           .finally(() => {
             recoveryPass = undefined;
             if (recoveryStopped) return;
-            if (hasWork) {
+            if (recoveryWakeRequested || hasWork) {
+              recoveryWakeRequested = false;
               recoveryDelayMs = recoveryIntervalMs;
               scheduleRecovery(recoveryIntervalMs);
             } else {

@@ -72,6 +72,7 @@ export class AutomationHost extends Service {
   private checking: Promise<void> | undefined;
   private nextCheck = 0;
   private afterWatch = '';
+  private hasWatchedTasks = true;
   private lastWatchTriggered = false;
   private readonly wakeListeners = new Set<() => void>();
   private readonly watchState = new Map<
@@ -219,6 +220,7 @@ export class AutomationHost extends Service {
     const entry = { source, lifetime: new AbortController() };
     return this.ctx.effect(() => {
       this.sources.set(source.key, entry);
+      this.hasWatchedTasks = true;
       this.nextCheck = 0;
       this.notifyWake();
       return () => {
@@ -305,7 +307,10 @@ export class AutomationHost extends Service {
         };
       }
       const task = await this.store.write(actor, input, taskId, guard);
-      if (task.schedule.kind === 'change') this.nextCheck = 0;
+      if (task.schedule.kind === 'change') {
+        this.hasWatchedTasks = true;
+        this.nextCheck = 0;
+      }
       this.notifyWake();
       if (taskId && shouldStopRuns(task, input))
         await this.cancelInFlight(actor, taskId, 'task_paused');
@@ -330,13 +335,30 @@ export class AutomationHost extends Service {
   listRuns(actor: AutomationActor, taskId?: string, limit?: number, runId?: string) {
     return this.enter(() => this.store.listRuns(actor, taskId, limit, runId));
   }
+  async nextWorkDelayMs(): Promise<number | null> {
+    let minDelay: number | null = null;
+    const storeNextAt = await this.store.nextWorkAt?.();
+    if (storeNextAt !== null && storeNextAt !== undefined && Number.isFinite(storeNextAt)) {
+      const remaining = storeNextAt - this.now().getTime();
+      if (remaining > 0) minDelay = remaining;
+    }
+    if (this.hasWatchedTasks && this.nextCheck > 0) {
+      const watchDelay = this.nextCheck - Date.now();
+      if (watchDelay > 0) {
+        minDelay = minDelay === null ? watchDelay : Math.min(minDelay, watchDelay);
+      }
+    }
+    return minDelay;
+  }
   runOnce() {
     return this.enter(async () => {
       this.lastWatchTriggered = false;
       if (Date.now() >= this.nextCheck && !this.checking) {
         this.nextCheck = Date.now() + 30_000;
         this.checking = (async () => {
+          const fromHead = this.afterWatch === '';
           const tasks = await this.store.watched(200, this.afterWatch);
+          if (fromHead) this.hasWatchedTasks = tasks.length > 0;
           this.afterWatch = tasks.length === 200 ? tasks.at(-1)!.id : '';
           for (const task of tasks) {
             if (this.lifetime.signal.aborted) break;
@@ -385,10 +407,12 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
     throw new Error('Invalid automation poll interval');
   const maxTickMs =
     options.idleMaxTickMs !== undefined
-      ? Math.max(tickMs, options.idleMaxTickMs)
+      ? options.idleMaxTickMs
       : options.tickMs === undefined
         ? 15_000
         : tickMs;
+  if (!Number.isInteger(maxTickMs) || maxTickMs < tickMs || maxTickMs > 86_400_000)
+    throw new Error('Invalid automation max poll interval');
   return {
     name: 'keeco-automation',
     apply(ctx) {
@@ -402,12 +426,18 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
         let closed = false;
         let running = false;
         let wakeRequested = false;
+        let wakeVersion = 0;
         let delayMs = tickMs;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const schedule = (ms: number) => {
+        let scheduledAt: number | undefined;
+        const scheduleDelay = (ms: number) => {
           if (closed) return;
+          const bounded = Math.max(0, Math.ceil(ms));
+          const targetAt = Date.now() + bounded;
+          if (timer && scheduledAt !== undefined && scheduledAt <= targetAt) return;
           if (timer) clearTimeout(timer);
-          timer = setTimeout(run, ms);
+          scheduledAt = targetAt;
+          timer = setTimeout(run, bounded);
           timer.unref();
         };
         const run = () => {
@@ -415,6 +445,7 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
           if (timer) {
             clearTimeout(timer);
             timer = undefined;
+            scheduledAt = undefined;
           }
           running = true;
           let failed = false;
@@ -425,39 +456,54 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
               options.onError?.(error);
             })
             .catch(() => {})
-            .finally(() => {
+            .finally(async () => {
               running = false;
               if (closed) return;
               if (wakeRequested) {
                 wakeRequested = false;
                 delayMs = tickMs;
-                schedule(tickMs);
-              } else if (!failed && service.hadActivity) {
-                delayMs = tickMs;
-                schedule(tickMs);
-              } else {
-                const next = delayMs;
-                delayMs = Math.min(maxTickMs, delayMs * 2);
-                schedule(next);
+                run();
+                return;
               }
+              if (!failed && service.hadActivity) {
+                delayMs = tickMs;
+                scheduleDelay(tickMs);
+                return;
+              }
+              const next = delayMs;
+              delayMs = Math.min(maxTickMs, delayMs * 2);
+              const epoch = wakeVersion;
+              const dueDelayMs = await service.nextWorkDelayMs().catch(() => null);
+              if (closed) return;
+              if (wakeRequested || wakeVersion !== epoch) {
+                if (wakeRequested) {
+                  wakeRequested = false;
+                  delayMs = tickMs;
+                  run();
+                }
+                return;
+              }
+              scheduleDelay(dueDelayMs === null ? next : Math.min(next, dueDelayMs));
             });
         };
         const unsubscribe = service.onWake(() => {
           if (closed) return;
+          wakeVersion += 1;
           delayMs = tickMs;
           if (running) {
             wakeRequested = true;
             return;
           }
-          schedule(tickMs);
+          run();
         });
-        schedule(tickMs);
+        scheduleDelay(tickMs);
         return async () => {
           closed = true;
           unsubscribe();
           if (timer) {
             clearTimeout(timer);
             timer = undefined;
+            scheduledAt = undefined;
           }
           await service.close();
         };

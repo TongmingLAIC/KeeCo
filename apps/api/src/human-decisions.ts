@@ -17,7 +17,17 @@ export function registerHumanDecisionRoutes(
 ): void {
   const { decisions } = options;
   const baseMs = options.sweepBaseMs ?? 2000;
-  const maxMs = Math.max(baseMs, options.sweepMaxMs ?? 30_000);
+  const maxMs = options.sweepMaxMs ?? 30_000;
+  if (
+    !Number.isInteger(baseMs) ||
+    baseMs < 10 ||
+    baseMs > 86_400_000 ||
+    !Number.isInteger(maxMs) ||
+    maxMs < baseMs ||
+    maxMs > 86_400_000
+  ) {
+    throw new Error('Invalid human decision sweep intervals');
+  }
   const actor = async (request: FastifyRequest) => {
     const value = await options.actorOf(request);
     if (!value) throw new Error('decision_authentication_required');
@@ -65,28 +75,40 @@ export function registerHumanDecisionRoutes(
   let closed = false;
   let pass: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let scheduledAt: number | undefined;
   let delayMs = baseMs;
   let wakeRequested = false;
-  const schedule = (ms: number) => {
+  let wakeVersion = 0;
+  const scheduleDelay = (ms: number) => {
     if (closed) return;
+    const bounded = Math.max(0, Math.ceil(ms));
+    const targetAt = Date.now() + bounded;
+    if (timer && scheduledAt !== undefined && scheduledAt <= targetAt) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(sweep, ms);
+    scheduledAt = targetAt;
+    timer = setTimeout(sweep, bounded);
     timer.unref();
   };
   const requestFastRetry = () => {
     if (closed) return;
+    wakeVersion += 1;
     delayMs = baseMs;
     if (running) {
       wakeRequested = true;
       return;
     }
-    schedule(baseMs);
+    scheduleDelay(baseMs);
   };
   const wake = (runId: string) => {
-    void options.wake(runId).catch((error) => {
-      app.log.warn(error, 'human decision wake will retry');
-      requestFastRetry();
-    });
+    void options.wake(runId).then(
+      (outcome) => {
+        if (outcome === 'unrouted') requestFastRetry();
+      },
+      (error) => {
+        app.log.warn(error, 'human decision wake will retry');
+        requestFastRetry();
+      }
+    );
   };
   app.post(`${base}/:decisionId/answer`, async (request, reply) => {
     const parsed = z
@@ -118,6 +140,7 @@ export function registerHumanDecisionRoutes(
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
+      scheduledAt = undefined;
     }
     running = true;
     let readyCount = 0;
@@ -139,24 +162,40 @@ export function registerHumanDecisionRoutes(
         failed = true;
         app.log.warn(error, 'human decision recovery will retry');
       })
-      .finally(() => {
+      .finally(async () => {
         running = false;
         if (closed) return;
         if (wakeRequested) {
           wakeRequested = false;
           delayMs = baseMs;
-          schedule(baseMs);
-        } else if (readyCount > 0 && !failed) {
-          delayMs = baseMs;
-          schedule(baseMs);
-        } else {
-          const next = delayMs;
-          delayMs = Math.min(maxMs, delayMs * 2);
-          schedule(next);
+          scheduleDelay(baseMs);
+          return;
         }
+        if (readyCount > 0 && !failed) {
+          delayMs = baseMs;
+          scheduleDelay(baseMs);
+          return;
+        }
+        const next = delayMs;
+        delayMs = Math.min(maxMs, delayMs * 2);
+        const epoch = wakeVersion;
+        const expiryAt = await decisions.nextExpiryAt?.().catch(() => null);
+        if (closed) return;
+        if (wakeRequested || wakeVersion !== epoch) {
+          if (wakeRequested) {
+            wakeRequested = false;
+            delayMs = baseMs;
+            scheduleDelay(baseMs);
+          }
+          return;
+        }
+        const remaining = expiryAt == null ? null : expiryAt - Date.now();
+        const waitMs =
+          remaining === null || remaining <= 0 ? next : Math.min(next, Math.max(10, remaining));
+        scheduleDelay(waitMs);
       });
   };
-  schedule(baseMs);
+  scheduleDelay(baseMs);
   app.addHook('onReady', async () => {
     delayMs = baseMs;
     sweep();
@@ -166,6 +205,7 @@ export function registerHumanDecisionRoutes(
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
+      scheduledAt = undefined;
     }
     await pass;
   });

@@ -204,7 +204,8 @@ export class ExternalPublicationArtifacts {
     return true;
   }
   /** Reconcile only obsolete upload generations; ArtifactService owns tombstones/shared-blob GC. */
-  async cleanup(job: ExternalPublicationJob): Promise<void> {
+  async cleanup(job: ExternalPublicationJob): Promise<boolean> {
+    let cleaned = false;
     const selected = new Set((await this.store.files(job.definition.id)).map((f) => f.upload.id));
     for (const file of job.definition.files)
       for (const upload of await this.store.uploads(job.definition.id, file.path)) {
@@ -217,6 +218,7 @@ export class ExternalPublicationArtifacts {
           upload.uploadKey
         );
         if (record && record.status !== 'deleted') {
+          cleaned = true;
           if (record.status === 'available')
             await this.artifacts.remove(job.definition.artifactPartitionId, record.id);
           else
@@ -226,5 +228,6 @@ export class ExternalPublicationArtifacts {
             );
         }
       }
+    return cleaned;
   }
 }

@@ -1041,4 +1041,69 @@ export class SqliteAutomationStore implements AutomationStore {
       return true;
     });
   }
+  async nextWorkAt(): Promise<number | null> {
+    const now = this.now().getTime();
+    let earliest: number | null = null;
+    const push = (value: number | null | undefined) => {
+      if (value !== null && value !== undefined && Number.isFinite(value)) {
+        earliest = earliest === null ? value : Math.min(earliest, value);
+      }
+    };
+    const parseIso = (value: unknown) => {
+      if (typeof value !== 'string') return;
+      const ms = Date.parse(value);
+      push(Number.isFinite(ms) ? ms : now);
+    };
+    const canonical = (
+      await this.db.query(
+        `SELECT ${nextDueAtUtcExpr} AS next_due_at FROM automation_tasks
+         WHERE ${activeTaskWhere}
+           AND ${nextDueAtUtcExpr} IS NOT NULL
+         ORDER BY ${nextDueAtUtcExpr}, id
+         LIMIT 1`
+      )
+    ).rows[0];
+    if (canonical) parseIso(canonical.next_due_at);
+    const { rows: legacy } = await this.db.query(
+      `SELECT facts FROM automation_tasks WHERE ${legacyDueWhere}`
+    );
+    for (const { facts } of legacy) {
+      const task = parseNonSqlJson<StoredTask>(facts);
+      if (task?.enabled && !task.deleted && typeof task.nextDueAt === 'string') {
+        parseIso(task.nextDueAt);
+      }
+    }
+    for (const task of await this.nonSqlTasks()) {
+      if (task?.enabled && !task.deleted && typeof task.nextDueAt === 'string') {
+        parseIso(task.nextDueAt);
+      }
+    }
+    const runRow = (
+      await this.db.query(
+        `SELECT ${availableAtExpr} AS available_at FROM automation_runs
+         WHERE ${jsonFieldExpr('facts', '$.run.status')} IN ('pending', 'running')
+           AND (
+             ${jsonType('$.leaseUntil')} = 'null'
+             OR ${jsonFieldExpr('facts', '$.leaseUntil')} <= ?
+           )
+         ORDER BY ${availableAtExpr}, id
+         LIMIT 1`,
+        [now]
+      )
+    ).rows[0];
+    if (runRow) {
+      push(normalizeAvailableAt(runRow.available_at as number | null | undefined));
+    }
+    for (const fallback of await this.nonSqlRuns(undefined, true)) {
+      const availableAt = normalizeAvailableAt(fallback.availableAt);
+      if (
+        isActiveRun(fallback) &&
+        availableAt !== null &&
+        (fallback.leaseUntil === null || fallback.leaseUntil <= now)
+      ) {
+        push(availableAt);
+      }
+    }
+    return earliest;
+  }
 }

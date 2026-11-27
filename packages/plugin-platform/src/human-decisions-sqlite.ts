@@ -587,6 +587,16 @@ export class HumanDecisions {
       "UPDATE human_decision_requests SET status='cancelled' WHERE status IN ('pending','answered') AND input_seq<>(SELECT COALESCE(MAX(i.input_seq),0) FROM agent_run_inputs i WHERE i.run_id=human_decision_requests.run_id)"
     );
   }
+  async nextExpiryAt(): Promise<number | null> {
+    const row = (
+      await this.db.query(
+        "SELECT expires_at FROM human_decision_requests WHERE status='pending' ORDER BY expires_at ASC LIMIT 1"
+      )
+    ).rows[0];
+    if (!row) return null;
+    const ms = Date.parse(String(row.expires_at));
+    return Number.isFinite(ms) ? ms : this.now().getTime();
+  }
   async readyRunIds(): Promise<string[]> {
     await this.expire();
     return (

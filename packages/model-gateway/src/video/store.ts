@@ -104,6 +104,15 @@ export class PgVideoJobStore implements VideoJobStore {
     ).rows[0];
     return row ? decode(row) : null;
   }
+  async nextPollAt(now: number): Promise<number | null> {
+    const row = (
+      await this.pool.query(
+        'SELECT MIN(next_poll_at) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL AND lease_until <= $1',
+        [now]
+      )
+    ).rows[0];
+    return row?.next_poll_at == null ? null : Number(row.next_poll_at);
+  }
   async save(job: VideoJob, now: number) {
     const result = await this.pool.query(
       `WITH updated AS (UPDATE model_video_jobs SET record=$4,version=version+1,next_poll_at=$5,lease_token=$6,lease_until=$7
@@ -219,6 +228,15 @@ export class SqliteVideoJobStore implements VideoJobStore {
       )
     ).rows[0];
     return row ? decode(row) : null;
+  }
+  async nextPollAt(now: number): Promise<number | null> {
+    const row = (
+      await this.db.query(
+        'SELECT MIN(next_poll_at) AS next_poll_at FROM model_video_jobs WHERE next_poll_at IS NOT NULL AND lease_until <= ?',
+        [now]
+      )
+    ).rows[0];
+    return row?.next_poll_at == null ? null : Number(row.next_poll_at);
   }
   async save(job: VideoJob, now: number) {
     const result = await this.db.transaction([

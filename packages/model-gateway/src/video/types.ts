@@ -56,6 +56,7 @@ export interface VideoJobStore {
   find(principal: ModelPrincipal, idempotencyKey: string): Promise<VideoJob | null>;
   list(principal: ModelPrincipal, model?: string): Promise<VideoJob[]>;
   claim(now: number, leaseMs: number, id?: string): Promise<VideoJob | null>;
+  nextPollAt?(now: number): Promise<number | null>;
   save(job: VideoJob, now: number): Promise<boolean>;
   cancel(id: string, principal: ModelPrincipal, now: number): Promise<void>;
 }

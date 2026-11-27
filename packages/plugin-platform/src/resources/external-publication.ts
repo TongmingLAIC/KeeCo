@@ -61,6 +61,7 @@ export class ExternalPublicationService {
   private cleanupAfter = '';
   private recoveryAfter = '';
   private recoveryThrough: string | null = null;
+  private lastRecoverWorked = false;
   private readonly uploads = new Set<Promise<unknown>>();
   constructor(
     private readonly catalog: AppStoreCatalog,
@@ -211,8 +212,8 @@ export class ExternalPublicationService {
         s.leaseUntil = null;
         s.failure = null;
       });
-      await this.bytes.cleanup(job);
       this.wake();
+      await this.bytes.cleanup(job);
       return this.status(job);
     } catch (error) {
       await this.store
@@ -309,8 +310,11 @@ export class ExternalPublicationService {
       action === 'retry' || action === 'rescan' ? structuredClone(proof) : undefined
     );
     if (this.activeJob === id && ['cancel', 'revoke'].includes(action)) this.controller?.abort();
-    if (action === 'retry' || action === 'rescan') this.wake();
-    await this.bytes.cleanup(job);
+    try {
+      await this.bytes.cleanup(job);
+    } finally {
+      if (action === 'retry' || action === 'rescan') this.wake();
+    }
     return this.status(job);
   }
   start(): void {
@@ -362,7 +366,10 @@ export class ExternalPublicationService {
           this.tickLoop();
           return;
         }
-        const active = worked || this.recoveryAfter !== '' || this.cleanupAfter !== '';
+        const active =
+          worked ||
+          this.recoveryAfter !== '' ||
+          (this.cleanupAfter !== '' && this.lastRecoverWorked);
         if (active && !failed) {
           this.idleDelayMs = 1000;
           this.scheduleTick(1000);
@@ -384,7 +391,8 @@ export class ExternalPublicationService {
     this.active = active;
     return active;
   }
-  private async recover(): Promise<void> {
+  private async recover(): Promise<boolean> {
+    let didWork = false;
     // A finite high-water sweep reaches later retained jobs despite abandoned/live
     // uploads, then wraps to revisit expired leases even while new jobs arrive.
     // These cursors schedule visits only; restart safely begins a new sweep.
@@ -407,6 +415,7 @@ export class ExternalPublicationService {
           s.failure = complete ? null : 'upload-input-required';
           s.leaseUntil = null;
         });
+        didWork = true;
       } catch (error) {
         await this.store
           .advance(claimed, (s) => {
@@ -422,11 +431,14 @@ export class ExternalPublicationService {
       this.recoveryThrough = null;
     }
     const cleanup = await this.store.cleanupCandidates(this.cleanupAfter);
-    for (const job of cleanup) await this.bytes.cleanup(job);
+    for (const job of cleanup) {
+      if (await this.bytes.cleanup(job)) didWork = true;
+    }
     this.cleanupAfter = cleanup.length === 100 ? cleanup.at(-1)!.definition.id : '';
+    return didWork;
   }
   private async work(): Promise<boolean> {
-    await this.recover();
+    this.lastRecoverWorked = await this.recover();
     if (this.disposed) return false;
     const job = await this.store.claim();
     if (!job) return false;
