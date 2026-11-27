@@ -397,7 +397,9 @@ it('shows the capacity field for a fixed Anthropic preset and clears it when swi
 });
 
 it('shows a clicked provider as a connection panel with its known models', async () => {
-  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({ id: 'catalog-1' } as SelfMaasCatalogView);
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
@@ -447,7 +449,9 @@ it('shows a clicked provider as a connection panel with its known models', async
 });
 
 it('updates switch state on a saved connection without creating another provider', async () => {
-  vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({ id: 'updated' } as SelfMaasCatalogView);
+  vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({
+    id: 'updated'
+  } as SelfMaasCatalogView);
   const saved = {
     ...provider,
     id: 'moonshot-provider',

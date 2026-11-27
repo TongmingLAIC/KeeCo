@@ -684,7 +684,9 @@ function catalogContract(
       expect(missing).toBeInstanceOf(CatalogError);
       expect(missing.code).toBe('modelhub_unavailable');
       expect(String(missing.message)).toContain('endpoint_missing');
-      expect(String(missing.message)).toContain('Check the base URL does not include extra path segments');
+      expect(String(missing.message)).toContain(
+        'Check the base URL does not include extra path segments'
+      );
     });
 
     it('discovers Gemini generation models with the same base and authentication as inference', async () => {

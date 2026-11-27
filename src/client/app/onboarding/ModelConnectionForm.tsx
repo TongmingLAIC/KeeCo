@@ -31,7 +31,10 @@ import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import { recommendedModelFields, recommendedModelConfig } from '@keeco/shared/selfModelRecommendation';
+import {
+  recommendedModelFields,
+  recommendedModelConfig
+} from '@keeco/shared/selfModelRecommendation';
 import {
   selfMaasProvidersApi,
   type SelfMaasCatalogView,
