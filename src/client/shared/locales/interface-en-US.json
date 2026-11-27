@@ -11255,5 +11255,9 @@
   "返回智能体列表": "Back to agents",
   "请先启用灵玑社区并关联账号。": "Enable Linkee Community and link an account first.",
   "前往灵玑社区": "Open Linkee Community",
-  "无法读取灵玑社区状态": "Could not read the Linkee Community status"
+  "无法读取灵玑社区状态": "Could not read the Linkee Community status",
+  "每日费用上限": "Daily spend ceiling",
+  "每日费用上限（微单位）": "Daily spend ceiling (micro-units)",
+  "请输入每日费用上限": "Enter the daily spend ceiling",
+  "RPM、TPM 与每日费用上限中，0 表示不限。费用上限以计价货币的百万分之一为单位，达到后拒绝新的调用。": "0 means unlimited for RPM, TPM and the daily spend ceiling. The ceiling is in millionths of the pricing currency; once reached, new calls are refused."
 }

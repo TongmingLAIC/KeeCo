@@ -822,7 +822,7 @@ export default function ProvidersPage() {
                       '状态',
                       '凭据',
                       '协议检测',
-                      '每日费用上限',
+                      '每日费用上限（微单位）',
                       '已配置模型',
                       '操作'
                     ].map((label) => (
@@ -873,7 +873,7 @@ export default function ProvidersPage() {
                             onOpen={() => openEdit(provider, 'protocols')}
                           />
                         </td>
-                        <td data-label="每日费用上限">
+                        <td data-label="每日费用上限（微单位）">
                           {provider.spendLimitMicros
                             ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
                             : '不限'}
