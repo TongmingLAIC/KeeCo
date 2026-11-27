@@ -80,6 +80,7 @@ import {
 
 /** Internal sidecar directory holding the materialization manifest. */
 const SIDECAR = '.keeco';
+class GitSandboxCleanupError extends ProjectSandboxError {}
 const manifestPathFor = (directory: string) => `${directory}.manifest.json`;
 /** Walk cap: a workspace larger than this reports scan truncation honestly. */
 const WALK_ENTRY_CAP = 5_000;
@@ -661,7 +662,7 @@ export class ProjectWorkspaceManager {
       tracked = await this.trackedWorkspacePaths(directory);
     } catch (error) {
       // Fail closed when container teardown is unconfirmed so host paths are not scanned.
-      if (error instanceof ProjectSandboxError) throw error;
+      if (error instanceof GitSandboxCleanupError) throw error;
       // A damaged/unavailable index must not hide command results or prevent
       // reviewing them. Preserve all bounded non-control content for a decision.
       await recovery.recoverExecution(
@@ -873,28 +874,18 @@ export class ProjectWorkspaceManager {
         });
       }
     };
-    let result: T;
-    let workError: unknown;
-    let hasWorkError = false;
     try {
-      result = await work(
+      return await work(
         await this.gitPort(
           scopedSession,
           options?.allowDiffMergeDrivers ? { allowDiffMergeDrivers: true } : undefined
         )
       );
-    } catch (error) {
-      workError = error;
-      hasWorkError = true;
+    } finally {
+      await gitSandbox.dispose().catch((cause: unknown) => {
+        throw new GitSandboxCleanupError(cause);
+      });
     }
-    try {
-      await gitSandbox.dispose();
-    } catch (disposeError) {
-      // An unconfirmed container removal outranks a non-sandbox domain error.
-      if (!hasWorkError || !(workError instanceof ProjectSandboxError)) throw disposeError;
-    }
-    if (hasWorkError) throw workError;
-    return result!;
   }
 
   private async gitPort(

@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ProjectWorkspaceManager,
+  ProjectSandboxError,
   type WorkspaceSyncReport,
   type CommandOutcome,
   type WorkspaceSession
@@ -78,20 +79,23 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
 }
 
 describe('workspace review regressions', () => {
-  it('keeps interrupted results reviewable when Git tracking cannot be read', async () => {
-    const { tree } = await temporary();
-    const { internal } = fixture(tree);
-    await writeFile(`${tree}.execution.json`, '{}');
-    await mkdir(path.join(tree, 'build'));
-    await writeFile(path.join(tree, 'build/output.txt'), 'preserve output');
-    vi.mocked(internal.trackedWorkspacePaths).mockRejectedValue(new Error('broken Git index'));
-    await internal.recoverInterruptedWorkspace(tree);
-    const pending = JSON.parse(await readFile(`${tree}.recovery.json`, 'utf8'));
-    expect(pending).toEqual([
-      { path: 'build', reason: '执行中断且无法核验 Git 跟踪文件，请核对保留内容' }
-    ]);
-    expect(await readFile(path.join(tree, 'build/output.txt'), 'utf8')).toBe('preserve output');
-  });
+  it.each([new Error('broken Git index'), new ProjectSandboxError('runtime image unavailable')])(
+    'keeps interrupted results reviewable when Git tracking cannot be read: %s',
+    async (error) => {
+      const { tree } = await temporary();
+      const { internal } = fixture(tree);
+      await writeFile(`${tree}.execution.json`, '{}');
+      await mkdir(path.join(tree, 'build'));
+      await writeFile(path.join(tree, 'build/output.txt'), 'preserve output');
+      vi.mocked(internal.trackedWorkspacePaths).mockRejectedValue(error);
+      await internal.recoverInterruptedWorkspace(tree);
+      const pending = JSON.parse(await readFile(`${tree}.recovery.json`, 'utf8'));
+      expect(pending).toEqual([
+        { path: 'build', reason: '执行中断且无法核验 Git 跟踪文件，请核对保留内容' }
+      ]);
+      expect(await readFile(path.join(tree, 'build/output.txt'), 'utf8')).toBe('preserve output');
+    }
+  );
 
   it('materializes and synchronizes managed files in generated-content directories while leaving unmanaged siblings alone', async () => {
     const { tree } = await temporary();
