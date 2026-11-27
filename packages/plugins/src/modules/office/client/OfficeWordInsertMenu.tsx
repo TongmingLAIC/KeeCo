@@ -65,14 +65,20 @@ const pending = (key: string, label: string): WordMenuItem => ({
   disabled: true
 });
 export const wordHeaderFooterItems = [pending('header', '插入页眉'), pending('footer', '插入页脚')];
-export function wordPageNumberItems(pageNumberTool?: ReactNode): WordMenuItem[] {
+export function wordPageNumberItems(
+  tools: { header?: ReactNode; footer?: ReactNode } = {}
+): WordMenuItem[] {
   return [
     pending('current', '当前位置'),
-    pending('header', '位于页眉'),
+    {
+      key: 'header',
+      label: tools.header ?? interfaceCopy('位于页眉'),
+      disabled: !tools.header
+    },
     {
       key: 'footer',
-      label: pageNumberTool ?? interfaceCopy('位于页脚'),
-      disabled: !pageNumberTool
+      label: tools.footer ?? interfaceCopy('位于页脚'),
+      disabled: !tools.footer
     }
   ];
 }
@@ -107,7 +113,8 @@ export function wordInsertItems({
   pageBreakTool,
   dividerTool,
   tocTool,
-  pageNumberTool
+  pageNumberTool,
+  pageNumberHeaderTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -119,6 +126,7 @@ export function wordInsertItems({
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
+  pageNumberHeaderTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -180,7 +188,10 @@ export function wordInsertItems({
       key: 'page-number',
       label: interfaceCopy('页码'),
       icon: Hash,
-      children: wordPageNumberItems(pageNumberTool)
+      children: wordPageNumberItems({
+        header: pageNumberHeaderTool,
+        footer: pageNumberTool
+      })
     }
   ];
 }

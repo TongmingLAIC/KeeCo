@@ -1060,12 +1060,12 @@ export function OfficeTextEditor({
   // A page number is a whole-section command, so it needs no selection; it is
   // disabled only while locked or without a document.
   const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
-  const insertPageNumber = () => {
+  const insertPageNumber = (target: 'header' | 'footer') => {
     if (pageNumberUnavailable) return;
     cancelPainter();
     setSplittingParagraph(true);
     void session
-      .run('transact', { commands: [{ type: 'insertPageNumber', target: 'footer' }] })
+      .run('transact', { commands: [{ type: 'insertPageNumber', target }] })
       .then((saved) => {
         if (!saved) pendingParagraphFocus.current = undefined;
         setSplittingParagraph(false);
@@ -2525,10 +2525,26 @@ export function OfficeTextEditor({
           : interfaceCopy('在页脚居中插入自动页码')
       }
       onMouseDown={(event) => event.preventDefault()}
-      onClick={insertPageNumber}
+      onClick={() => insertPageNumber('footer')}
     >
       <Hash size={15} aria-hidden />
       {interfaceCopy('位于页脚')}
+    </TextButton>
+  );
+  const pageNumberHeaderTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : interfaceCopy('在页眉居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => insertPageNumber('header')}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('位于页眉')}
     </TextButton>
   );
   const insertTools = (
@@ -2592,7 +2608,8 @@ export function OfficeTextEditor({
         ),
         dividerTool,
         tocTool,
-        pageNumberTool
+        pageNumberTool,
+        pageNumberHeaderTool
       })}
     />
   );
@@ -2766,6 +2783,7 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         pageNumberTool={pageNumberTool}
+        pageNumberHeaderTool={pageNumberHeaderTool}
         pageBreakTool={
           <TextButton
             type="text"

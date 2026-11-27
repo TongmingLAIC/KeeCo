@@ -53,8 +53,11 @@ const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationship
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
 const FOOTER_REL = `${WORD_REL}/footer`;
+const HEADER_REL = `${WORD_REL}/header`;
 const FOOTER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
+const HEADER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 
 interface DocxResult {
   document: Uint8Array;
@@ -1129,8 +1132,8 @@ interface PageLayoutCommand {
 
 interface PageNumberCommand {
   type: 'insertPageNumber';
-  /** Only the footer story for now; header stays a separate path. */
-  target: 'footer';
+  /** Default header or footer story; both write a real PAGE field. */
+  target: 'header' | 'footer';
 }
 
 interface RunStyleFields {
@@ -1616,11 +1619,11 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'insertPageNumber') {
       if (
         Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
-        command['target'] !== 'footer'
+        (command['target'] !== 'footer' && command['target'] !== 'header')
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word page number supports only target "footer".'
+          'Word page number requires target "header" or "footer".'
         );
       parsed.push(command as unknown as PageNumberCommand);
       continue;
@@ -2761,26 +2764,26 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
-/** A footer story holding a single centered `PAGE` field, mirroring the
+/** A header/footer story holding a single centered `PAGE` field, mirroring the
  *  authoritative markup shipped with the Word themes. */
-function pageNumberFooterXml(): string {
-  // The footer is a standalone part, so it declares its own `w` prefix rather
+function pageNumberStoryXml(story: 'header' | 'footer'): string {
+  // The story is a standalone part, so it declares its own `w` prefix rather
   // than inheriting the document's; this keeps it valid even for a document
   // that uses a default (unprefixed) Word namespace.
   const n = (local: string): string => `w:${local}`;
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<${n('ftr')} xmlns:w="${WORD}"><${n('p')}>` +
+    `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}"><${n('p')}>` +
     `<${n('pPr')}><${n('jc')} w:val="center"/></${n('pPr')}>` +
     `<${n('r')}><${n('fldChar')} w:fldCharType="begin"/></${n('r')}>` +
     `<${n('r')}><${n('instrText')} xml:space="preserve"> PAGE </${n('instrText')}></${n('r')}>` +
     `<${n('r')}><${n('fldChar')} w:fldCharType="end"/></${n('r')}>` +
-    `</${n('p')}></${n('ftr')}>`
+    `</${n('p')}></${n(story === 'footer' ? 'ftr' : 'hdr')}>`
   );
 }
 
-/** True when the footer part already renders an automatic page number. */
-function footerHasPageField(archive: OoxmlPackage, part: string): boolean {
+/** True when the header/footer part already renders an automatic page number. */
+function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
   const root = parseXml(archive.part(part));
   let found = false;
   walkElements(root, (node) => {
@@ -2790,12 +2793,13 @@ function footerHasPageField(archive: OoxmlPackage, part: string): boolean {
   return found;
 }
 
-/** Insert a real `PAGE` field footer on the default story. Never overwrites an
- *  existing footer: an existing default footer either already has the field
- *  (idempotent no-op) or is rejected so the user's content is preserved. */
+/** Insert a real `PAGE` field into the default header or footer story. Never
+ *  overwrites an existing story: one that already has the field is an
+ *  idempotent no-op, and one without it is rejected so user content survives. */
 function applyDefaultPageNumber(
   archive: OoxmlPackage,
-  documentPart: Uint8Array
+  documentPart: Uint8Array,
+  target: 'header' | 'footer'
 ): { document: Uint8Array; parts: Record<string, Uint8Array> } {
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const root = parseXml(documentPart);
@@ -2806,33 +2810,37 @@ function applyDefaultPageNumber(
   // Attribute qualifier: a document using the default Word namespace has an
   // empty prefix, so its attributes must be unqualified as well.
   const q = prefix ? `${prefix}:` : '';
+  const referenceLocal = target === 'footer' ? 'footerReference' : 'headerReference';
+  const storyLabel = target === 'footer' ? '页脚' : '页眉';
   const section = child(body, 'sectPr');
   if (section) {
-    const existing = directChildren(section, WORD, 'footerReference').find(
+    const existing = directChildren(section, WORD, referenceLocal).find(
       (reference) => (attribute(reference, 'type') || 'default') === 'default'
     );
     if (existing) {
       const id = attr(existing, 'id', WORD_REL) ?? '';
       const part = relatedWordPart(archive, id);
-      if (part && footerHasPageField(archive, part)) return { document: documentPart, parts: {} };
-      throw new OfficeError('operationInvalid', '文档已有页脚，请先手动在页脚中插入页码。');
+      if (part && storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      throw new OfficeError(
+        'operationInvalid',
+        `文档已有${storyLabel}，请先手动在${storyLabel}中插入页码。`
+      );
     }
   }
-  // Free part name and relationship id, never colliding with an existing part.
   const existingRelations = archive.has('word/_rels/document.xml.rels')
     ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
     : '';
-  let index = 1;
-  while (
-    archive.has(`word/footer${index}.xml`) ||
-    existingRelations.includes(`Id="rIdOfficePageNumber${index}"`)
-  )
-    index += 1;
-  const partName = `word/footer${index}.xml`;
-  const relationshipId = `rIdOfficePageNumber${index}`;
+  // Part name and relationship id each pick their own free number: a footer and
+  // a header inserted in sequence must not collide on either.
+  let partIndex = 1;
+  while (archive.has(`word/${target}${partIndex}.xml`)) partIndex += 1;
+  let relationIndex = 1;
+  while (existingRelations.includes(`Id="rIdOfficePageNumber${relationIndex}"`)) relationIndex += 1;
+  const partName = `word/${target}${partIndex}.xml`;
+  const relationshipId = `rIdOfficePageNumber${relationIndex}`;
   // `type` is a Word attribute; `id` is a relationship id, so it uses the `r`
   // prefix the document root now declares.
-  const footerReference = `<${name('footerReference')} ${q}type="default" r:id="${relationshipId}"/>`;
+  const storyReference = `<${name(referenceLocal)} ${q}type="default" r:id="${relationshipId}"/>`;
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   // Declare the relationship namespace when the root lacks it; a bare `r:id`
   // would otherwise resolve to nothing and Word reports a corrupt document.
@@ -2845,7 +2853,7 @@ function applyDefaultPageNumber(
   if (!section) {
     // Mirror applyPageLayout's no-section branch: build a section from scratch.
     const markup =
-      `<${name('sectPr')}>${footerReference}` +
+      `<${name('sectPr')}>${storyReference}` +
       `<${name('pgSz')} ${q}w="11906" ${q}h="16838"/>` +
       `<${name('pgMar')} ${q}top="1440" ${q}right="1800" ${q}bottom="1440" ${q}left="1800"/>` +
       `</${name('sectPr')}>`;
@@ -2862,10 +2870,10 @@ function applyDefaultPageNumber(
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
-      bytes: encode(`>${footerReference}</${section.rawName}>`)
+      bytes: encode(`>${storyReference}</${section.rawName}>`)
     });
   } else {
-    // CT_SectPr requires every header/footer reference before footnotePr and
+    // CT_SectPr groups every header/footer reference before footnotePr and
     // pgSz, so append right after the last reference (or at the very start).
     const references = section.children.filter(
       (node): node is XmlElement =>
@@ -2874,7 +2882,7 @@ function applyDefaultPageNumber(
         (node.localName === 'headerReference' || node.localName === 'footerReference')
     );
     const offset = references.at(-1)?.end ?? section.openEnd;
-    patches.push({ start: offset, end: offset, bytes: encode(footerReference) });
+    patches.push({ start: offset, end: offset, bytes: encode(storyReference) });
   }
   const updatedDocument =
     patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -2885,12 +2893,13 @@ function applyDefaultPageNumber(
   const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
     (override) => attr(override, 'PartName') === `/${partName}`
   );
+  const contentType = target === 'footer' ? FOOTER_CONTENT_TYPE : HEADER_CONTENT_TYPE;
   const contentTypes = hasOverride
     ? archive.part('[Content_Types].xml')
     : appendXmlChild(
         archive.part('[Content_Types].xml'),
         types,
-        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${FOOTER_CONTENT_TYPE}"/>`
+        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${contentType}"/>`
       );
   const relationsPart = archive.has('word/_rels/document.xml.rels')
     ? archive.part('word/_rels/document.xml.rels')
@@ -2899,17 +2908,18 @@ function applyDefaultPageNumber(
   const hasRelation = directChildren(relations, PACKAGE_REL, 'Relationship').some(
     (relation) => attr(relation, 'Id') === relationshipId
   );
+  const relationshipType = target === 'footer' ? FOOTER_REL : HEADER_REL;
   const updatedRelations = hasRelation
     ? relationsPart
     : appendXmlChild(
         relationsPart,
         relations,
-        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${FOOTER_REL}" Target="${posix.relative('word', partName)}"/>`
+        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${relationshipType}" Target="${posix.relative('word', partName)}"/>`
       );
   return {
     document: updatedDocument,
     parts: {
-      [partName]: encode(pageNumberFooterXml()),
+      [partName]: encode(pageNumberStoryXml(target)),
       '[Content_Types].xml': contentTypes,
       'word/_rels/document.xml.rels': updatedRelations
     }
@@ -4286,10 +4296,10 @@ export class DocxFormatEngine {
           required: ['type', 'target'],
           additionalProperties: false,
           description:
-            'Insert an automatic PAGE field into a centered footer. Only the default footer story is supported (target "footer"); the document is rejected when it already has a footer without a page field so existing content is never overwritten, and a second call is a no-op.',
+            'Insert an automatic PAGE field into a centered header or footer (target "header" or "footer"). The document is rejected when the chosen story already exists without a page field so existing content is never overwritten, and a second call on the same story is a no-op.',
           properties: {
             type: { const: 'insertPageNumber' },
-            target: { const: 'footer' }
+            target: { type: 'string', enum: ['header', 'footer'] }
           }
         },
         setPageLayout: {
@@ -4848,7 +4858,7 @@ export class DocxFormatEngine {
         continue;
       }
       if (command.type === 'insertPageNumber') {
-        const updated = applyDefaultPageNumber(archive, documentPart);
+        const updated = applyDefaultPageNumber(archive, documentPart, command.target);
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;

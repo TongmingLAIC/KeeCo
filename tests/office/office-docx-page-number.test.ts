@@ -97,15 +97,62 @@ describe('insertPageNumber', () => {
     expect(schemas['insertPageNumber']).toBeDefined();
     const validate = new Ajv().compile(schemas['insertPageNumber']!);
     expect(validate({ type: 'insertPageNumber', target: 'footer' })).toBe(true);
-    expect(validate({ type: 'insertPageNumber', target: 'header' })).toBe(false);
+    expect(validate({ type: 'insertPageNumber', target: 'header' })).toBe(true);
     expect(validate({ type: 'insertPageNumber' })).toBe(false);
+    expect(validate({ type: 'insertPageNumber', target: 'current' })).toBe(false);
     expect(validate({ type: 'insertPageNumber', target: 'footer', blockId: 'p1' })).toBe(false);
+  });
+
+  it('writes a real PAGE field header when target is header', () => {
+    const result = engine.apply(blank(), [{ type: 'insertPageNumber', target: 'header' }]).document;
+    const archive = new OoxmlPackage(result);
+    const header = decode(archive.part('word/header1.xml'));
+    expect(header.startsWith('<?xml')).toBe(true);
+    expect(header).toContain('<w:hdr xmlns:w=');
+    expect(header).toContain('w:fldCharType="begin"');
+    expect(header).toContain('> PAGE <');
+    expect(decode(archive.part('[Content_Types].xml'))).toContain(
+      '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>'
+    );
+    expect(decode(archive.part('word/_rels/document.xml.rels'))).toContain(
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"'
+    );
+    const document = decode(archive.part('word/document.xml'));
+    const sectPr = document.slice(document.indexOf('<w:sectPr'));
+    expect(sectPr.indexOf('headerReference')).toBeGreaterThan(-1);
+    expect(sectPr.indexOf('headerReference')).toBeLessThan(sectPr.indexOf('pgSz'));
+    expect(templateHeaders(result)).toContainEqual({
+      kind: 'header',
+      type: 'default',
+      text: '',
+      align: 'center'
+    });
+  });
+
+  it('adds a header and a footer without colliding on part names or ids', () => {
+    const both = engine.apply(blank(), [
+      { type: 'insertPageNumber', target: 'header' },
+      { type: 'insertPageNumber', target: 'footer' }
+    ]).document;
+    const archive = new OoxmlPackage(both);
+    expect(archive.has('word/header1.xml')).toBe(true);
+    expect(archive.has('word/footer1.xml')).toBe(true);
+    const rels = decode(archive.part('word/_rels/document.xml.rels'));
+    expect(rels).toContain('Id="rIdOfficePageNumber1"');
+    expect(rels).toContain('Id="rIdOfficePageNumber2"');
+    const document = decode(archive.part('word/document.xml'));
+    const sectPr = document.slice(document.indexOf('<w:sectPr'));
+    expect(sectPr.indexOf('headerReference')).toBeLessThan(sectPr.indexOf('footerReference'));
+    expect(sectPr.indexOf('footerReference')).toBeLessThan(sectPr.indexOf('pgSz'));
+    expect(templateHeaders(both).map((entry) => `${entry.kind}:${entry.type}`)).toEqual([
+      'header:default',
+      'footer:default'
+    ]);
   });
 
   it('validates the command shape', () => {
     const document = blank();
     for (const command of [
-      { type: 'insertPageNumber', target: 'header' },
       { type: 'insertPageNumber', target: 'current' },
       { type: 'insertPageNumber', target: 'footer', blockId: 'p1' },
       { type: 'insertPageNumber' }
