@@ -156,17 +156,21 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       const service = new ExternalPublicationService(catalog, store, artifacts, undefined, {});
       vi.useFakeTimers();
       const runSpy = vi.spyOn(service, 'runOnce');
-      service.start();
-      await vi.advanceTimersByTimeAsync(0);
-      const initialCalls = runSpy.mock.calls.length;
-      expect(initialCalls).toBe(1);
-
-      // Over 31.5s (1s + 2s + 4s + 8s + 16s = 31s) 5 backoff ticks run (6 total vs 32 flat).
-      await vi.advanceTimersByTimeAsync(31_500);
-      expect(runSpy.mock.calls.length).toBeLessThanOrEqual(7);
-      expect(runSpy.mock.calls.length).toBeGreaterThanOrEqual(5);
-      await service.dispose();
-      vi.useRealTimers();
+      try {
+        service.start();
+        for (const [index, delay] of [1000, 2000, 4000, 8000, 16000].entries()) {
+          expect(runSpy).toHaveBeenCalledTimes(index + 1);
+          // The next timer is armed after the real SQLite worker finishes this pass.
+          await runSpy.mock.results[index]!.value;
+          await vi.advanceTimersByTimeAsync(delay - 1);
+          expect(runSpy).toHaveBeenCalledTimes(index + 1);
+          await vi.advanceTimersByTimeAsync(1);
+        }
+        expect(runSpy).toHaveBeenCalledTimes(6);
+      } finally {
+        await service.dispose();
+        vi.useRealTimers();
+      }
     } finally {
       await db.close();
       await rm(root, { recursive: true, force: true });
