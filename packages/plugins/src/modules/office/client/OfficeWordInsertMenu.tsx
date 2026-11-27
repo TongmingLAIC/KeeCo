@@ -65,11 +65,17 @@ const pending = (key: string, label: string): WordMenuItem => ({
   disabled: true
 });
 export const wordHeaderFooterItems = [pending('header', '插入页眉'), pending('footer', '插入页脚')];
-export const wordPageNumberItems = [
-  pending('current', '当前位置'),
-  pending('header', '位于页眉'),
-  pending('footer', '位于页脚')
-];
+export function wordPageNumberItems(pageNumberTool?: ReactNode): WordMenuItem[] {
+  return [
+    pending('current', '当前位置'),
+    pending('header', '位于页眉'),
+    {
+      key: 'footer',
+      label: pageNumberTool ?? interfaceCopy('位于页脚'),
+      disabled: !pageNumberTool
+    }
+  ];
+}
 export const wordFootnoteItems = [
   pending('footnote', '插入脚注'),
   pending('endnote', '插入尾注'),
@@ -100,7 +106,8 @@ export function wordInsertItems({
   commentTool,
   pageBreakTool,
   dividerTool,
-  tocTool
+  tocTool,
+  pageNumberTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -111,6 +118,7 @@ export function wordInsertItems({
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  pageNumberTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -168,7 +176,12 @@ export function wordInsertItems({
     },
     { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
     { ...pending('caption', '题注'), icon: AlignLeft },
-    { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }
+    {
+      key: 'page-number',
+      label: interfaceCopy('页码'),
+      icon: Hash,
+      children: wordPageNumberItems(pageNumberTool)
+    }
   ];
 }
 

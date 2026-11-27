@@ -172,3 +172,36 @@ it('enables the divider entry only when a divider tool is supplied', async () =>
   fireEvent.click(within(panel).getByRole('button', { name: '分隔线' }));
   expect(insert).toHaveBeenCalledTimes(1);
 });
+
+it('enables the footer page number entry only when a page number tool is supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页码' }));
+  let numbers = await screen.findByRole('group', { name: '页码选项' });
+  // Without a bound tool the footer entry stays a disabled placeholder, and so
+  // do the unsupported "当前位置" and "位于页眉" entries.
+  expect(
+    within(numbers)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([true, true, true]);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({ pageNumberTool: <button onClick={insert}>位于页脚</button> })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页码' }));
+  numbers = await screen.findByRole('group', { name: '页码选项' });
+  fireEvent.click(within(numbers).getByRole('button', { name: '位于页脚' }));
+  expect(insert).toHaveBeenCalledTimes(1);
+});

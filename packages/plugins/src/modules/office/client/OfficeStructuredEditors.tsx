@@ -60,6 +60,7 @@ import {
   Omega,
   Plus,
   Minus,
+  Hash,
   Sparkles,
   Table2,
   Grid2X2,
@@ -1051,6 +1052,20 @@ export function OfficeTextEditor({
           }
         ]
       })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A page number is a whole-section command, so it needs no selection; it is
+  // disabled only while locked or without a document.
+  const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
+  const insertPageNumber = () => {
+    if (pageNumberUnavailable) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', { commands: [{ type: 'insertPageNumber', target: 'footer' }] })
       .then((saved) => {
         if (!saved) pendingParagraphFocus.current = undefined;
         setSplittingParagraph(false);
@@ -2500,6 +2515,22 @@ export function OfficeTextEditor({
       {interfaceCopy('文档目录')}
     </TextButton>
   );
+  const pageNumberTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : interfaceCopy('在页脚居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertPageNumber}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('位于页脚')}
+    </TextButton>
+  );
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2560,7 +2591,8 @@ export function OfficeTextEditor({
           </TextButton>
         ),
         dividerTool,
-        tocTool
+        tocTool,
+        pageNumberTool
       })}
     />
   );
@@ -2733,6 +2765,7 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        pageNumberTool={pageNumberTool}
         pageBreakTool={
           <TextButton
             type="text"

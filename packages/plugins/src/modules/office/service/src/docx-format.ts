@@ -52,6 +52,9 @@ const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relation
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
+const FOOTER_REL = `${WORD_REL}/footer`;
+const FOOTER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
 
 interface DocxResult {
   document: Uint8Array;
@@ -1124,6 +1127,12 @@ interface PageLayoutCommand {
   };
 }
 
+interface PageNumberCommand {
+  type: 'insertPageNumber';
+  /** Only the footer story for now; header stays a separate path. */
+  target: 'footer';
+}
+
 interface RunStyleFields {
   clearFormatting?: true;
   fontLatin?: string;
@@ -1181,6 +1190,7 @@ type WordCommand =
   | InsertTableCommand
   | SetBookmarkCommand
   | PageLayoutCommand
+  | PageNumberCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1601,6 +1611,18 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'insertPageNumber') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
+        command['target'] !== 'footer'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word page number supports only target "footer".'
+        );
+      parsed.push(command as unknown as PageNumberCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -2737,6 +2759,161 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       });
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** A footer story holding a single centered `PAGE` field, mirroring the
+ *  authoritative markup shipped with the Word themes. */
+function pageNumberFooterXml(): string {
+  // The footer is a standalone part, so it declares its own `w` prefix rather
+  // than inheriting the document's; this keeps it valid even for a document
+  // that uses a default (unprefixed) Word namespace.
+  const n = (local: string): string => `w:${local}`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<${n('ftr')} xmlns:w="${WORD}"><${n('p')}>` +
+    `<${n('pPr')}><${n('jc')} w:val="center"/></${n('pPr')}>` +
+    `<${n('r')}><${n('fldChar')} w:fldCharType="begin"/></${n('r')}>` +
+    `<${n('r')}><${n('instrText')} xml:space="preserve"> PAGE </${n('instrText')}></${n('r')}>` +
+    `<${n('r')}><${n('fldChar')} w:fldCharType="end"/></${n('r')}>` +
+    `</${n('p')}></${n('ftr')}>`
+  );
+}
+
+/** True when the footer part already renders an automatic page number. */
+function footerHasPageField(archive: OoxmlPackage, part: string): boolean {
+  const root = parseXml(archive.part(part));
+  let found = false;
+  walkElements(root, (node) => {
+    if (found || node.ns !== WORD || node.localName !== 'instrText') return;
+    if (/\bPAGE\b/.test(nodeText(node))) found = true;
+  });
+  return found;
+}
+
+/** Insert a real `PAGE` field footer on the default story. Never overwrites an
+ *  existing footer: an existing default footer either already has the field
+ *  (idempotent no-op) or is rejected so the user's content is preserved. */
+function applyDefaultPageNumber(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  // Attribute qualifier: a document using the default Word namespace has an
+  // empty prefix, so its attributes must be unqualified as well.
+  const q = prefix ? `${prefix}:` : '';
+  const section = child(body, 'sectPr');
+  if (section) {
+    const existing = directChildren(section, WORD, 'footerReference').find(
+      (reference) => (attribute(reference, 'type') || 'default') === 'default'
+    );
+    if (existing) {
+      const id = attr(existing, 'id', WORD_REL) ?? '';
+      const part = relatedWordPart(archive, id);
+      if (part && footerHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      throw new OfficeError('operationInvalid', '文档已有页脚，请先手动在页脚中插入页码。');
+    }
+  }
+  // Free part name and relationship id, never colliding with an existing part.
+  const existingRelations = archive.has('word/_rels/document.xml.rels')
+    ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
+    : '';
+  let index = 1;
+  while (
+    archive.has(`word/footer${index}.xml`) ||
+    existingRelations.includes(`Id="rIdOfficePageNumber${index}"`)
+  )
+    index += 1;
+  const partName = `word/footer${index}.xml`;
+  const relationshipId = `rIdOfficePageNumber${index}`;
+  // `type` is a Word attribute; `id` is a relationship id, so it uses the `r`
+  // prefix the document root now declares.
+  const footerReference = `<${name('footerReference')} ${q}type="default" r:id="${relationshipId}"/>`;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  // Declare the relationship namespace when the root lacks it; a bare `r:id`
+  // would otherwise resolve to nothing and Word reports a corrupt document.
+  if (!root.attrs.some((item) => item.rawName === 'xmlns:r'))
+    patches.push({
+      start: root.start + 1 + root.rawName.length,
+      end: root.start + 1 + root.rawName.length,
+      bytes: encode(` xmlns:r="${WORD_REL}"`)
+    });
+  if (!section) {
+    // Mirror applyPageLayout's no-section branch: build a section from scratch.
+    const markup =
+      `<${name('sectPr')}>${footerReference}` +
+      `<${name('pgSz')} ${q}w="11906" ${q}h="16838"/>` +
+      `<${name('pgMar')} ${q}top="1440" ${q}right="1800" ${q}bottom="1440" ${q}left="1800"/>` +
+      `</${name('sectPr')}>`;
+    if (documentPart[body.openEnd - 2] === 47) {
+      patches.push({
+        start: body.openEnd - 2,
+        end: body.openEnd,
+        bytes: encode(`>${markup}</${body.rawName}>`)
+      });
+    } else {
+      patches.push({ start: body.closeStart, end: body.closeStart, bytes: encode(markup) });
+    }
+  } else if (documentPart[section.openEnd - 2] === 47) {
+    patches.push({
+      start: section.openEnd - 2,
+      end: section.openEnd,
+      bytes: encode(`>${footerReference}</${section.rawName}>`)
+    });
+  } else {
+    // CT_SectPr requires every header/footer reference before footnotePr and
+    // pgSz, so append right after the last reference (or at the very start).
+    const references = section.children.filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.ns === WORD &&
+        (node.localName === 'headerReference' || node.localName === 'footerReference')
+    );
+    const offset = references.at(-1)?.end ?? section.openEnd;
+    patches.push({ start: offset, end: offset, bytes: encode(footerReference) });
+  }
+  const updatedDocument =
+    patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  // Register the part in [Content_Types].xml and the document relationships.
+  const types = parseXml(archive.part('[Content_Types].xml'));
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
+    (override) => attr(override, 'PartName') === `/${partName}`
+  );
+  const contentTypes = hasOverride
+    ? archive.part('[Content_Types].xml')
+    : appendXmlChild(
+        archive.part('[Content_Types].xml'),
+        types,
+        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${FOOTER_CONTENT_TYPE}"/>`
+      );
+  const relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  const relations = parseXml(relationsPart);
+  const hasRelation = directChildren(relations, PACKAGE_REL, 'Relationship').some(
+    (relation) => attr(relation, 'Id') === relationshipId
+  );
+  const updatedRelations = hasRelation
+    ? relationsPart
+    : appendXmlChild(
+        relationsPart,
+        relations,
+        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${FOOTER_REL}" Target="${posix.relative('word', partName)}"/>`
+      );
+  return {
+    document: updatedDocument,
+    parts: {
+      [partName]: encode(pageNumberFooterXml()),
+      '[Content_Types].xml': contentTypes,
+      'word/_rels/document.xml.rels': updatedRelations
+    }
+  };
 }
 
 interface WordProperty {
@@ -4095,6 +4272,7 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'insertTableOfContents',
+        'insertPageNumber',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4103,6 +4281,17 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        insertPageNumber: {
+          type: 'object',
+          required: ['type', 'target'],
+          additionalProperties: false,
+          description:
+            'Insert an automatic PAGE field into a centered footer. Only the default footer story is supported (target "footer"); the document is rejected when it already has a footer without a page field so existing content is never overwritten, and a second call is a no-op.',
+          properties: {
+            type: { const: 'insertPageNumber' },
+            target: { const: 'footer' }
+          }
+        },
         setPageLayout: {
           type: 'object',
           required: ['type', 'pageLayout'],
@@ -4656,6 +4845,12 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setPageLayout') {
         documentPart = applyPageLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertPageNumber') {
+        const updated = applyDefaultPageNumber(archive, documentPart);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;
       }
       if (command.type === 'setParagraphStyle') {

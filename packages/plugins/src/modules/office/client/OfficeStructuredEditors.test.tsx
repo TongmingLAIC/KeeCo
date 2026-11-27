@@ -4633,6 +4633,28 @@ it.each(['compact', 'professional', 'quick'])(
   }
 );
 
+it('inserts a footer page number through the compact Insert menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="页码.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页码/ }));
+  const footer = (await screen.findByRole('button', {
+    name: '位于页脚'
+  })) as HTMLButtonElement;
+  expect(footer.disabled).toBe(false);
+  fireEvent.click(footer);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertPageNumber', target: 'footer' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
 it('focuses the normal paragraph after a terminal divider and never queues another divider on Enter', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation !== 'transact') return view;

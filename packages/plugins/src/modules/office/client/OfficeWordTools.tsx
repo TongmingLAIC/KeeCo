@@ -79,6 +79,7 @@ export function OfficeWordTools({
   pageBreakTool,
   dividerTool,
   tocTool,
+  pageNumberTool,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -102,6 +103,7 @@ export function OfficeWordTools({
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  pageNumberTool?: ReactNode;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -177,7 +179,8 @@ export function OfficeWordTools({
           commentTool,
           pageBreakTool,
           dividerTool,
-          tocTool
+          tocTool,
+          pageNumberTool
         })
       },
       {
@@ -408,7 +411,7 @@ export function OfficeWordTools({
           key: 'page-number',
           label: interfaceCopy('页码'),
           icon: Hash,
-          children: wordPageNumberItems
+          children: wordPageNumberItems(pageNumberTool)
         },
         {
           key: 'header-footer',
