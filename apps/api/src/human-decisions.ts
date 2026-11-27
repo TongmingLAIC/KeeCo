@@ -11,9 +11,13 @@ export function registerHumanDecisionRoutes(
       request: FastifyRequest
     ): HumanDecisionActor | null | Promise<HumanDecisionActor | null>;
     wake(runId: string): Promise<unknown>;
+    sweepBaseMs?: number;
+    sweepMaxMs?: number;
   }
 ): void {
   const { decisions } = options;
+  const baseMs = options.sweepBaseMs ?? 2000;
+  const maxMs = Math.max(baseMs, options.sweepMaxMs ?? 30_000);
   const actor = async (request: FastifyRequest) => {
     const value = await options.actorOf(request);
     if (!value) throw new Error('decision_authentication_required');
@@ -57,10 +61,32 @@ export function registerHumanDecisionRoutes(
       return fail(reply, error);
     }
   });
+  let running = false;
+  let closed = false;
+  let pass: Promise<void> = Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let delayMs = baseMs;
+  let wakeRequested = false;
+  const schedule = (ms: number) => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(sweep, ms);
+    timer.unref();
+  };
+  const requestFastRetry = () => {
+    if (closed) return;
+    delayMs = baseMs;
+    if (running) {
+      wakeRequested = true;
+      return;
+    }
+    schedule(baseMs);
+  };
   const wake = (runId: string) => {
-    void options
-      .wake(runId)
-      .catch((error) => app.log.warn(error, 'human decision wake will retry'));
+    void options.wake(runId).catch((error) => {
+      app.log.warn(error, 'human decision wake will retry');
+      requestFastRetry();
+    });
   };
   app.post(`${base}/:decisionId/answer`, async (request, reply) => {
     const parsed = z
@@ -87,35 +113,60 @@ export function registerHumanDecisionRoutes(
       return fail(reply, error);
     }
   });
-  let running = false;
-  let closed = false;
-  let pass: Promise<void> = Promise.resolve();
   const sweep = () => {
     if (running || closed) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     running = true;
+    let readyCount = 0;
+    let failed = false;
     pass = (async () => {
-      for (const runId of await decisions.readyRunIds()) {
+      const ready = await decisions.readyRunIds();
+      readyCount = ready.length;
+      for (const runId of ready) {
         if (closed) break;
         try {
           await options.wake(runId);
         } catch (error) {
+          failed = true;
           app.log.warn(error, 'human decision wake will retry');
         }
       }
     })()
-      .catch((error) => app.log.warn(error, 'human decision recovery will retry'))
+      .catch((error) => {
+        failed = true;
+        app.log.warn(error, 'human decision recovery will retry');
+      })
       .finally(() => {
         running = false;
+        if (closed) return;
+        if (wakeRequested) {
+          wakeRequested = false;
+          delayMs = baseMs;
+          schedule(baseMs);
+        } else if (readyCount > 0 && !failed) {
+          delayMs = baseMs;
+          schedule(baseMs);
+        } else {
+          const next = delayMs;
+          delayMs = Math.min(maxMs, delayMs * 2);
+          schedule(next);
+        }
       });
   };
-  const timer = setInterval(sweep, 2000);
-  timer.unref();
+  schedule(baseMs);
   app.addHook('onReady', async () => {
+    delayMs = baseMs;
     sweep();
   });
   app.addHook('onClose', async () => {
     closed = true;
-    clearInterval(timer);
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     await pass;
   });
 }

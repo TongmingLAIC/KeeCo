@@ -35,6 +35,7 @@ export interface AutomationPluginOptions {
   store: AutomationStore;
   execution: AutomationExecutionPort;
   tickMs?: number;
+  idleMaxTickMs?: number;
   batchSize?: number;
   /** An application worker can drive bounded passes in its own dispatch loop. */
   autoPoll?: boolean;
@@ -71,6 +72,8 @@ export class AutomationHost extends Service {
   private checking: Promise<void> | undefined;
   private nextCheck = 0;
   private afterWatch = '';
+  private lastWatchTriggered = false;
+  private readonly wakeListeners = new Set<() => void>();
   private readonly watchState = new Map<
     string,
     { status: 'waiting' | 'unavailable'; checkedAt: string }
@@ -78,6 +81,24 @@ export class AutomationHost extends Service {
   released = false;
   get available() {
     return !this.closing;
+  }
+  get hadActivity(): boolean {
+    return this.dispatcher.hadActivity || this.lastWatchTriggered;
+  }
+  onWake(listener: () => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => {
+      this.wakeListeners.delete(listener);
+    };
+  }
+  private notifyWake(): void {
+    for (const listener of [...this.wakeListeners]) {
+      try {
+        listener();
+      } catch {
+        /* listener isolation */
+      }
+    }
   }
 
   constructor(ctx: Context, options: AutomationPluginOptions) {
@@ -199,6 +220,7 @@ export class AutomationHost extends Service {
     return this.ctx.effect(() => {
       this.sources.set(source.key, entry);
       this.nextCheck = 0;
+      this.notifyWake();
       return () => {
         entry.lifetime.abort(new Error('automation_source_unloaded'));
         this.sources.delete(source.key);
@@ -284,6 +306,7 @@ export class AutomationHost extends Service {
       }
       const task = await this.store.write(actor, input, taskId, guard);
       if (task.schedule.kind === 'change') this.nextCheck = 0;
+      this.notifyWake();
       if (taskId && shouldStopRuns(task, input))
         await this.cancelInFlight(actor, taskId, 'task_paused');
       return task;
@@ -300,6 +323,7 @@ export class AutomationHost extends Service {
   delete(actor: AutomationActor, taskId: string, expectedDefinitionDigest?: string) {
     return this.enter(async () => {
       await this.store.delete(actor, taskId, expectedDefinitionDigest);
+      this.notifyWake();
       return this.cancelInFlight(actor, taskId, 'task_deleted');
     });
   }
@@ -308,6 +332,7 @@ export class AutomationHost extends Service {
   }
   runOnce() {
     return this.enter(async () => {
+      this.lastWatchTriggered = false;
       if (Date.now() >= this.nextCheck && !this.checking) {
         this.nextCheck = Date.now() + 30_000;
         this.checking = (async () => {
@@ -321,7 +346,7 @@ export class AutomationHost extends Service {
                 task.schedule.source!,
                 task.schedule.resource!
               );
-              await this.store.observeChange(task, cursor);
+              if (await this.store.observeChange(task, cursor)) this.lastWatchTriggered = true;
               this.watchState.set(task.id, {
                 status: 'waiting',
                 checkedAt: new Date().toISOString()
@@ -358,25 +383,82 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
   const tickMs = options.tickMs ?? 2000;
   if (!Number.isInteger(tickMs) || tickMs < 10 || tickMs > 60_000)
     throw new Error('Invalid automation poll interval');
+  const maxTickMs =
+    options.idleMaxTickMs !== undefined
+      ? Math.max(tickMs, options.idleMaxTickMs)
+      : options.tickMs === undefined
+        ? 15_000
+        : tickMs;
   return {
     name: 'keeco-automation',
     apply(ctx) {
       const service = new AutomationHost(ctx, options);
       ctx.effect(() => {
-        const timer =
-          options.autoPoll === false
-            ? null
-            : setInterval(() => {
-                void service
-                  .runOnce()
-                  .catch((error) => {
-                    options.onError?.(error);
-                  })
-                  .catch(() => {});
-              }, tickMs);
-        timer?.unref();
+        if (options.autoPoll === false) {
+          return async () => {
+            await service.close();
+          };
+        }
+        let closed = false;
+        let running = false;
+        let wakeRequested = false;
+        let delayMs = tickMs;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const schedule = (ms: number) => {
+          if (closed) return;
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(run, ms);
+          timer.unref();
+        };
+        const run = () => {
+          if (closed || running) return;
+          if (timer) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+          running = true;
+          let failed = false;
+          void service
+            .runOnce()
+            .catch((error) => {
+              failed = true;
+              options.onError?.(error);
+            })
+            .catch(() => {})
+            .finally(() => {
+              running = false;
+              if (closed) return;
+              if (wakeRequested) {
+                wakeRequested = false;
+                delayMs = tickMs;
+                schedule(tickMs);
+              } else if (!failed && service.hadActivity) {
+                delayMs = tickMs;
+                schedule(tickMs);
+              } else {
+                const next = delayMs;
+                delayMs = Math.min(maxTickMs, delayMs * 2);
+                schedule(next);
+              }
+            });
+        };
+        const unsubscribe = service.onWake(() => {
+          if (closed) return;
+          delayMs = tickMs;
+          if (running) {
+            wakeRequested = true;
+            return;
+          }
+          schedule(tickMs);
+        });
+        schedule(tickMs);
         return async () => {
-          if (timer) clearInterval(timer);
+          closed = true;
+          unsubscribe();
+          if (timer) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
           await service.close();
         };
       }, 'keeco-automation-work');

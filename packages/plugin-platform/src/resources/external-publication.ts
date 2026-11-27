@@ -51,7 +51,10 @@ export class ExternalPublicationService {
   readonly source: ExternalPublicationSource;
   private readonly bytes: ExternalPublicationArtifacts;
   private disposed = false;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private started = false;
+  private wakeRequested = false;
+  private idleDelayMs = 1000;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private active: Promise<boolean> | undefined;
   private controller: AbortController | undefined;
   private activeJob: string | undefined;
@@ -209,6 +212,7 @@ export class ExternalPublicationService {
         s.failure = null;
       });
       await this.bytes.cleanup(job);
+      this.wake();
       return this.status(job);
     } catch (error) {
       await this.store
@@ -305,18 +309,69 @@ export class ExternalPublicationService {
       action === 'retry' || action === 'rescan' ? structuredClone(proof) : undefined
     );
     if (this.activeJob === id && ['cancel', 'revoke'].includes(action)) this.controller?.abort();
+    if (action === 'retry' || action === 'rescan') this.wake();
     await this.bytes.cleanup(job);
     return this.status(job);
   }
   start(): void {
     this.live();
-    if (this.timer) return;
-    const tick = () => {
-      void this.runOnce().catch(() => {});
-    };
-    this.timer = setInterval(tick, 1000);
+    if (this.started) return;
+    this.started = true;
+    this.idleDelayMs = 1000;
+    this.tickLoop();
+  }
+  private wake(): void {
+    if (this.disposed || !this.started) return;
+    this.idleDelayMs = 1000;
+    if (this.active) {
+      this.wakeRequested = true;
+      return;
+    }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.tickLoop();
+  }
+  private scheduleTick(delayMs: number): void {
+    if (this.disposed || !this.started) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.tickLoop(), delayMs);
     this.timer.unref();
-    tick();
+  }
+  private tickLoop(): void {
+    if (this.disposed || !this.started) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    let worked = false;
+    let failed = false;
+    void this.runOnce()
+      .then((didWork) => {
+        worked = didWork;
+      })
+      .catch(() => {
+        failed = true;
+      })
+      .finally(() => {
+        if (this.disposed || !this.started) return;
+        if (this.wakeRequested) {
+          this.wakeRequested = false;
+          this.idleDelayMs = 1000;
+          this.tickLoop();
+          return;
+        }
+        const active = worked || this.recoveryAfter !== '' || this.cleanupAfter !== '';
+        if (active && !failed) {
+          this.idleDelayMs = 1000;
+          this.scheduleTick(1000);
+        } else {
+          const next = this.idleDelayMs;
+          this.idleDelayMs = Math.min(30_000, this.idleDelayMs * 2);
+          this.scheduleTick(next);
+        }
+      });
   }
   runOnce(): Promise<boolean> {
     this.live();
@@ -556,7 +611,10 @@ export class ExternalPublicationService {
     if (this.disposed) return;
     this.disposed = true;
     this.source.dispose();
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
     this.controller?.abort();
     if (this.activeJob)
       await this.store

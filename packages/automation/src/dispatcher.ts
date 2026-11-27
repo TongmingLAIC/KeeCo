@@ -46,6 +46,7 @@ export class AutomationDispatcher {
   private closing = false;
   private pass: Promise<void> | null = null;
   private closed: Promise<void> | null = null;
+  private lastPassActive = false;
   constructor(
     private readonly store: AutomationStore,
     private readonly execution: AutomationExecutionPort,
@@ -65,6 +66,9 @@ export class AutomationDispatcher {
         throw new Error('Invalid automation dispatcher limits');
     }
   }
+  get hadActivity(): boolean {
+    return this.lastPassActive;
+  }
   runOnce(): Promise<void> {
     if (this.closing) return Promise.reject(new Error('Automation dispatcher is closed'));
     if (this.pass) return this.pass;
@@ -80,21 +84,27 @@ export class AutomationDispatcher {
   }
   private async dispatch(): Promise<void> {
     const batch = this.options.batchSize ?? 25;
-    await this.store.materializeDue(batch);
+    const materialized = await this.store.materializeDue(batch);
     const errors: unknown[] = [];
-    for (let index = 0; index < batch && !this.closing; index++) {
-      const work = await this.store.claim();
-      if (!work) break;
-      try {
-        await this.process(work);
-      } catch (error) {
+    let claimed = 0;
+    try {
+      for (let index = 0; index < batch && !this.closing; index++) {
+        const work = await this.store.claim();
+        if (!work) break;
+        claimed += 1;
         try {
-          await this.store.release(work, this.options.retryMs ?? 10_000);
-        } catch (releaseError) {
-          errors.push(releaseError);
+          await this.process(work);
+        } catch (error) {
+          try {
+            await this.store.release(work, this.options.retryMs ?? 10_000);
+          } catch (releaseError) {
+            errors.push(releaseError);
+          }
+          errors.push(error);
         }
-        errors.push(error);
       }
+    } finally {
+      this.lastPassActive = materialized > 0 || claimed > 0;
     }
     if (errors.length)
       throw new AggregateError(errors, 'Automation work remains recoverable after failures');

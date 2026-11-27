@@ -79,6 +79,7 @@ export class VideoGateway {
   private readonly now: () => number;
   private readonly fetchProvider: typeof fetch;
   private readonly fetchPublic: typeof fetch;
+  private readonly wakeListeners = new Set<() => void>();
   constructor(private readonly deps: VideoGatewayOptions) {
     this.now = deps.now ?? Date.now;
     this.fetchProvider =
@@ -87,6 +88,21 @@ export class VideoGateway {
         allowPrivate: deps.policy.personalModelOrigin === 'local-personal'
       });
     this.fetchPublic = deps.fetchMedia ?? createModelProviderFetch({ allowPrivate: false });
+  }
+  onWake(listener: () => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => {
+      this.wakeListeners.delete(listener);
+    };
+  }
+  private notifyWake(): void {
+    for (const listener of [...this.wakeListeners]) {
+      try {
+        listener();
+      } catch {
+        /* listener isolation */
+      }
+    }
   }
   async create(actor: VideoActor, raw: Record<string, unknown>, key: string) {
     if (!/^[\x21-\x7e]{1,128}$/.test(key)) fail('video_idempotency_key_required', 400);
@@ -97,6 +113,12 @@ export class VideoGateway {
       if (existing.inputDigest !== digest || existing.gatewayKeyId !== actor.gatewayKeyId)
         fail('video_idempotency_conflict');
       await this.authorize(actor, existing);
+      if (
+        !['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(existing.state) ||
+        existing.delivery === 'pending'
+      ) {
+        this.notifyWake();
+      }
       return videoJobView(existing);
     }
     const selected = await resolveNativeBinding(
@@ -163,6 +185,7 @@ export class VideoGateway {
     const saved = await this.deps.jobs.create(row);
     if (saved.inputDigest !== digest || saved.gatewayKeyId !== actor.gatewayKeyId)
       fail('video_idempotency_conflict');
+    this.notifyWake();
     return videoJobView(saved);
   }
   async content(actor: VideoActor, id: string, signal?: AbortSignal) {
@@ -197,6 +220,7 @@ export class VideoGateway {
     )
       fail('video_cancel_unsupported', 422);
     await this.deps.jobs.cancel(id, actor, this.now());
+    this.notifyWake();
     return this.get(actor, id);
   }
   private async owned(actor: VideoActor, id: string) {
@@ -649,25 +673,82 @@ export class VideoGateway {
     await this.save(job, true);
   }
 }
+export interface VideoGatewayPumpOptions {
+  baseIntervalMs?: number;
+  maxIntervalMs?: number;
+}
 /** Host-owned lifecycle: restart discovers durable jobs; shutdown drains an in-flight bounded pass. */
-export function startVideoGatewayPump(gateway: VideoGateway, onError?: (code: string) => void) {
+export function startVideoGatewayPump(
+  gateway: VideoGateway,
+  onError?: (code: string) => void,
+  options: VideoGatewayPumpOptions = {}
+) {
+  const baseMs = Math.max(10, options.baseIntervalMs ?? 1000);
+  const maxMs = Math.max(baseMs, options.maxIntervalMs ?? 30_000);
   let closed = false;
   let active: Promise<unknown> | undefined;
-  const run = () => {
-    if (!closed && !active)
-      active = gateway
-        .tick()
-        .catch(() => onError?.('video_pump_retry'))
-        .finally(() => {
-          active = undefined;
-        });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let delayMs = baseMs;
+  let wakePending = false;
+  const schedule = (ms: number) => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(run, ms);
+    timer.unref();
   };
-  const timer = setInterval(run, 1000);
-  timer.unref();
+  const run = () => {
+    if (closed || active) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    let processed = 0;
+    let failed = false;
+    active = gateway
+      .tick()
+      .then((count) => {
+        processed = count;
+      })
+      .catch(() => {
+        failed = true;
+        onError?.('video_pump_retry');
+      })
+      .finally(() => {
+        active = undefined;
+        if (closed) return;
+        if (wakePending) {
+          wakePending = false;
+          delayMs = baseMs;
+          run();
+          return;
+        }
+        if (processed > 0 && !failed) {
+          delayMs = baseMs;
+          schedule(baseMs);
+        } else {
+          const next = delayMs;
+          delayMs = Math.min(maxMs, delayMs * 2);
+          schedule(next);
+        }
+      });
+  };
+  const unsubscribe = gateway.onWake(() => {
+    if (closed) return;
+    delayMs = baseMs;
+    if (active) {
+      wakePending = true;
+      return;
+    }
+    run();
+  });
   run();
   return async () => {
     closed = true;
-    clearInterval(timer);
+    unsubscribe();
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     await active;
   };
 }
