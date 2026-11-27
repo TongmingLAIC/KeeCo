@@ -565,12 +565,18 @@ function paragraphView(
   const regions = editable ? paragraphRegions(paragraph) : [];
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
+  // A dedicated column-break paragraph holds exactly one `w:br w:type="column"`
+  // and no text; the editor renders it as a marker instead of a blank line.
+  const columnBreak = wordParagraphRuns(paragraph).some((run) =>
+    directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
+  );
   return {
     blockId: id,
     type,
     text,
     style: style ? attribute(style, 'val') : '',
     editable,
+    ...(columnBreak ? { columnBreak: true } : {}),
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
     ...(() => {
       const bookmarks = wordParagraphBookmarks(paragraph, wordText);
@@ -1071,6 +1077,16 @@ interface InsertParagraphCommand {
   leftChars?: number;
 }
 
+/** Start a new text column at this point. Written as a dedicated paragraph
+ * holding a single `<w:br w:type="column"/>`, so the surrounding text stays
+ * editable: a column break inside a text run makes that whole paragraph
+ * non-editable. It only shows once the section has more than one column. */
+interface InsertColumnBreakCommand {
+  type: 'insertColumnBreak';
+  /** Insert after this paragraph; omit to append before the trailing sectPr. */
+  afterBlockId?: string;
+}
+
 /** Build a static table of contents: bookmark every heading and insert one
  * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
  * so a click jumps to the heading. */
@@ -1195,6 +1211,7 @@ type WordCommand =
   | SegmentTextCommand
   | BulkCommand
   | InsertParagraphCommand
+  | InsertColumnBreakCommand
   | InsertTableOfContentsCommand
   | SplitParagraphCommand
   | InsertSectionBreakCommand
@@ -1276,6 +1293,9 @@ const RUN_STYLE_GUIDANCE =
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+
+const COLUMN_BREAK_GUIDANCE =
+  'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
 
 const SECTION_BREAK_GUIDANCE =
   'DOCX insertSectionBreak ends the current section after blockId and starts a new one at start: {"type":"insertSectionBreak","blockId":"p2","start":0,"expectedText":"full paragraph text","breakType":"continuous"}. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph, not inside a table, and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
@@ -1408,6 +1428,17 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
       parsed.push(command as unknown as InsertParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertColumnBreak') {
+      if (
+        Object.keys(command).some((key) => !['type', 'afterBlockId'].includes(key)) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId']))
+      )
+        throw new OfficeError('operationInvalid', COLUMN_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertColumnBreakCommand);
       continue;
     }
     if (command['type'] === 'insertTableOfContents') {
@@ -2029,6 +2060,32 @@ function insertAt(
       bytes: new TextEncoder().encode(`>${markup}</${body.rawName}>`)
     }
   ]);
+}
+
+/** Insert a column break as its own paragraph. Keeping it out of the text runs
+ * is what preserves editability: a `w:br w:type="column"` inside a paragraph's
+ * runs marks that whole paragraph as non-editable. */
+function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word column breaks must be inserted in the body, not inside a table.'
+    );
+  const name = (local: string): string => xmlName(body.prefix, local);
+  const id = paragraphIdAllocator(ids)();
+  const markup =
+    `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${name('r')}><${name('br')} w:type="column"/></${name('r')}></${name('p')}>`;
+  return insertAt(documentPart, body, anchor, markup);
 }
 
 /** Bookmark every heading and insert a matching table-of-contents entry for it.
@@ -4423,6 +4480,7 @@ export class DocxFormatEngine {
         'replaceTextRange',
         'replaceAllText',
         'insertParagraph',
+        'insertColumnBreak',
         'splitParagraph',
         'insertSectionBreak',
         'deleteParagraph',
@@ -4439,6 +4497,22 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        insertColumnBreak: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Insert a column break so following text starts in the next text column. It only changes layout when the section has more than one column (setPageLayout columns). The break is its own paragraph, so surrounding text stays editable.',
+          properties: {
+            type: { const: 'insertColumnBreak' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description:
+                'Insert after this body paragraph; omit to append before the trailing section.'
+            }
+          }
+        },
         insertSectionBreak: {
           type: 'object',
           required: ['type', 'blockId', 'start', 'expectedText', 'breakType'],
@@ -5021,6 +5095,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'insertSectionBreak') {
         documentPart = applySectionBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertColumnBreak') {
+        documentPart = applyColumnBreak(documentPart, command);
         continue;
       }
       if (command.type === 'insertPageNumber') {

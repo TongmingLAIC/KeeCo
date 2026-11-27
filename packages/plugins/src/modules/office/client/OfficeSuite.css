@@ -120,6 +120,18 @@
 .office-word-paragraph.is-divider[contenteditable] {
   min-height: 0;
 }
+/* A column break is its own non-editable paragraph. Mark it so it reads as a
+   break, not a stray blank line, and keep it compact. */
+.office-word-paragraph.is-column-break {
+  min-height: 0;
+  position: relative;
+}
+.office-word-paragraph.is-column-break::before {
+  content: '';
+  display: block;
+  border-top: 1px dashed var(--keeco-color-border);
+  margin: 0.35em 0;
+}
 .office-word-editor .office-word-block-tools {
   position: absolute;
   inset-block-start: 0;

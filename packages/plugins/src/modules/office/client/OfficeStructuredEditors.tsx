@@ -1042,6 +1042,21 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A column break starts the next text column; it only shows in a multi-column
+  // section. The engine inserts it as its own paragraph, so text stays editable.
+  const insertColumnBreak = () => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [{ type: 'insertColumnBreak', afterBlockId: selectedBlock.blockId }]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A table of contents bookmarks every heading and appends one hyperlinked
   // entry per heading. It is a whole-document command, so it needs no selection;
   // it is disabled only while locked or without headings.
@@ -1789,7 +1804,9 @@ export function OfficeTextEditor({
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
-            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}`}
+            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}${
+            block.columnBreak ? ' is-column-break' : ''
+          }`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
             borderBottom:
@@ -2572,6 +2589,16 @@ export function OfficeTextEditor({
       {interfaceCopy('位于页眉')}
     </TextButton>
   );
+  const columnBreakTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertColumnBreak}
+    >
+      {interfaceCopy('分栏符')}
+    </TextButton>
+  );
   const sectionBreakTool: Partial<
     Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
   > = {
@@ -2675,6 +2702,7 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
+        columnBreakTool,
         sectionBreakTool,
         dividerTool,
         tocTool,
@@ -2870,6 +2898,7 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         }
+        columnBreakTool={columnBreakTool}
         sectionBreakTool={sectionBreakTool}
         linkTools={
           <TextButton

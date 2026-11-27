@@ -101,6 +101,27 @@ it('opens quick insert submenus without editing and closes nested menus one leve
   expect(insert).not.toHaveBeenCalled();
 });
 
+it('enables the column break entry only when its tool is wired in', async () => {
+  const columnBreak = vi.fn();
+  render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          columnBreakTool: <button onClick={columnBreak}>分栏符</button>
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  const panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '分隔符' }));
+  const breaks = await screen.findByRole('group', { name: '分隔符选项' });
+  const entry = within(breaks).getByRole('button', { name: '分栏符' });
+  expect((entry as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(entry);
+  expect(columnBreak).toHaveBeenCalledTimes(1);
+});
+
 it('enables each section break entry only when its tool is wired in', async () => {
   const nextPage = vi.fn();
   render(

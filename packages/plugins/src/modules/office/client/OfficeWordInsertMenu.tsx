@@ -91,6 +91,7 @@ export const wordFootnoteItems = [
 export function wordBreakItems(
   tools: {
     pageBreakTool?: ReactNode;
+    columnBreakTool?: ReactNode;
     sectionBreakTool?: Partial<
       Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
     >;
@@ -116,7 +117,11 @@ export function wordBreakItems(
       label: tools.pageBreakTool ?? interfaceCopy('分页符'),
       disabled: !tools.pageBreakTool
     },
-    pending('column-break', '分栏符'),
+    {
+      key: 'column-break',
+      label: tools.columnBreakTool ?? interfaceCopy('分栏符'),
+      disabled: !tools.columnBreakTool
+    },
     section('next-section', '下一页分节符', 'nextPage', true),
     section('continuous-section', '连续分节符', 'continuous'),
     section('even-section', '偶数页分节符', 'evenPage'),
@@ -133,6 +138,7 @@ export function wordInsertItems({
   bookmarkTool,
   commentTool,
   pageBreakTool,
+  columnBreakTool,
   sectionBreakTool,
   dividerTool,
   tocTool,
@@ -146,6 +152,7 @@ export function wordInsertItems({
   bookmarkTool?: ReactNode;
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  columnBreakTool?: ReactNode;
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
@@ -198,7 +205,7 @@ export function wordInsertItems({
       key: 'breaks',
       label: interfaceCopy('分隔符'),
       icon: SeparatorHorizontal,
-      children: wordBreakItems({ pageBreakTool, sectionBreakTool })
+      children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
     },
     {
       key: 'toc',

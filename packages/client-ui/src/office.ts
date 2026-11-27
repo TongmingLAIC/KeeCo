@@ -111,6 +111,8 @@ export interface DocxBlock {
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
   pageBreakBefore?: boolean;
+  /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
+  columnBreak?: boolean;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: { text: string; link?: string; format?: NonNullable<DocxBlock['format']> }[];

@@ -798,6 +798,33 @@ it.each(['toolbar', 'Control', 'Meta'])(
   }
 );
 
+it('inserts a column break from the Divider menu after the caret paragraph', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分栏符.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 2, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '分栏符' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertColumnBreak', afterBlockId: 'p1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('inserts a section break from the Divider menu at the caret paragraph', async () => {
   view.result = {
     inspect: {
