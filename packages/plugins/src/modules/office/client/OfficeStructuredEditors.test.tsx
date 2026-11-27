@@ -798,6 +798,41 @@ it.each(['toolbar', 'Control', 'Meta'])(
   }
 );
 
+it('inserts a section break from the Divider menu at the caret paragraph', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一节', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分节.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 3, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '连续分节符' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'insertSectionBreak',
+            blockId: 'p1',
+            start: 3,
+            expectedText: '第一节',
+            breakType: 'continuous'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('starts a normal paragraph after Enter at the end of a heading, and ignores IME Enter', async () => {
   view.result = {
     inspect: {

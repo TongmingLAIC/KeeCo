@@ -101,6 +101,34 @@ it('opens quick insert submenus without editing and closes nested menus one leve
   expect(insert).not.toHaveBeenCalled();
 });
 
+it('enables each section break entry only when its tool is wired in', async () => {
+  const nextPage = vi.fn();
+  render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          sectionBreakTool: { nextPage: <button onClick={nextPage}>下一页分节符</button> }
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  const panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '分隔符' }));
+  const breaks = await screen.findByRole('group', { name: '分隔符选项' });
+  // The wired entry is live; the un-wired siblings stay disabled.
+  const next = within(breaks).getByRole('button', { name: '下一页分节符' });
+  expect((next as HTMLButtonElement).disabled).toBe(false);
+  expect(
+    (within(breaks).getByRole('button', { name: '连续分节符' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(
+    (within(breaks).getByRole('button', { name: '分栏符' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  fireEvent.click(next);
+  expect(nextPage).toHaveBeenCalledTimes(1);
+});
+
 it('enables the bookmark entry only when a bookmark tool is wired in', async () => {
   const bookmark = vi.fn();
   render(

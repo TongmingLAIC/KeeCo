@@ -77,6 +77,7 @@ export function OfficeWordTools({
   bookmarkTool,
   commentTool,
   pageBreakTool,
+  sectionBreakTool,
   dividerTool,
   tocTool,
   pageNumberTool,
@@ -102,6 +103,7 @@ export function OfficeWordTools({
   bookmarkTool?: ReactNode;
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
@@ -180,6 +182,7 @@ export function OfficeWordTools({
           bookmarkTool,
           commentTool,
           pageBreakTool,
+          sectionBreakTool,
           dividerTool,
           tocTool,
           pageNumberTool,
@@ -238,7 +241,7 @@ export function OfficeWordTools({
             key: 'breaks',
             label: interfaceCopy('分隔符'),
             icon: SeparatorHorizontal,
-            children: wordBreakItems(pageBreakTool)
+            children: wordBreakItems({ pageBreakTool, sectionBreakTool })
           },
           { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
           { key: 'bookmark', label: interfaceCopy('书签'), icon: Bookmark, disabled: true },

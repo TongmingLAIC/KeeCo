@@ -1092,6 +1092,15 @@ interface SplitParagraphCommand {
   nextStyle?: string;
 }
 
+/** End the current section after `blockId`, starting a new one at `start`. */
+interface InsertSectionBreakCommand {
+  type: 'insertSectionBreak';
+  blockId: string;
+  start: number;
+  expectedText: string;
+  breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage';
+}
+
 type ParagraphRangeCommand = {
   ranges: { blockId: string; start: number; end: number; expectedText: string }[];
 } & ({ type: 'deleteParagraphRange' } | { type: 'replaceParagraphRange'; text: string });
@@ -1188,6 +1197,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertTableOfContentsCommand
   | SplitParagraphCommand
+  | InsertSectionBreakCommand
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
@@ -1266,6 +1276,9 @@ const RUN_STYLE_GUIDANCE =
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+
+const SECTION_BREAK_GUIDANCE =
+  'DOCX insertSectionBreak ends the current section after blockId and starts a new one at start: {"type":"insertSectionBreak","blockId":"p2","start":0,"expectedText":"full paragraph text","breakType":"continuous"}. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph, not inside a table, and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1509,6 +1522,22 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word splitParagraph requires blockId, start/count scalar range and the full expectedText; optional pageBreakBefore and nextStyle apply to the new paragraph.'
         );
       parsed.push(command as unknown as SplitParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertSectionBreak') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'start', 'expectedText', 'breakType'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        !Number.isSafeInteger(command['start']) ||
+        (command['start'] as number) < 0 ||
+        typeof command['expectedText'] !== 'string' ||
+        !validWordText(command['expectedText']) ||
+        !['nextPage', 'continuous', 'evenPage', 'oddPage'].includes(command['breakType'] as string)
+      )
+        throw new OfficeError('operationInvalid', SECTION_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertSectionBreakCommand);
       continue;
     }
     if (command['type'] === 'setHyperlink') {
@@ -2772,6 +2801,112 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
     }
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** End the section after `command.blockId` and start a new one there.
+ *
+ * Word splits a section by moving the *preceding* section's `sectPr` into the
+ * last paragraph of that section (as the final child of its `pPr`) and leaving
+ * the *following* section's `sectPr` at the end of the body. The `w:type`
+ * child describes how the following section begins, so it lives on the body's
+ * trailing `sectPr`; `nextPage` is the default and is therefore never written. */
+function applySectionBreak(
+  documentPart: Uint8Array,
+  command: InsertSectionBreakCommand
+): Uint8Array {
+  const { body, paragraph } = paragraphById(documentPart, command.blockId);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  if (wordText(paragraph) !== command.expectedText)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Word section break selection no longer matches its paragraph.'
+    );
+  if (parentOf(body, paragraph)?.localName === 'tc')
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word section breaks are not supported inside table cells.'
+    );
+  const props = child(paragraph, 'pPr');
+  if (props && child(props, 'sectPr'))
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word paragraph already ends a section; choose a later paragraph.'
+    );
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const section = child(body, 'sectPr');
+  // Default geometry mirrors packDocx so a document without a section still
+  // gains a valid one before it is split.
+  const defaultSection =
+    `<${name('pgSz')} w:w="11906" w:h="16838"/>` +
+    `<${name('pgMar')} w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/>`;
+  // The preceding section's properties are a copy of the trailing ones with
+  // two kinds of child removed: `w:type` (it describes the *following* section)
+  // and header/footer references (they stay on the trailing section so the two
+  // sections never contend for the same story part). When the body has no
+  // section yet, the copy is the default geometry.
+  const carried = section
+    ? section.children
+        .filter(
+          (node): node is XmlElement =>
+            node.kind === 'element' &&
+            node.ns === WORD &&
+            !['type', 'headerReference', 'footerReference'].includes(node.localName)
+        )
+        .map((node) => decode(documentPart.subarray(node.start, node.end)))
+        .join('')
+    : defaultSection;
+  const preceding = `<${name('sectPr')}>${carried}</${name('sectPr')}>`;
+  // `pPr` must be the paragraph's first child, so a new one is opened right
+  // after the paragraph's start tag; `sectPr` is last in CT_PPr. A self-closing
+  // `<w:pPr/>` has to be expanded before the section can be appended.
+  if (!props)
+    patches.push({
+      start: paragraph.openEnd,
+      end: paragraph.openEnd,
+      bytes: encode(`<${name('pPr')}>${preceding}</${name('pPr')}>`)
+    });
+  else if (documentPart[props.openEnd - 2] === 47)
+    patches.push({
+      start: props.openEnd - 2,
+      end: props.openEnd,
+      bytes: encode(`>${preceding}</${props.rawName}>`)
+    });
+  else patches.push({ start: props.closeStart, end: props.closeStart, bytes: encode(preceding) });
+  // The trailing section describes how the new section begins. `nextPage` is
+  // the default, so it is written as the absence of a `w:type` child.
+  const typeMarkup =
+    command.breakType === 'nextPage' ? '' : `<${name('type')} w:val="${command.breakType}"/>`;
+  if (section) {
+    const type = child(section, 'type');
+    if (type) {
+      patches.push(
+        ...(typeMarkup
+          ? pageAttributePatches(documentPart, type, { val: command.breakType })
+          : [{ start: type.start, end: type.end, bytes: encode('') }])
+      );
+    } else if (typeMarkup) {
+      // CT_SectPr places `type` before every reference and page setting; an
+      // empty self-closing `<w:sectPr/>` is expanded to hold it.
+      if (documentPart[section.openEnd - 2] === 47)
+        patches.push({
+          start: section.openEnd - 2,
+          end: section.openEnd,
+          bytes: encode(`>${typeMarkup}</${section.rawName}>`)
+        });
+      else
+        patches.push({ start: section.openEnd, end: section.openEnd, bytes: encode(typeMarkup) });
+    }
+  } else {
+    patches.push({
+      start: body.closeStart,
+      end: body.closeStart,
+      bytes: encode(`<${name('sectPr')}>${typeMarkup}${defaultSection}</${name('sectPr')}>`)
+    });
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
@@ -4289,6 +4424,7 @@ export class DocxFormatEngine {
         'replaceAllText',
         'insertParagraph',
         'splitParagraph',
+        'insertSectionBreak',
         'deleteParagraph',
         'deleteParagraphRange',
         'replaceParagraphRange',
@@ -4303,6 +4439,20 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        insertSectionBreak: {
+          type: 'object',
+          required: ['type', 'blockId', 'start', 'expectedText', 'breakType'],
+          additionalProperties: false,
+          description:
+            'End the current section after blockId and start a new one at start. breakType is nextPage (default), continuous, evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph, not inside a table, and must not already end a section.',
+          properties: {
+            type: { const: 'insertSectionBreak' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            start: { type: 'integer', minimum: 0 },
+            expectedText: { type: 'string' },
+            breakType: { type: 'string', enum: ['nextPage', 'continuous', 'evenPage', 'oddPage'] }
+          }
+        },
         insertPageNumber: {
           type: 'object',
           required: ['type', 'target'],
@@ -4867,6 +5017,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setPageLayout') {
         documentPart = applyPageLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertSectionBreak') {
+        documentPart = applySectionBreak(documentPart, command);
         continue;
       }
       if (command.type === 'insertPageNumber') {

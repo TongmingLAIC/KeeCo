@@ -87,18 +87,40 @@ export const wordFootnoteItems = [
   pending('endnote', '插入尾注'),
   pending('locate-note', '定位到脚注尾注')
 ];
-export function wordBreakItems(pageBreakTool?: ReactNode): WordMenuItem[] {
+/** Section break entries, keyed by the command's `breakType`. */
+export function wordBreakItems(
+  tools: {
+    pageBreakTool?: ReactNode;
+    sectionBreakTool?: Partial<
+      Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
+    >;
+  } = {}
+): WordMenuItem[] {
+  const section = (
+    key: string,
+    label: string,
+    breakType: keyof NonNullable<typeof tools.sectionBreakTool>,
+    groupStart = false
+  ) => {
+    const tool = tools.sectionBreakTool?.[breakType];
+    return {
+      key,
+      label: tool ?? interfaceCopy(label),
+      disabled: !tool,
+      ...(groupStart ? { groupStart: true } : {})
+    };
+  };
   return [
     {
       key: 'page-break',
-      label: pageBreakTool ?? interfaceCopy('分页符'),
-      disabled: !pageBreakTool
+      label: tools.pageBreakTool ?? interfaceCopy('分页符'),
+      disabled: !tools.pageBreakTool
     },
     pending('column-break', '分栏符'),
-    { ...pending('next-section', '下一页分节符'), groupStart: true },
-    pending('continuous-section', '连续分节符'),
-    pending('even-section', '偶数页分节符'),
-    pending('odd-section', '奇数页分节符')
+    section('next-section', '下一页分节符', 'nextPage', true),
+    section('continuous-section', '连续分节符', 'continuous'),
+    section('even-section', '偶数页分节符', 'evenPage'),
+    section('odd-section', '奇数页分节符', 'oddPage')
   ];
 }
 
@@ -111,6 +133,7 @@ export function wordInsertItems({
   bookmarkTool,
   commentTool,
   pageBreakTool,
+  sectionBreakTool,
   dividerTool,
   tocTool,
   pageNumberTool,
@@ -123,6 +146,7 @@ export function wordInsertItems({
   bookmarkTool?: ReactNode;
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
@@ -174,7 +198,7 @@ export function wordInsertItems({
       key: 'breaks',
       label: interfaceCopy('分隔符'),
       icon: SeparatorHorizontal,
-      children: wordBreakItems(pageBreakTool)
+      children: wordBreakItems({ pageBreakTool, sectionBreakTool })
     },
     {
       key: 'toc',

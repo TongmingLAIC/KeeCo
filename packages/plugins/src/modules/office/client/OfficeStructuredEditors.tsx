@@ -88,7 +88,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties
+  type CSSProperties,
+  type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
@@ -990,6 +991,30 @@ export function OfficeTextEditor({
   const insertPageBreak = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
+  };
+  // A section break ends the section after the caret's paragraph. It needs the
+  // same paragraph preconditions as a page break but no text selection.
+  const sectionBreakUnavailable = pageBreakUnavailable;
+  const insertSectionBreak = (breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
+    if (sectionBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertSectionBreak',
+            blockId: selectedBlock.blockId,
+            start: textRange.start,
+            expectedText: selectedText,
+            breakType
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
   };
   // A divider is an empty paragraph with a bottom border, inserted after the
   // current paragraph so it reads as a horizontal line under that text.
@@ -2547,6 +2572,50 @@ export function OfficeTextEditor({
       {interfaceCopy('位于页眉')}
     </TextButton>
   );
+  const sectionBreakTool: Partial<
+    Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
+  > = {
+    nextPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('nextPage')}
+      >
+        {interfaceCopy('下一页分节符')}
+      </TextButton>
+    ),
+    continuous: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('continuous')}
+      >
+        {interfaceCopy('连续分节符')}
+      </TextButton>
+    ),
+    evenPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('evenPage')}
+      >
+        {interfaceCopy('偶数页分节符')}
+      </TextButton>
+    ),
+    oddPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('oddPage')}
+      >
+        {interfaceCopy('奇数页分节符')}
+      </TextButton>
+    )
+  };
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2606,6 +2675,7 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
+        sectionBreakTool,
         dividerTool,
         tocTool,
         pageNumberTool,
@@ -2800,6 +2870,7 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         }
+        sectionBreakTool={sectionBreakTool}
         linkTools={
           <TextButton
             type="text"
