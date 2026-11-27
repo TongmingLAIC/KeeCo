@@ -549,17 +549,24 @@ export class PgAutomationStore implements AutomationStore {
     );
     return result.rowCount === 1;
   }
-  async nextWorkAt(): Promise<number | null> {
+  async nextWorkAt(after?: number): Promise<number | null> {
+    const afterDate = after === undefined ? null : new Date(after);
     const [taskRes, runRes] = await Promise.all([
       this.pool.query<{ next_due_at: Date | string | null }>(
         `SELECT MIN(next_due_at) AS next_due_at FROM automation_tasks
-         WHERE keeco_owns_execution(execution_scope) AND enabled AND deleted_at IS NULL`
+         WHERE keeco_owns_execution(execution_scope)
+           AND enabled
+           AND deleted_at IS NULL
+           AND ($1::timestamptz IS NULL OR next_due_at > $1)`,
+        [afterDate]
       ),
       this.pool.query<{ available_at: Date | string | null }>(
         `SELECT MIN(GREATEST(available_at, COALESCE(lease_until, available_at))) AS available_at
          FROM automation_runs
          WHERE keeco_owns_execution(execution_scope)
-           AND status IN ('pending', 'running')`
+           AND status IN ('pending', 'running')
+           AND ($1::timestamptz IS NULL OR GREATEST(available_at, COALESCE(lease_until, available_at)) > $1)`,
+        [afterDate]
       )
     ]);
     let earliest: number | null = null;

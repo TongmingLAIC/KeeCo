@@ -149,17 +149,17 @@ export function registerHumanDecisionRoutes(
     }
     running = true;
     const epoch = wakeVersion;
-    let readyCount = 0;
+    let routedCount = 0;
     let failed = false;
     let sweepImmediately = false;
     const currentPass = (async () => {
       try {
         const ready = await decisions.readyRunIds();
-        readyCount = ready.length;
         for (const runId of ready) {
           if (closed) break;
           try {
-            await options.wake(runId);
+            const outcome = await options.wake(runId);
+            if (outcome !== 'unrouted') routedCount += 1;
           } catch (error) {
             failed = true;
             app.log.warn(error, 'human decision wake will retry');
@@ -177,7 +177,7 @@ export function registerHumanDecisionRoutes(
         sweepImmediately = true;
         return;
       }
-      if (readyCount > 0 && !failed) {
+      if (routedCount > 0 && !failed) {
         delayMs = baseMs;
         overdueRetries = 0;
         scheduleDelay(baseMs);

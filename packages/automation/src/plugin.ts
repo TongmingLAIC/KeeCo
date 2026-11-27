@@ -337,10 +337,10 @@ export class AutomationHost extends Service {
   listRuns(actor: AutomationActor, taskId?: string, limit?: number, runId?: string) {
     return this.enter(() => this.store.listRuns(actor, taskId, limit, runId));
   }
-  nextWorkDelayMs(): Promise<number | null> {
+  nextWorkDelayMs(after?: number): Promise<number | null> {
     return this.enter(async () => {
       let minDelay: number | null = null;
-      const storeNextAt = await this.store.nextWorkAt?.();
+      const storeNextAt = await this.store.nextWorkAt?.(after);
       if (storeNextAt !== null && storeNextAt !== undefined && Number.isFinite(storeNextAt)) {
         const remaining = storeNextAt - this.now().getTime();
         minDelay = remaining > 0 ? remaining : 0;
@@ -462,7 +462,11 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
               await service.runOnce();
             } catch (error) {
               failed = true;
-              options.onError?.(error);
+              try {
+                options.onError?.(error);
+              } catch {
+                // Reporter failure must not stop automation loop scheduling.
+              }
             }
             if (closed) return;
             if (wakeRequested) {
@@ -493,9 +497,20 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
               if (overdueRetries === 0) {
                 overdueRetries = 1;
                 scheduleDelay(Math.min(next, tickMs, 100));
-              } else {
-                scheduleDelay(next);
+                return;
               }
+              const futureDelayMs = await service.nextWorkDelayMs(Date.now()).catch(() => null);
+              if (closed) return;
+              if (wakeRequested || wakeVersion !== epoch) {
+                wakeRequested = false;
+                delayMs = tickMs;
+                overdueRetries = 0;
+                runImmediately = true;
+                return;
+              }
+              scheduleDelay(
+                futureDelayMs === null ? next : Math.min(next, Math.max(10, futureDelayMs))
+              );
               return;
             }
             overdueRetries = 0;

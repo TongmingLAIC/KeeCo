@@ -394,8 +394,8 @@ export class VideoGateway {
         ...(observation.measurements ? { measurements: observation.measurements } : {})
       });
   }
-  async nextPollDelayMs(): Promise<number | null> {
-    const dueAt = await this.deps.jobs.nextPollAt?.(this.now());
+  async nextPollDelayMs(after?: number): Promise<number | null> {
+    const dueAt = await this.deps.jobs.nextPollAt?.(this.now(), after);
     if (dueAt == null) return null;
     const remaining = dueAt - this.now();
     return remaining > 0 ? remaining : 0;
@@ -742,7 +742,11 @@ export function startVideoGatewayPump(
         processed = await gateway.tick();
       } catch {
         failed = true;
-        onError?.('video_pump_retry');
+        try {
+          onError?.('video_pump_retry');
+        } catch {
+          // Reporter failure must not stop pump scheduling.
+        }
       }
       if (closed) return;
       if (wakePending) {
@@ -773,9 +777,18 @@ export function startVideoGatewayPump(
         if (overdueRetries === 0) {
           overdueRetries = 1;
           scheduleDelay(Math.min(next, baseMs, 100));
-        } else {
-          scheduleDelay(next);
+          return;
         }
+        const futureDelayMs = await gateway.nextPollDelayMs(Date.now()).catch(() => null);
+        if (closed) return;
+        if (wakePending || wakeVersion !== epoch) {
+          wakePending = false;
+          delayMs = baseMs;
+          overdueRetries = 0;
+          runImmediately = true;
+          return;
+        }
+        scheduleDelay(futureDelayMs === null ? next : Math.min(next, Math.max(10, futureDelayMs)));
         return;
       }
       overdueRetries = 0;

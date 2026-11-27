@@ -1041,10 +1041,15 @@ export class SqliteAutomationStore implements AutomationStore {
       return true;
     });
   }
-  async nextWorkAt(): Promise<number | null> {
+  async nextWorkAt(after?: number): Promise<number | null> {
     let earliest: number | null = null;
     const push = (value: number | null | undefined) => {
-      if (value !== null && value !== undefined && Number.isFinite(value)) {
+      if (
+        value !== null &&
+        value !== undefined &&
+        Number.isFinite(value) &&
+        (after === undefined || value > after)
+      ) {
         earliest = earliest === null ? value : Math.min(earliest, value);
       }
     };
@@ -1053,13 +1058,16 @@ export class SqliteAutomationStore implements AutomationStore {
       const ms = Date.parse(value);
       if (Number.isFinite(ms)) push(ms);
     };
+    const afterIso = after === undefined ? null : new Date(after).toISOString();
     const canonical = (
       await this.db.query(
         `SELECT ${nextDueAtUtcExpr} AS next_due_at FROM automation_tasks
          WHERE ${activeTaskWhere}
            AND ${nextDueAtUtcExpr} IS NOT NULL
+           AND (? IS NULL OR ${nextDueAtUtcExpr} > ?)
          ORDER BY ${nextDueAtUtcExpr}, id
-         LIMIT 1`
+         LIMIT 1`,
+        [afterIso, afterIso]
       )
     ).rows[0];
     if (canonical) parseIso(canonical.next_due_at);
@@ -1085,8 +1093,11 @@ export class SqliteAutomationStore implements AutomationStore {
         `SELECT ${nextRunExpr} AS available_at FROM automation_runs
          WHERE ${jsonFieldExpr('facts', '$.run.status')} IN ('pending', 'running')
            AND ${availableAtExpr} IS NOT NULL
+           AND (${jsonType('$.leaseUntil')} = 'null' OR ${jsonType('$.leaseUntil')} IN ('integer', 'real'))
+           AND (? IS NULL OR ${nextRunExpr} > ?)
          ORDER BY ${nextRunExpr}, id
-         LIMIT 1`
+         LIMIT 1`,
+        [after ?? null, after ?? null]
       )
     ).rows[0];
     if (runRow) {
@@ -1094,9 +1105,12 @@ export class SqliteAutomationStore implements AutomationStore {
     }
     for (const fallback of await this.nonSqlRuns(undefined, true)) {
       const availableAt = normalizeAvailableAt(fallback.availableAt);
-      if (isActiveRun(fallback) && availableAt !== null) {
+      const validLease =
+        fallback.leaseUntil === null ||
+        (typeof fallback.leaseUntil === 'number' && Number.isFinite(fallback.leaseUntil));
+      if (isActiveRun(fallback) && availableAt !== null && validLease) {
         const deadline =
-          typeof fallback.leaseUntil === 'number' && Number.isFinite(fallback.leaseUntil)
+          typeof fallback.leaseUntil === 'number'
             ? Math.max(availableAt, fallback.leaseUntil)
             : availableAt;
         push(deadline);

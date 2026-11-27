@@ -368,9 +368,7 @@ export class ExternalPublicationService {
           return;
         }
         const sweepIncomplete = this.recoveryAfter !== '' || this.cleanupAfter !== '';
-        const shouldContinueQuickly =
-          worked || (sweepIncomplete && (this.lastRecoverWorked || this.sweepHasProgress));
-        if (shouldContinueQuickly && !failed) {
+        if ((worked || sweepIncomplete) && !failed) {
           this.idleDelayMs = 1000;
           this.scheduleTick(1000);
         } else {

@@ -11419,19 +11419,33 @@ export async function startPersonalLocal(
     let outboundScanCursor: string | undefined;
     const RECONCILE_SESSION_PAGE = 50;
     const RECONCILE_ORDER_LIMIT = 50;
-    const reconcileRemoteOrders = async (tenantId: string): Promise<boolean> => {
+    const reconcileRemoteOrders = async (
+      tenantId: string
+    ): Promise<{ progressed: boolean; hasMore: boolean }> => {
       const resolved = await resolveDelegationInitiator();
-      if (!resolved) return false;
+      if (!resolved) return { progressed: false, hasMore: false };
       const page = await sessions.delegations.scanSessionsWithOutboundDelegations(
         RECONCILE_SESSION_PAGE,
         outboundScanCursor
       );
       outboundScanCursor =
         page.length === RECONCILE_SESSION_PAGE ? page[page.length - 1]!.sessionId : undefined;
+      let progressed = false;
       for (const target of page) {
         if (target.tenantId !== tenantId) continue;
         try {
-          await resolved.initiator.reconcile({ tenantId }, target.sessionId, RECONCILE_ORDER_LIMIT);
+          const outcomes = await resolved.initiator.reconcile(
+            { tenantId },
+            target.sessionId,
+            RECONCILE_ORDER_LIMIT
+          );
+          if (
+            outcomes.some(
+              (o) => !['still_pending', 'unreachable', 'local_failure'].includes(o.outcome)
+            )
+          ) {
+            progressed = true;
+          }
         } catch (error) {
           // One session's store/transport failure must not stop the beat for
           // its siblings; the next pass retries it from the same enumeration.
@@ -11441,7 +11455,7 @@ export async function startPersonalLocal(
           );
         }
       }
-      return page.length > 0;
+      return { progressed, hasMore: outboundScanCursor !== undefined };
     };
     let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
     let recoveryScheduledAt: number | undefined;
@@ -11499,14 +11513,19 @@ export async function startPersonalLocal(
         // beat uses the original handoff records and paired device identity.
         // A sealed source never resumes merely because its transport recovered.
         let hasWork = false;
+        let hasMorePages = false;
         let failed = false;
         recoveryPass = resolveActor()
           .then(async (actor) => {
             if (!actor) return;
             const recovered = await service.recover(actor.tenantId, 50);
-            if (recovered.length > 0) hasWork = true;
+            if (recovered.some((r) => !['live', 'waiting', 'unverifiable'].includes(r.outcome))) {
+              hasWork = true;
+            }
             const fenced = await service.fenceAndRecover(actor.tenantId, 50);
-            if (fenced.length > 0) hasWork = true;
+            if (fenced.some((r) => !['live', 'waiting', 'unverifiable'].includes(r.outcome))) {
+              hasWork = true;
+            }
             // A04 request 17: the terminal true-up rides the same beat —
             // pending reservations whose runs ended settle with their real
             // (or conservatively full) totals on every pass.
@@ -11515,7 +11534,9 @@ export async function startPersonalLocal(
             // target has not admitted yet (R01-safe re-send by the same key
             // and digest). Last on the beat so a transport stall can never
             // delay the target-side recover/fence passes above.
-            if (await reconcileRemoteOrders(actor.tenantId)) hasWork = true;
+            const outbound = await reconcileRemoteOrders(actor.tenantId);
+            if (outbound.progressed) hasWork = true;
+            if (outbound.hasMore) hasMorePages = true;
           })
           .catch((error) => {
             failed = true;
@@ -11524,8 +11545,11 @@ export async function startPersonalLocal(
           .finally(() => {
             recoveryPass = undefined;
             if (recoveryStopped) return;
-            if (recoveryWakeRequested || (hasWork && !failed)) {
+            if (recoveryWakeRequested) {
               recoveryWakeRequested = false;
+              recoveryDelayMs = recoveryIntervalMs;
+              scheduleRecovery(0);
+            } else if ((hasWork || hasMorePages) && !failed) {
               recoveryDelayMs = recoveryIntervalMs;
               scheduleRecovery(recoveryIntervalMs);
             } else {

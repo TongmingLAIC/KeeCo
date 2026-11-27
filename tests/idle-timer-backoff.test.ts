@@ -297,12 +297,21 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await fork.dispose();
   });
 
-  it('retains backoff after repeated overdue no-progress passes and retries once prompts when deadline slips mid-pass', async () => {
+  it('retains backoff after repeated overdue no-progress passes, honors future deadlines, and retries once promptly', async () => {
     vi.useFakeTimers();
     let dueAt: number | null = null;
+    let futureDueAt: number | null = null;
+    const claim = vi.fn(async () => null);
+    const nextPollAt = vi.fn(async (_now: number, after?: number) =>
+      after !== undefined
+        ? futureDueAt !== null && futureDueAt > after
+          ? futureDueAt
+          : null
+        : dueAt
+    );
     const jobs = {
-      claim: vi.fn(async () => null),
-      nextPollAt: vi.fn(async () => dueAt)
+      claim,
+      nextPollAt
     } as unknown as VideoJobStore;
     const gateway = new VideoGateway({
       jobs,
@@ -323,22 +332,26 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await vi.advanceTimersByTimeAsync(0);
     // Advance into 400ms backoff window.
     await vi.advanceTimersByTimeAsync(310);
-    const claimsBeforeOverdue = jobs.claim.mock.calls.length;
+    const claimsBeforeOverdue = claim.mock.calls.length;
     // Deadline already overdue: first no-progress overdue check schedules prompt capped retry (<=100ms), subsequent overdue checks back off.
     dueAt = Date.now() - 5;
     await vi.advanceTimersByTimeAsync(410);
-    const afterPromptRetry = jobs.claim.mock.calls.length;
+    const afterPromptRetry = claim.mock.calls.length;
     expect(afterPromptRetry).toBeGreaterThan(claimsBeforeOverdue);
+    // Set an unrelated future deadline before the prompt retry runs at +100ms and switches to future-deadline lookup.
+    futureDueAt = Date.now() + 330;
     await vi.advanceTimersByTimeAsync(110);
-    expect(jobs.claim.mock.calls.length).toBeGreaterThan(afterPromptRetry);
-    const countAfterFirstOverdue = jobs.claim.mock.calls.length;
-    // Subsequent persistent overdue no-progress does NOT tight-spin at <=100ms; backs off (800ms next).
-    await vi.advanceTimersByTimeAsync(200);
-    expect(jobs.claim.mock.calls.length).toBe(countAfterFirstOverdue);
+    expect(claim.mock.calls.length).toBeGreaterThan(afterPromptRetry);
+    const countAfterFirstOverdue = claim.mock.calls.length;
+    // Persistent overdue no-progress backs off (>100ms), while still waking on the 330ms future deadline instead of sleeping 800ms.
+    await vi.advanceTimersByTimeAsync(180);
+    expect(claim.mock.calls.length).toBe(countAfterFirstOverdue);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(claim.mock.calls.length).toBe(countAfterFirstOverdue + 1);
     await stop();
   });
 
-  it('does not lose wakes arriving while deadline lookup is in flight (human-decisions & video)', async () => {
+  it('does not lose wakes arriving while deadline lookup is in flight (human-decisions)', async () => {
     let releaseExpiry!: (val: number | null) => void;
     let expiryCalls = 0;
     const readyRunIds = vi.fn(async () => [] as string[]);
@@ -396,7 +409,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
           model: { tenantId: 't1', id: '' },
           provider: { tenantId: 't1', id: 'p1' },
           route: { protocol: 'sora.video' }
-        },
+        } as unknown as VideoJob['binding'],
         state: 'running',
         delivery: 'pending',
         billing: 'pending',
@@ -410,7 +423,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
         leaseToken: 'tok-1',
         leaseUntil: now + 8_000,
         inputDigest: 'd',
-        input: { model: 'm', prompt: 'p' },
+        input: { model: 'm', prompt: 'p', seconds: 4, size: '1280x720' },
         graphSnapshot: '{}',
         eventId: 'e1',
         reservationId: 'r1',
@@ -464,11 +477,25 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       await db.query(
         'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
         [
-          'run-leased',
+          'run-missing-lease',
           'task-bad-due',
           't1',
           'u1',
           new Date(now + 1).toISOString(),
+          JSON.stringify({
+            run: { id: 'run-missing-lease', status: 'pending' },
+            availableAt: now - 10
+          })
+        ]
+      );
+      await db.query(
+        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
+        [
+          'run-leased',
+          'task-bad-due',
+          't1',
+          'u1',
+          new Date(now + 2).toISOString(),
           JSON.stringify({
             run: { id: 'run-leased', status: 'running' },
             availableAt: now + 1000,
@@ -476,10 +503,36 @@ describe('Idle timer exponential backoff and immediate wake', () => {
           })
         ]
       );
+      expect(await autoStore.claim()).toBeNull();
       expect(await autoStore.nextWorkAt()).toBe(now + 6000);
     } finally {
       await db.close();
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it('human-decisions backs off when ready rows return unrouted', async () => {
+    vi.useFakeTimers();
+    const readyRunIds = vi.fn(async () => ['run-unrouted']);
+    const wake = vi.fn(async () => 'unrouted');
+    const decisions = {
+      readyRunIds,
+      nextExpiryAt: vi.fn(async () => null)
+    } as unknown as SqliteHumanDecisions;
+    const app = Fastify();
+    registerHumanDecisionRoutes(app, {
+      decisions,
+      actorOf: () => ({ tenantId: 't1', userId: 'u1', ownerId: 'o1' }),
+      wake,
+      sweepBaseMs: 50,
+      sweepMaxMs: 400
+    });
+    await app.ready();
+    await vi.advanceTimersByTimeAsync(160);
+    const afterInitial = readyRunIds.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120);
+    // Exponential backoff (50 -> 100 -> 200 -> 400ms) avoids hammering at 50ms.
+    expect(readyRunIds.mock.calls.length - afterInitial).toBeLessThanOrEqual(1);
+    await app.close();
   });
 });
