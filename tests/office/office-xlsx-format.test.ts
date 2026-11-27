@@ -2700,6 +2700,44 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  test.each(['renameSheet', 'deleteSheet'] as const)(
+    '%s accepts an x14 conditional-formatting formula wrapped in xm:f',
+    (type) => {
+      // Extended conditional formatting puts its formula in an `x14:formula`.
+      // Some producers wrap the text in an `xm:f` leaf; that container must be
+      // exempted like the x14 validation ones, or the whole edit fails with
+      // "Worksheet formula has unsupported content" and the user cannot rename
+      // the sheet at all.
+      const engine = new XlsxFormatEngine();
+      const original = new OoxmlPackage(referencedWorkbook());
+      const part = 'xl/worksheets/sheet1.xml';
+      const source = original.replaceParts({
+        [part]: bytes(
+          new TextDecoder()
+            .decode(original.part(part))
+            .replace(
+              '</worksheet>',
+              '<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" ' +
+                'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" ' +
+                'xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">' +
+                '<x14:conditionalFormattings><x14:conditionalFormatting>' +
+                '<x14:cfRule type="expression" priority="1" id="{AAAA}">' +
+                '<x14:formula><xm:f>Data!$A$1&gt;0</xm:f></x14:formula>' +
+                '</x14:cfRule><xm:sqref>B1</xm:sqref></x14:conditionalFormatting>' +
+                '</x14:conditionalFormattings></ext></extLst></worksheet>'
+            )
+        )
+      });
+      const result = engine.apply(source, [
+        type === 'renameSheet' ? { type, sheetId: 's5', name: 'Report' } : { type, sheetId: 's5' }
+      ]);
+      const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
+      const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
+      expect(xml).toContain(`<x14:formula><xm:f>${prefix}$A$1&gt;0</xm:f></x14:formula>`);
+      expect(xml).toContain('<xm:sqref>B1</xm:sqref>');
+    }
+  );
+
   test('reports per-sheet rename blockers only for protected workbooks', () => {
     const engine = new XlsxFormatEngine();
     const source = new OoxmlPackage(structuredWorkbook()).replaceParts({

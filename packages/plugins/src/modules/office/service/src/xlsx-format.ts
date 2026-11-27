@@ -2213,11 +2213,15 @@ function rewriteWorksheetSheetReferences(
     if (element.ns === SHEET && !REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
     if (!extensionFormula && element.ns !== SHEET) return;
     if (element.end === element.openEnd) return;
-    // x14 validation formulas wrap their formula text in an xm:f leaf.
-    // Leave that container intact and let the walker rewrite the leaf below.
+    // An x14 formula element may hold plain text or wrap its text in an `xm:f`
+    // leaf — which depends on the producer. `x14:formula1`/`formula2` appear in
+    // extended data validation, `x14:formula` in extended conditional
+    // formatting. Leave the container intact and let the walker rewrite the
+    // `xm:f` leaf below; otherwise a wrapped formula rejects the whole rename
+    // as "unsupported content".
     if (
       element.ns === SHEET_X14 &&
-      (element.localName === 'formula1' || element.localName === 'formula2') &&
+      EXTENSION_FORMULA_ELEMENTS.has(element.localName) &&
       element.children.some((node) => node.kind === 'element') &&
       element.children.every(
         (node) =>
