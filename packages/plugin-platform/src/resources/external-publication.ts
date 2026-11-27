@@ -61,7 +61,6 @@ export class ExternalPublicationService {
   private cleanupAfter = '';
   private recoveryAfter = '';
   private recoveryThrough: string | null = null;
-  private lastRecoverWorked = false;
   private readonly uploads = new Set<Promise<unknown>>();
   constructor(
     private readonly catalog: AppStoreCatalog,
@@ -368,8 +367,8 @@ export class ExternalPublicationService {
           return;
         }
         const sweepIncomplete = this.recoveryAfter !== '' || this.cleanupAfter !== '';
-        if ((worked || sweepIncomplete) && !failed) {
-          this.idleDelayMs = 1000;
+        if (!failed && (worked || this.sweepHasProgress || sweepIncomplete)) {
+          if (worked || this.sweepHasProgress) this.idleDelayMs = 1000;
           this.scheduleTick(1000);
         } else {
           const next = this.idleDelayMs;
@@ -445,7 +444,7 @@ export class ExternalPublicationService {
     return didWork;
   }
   private async work(): Promise<boolean> {
-    this.lastRecoverWorked = await this.recover();
+    await this.recover();
     if (this.disposed) return false;
     const job = await this.store.claim();
     if (!job) return false;
