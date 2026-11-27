@@ -2047,6 +2047,35 @@ function applyTableOfContents(
       'operationInvalid',
       'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
     );
+  // A second insertion would append a whole second TOC: the entries carry no
+  // marker of their own, so nothing downstream can tell the two apart. Refuse
+  // instead of silently stacking duplicates the user cannot remove as a unit.
+  const headingSet = new Set(headings.map((heading) => heading.paragraph));
+  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
+  // such paragraph can be ordinary content (a plain link line), so an existing
+  // TOC is a run of at least two in a row — which is how this engine writes it.
+  const isEntry = (paragraph: XmlElement): boolean => {
+    if (headingSet.has(paragraph)) return false;
+    const links = directChildren(paragraph, WORD, 'hyperlink');
+    return (
+      links.length > 0 &&
+      links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
+      directChildren(paragraph, WORD, 'r').length === 0
+    );
+  };
+  const existingToc = (() => {
+    let run = 0;
+    for (const paragraph of bodyParagraphs) {
+      run = isEntry(paragraph) ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  if (existingToc)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document already has a table of contents; remove the existing entries before inserting a new one.'
+    );
 
   // Attach a bookmark to each heading that does not already have a usable one.
   // A reused bookmark must be a valid `#name` anchor target, or the entry link

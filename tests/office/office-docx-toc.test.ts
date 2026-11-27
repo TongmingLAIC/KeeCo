@@ -45,6 +45,49 @@ it('bookmarks each heading and inserts one hyperlinked entry per heading', () =>
   expect(xml).toContain('w:leftChars="100"');
 });
 
+it('refuses a second table of contents instead of appending a duplicate', () => {
+  // Entries carry no marker of their own, so a second insert would just stack
+  // another full copy that the user cannot remove as a unit.
+  const once = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  expect(() => engine.apply(once, [{ type: 'insertTableOfContents' }])).toThrow(
+    /already has a table of contents/i
+  );
+});
+
+it('still inserts a table of contents when the body has ordinary internal links', () => {
+  // A paragraph whose hyperlink jumps to a bookmark is not a TOC entry, so it
+  // must not block the insertion.
+  const linked = engine.apply(headingsDoc(), [
+    {
+      type: 'setBookmark',
+      blockId: 'p2',
+      start: 0,
+      count: 3,
+      expectedText: '第一章',
+      name: 'Jump'
+    },
+    {
+      type: 'setHyperlink',
+      blockId: 'p3',
+      start: 0,
+      count: 1,
+      expectedText: '正',
+      url: '#Jump'
+    }
+  ]).document;
+  const result = engine.apply(linked, [{ type: 'insertTableOfContents' }]).document;
+  // The first heading reuses the user's own `Jump` bookmark, so match on "an
+  // entry" (a non-heading paragraph that is one internal link), not on `_Toc_`.
+  const entries = (engine.inspect(result).metadata.blocks as Block[]).filter(
+    (b) =>
+      !/^Heading/i.test(b.style ?? '') &&
+      b.runs?.length === 1 &&
+      b.runs[0]?.link?.startsWith('#')
+  );
+  expect(entries.map((b) => b.text)).toEqual(['第一章', '第一节']);
+  expect(entries[0]!.runs![0]!.link).toBe('#Jump');
+});
+
 it('rejects a document without headings', () => {
   const plain = engine.apply(engine.create('空白', 'blank').document, [
     { type: 'insertParagraph', text: '只有正文' }
