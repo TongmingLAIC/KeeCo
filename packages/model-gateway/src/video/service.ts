@@ -394,8 +394,9 @@ export class VideoGateway {
         ...(observation.measurements ? { measurements: observation.measurements } : {})
       });
   }
-  async nextPollDelayMs(after?: number): Promise<number | null> {
-    const dueAt = await this.deps.jobs.nextPollAt?.(this.now(), after);
+  async nextPollDelayMs(scope: 'all' | 'future' = 'all'): Promise<number | null> {
+    const now = this.now();
+    const dueAt = await this.deps.jobs.nextPollAt?.(now, scope === 'future' ? now : undefined);
     if (dueAt == null) return null;
     const remaining = dueAt - this.now();
     return remaining > 0 ? remaining : 0;
@@ -779,7 +780,7 @@ export function startVideoGatewayPump(
           scheduleDelay(Math.min(next, baseMs, 100));
           return;
         }
-        const futureDelayMs = await gateway.nextPollDelayMs(Date.now()).catch(() => null);
+        const futureDelayMs = await gateway.nextPollDelayMs('future').catch(() => null);
         if (closed) return;
         if (wakePending || wakeVersion !== epoch) {
           wakePending = false;

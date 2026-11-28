@@ -337,9 +337,10 @@ export class AutomationHost extends Service {
   listRuns(actor: AutomationActor, taskId?: string, limit?: number, runId?: string) {
     return this.enter(() => this.store.listRuns(actor, taskId, limit, runId));
   }
-  nextWorkDelayMs(after?: number): Promise<number | null> {
+  nextWorkDelayMs(scope: 'all' | 'future' = 'all'): Promise<number | null> {
     return this.enter(async () => {
       let minDelay: number | null = null;
+      const after = scope === 'future' ? this.now().getTime() : undefined;
       const storeNextAt = await this.store.nextWorkAt?.(after);
       if (storeNextAt !== null && storeNextAt !== undefined && Number.isFinite(storeNextAt)) {
         const remaining = storeNextAt - this.now().getTime();
@@ -499,7 +500,7 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
                 scheduleDelay(Math.min(next, tickMs, 100));
                 return;
               }
-              const futureDelayMs = await service.nextWorkDelayMs(Date.now()).catch(() => null);
+              const futureDelayMs = await service.nextWorkDelayMs('future').catch(() => null);
               if (closed) return;
               if (wakeRequested || wakeVersion !== epoch) {
                 wakeRequested = false;

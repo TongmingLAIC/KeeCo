@@ -301,8 +301,44 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await fork.dispose();
   });
 
+  it('checks the next automation deadline on the store clock when an overdue run cannot be claimed', async () => {
+    vi.useFakeTimers();
+    const now = () => new Date(Date.now() - 60_000);
+    const overdue = now().getTime() - 1;
+    const due = now().getTime() + 5000;
+    const attempts: number[] = [];
+    const store = {
+      watched: async () => [],
+      materializeDue: async () => 0,
+      claim: async () => {
+        attempts.push(now().getTime());
+        return null;
+      },
+      nextWorkAt: async (after?: number) =>
+        [overdue, due].find((deadline) => after === undefined || deadline > after) ?? null
+    };
+    const ctx = new Context();
+    const fork = ctx.plugin(
+      createAutomationPlugin({
+        now,
+        store: store as never,
+        execution: {} as AutomationExecutionPort,
+        tickMs: 1000,
+        idleMaxTickMs: 30_000
+      })
+    );
+    try {
+      await fork;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(attempts).toContain(due);
+    } finally {
+      await fork.dispose();
+    }
+  });
+
   it('retains backoff after repeated overdue no-progress passes, honors future deadlines, and retries once promptly', async () => {
     vi.useFakeTimers();
+    const now = () => Date.now() - 60_000;
     let dueAt: number | null = null;
     let futureDueAt: number | null = null;
     const claim = vi.fn(async () => null);
@@ -319,6 +355,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     } as unknown as VideoJobStore;
     const gateway = new VideoGateway({
       jobs,
+      now,
       store: {} as never,
       policy: {
         canUse: async () => true,
@@ -338,12 +375,12 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await vi.advanceTimersByTimeAsync(310);
     const claimsBeforeOverdue = claim.mock.calls.length;
     // Deadline already overdue: first no-progress overdue check schedules prompt capped retry (<=100ms), subsequent overdue checks back off.
-    dueAt = Date.now() - 5;
+    dueAt = now() - 5;
     await vi.advanceTimersByTimeAsync(410);
     const afterPromptRetry = claim.mock.calls.length;
     expect(afterPromptRetry).toBeGreaterThan(claimsBeforeOverdue);
     // Set an unrelated future deadline before the prompt retry runs at +100ms and switches to future-deadline lookup.
-    futureDueAt = Date.now() + 330;
+    futureDueAt = now() + 330;
     await vi.advanceTimersByTimeAsync(110);
     expect(claim.mock.calls.length).toBeGreaterThan(afterPromptRetry);
     const countAfterFirstOverdue = claim.mock.calls.length;
