@@ -384,6 +384,55 @@ export const configSchema = z.strictObject({
       maxOutputBytes: z.number().int().min(1024).max(262_144).default(65_536),
       maxSandboxes: z.number().int().min(1).max(100).default(8)
     })
+    .superRefine((value, ctx) => {
+      const fail = (message: string) => {
+        ctx.addIssue({ code: 'custom', path: ['domain'], message });
+      };
+      const schemeMatch = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value.domain);
+      if (schemeMatch) {
+        const rawScheme = schemeMatch[1]!;
+        if (rawScheme !== 'http' && rawScheme !== 'https') {
+          fail(
+            'opensandbox.domain must use lowercase http:// or https:// when a scheme is included'
+          );
+          return;
+        }
+        if (rawScheme !== value.protocol) {
+          fail('opensandbox.domain scheme must match opensandbox.protocol');
+          return;
+        }
+      } else if (value.domain.includes('://')) {
+        fail('opensandbox.domain must not contain an unexpected scheme delimiter');
+        return;
+      }
+
+      const rawWithoutScheme = schemeMatch
+        ? value.domain.slice(schemeMatch[0].length)
+        : value.domain;
+      const authority = rawWithoutScheme.split('/')[0] ?? '';
+      if (
+        rawWithoutScheme.startsWith('/') ||
+        !authority ||
+        authority.includes('@') ||
+        authority.includes('*') ||
+        /[\s?#]/.test(value.domain)
+      ) {
+        fail(
+          'opensandbox.domain must be a valid endpoint without credentials, whitespace, queries, or fragments'
+        );
+        return;
+      }
+
+      const candidate = schemeMatch ? value.domain : `${value.protocol}://${value.domain}`;
+      try {
+        const url = new URL(candidate);
+        if (url.username || url.password || url.search || url.hash) {
+          fail('opensandbox.domain must not contain credentials, query strings, or fragments');
+        }
+      } catch {
+        fail('opensandbox.domain is not a valid HTTP(S) endpoint');
+      }
+    })
     .nullable()
     .default(null),
   /** Artifact byte storage (P13); null = disabled. Requires the database for
