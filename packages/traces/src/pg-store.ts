@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { readVerifiedTraceArchive } from './archive-object.js';
 import type { Pool, QueryResultRow } from 'pg';
 import type { ObjectStore } from '@keeco/storage';
 import { decodeTraceArchiveAsync } from './codec.js';
@@ -413,16 +413,7 @@ export class PgTraceStore {
     );
     const entry = ledger.rows[0];
     if (!entry) return null;
-    const body = await store.get(entry.archive_key);
-    if (!body) {
-      throw new Error(`trace_archive_missing: ${entry.archive_key}`);
-    }
-    if (
-      createHash('sha256').update(body).digest('hex') !== entry.sha256 ||
-      body.length !== entry.bytes
-    ) {
-      throw new Error(`trace_archive_corrupt: ${entry.archive_key}`);
-    }
+    const body = await readVerifiedTraceArchive(store, entry.archive_key, entry);
     const trace = await decodeTraceArchiveAsync<TraceRow>(body);
     const legacy = trace as TraceRow & { model_id?: string };
     return toView(

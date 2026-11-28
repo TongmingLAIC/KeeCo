@@ -3,7 +3,12 @@ import { resolve } from 'node:path';
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
-import { archiveDueTraceTenants, archiveDueTraces, decodeTraceArchive } from '@keeco/traces';
+import {
+  PgTraceStore,
+  archiveDueTraceTenants,
+  archiveDueTraces,
+  decodeTraceArchive
+} from '@keeco/traces';
 import { newEntityId } from '@keeco/ids';
 
 let pool: ReturnType<typeof createPool>,
@@ -98,3 +103,41 @@ it('coordinates automatic/manual workers and never deletes a row changed during 
       .rows[0]?.total_tokens
   ).toBe(20);
 });
+
+it.each(['missing', 'corrupt'] as const)(
+  'preserves the hot batch when an acknowledged cold object is %s and retries it',
+  async (fault) => {
+    const tenantId = newEntityId();
+    const ids = [await insert(tenantId), await insert(tenantId)];
+    const store = new InMemoryObjectStore();
+    const put = store.put.bind(store);
+    let uploads = 0;
+    store.put = async (key, body) => {
+      if (++uploads === 1) return put(key, body);
+      if (fault === 'corrupt') await put(key, Buffer.alloc(body.length));
+    };
+    const apply = () =>
+      archiveDueTraces({ pool, store, tenantId, hotRetentionDays: 7 }, { apply: true });
+    await expect(apply()).rejects.toThrow('trace_archive_' + fault);
+    expect(uploads).toBe(2);
+    const hot = await pool.query('SELECT request_id FROM request_traces WHERE tenant_id=$1', [
+      tenantId
+    ]);
+    expect(hot.rows.map((row) => row.request_id).sort()).toEqual([...ids].sort());
+    expect(
+      (
+        await pool.query('SELECT request_id FROM trace_archive_ledger WHERE tenant_id=$1', [
+          tenantId
+        ])
+      ).rows
+    ).toEqual([]);
+
+    store.put = put;
+    expect(await apply()).toMatchObject({ deleted: 2, ledgerRows: 2, reconciled: true });
+    const traces = new PgTraceStore(pool);
+    for (const id of ids) {
+      const detail = await traces.getTrace(store, tenantId, id);
+      expect(detail).toMatchObject({ requestId: id, archived: true, totalTokens: 10 });
+    }
+  }
+);

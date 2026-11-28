@@ -1,5 +1,6 @@
 import type { Pool, QueryResultRow } from 'pg';
 import type { ObjectStore } from '@keeco/storage';
+import { readVerifiedTraceArchive } from './archive-object.js';
 import { encodeTraceArchiveAsync } from './codec.js';
 import { traceArchiveKey } from './keys.js';
 import type { TraceRow } from './pg-store.js';
@@ -8,7 +9,7 @@ import type { TraceRow } from './pg-store.js';
  * Rolling trace archiver (追踪板块存储优化). Completed traces older than
  * hotRetentionDays move from the request_traces hot table to object storage:
  *
- *   select due rows → encode+gzip → store.put (OUTSIDE any transaction)
+ *   select due rows → encode+gzip → upload and verify by reading back
  *   → one transaction: DELETE due rows RETURNING → INSERT ledger for the
  *     actually-deleted ids only → COMMIT.
  *
@@ -170,6 +171,7 @@ async function archiveUnlocked(
     const archive = await encodeTraceArchiveAsync(trace, now);
     const key = `${traceArchiveKey(trace.tenant_id, trace.created_at, trace.request_id)}.${archive.sha256}`;
     await options.store.put(key, archive.body);
+    await readVerifiedTraceArchive(options.store, key, archive);
     const {
       request_id,
       tenant_id,
