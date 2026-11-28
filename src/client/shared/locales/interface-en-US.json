@@ -7746,6 +7746,8 @@
   "每任务调用上限": "Calls per task",
   "每分钟 Token": "Tokens per minute",
   "每分钟请求": "Requests per minute",
+  "每日消费上限（微单位）": "Daily spend ceiling (micro-units)",
+  "按计价货币的微单位计（1 货币单位 = 1,000,000 微单位）。": "Counted in micro-units of the pricing currency (1 currency unit = 1,000,000 micro-units).",
   "每单位价格": "Unit price",
   "每周": "Weekly",
   "每周{{v0}}": "Every {{v0}}",
