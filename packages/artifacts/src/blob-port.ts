@@ -30,7 +30,8 @@ export interface ArtifactByteReader {
 }
 
 export interface ArtifactBlobStore {
-  /** Stream-write bytes to a staging key; returns sha256 hex + byte count. */
+  /** Stream-write bytes and return their SHA-256 and length. A producer may
+   * refill a yielded chunk as soon as the next chunk is requested. */
   putStaging(stagingId: string, content: AsyncIterable<Uint8Array>): Promise<StagingResult>;
   /** Atomically promote a staged upload to its content-addressed key. */
   commit(stagingId: string, digestHex: string): Promise<string>;

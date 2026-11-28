@@ -95,10 +95,9 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const parts: CompletedPart[] = [];
     try {
       for await (const chunk of content) {
-        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        hash.update(bytes);
-        sizeBytes += bytes.byteLength;
-        buffer = buffer.byteLength === 0 ? bytes : Buffer.concat([buffer, bytes]);
+        hash.update(chunk);
+        sizeBytes += chunk.byteLength;
+        buffer = buffer.byteLength === 0 ? Buffer.from(chunk) : Buffer.concat([buffer, chunk]);
         while (buffer.byteLength >= this.partSizeBytes) {
           uploadId ??= await this.createMultipartUpload(key);
           parts.push(

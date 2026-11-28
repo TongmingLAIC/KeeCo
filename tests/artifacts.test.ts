@@ -1,3 +1,4 @@
+import { reusedUploadChunks } from './helpers/artifact-upload-chunks.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -61,13 +62,13 @@ function contractSuite(
       service = new ArtifactService(made.meta, made.blobs, () => T0);
     });
 
-    it('uploads streaming bytes, verifies digest, and reads them back identically', async () => {
+    it('reads back the verified upload when the producer reuses its chunk buffer', async () => {
       const body = 'artifact-body-'.repeat(4096); // ~57KiB, chunked
       const { record } = await service.put({
         tenantId: 't1',
         name: 'report.md',
         mediaType: 'text/markdown',
-        content: chunksOf(body, 1000),
+        content: reusedUploadChunks(Buffer.from(body), 1000),
         createdBy: 'u1',
         expectedDigest: digestOf(body)
       });

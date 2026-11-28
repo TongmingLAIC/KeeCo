@@ -1,3 +1,4 @@
+import { reusedUploadChunks } from './helpers/artifact-upload-chunks.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -277,6 +278,32 @@ describe('S3ArtifactBlobStore', () => {
     expect(fake.objects.has('pfx/staging/st-multi.part')).toBe(false);
   });
 
+  it.each([
+    { transfer: 'plain PUT', body: 'abcdefgh', chunkSize: 4 },
+    { transfer: 'multipart', body: '0123456789abcdefghijklmnopqrstuvwxyzABCD', chunkSize: 20 }
+  ])(
+    'publishes the verified bytes from a reused input buffer through $transfer',
+    async ({ body, chunkSize }) => {
+      const service = new ArtifactService(new InMemoryArtifactMetaStore(), store);
+      const expected = Buffer.from(body);
+      const digest = 'sha256:' + sha256Hex(expected);
+      const { record } = await service.put({
+        tenantId: 'local',
+        createdBy: 'user-1',
+        name: 'stream.bin',
+        mediaType: 'application/octet-stream',
+        expectedDigest: digest,
+        content: reusedUploadChunks(expected, chunkSize)
+      });
+      try {
+        expect(record).toMatchObject({ status: 'available', digest, sizeBytes: expected.length });
+        expect(await collect((await service.open('local', record.id)).stream)).toEqual(expected);
+      } finally {
+        await service.remove('local', record.id);
+      }
+    }
+  );
+
   it('handles payloads that are an exact multiple of the part size', async () => {
     const content = randomBytes(32); // exactly two parts, no remainder
     const staged = await store.putStaging('st-exact', chunksOf(content));
@@ -518,7 +545,7 @@ describeLive('S3ArtifactBlobStore live round-trip', () => {
     const content = randomBytes(64 * 1024);
     const created: string[] = [];
     try {
-      const staged = await store!.putStaging('live-small', chunksOf(content));
+      const staged = await store!.putStaging('live-small', reusedUploadChunks(content, 8 * 1024));
       const blobKey = await store!.commit('live-small', staged.digestHex);
       created.push(blobKey);
       expect((await collect(await store!.openRead(blobKey))).equals(content)).toBe(true);
@@ -549,13 +576,12 @@ describeLive('S3ArtifactBlobStore live round-trip', () => {
     if (!store) ctx.skip();
     // 12 MiB → two full 5 MiB parts + a 2 MiB final part.
     const content = randomBytes(12 * 1024 * 1024);
-    const chunks: Uint8Array[] = [];
-    for (let offset = 0; offset < content.byteLength; offset += 1024 * 1024) {
-      chunks.push(content.subarray(offset, offset + 1024 * 1024));
-    }
     let blobKey: string | null = null;
     try {
-      const staged = await store!.putStaging('live-multi', chunksOf(...chunks));
+      const staged = await store!.putStaging(
+        'live-multi',
+        reusedUploadChunks(content, 1024 * 1024)
+      );
       expect(staged.digestHex).toBe(sha256Hex(content));
       expect(staged.sizeBytes).toBe(content.byteLength);
       blobKey = await store!.commit('live-multi', staged.digestHex);

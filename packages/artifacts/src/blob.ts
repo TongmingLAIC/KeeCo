@@ -284,7 +284,7 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
     for await (const chunk of content) {
       hash.update(chunk);
       sizeBytes += chunk.byteLength;
-      parts.push(chunk);
+      parts.push(Uint8Array.from(chunk));
     }
     const merged = new Uint8Array(sizeBytes);
     let offset = 0;
