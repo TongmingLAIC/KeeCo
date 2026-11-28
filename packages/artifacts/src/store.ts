@@ -59,8 +59,8 @@ export interface ArtifactMetaStore {
     },
     now: Date
   ): Promise<boolean>;
-  /** Count non-deleted rows referencing a blob key (refcount for GC). */
-  countLiveByBlobKey(blobKey: string): Promise<number>;
+  /** Any row still holding this physical key, apart from the row releasing its own claim. */
+  hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean>;
   /** Failed/tombstoned rows still holding a blob key, for cleanup sweeps. */
   listCollectable(limit: number): Promise<ArtifactRecord[]>;
   /**

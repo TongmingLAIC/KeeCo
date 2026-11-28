@@ -179,11 +179,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     const records = result.rows.map(toRecord);
     if (this.connectionState.access)
       for (const record of records)
-        await this.connectionState.access(
-          { tenantId, userId: record.createdBy },
-          record.id,
-          false
-        );
+        await this.connectionState.access({ tenantId, userId: record.createdBy }, record.id, false);
     return records;
   }
 
@@ -275,13 +271,12 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     return result.rowCount === 1;
   }
 
-  async countLiveByBlobKey(blobKey: string): Promise<number> {
-    const result = await this.queryOwner.query<{ count: string }>(
-      `SELECT count(*) AS count FROM artifacts
-       WHERE blob_key=$1 AND status NOT IN ('failed','deleted')`,
-      [blobKey]
+  async hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean> {
+    const result = await this.queryOwner.query(
+      'SELECT 1 FROM artifacts WHERE blob_key=$1 AND id IS DISTINCT FROM $2 LIMIT 1',
+      [blobKey, exceptId ?? null]
     );
-    return Number(result.rows[0]!.count);
+    return result.rows.length > 0;
   }
 
   async listCollectable(limit: number): Promise<ArtifactRecord[]> {

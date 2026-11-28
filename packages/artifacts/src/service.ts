@@ -563,11 +563,8 @@ export class ArtifactService {
   }
 
   /**
-   * Tombstone + refcounted blob release. A tombstone never waits for other
-   * domains — the record stops being readable immediately — but its BYTES are
-   * released only when neither artifact rows nor any declared/derived external
-   * reference still resolves them; otherwise the deleted row keeps its blob
-   * key so a later sweep can release it.
+   * Tombstone the record immediately. A retained record keeps its blob key
+   * for a later sweep. Other records sharing the bytes keep their own keys.
    */
   async remove(tenantId: string, id: string): Promise<ArtifactRecord> {
     return this.meta.coordinate(`record:${id}`, async (store) => {
@@ -575,11 +572,8 @@ export class ArtifactService {
       if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
       const now = this.now();
       await store.updateStatus(tenantId, id, { status: 'deleted', deletedAt: now }, now);
-      if (record.blobKey !== null) {
-        const released = await this.releaseBlobIfOrphaned(record.blobKey, store, record);
-        if (released)
-          await store.updateStatus(tenantId, id, { status: 'deleted', blobKey: null }, now);
-      }
+      if (record.blobKey !== null)
+        await this.releaseBlobClaim(record.blobKey, store, { ...record, status: 'deleted' });
       const updated = await store.get(tenantId, id);
       return updated ?? { ...record, status: 'deleted', deletedAt: now };
     });
@@ -599,8 +593,7 @@ export class ArtifactService {
         { status: 'deleted', deletedAt: this.now() },
         this.now()
       );
-      if (r.blobKey && (await this.releaseBlobIfOrphaned(r.blobKey, store, r)))
-        await store.updateStatus(tenantId, r.id, { status: 'deleted', blobKey: null }, this.now());
+      if (r.blobKey) await this.releaseBlobClaim(r.blobKey, store, { ...r, status: 'deleted' });
       return store.get(tenantId, r.id);
     });
   }
@@ -726,22 +719,7 @@ export class ArtifactService {
           live.blobKey === null
         )
           return;
-        if (!(await this.releaseBlobIfOrphaned(live.blobKey, store, live))) return;
-        const current = await store.findById(live.id);
-        if (
-          !current ||
-          current.status !== live.status ||
-          current.blobKey !== live.blobKey ||
-          current.digest !== live.digest
-        )
-          return;
-        await store.updateStatus(
-          current.tenantId,
-          current.id,
-          { status: current.status, blobKey: null },
-          this.now()
-        );
-        rowsReleased += 1;
+        if (await this.releaseBlobClaim(live.blobKey, store, live)) rowsReleased += 1;
       });
     }
 
@@ -753,7 +731,7 @@ export class ArtifactService {
         break;
       }
       const blobKey = next.value;
-      if (await this.releaseBlobIfOrphaned(blobKey)) blobsDeleted += 1;
+      if (await this.releaseBlobClaim(blobKey)) blobsDeleted += 1;
     }
     return { stagingDiscarded, blobsDeleted, rowsReleased };
   }
@@ -943,10 +921,11 @@ export class ArtifactService {
     }
   }
 
-  private async releaseBlobIfOrphaned(
+  /** Release a retired row's claim, or delete an unclaimed file found by a blob scan. */
+  private async releaseBlobClaim(
     blobKey: string,
     store: ArtifactMetaStore = this.meta,
-    record?: Pick<ArtifactRecord, 'tenantId' | 'id' | 'digest'>
+    record?: Pick<ArtifactRecord, 'tenantId' | 'id' | 'digest' | 'status'>
   ): Promise<boolean> {
     const digestHex = blobKey.split('/')[3]?.split('.')[0];
     const digest = digestHex ? `sha256:${digestHex}` : null;
@@ -956,15 +935,30 @@ export class ArtifactService {
       digest: record?.digest ?? digest,
       blobKey
     };
-    // Reference protection is checked INSIDE the blob lock so a concurrent
-    // retain cannot slip between the check and the deletion.
+    // Serialize the last-claim check and physical deletion with publication.
     return store.coordinate(`blob:${digestHex}`, async (locked) => {
-      if (this.references && (await this.references.retained(fact))) return false;
-      if ((await locked.countLiveByBlobKey(blobKey)) === 0) {
-        await this.blobs.deleteBlob(blobKey);
-        return true;
+      if (record) {
+        const current = await locked.findById(record.id);
+        if (
+          !current ||
+          current.status !== record.status ||
+          current.blobKey !== blobKey ||
+          current.digest !== record.digest
+        )
+          return false;
       }
-      return false;
+      if (this.references && (await this.references.retained(fact))) return false;
+      // An ID-only reference can still pin a tombstone. Only that row's
+      // own retention check may detach it, even when another row shares the bytes.
+      const claimed = await locked.hasBlobClaim(blobKey, record?.id);
+      if (!claimed) await this.blobs.deleteBlob(blobKey);
+      if (!record) return !claimed;
+      return locked.updateStatus(
+        record.tenantId,
+        record.id,
+        { status: record.status, blobKey: null },
+        this.now()
+      );
     });
   }
 

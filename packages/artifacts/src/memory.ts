@@ -155,11 +155,11 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     return true;
   }
 
-  async countLiveByBlobKey(blobKey: string): Promise<number> {
-    return [...this.records.values()].filter(
-      (record) =>
-        record.blobKey === blobKey && record.status !== 'deleted' && record.status !== 'failed'
-    ).length;
+  async hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean> {
+    for (const row of this.records.values()) {
+      if (row.blobKey === blobKey && row.id !== exceptId) return true;
+    }
+    return false;
   }
 
   async listCollectable(limit: number): Promise<ArtifactRecord[]> {
