@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ConnectionConfig } from '@alibaba-group/opensandbox';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 
@@ -57,6 +58,9 @@ it('accepts scheme-less and matching-scheme OpenSandbox endpoints', async () => 
   );
   expect(schemeLessHttps.opensandbox?.protocol).toBe('https');
   expect(schemeLessHttps.opensandbox?.domain).toBe('sandbox.internal:8443/opensandbox');
+  expect(new ConnectionConfig(schemeLessHttps.opensandbox!).getBaseUrl()).toBe(
+    'https://sandbox.internal:8443/opensandbox/v1'
+  );
 
   const ipv6Http = await load(
     base +
@@ -68,6 +72,72 @@ it('accepts scheme-less and matching-scheme OpenSandbox endpoints', async () => 
 `
   );
   expect(ipv6Http.opensandbox?.domain).toBe('[::1]:8080');
+
+  const explicitIpv6Http = await load(
+    base +
+      `opensandbox:
+  domain: "http://[::1]:8080"
+  apiKey: ${apiKey}
+  image: python:3.12-slim
+`
+  );
+  expect(explicitIpv6Http.opensandbox?.protocol).toBe('http');
+  expect(explicitIpv6Http.opensandbox?.domain).toBe('http://[::1]:8080');
+  expect(new ConnectionConfig(explicitIpv6Http.opensandbox!).getBaseUrl()).toBe(
+    'http://[::1]:8080/v1'
+  );
+
+  const explicitHttpOmittedProtocol = await load(
+    base +
+      `opensandbox:
+  domain: http://sandbox.internal:8080
+  apiKey: ${apiKey}
+  image: python:3.12-slim
+`
+  );
+  expect(explicitHttpOmittedProtocol.opensandbox?.protocol).toBe('http');
+  expect(explicitHttpOmittedProtocol.opensandbox?.domain).toBe('http://sandbox.internal:8080');
+
+  const explicitHttpsOmittedProtocol = await load(
+    base +
+      `opensandbox:
+  domain: https://sandbox.internal:8443
+  apiKey: ${apiKey}
+  image: python:3.12-slim
+`
+  );
+  expect(explicitHttpsOmittedProtocol.opensandbox?.protocol).toBe('https');
+  expect(explicitHttpsOmittedProtocol.opensandbox?.domain).toBe('https://sandbox.internal:8443');
+  expect(new ConnectionConfig(explicitHttpsOmittedProtocol.opensandbox!).getBaseUrl()).toBe(
+    'https://sandbox.internal:8443/v1'
+  );
+
+  const explicitHttpsWithV1 = await load(
+    base +
+      `opensandbox:
+  domain: https://sandbox.internal:8443/v1
+  apiKey: ${apiKey}
+  image: python:3.12-slim
+`
+  );
+  expect(explicitHttpsWithV1.opensandbox?.protocol).toBe('https');
+  expect(new ConnectionConfig(explicitHttpsWithV1.opensandbox!).getBaseUrl()).toBe(
+    'https://sandbox.internal:8443/v1'
+  );
+
+  const explicitHttpsTrailingSlash = await load(
+    base +
+      `opensandbox:
+  domain: https://sandbox.internal:8443/
+  protocol: https
+  apiKey: ${apiKey}
+  image: python:3.12-slim
+`
+  );
+  expect(explicitHttpsTrailingSlash.opensandbox?.protocol).toBe('https');
+  expect(new ConnectionConfig(explicitHttpsTrailingSlash.opensandbox!).getBaseUrl()).toBe(
+    'https://sandbox.internal:8443/v1'
+  );
 
   const explicitHttp = await load(
     base +
@@ -106,7 +176,20 @@ it('accepts scheme-less and matching-scheme OpenSandbox endpoints', async () => 
 const invalidCases: Array<{ domain: string; protocol?: 'http' | 'https' }> = [
   { domain: 'http://sandbox.internal:8080', protocol: 'https' },
   { domain: 'https://sandbox.internal:8443', protocol: 'http' },
-  { domain: 'https://sandbox.internal:8443' },
+  { domain: 'https:/sandbox.internal:8443' },
+  { domain: 'https:/sandbox.internal:8443', protocol: 'https' },
+  { domain: 'http:/sandbox.internal/prefix', protocol: 'http' },
+  { domain: 'https:sandbox.internal:8443', protocol: 'https' },
+  { domain: 'http:', protocol: 'http' },
+  { domain: 'sandbox.internal:/v1', protocol: 'http' },
+  { domain: 'http://sandbox.internal:/v1', protocol: 'http' },
+  { domain: '[::1]:', protocol: 'http' },
+  { domain: '\\\\sandbox.internal', protocol: 'http' },
+  { domain: 'http://\\\\sandbox.internal', protocol: 'http' },
+  { domain: 'sandbox.internal\\v1', protocol: 'http' },
+  { domain: 'https:\\sandbox.internal', protocol: 'https' },
+  { domain: '%2A.sandbox.example', protocol: 'http' },
+  { domain: 'http://%2a.sandbox.example:8080', protocol: 'http' },
   { domain: 'HTTP://sandbox.internal:8080', protocol: 'http' },
   { domain: 'HTTPS://sandbox.internal:8443', protocol: 'https' },
   { domain: 'ftp://sandbox.internal:8080', protocol: 'http' },
@@ -128,6 +211,7 @@ const invalidCases: Array<{ domain: string; protocol?: 'http' | 'https' }> = [
   { domain: '://host', protocol: 'http' },
   { domain: '1abc://host', protocol: 'http' },
   { domain: 'sandbox.internal/http://other', protocol: 'http' },
+  { domain: 'http://sandbox.internal/http://other', protocol: 'http' },
   { domain: 'sandbox.internal:99999', protocol: 'http' },
   { domain: '::1', protocol: 'http' },
   { domain: '*', protocol: 'http' },
