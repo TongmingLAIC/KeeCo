@@ -820,7 +820,7 @@ export default function ProvidersPage() {
                       '供应商',
                       '连接地址',
                       '状态',
-                      '每日消费上限',
+                      '每日消费上限（微单位）',
                       '凭据',
                       '协议检测',
                       '已配置模型',
@@ -856,7 +856,7 @@ export default function ProvidersPage() {
                           </span>
                         </td>
                         <td data-label="状态">{provider.status === 'active' ? '启用' : '停用'}</td>
-                        <td data-label="每日消费上限">
+                        <td data-label="每日消费上限（微单位）">
                           {provider.spendLimitMicros
                             ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
                             : '不限'}
