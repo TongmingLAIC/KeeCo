@@ -849,7 +849,6 @@ it('inserts a section break from the Divider menu at the caret paragraph', async
           {
             type: 'insertSectionBreak',
             blockId: 'p1',
-            start: 3,
             expectedText: '第一节',
             breakType: 'continuous'
           }

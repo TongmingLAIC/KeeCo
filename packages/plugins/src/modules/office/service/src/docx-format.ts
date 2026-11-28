@@ -566,10 +566,13 @@ function paragraphView(
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
   // A dedicated column-break paragraph holds exactly one `w:br w:type="column"`
-  // and no text; the editor renders it as a marker instead of a blank line.
-  const columnBreak = wordParagraphRuns(paragraph).some((run) =>
+  // and no text; the editor renders it as a marker instead of a blank line. A
+  // paragraph that carries real text alongside a column break is ordinary
+  // content, so it must not take the marker treatment.
+  const hasColumnBreak = wordParagraphRuns(paragraph).some((run) =>
     directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
   );
+  const columnBreak = hasColumnBreak && text.replaceAll('\n', '') === '';
   return {
     blockId: id,
     type,
@@ -1108,11 +1111,12 @@ interface SplitParagraphCommand {
   nextStyle?: string;
 }
 
-/** End the current section after `blockId`, starting a new one at `start`. */
+/** End the current section after `blockId`; the next paragraph starts a new one.
+ * A section break is a paragraph-level property, so it can only fall between
+ * paragraphs, never mid-paragraph like a page break. */
 interface InsertSectionBreakCommand {
   type: 'insertSectionBreak';
   blockId: string;
-  start: number;
   expectedText: string;
   breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage';
 }
@@ -1298,7 +1302,7 @@ const COLUMN_BREAK_GUIDANCE =
   'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
 
 const SECTION_BREAK_GUIDANCE =
-  'DOCX insertSectionBreak ends the current section after blockId and starts a new one at start: {"type":"insertSectionBreak","blockId":"p2","start":0,"expectedText":"full paragraph text","breakType":"continuous"}. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph, not inside a table, and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
+  'DOCX insertSectionBreak ends the current section after blockId; the following paragraph starts the new section: {"type":"insertSectionBreak","blockId":"p2","expectedText":"full paragraph text","breakType":"continuous"}. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1558,11 +1562,9 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'insertSectionBreak') {
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'start', 'expectedText', 'breakType'].includes(key)
+          (key) => !['type', 'blockId', 'expectedText', 'breakType'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
-        !Number.isSafeInteger(command['start']) ||
-        (command['start'] as number) < 0 ||
         typeof command['expectedText'] !== 'string' ||
         !validWordText(command['expectedText']) ||
         !['nextPage', 'continuous', 'evenPage', 'oddPage'].includes(command['breakType'] as string)
@@ -2881,10 +2883,13 @@ function applySectionBreak(
       'textPreconditionFailed',
       'Word section break selection no longer matches its paragraph.'
     );
-  if (parentOf(body, paragraph)?.localName === 'tc')
+  // A `sectPr` inside a paragraph is only meaningful for a body-level
+  // paragraph. A table cell, content control or text box cannot carry one, so
+  // reject those rather than writing a section Word cannot read.
+  if (parentOf(body, paragraph) !== body)
     throw new OfficeError(
       'operationUnsupported',
-      'Word section breaks are not supported inside table cells.'
+      'Word section breaks must be applied to a body paragraph, not inside a table, content control or text box.'
     );
   const props = child(paragraph, 'pPr');
   if (props && child(props, 'sectPr'))
@@ -2918,10 +2923,20 @@ function applySectionBreak(
         .join('')
     : defaultSection;
   const preceding = `<${name('sectPr')}>${carried}</${name('sectPr')}>`;
-  // `pPr` must be the paragraph's first child, so a new one is opened right
-  // after the paragraph's start tag; `sectPr` is last in CT_PPr. A self-closing
-  // `<w:pPr/>` has to be expanded before the section can be appended.
-  if (!props)
+  // A self-closing `<w:p/>` has no inner content to hold a `pPr`; expand it into
+  // an open/close pair first. Its `openEnd` equals `end`, so appending there
+  // would leave the `pPr` dangling outside the paragraph.
+  const paragraphSelfClosing = documentPart[paragraph.openEnd - 2] === 47;
+  if (paragraphSelfClosing)
+    patches.push({
+      start: paragraph.openEnd - 2,
+      end: paragraph.openEnd,
+      bytes: encode(`><${name('pPr')}>${preceding}</${name('pPr')}></${paragraph.rawName}>`)
+    });
+  // Otherwise `pPr` must be the paragraph's first child, so a new one is opened
+  // right after the paragraph's start tag; `sectPr` is last in CT_PPr. A
+  // self-closing `<w:pPr/>` is expanded before the section is appended.
+  else if (!props)
     patches.push({
       start: paragraph.openEnd,
       end: paragraph.openEnd,
@@ -4515,14 +4530,13 @@ export class DocxFormatEngine {
         },
         insertSectionBreak: {
           type: 'object',
-          required: ['type', 'blockId', 'start', 'expectedText', 'breakType'],
+          required: ['type', 'blockId', 'expectedText', 'breakType'],
           additionalProperties: false,
           description:
-            'End the current section after blockId and start a new one at start. breakType is nextPage (default), continuous, evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph, not inside a table, and must not already end a section.',
+            'End the current section after blockId; the following paragraph starts the new section. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (default), continuous, evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section.',
           properties: {
             type: { const: 'insertSectionBreak' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
-            start: { type: 'integer', minimum: 0 },
             expectedText: { type: 'string' },
             breakType: { type: 'string', enum: ['nextPage', 'continuous', 'evenPage', 'oddPage'] }
           }

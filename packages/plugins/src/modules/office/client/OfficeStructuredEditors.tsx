@@ -992,8 +992,10 @@ export function OfficeTextEditor({
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
   };
-  // A section break ends the section after the caret's paragraph. It needs the
-  // same paragraph preconditions as a page break but no text selection.
+  // A section break ends the section after the caret's paragraph; the next
+  // paragraph starts the new one. A section break is a paragraph-level property,
+  // so it cannot fall mid-paragraph — unlike a page break it needs no caret
+  // offset, only the paragraph's current text as a precondition.
   const sectionBreakUnavailable = pageBreakUnavailable;
   const insertSectionBreak = (breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
     if (sectionBreakUnavailable || !selectedBlock || !session.document) return;
@@ -1005,7 +1007,6 @@ export function OfficeTextEditor({
           {
             type: 'insertSectionBreak',
             blockId: selectedBlock.blockId,
-            start: textRange.start,
             expectedText: selectedText,
             breakType
           }

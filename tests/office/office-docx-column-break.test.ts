@@ -59,6 +59,24 @@ describe('insertColumnBreak', () => {
     expect(blocks(edited).some((block) => block.columnBreak)).toBe(true);
   });
 
+  it('does not mark a paragraph that carries text alongside a column break', () => {
+    // A column break that arrives inside a real text run (for example from an
+    // external document) must not make the editor treat the paragraph as a
+    // dedicated break marker.
+    const source = blank();
+    const crafted = documentXml(source).replace(
+      /(<w:r><w:t[^>]*>[^<]*<\/w:t><\/w:r>)/,
+      '$1<w:r><w:br w:type="column"/></w:r><w:r><w:t>tail</w:t></w:r>'
+    );
+    const rebuilt = new OoxmlPackage(source).replace(
+      'word/document.xml',
+      new TextEncoder().encode(crafted)
+    );
+    const paragraph = blocks(rebuilt)[0]!;
+    expect(paragraph.text).toContain('tail');
+    expect(paragraph.columnBreak).toBeUndefined();
+  });
+
   it('exposes the break marker on the paragraph view', () => {
     const result = engine.apply(blank(), [{ type: 'insertColumnBreak' }]).document;
     const marker = blocks(result).find((block) => block.columnBreak);

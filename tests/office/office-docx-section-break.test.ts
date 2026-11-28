@@ -25,7 +25,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'continuous'
       }
@@ -50,7 +49,6 @@ describe('insertSectionBreak', () => {
         {
           type: 'insertSectionBreak',
           blockId: first.blockId,
-          start: 0,
           expectedText: first.text,
           breakType
         }
@@ -66,7 +64,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'nextPage'
       }
@@ -95,7 +92,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'nextPage'
       }
@@ -119,7 +115,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'continuous'
       }
@@ -130,7 +125,6 @@ describe('insertSectionBreak', () => {
         {
           type: 'insertSectionBreak',
           blockId: again.blockId,
-          start: 0,
           expectedText: again.text,
           breakType: 'continuous'
         }
@@ -148,12 +142,11 @@ describe('insertSectionBreak', () => {
         {
           type: 'insertSectionBreak',
           blockId: cell.blockId,
-          start: 0,
           expectedText: cell.text,
           breakType: 'continuous'
         }
       ])
-    ).toThrow(/table cells/);
+    ).toThrow(/body paragraph/);
   });
 
   it('rejects a stale expectedText', () => {
@@ -164,7 +157,6 @@ describe('insertSectionBreak', () => {
         {
           type: 'insertSectionBreak',
           blockId: first.blockId,
-          start: 0,
           expectedText: first.text + ' stale',
           breakType: 'continuous'
         }
@@ -179,7 +171,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'continuous'
       },
@@ -208,7 +199,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'nextPage'
       }
@@ -233,7 +223,6 @@ describe('insertSectionBreak', () => {
       {
         type: 'insertSectionBreak',
         blockId: first.blockId,
-        start: 0,
         expectedText: first.text,
         breakType: 'continuous'
       }
@@ -245,20 +234,71 @@ describe('insertSectionBreak', () => {
     expect(trailingSection(out)).toContain('<w:type w:val="continuous"/>');
   });
 
+  it('expands a self-closing paragraph so the pPr stays inside it', () => {
+    // `<w:p/>` has no inner content; the pPr must not be written outside it.
+    const source = blank();
+    const xml = documentXml(source).replace(
+      /<w:p w14:paraId="[^"]*">[\s\S]*?<\/w:p>/,
+      '<w:p w14:paraId="00000001"/>'
+    );
+    const rebuilt = new OoxmlPackage(source).replace(
+      'word/document.xml',
+      new TextEncoder().encode(xml)
+    );
+    const first = blocks(rebuilt)[0]!;
+    const result = engine.apply(rebuilt, [
+      {
+        type: 'insertSectionBreak',
+        blockId: first.blockId,
+        expectedText: first.text,
+        breakType: 'continuous'
+      }
+    ]).document;
+    const out = documentXml(result);
+    expect(out).not.toContain('<w:p w14:paraId="00000001"/>');
+    // The expanded paragraph contains its own pPr/sectPr.
+    expect(out).toMatch(
+      /<w:p w14:paraId="00000001"><w:pPr><w:sectPr>[\s\S]*?<\/w:sectPr><\/w:pPr><\/w:p>/
+    );
+    expect(trailingSection(out)).toContain('<w:type w:val="continuous"/>');
+  });
+
+  it('rejects a paragraph inside a content control (sdt)', () => {
+    const source = blank();
+    let xml = documentXml(source);
+    xml = xml.replace(/(<w:body>)/, '$1<w:sdt><w:sdtContent>');
+    xml = xml.replace(/(<w:sectPr>)/, '</w:sdtContent></w:sdt>$1');
+    const rebuilt = new OoxmlPackage(source).replace(
+      'word/document.xml',
+      new TextEncoder().encode(xml)
+    );
+    const first = blocks(rebuilt)[0]!;
+    expect(() =>
+      engine.apply(rebuilt, [
+        {
+          type: 'insertSectionBreak',
+          blockId: first.blockId,
+          expectedText: first.text,
+          breakType: 'continuous'
+        }
+      ])
+    ).toThrow(/body paragraph/);
+  });
+
   it('rejects invalid commands', () => {
     const source = blank();
     const first = blocks(source)[0]!;
     const base = {
       type: 'insertSectionBreak',
       blockId: first.blockId,
-      start: 0,
       expectedText: first.text,
       breakType: 'continuous'
     };
     expect(() => engine.apply(source, [{ ...base, extra: 1 }])).toThrow();
     expect(() => engine.apply(source, [{ ...base, breakType: 'section' }])).toThrow();
     expect(() => engine.apply(source, [{ ...base, blockId: 'x1' }])).toThrow();
-    expect(() => engine.apply(source, [{ ...base, start: -1 }])).toThrow();
+    // A section break is paragraph-level: a stray `start` offset is rejected.
+    expect(() => engine.apply(source, [{ ...base, start: 0 }])).toThrow();
   });
 
   it('exposes a matching JSON schema', () => {
@@ -268,7 +308,6 @@ describe('insertSectionBreak', () => {
     const base = {
       type: 'insertSectionBreak',
       blockId: 'p1',
-      start: 0,
       expectedText: '',
       breakType: 'continuous'
     };
@@ -276,10 +315,8 @@ describe('insertSectionBreak', () => {
     expect(validate({ ...base, breakType: 'nextPage' })).toBe(true);
     expect(validate({ ...base, breakType: 'section' })).toBe(false);
     expect(validate({ ...base, blockId: 'x1' })).toBe(false);
-    expect(validate({ ...base, start: -1 })).toBe(false);
+    expect(validate({ ...base, start: 0 })).toBe(false);
     expect(validate({ ...base, extra: 1 })).toBe(false);
-    expect(
-      validate({ type: 'insertSectionBreak', blockId: 'p1', start: 0, expectedText: '' })
-    ).toBe(false);
+    expect(validate({ type: 'insertSectionBreak', blockId: 'p1', expectedText: '' })).toBe(false);
   });
 });
