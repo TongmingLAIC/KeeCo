@@ -891,21 +891,6 @@ export interface PersonalLocalRuntime {
   close(): Promise<void>;
 }
 
-/**
- * A proxy URL safe to put in a log line: scheme, host and port only. An
- * environment proxy often carries `user:password@`, which must never be written
- * to operator logs or crash reports. Anything unparsable degrades to a fixed
- * placeholder rather than echoing the raw value.
- */
-export function proxyLogTarget(raw: string): string {
-  try {
-    const url = new URL(raw);
-    return `${url.protocol}//${url.host}`;
-  } catch {
-    return '<unparsable proxy url>';
-  }
-}
-
 function assertPersonalLocalConfig(config: AppConfig): void {
   if (!config.personal)
     throw new Error(
@@ -2292,23 +2277,6 @@ export async function startPersonalLocal(
   // failing every public model call with a direct connection. The proxy comes
   // from validated YAML (personal.proxy), never ambient environment variables.
   const personalProxy = config.personal?.proxy;
-  if (!personalProxy && !options.hostKey?.resolveSystemProxy) {
-    const envProxy =
-      process.env['https_proxy'] ??
-      process.env['HTTPS_PROXY'] ??
-      process.env['http_proxy'] ??
-      process.env['HTTP_PROXY'];
-    if (envProxy) {
-      // An environment proxy URL can embed `user:password@`; log only the
-      // scheme, host and port so operator credentials never reach the log.
-      const target = proxyLogTarget(envProxy);
-      console.warn(
-        `[personal-local] environment proxy detected (${target}) but personal.proxy is not configured; ` +
-          'model provider calls will use a direct connection and may fail. ' +
-          'Set personal.proxy.url in the configuration file to use the proxy.'
-      );
-    }
-  }
   const localProviderFetch = createModelProviderFetch({
     allowPrivate: true,
     ...(options.hostKey?.resolveSystemProxy
