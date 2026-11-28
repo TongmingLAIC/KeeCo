@@ -2441,7 +2441,7 @@ export async function startPersonalLocal(
   // are present publish, the rest retire, and put() reclaims what is provably
   // stalled for the same writer retrying identical content.
   void artifacts
-    .reconcile({ limit: 500 })
+    .reconcile({ limit: 500, preserveMissingPublishedBytes: true })
     .then(
       (report) => {
         if (report.promoted || report.failed)

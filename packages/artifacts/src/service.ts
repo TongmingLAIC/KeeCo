@@ -773,7 +773,14 @@ export class ArtifactService {
    * - with `verifyDigest`, available bytes are re-hashed; a mismatch uses the
    *   same repair rule.
    */
-  async reconcile(options: { limit?: number; verifyDigest?: boolean } = {}): Promise<{
+  async reconcile(
+    options: {
+      limit?: number;
+      verifyDigest?: boolean;
+      /** Keep the published blob key if its storage may be temporarily unavailable. */
+      preserveMissingPublishedBytes?: boolean;
+    } = {}
+  ): Promise<{
     promoted: number;
     repointed: number;
     failed: number;
@@ -906,6 +913,8 @@ export class ArtifactService {
             repointed += 1;
           return;
         }
+        // The key keeps the bytes reachable by GC when the volume comes back.
+        if (!present && live.blobKey !== null && options.preserveMissingPublishedBytes) return;
         await store.updateStatus(
           live.tenantId,
           live.id,
