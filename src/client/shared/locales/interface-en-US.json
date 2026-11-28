@@ -9439,6 +9439,7 @@
   "请填写 API 地址": "Enter the API URL.",
   "请填写 HTTP(S) 地址，不含密钥、查询参数或片段": "Enter an HTTP or HTTPS URL without credentials, a query string, or a fragment.",
   "请填写企微 OAuth 端点 URL": "WeCom OAuth endpoint URLs are required",
+  "请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径": "Enter a base URL such as https://api.example.com/v1, without an endpoint path like /chat/completions.",
   "请填写有效服务地址，不含密钥、查询参数或片段": "Enter a valid service endpoint without credentials, a query or a fragment.",
   "请填写标题和有效时区，结束时间须晚于开始时间。": "Enter a title and valid time zone. The end time must be after the start time.",
   "请填写标题；结束时间须晚于开始时间。": "Enter a title. The end time must be after the start time.",

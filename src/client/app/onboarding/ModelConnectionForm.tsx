@@ -583,7 +583,11 @@ export function ModelSetupWizard({
                     return Promise.reject(
                       new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
                     );
-                  if (/\/(chat\/completions|messages|responses|models)$/i.test(trimmed))
+                  // Saving strips trailing slashes, so judge the same normalized
+                  // path here; otherwise `…/chat/completions/` would slip past and
+                  // only surface later as an opaque discovery failure.
+                  const path = new URL(trimmed).pathname.replace(/\/+$/, '');
+                  if (/\/(chat\/completions|messages|responses|models)$/i.test(path))
                     return Promise.reject(
                       new Error(
                         interfaceCopy(
