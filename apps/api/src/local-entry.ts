@@ -893,7 +893,7 @@ export interface PersonalLocalRuntime {
  * to operator logs or crash reports. Anything unparsable degrades to a fixed
  * placeholder rather than echoing the raw value.
  */
-function proxyLogTarget(raw: string): string {
+export function proxyLogTarget(raw: string): string {
   try {
     const url = new URL(raw);
     return `${url.protocol}//${url.host}`;
