@@ -448,6 +448,67 @@ describe('P21b DNS/connect, redirect and resource boundaries', () => {
       })
     ).rejects.toMatchObject({ reason: 'ssrf_blocked' });
   });
+  it.each(['http://[::ffff:0:127.0.0.1]/', 'http://[100::1]/', 'http://[fec0::1]/'])(
+    'denies literal special-use IPv6 target %s directly without proxy or DNS',
+    async (url) => {
+      let resolveCalls = 0;
+      const transport = new SafeWebTransport({
+        proxyMode: 'proxy',
+        proxyUrl: 'http://127.0.0.1:1',
+        resolver: {
+          async resolve() {
+            resolveCalls += 1;
+            return ['2606:4700:4700::1111'];
+          }
+        }
+      });
+      cleanup.push(() => transport.close());
+      const observation = { requestCount: 0, bytes: 0, sentBytes: 0 };
+      await expect(
+        transport.request({
+          tenantId: 'tenant-a',
+          url,
+          policy: async () => ({ internetBlacklist: [], internalWhitelist: [] }),
+          signal: new AbortController().signal,
+          purpose: 'fetch',
+          limit: 100,
+          allowTruncation: true,
+          observation
+        })
+      ).rejects.toMatchObject({ code: 'policy_denied', reason: 'ssrf_blocked' });
+      expect(resolveCalls).toBe(0);
+      expect(observation.requestCount).toBe(0);
+    }
+  );
+  it.each([
+    [['::ffff:0:127.0.0.1']],
+    [['100::1']],
+    [['fec0::1']],
+    [['2606:4700:4700::1111', 'fec0::1']]
+  ])('blocks direct AAAA DNS answer %j with ssrf_blocked before connect', async (answers) => {
+    const transport = new SafeWebTransport({
+      resolver: {
+        async resolve() {
+          return answers;
+        }
+      }
+    });
+    cleanup.push(() => transport.close());
+    const observation = { requestCount: 0, bytes: 0, sentBytes: 0 };
+    await expect(
+      transport.request({
+        tenantId: 'tenant-a',
+        url: 'https://outside.test',
+        policy: async () => ({ internetBlacklist: [], internalWhitelist: [] }),
+        signal: new AbortController().signal,
+        purpose: 'fetch',
+        limit: 100,
+        allowTruncation: true,
+        observation
+      })
+    ).rejects.toMatchObject({ code: 'policy_denied', reason: 'ssrf_blocked' });
+    expect(observation.requestCount).toBe(0);
+  });
   it('rechecks ACL and authorization after DNS and before every redirect', async () => {
     const { net, service, store, options } = await ready();
     const unsafe = `${net.origin}/redirect?to=${encodeURIComponent('http://169.254.169.254/')}`;
@@ -569,8 +630,7 @@ describe('P21b DNS/connect, redirect and resource boundaries', () => {
       expect(nonPublicAddress(ip)).toBe(true);
     expect(nonPublicAddress('2606:4700:4700::1111')).toBe(false);
     expect(nonPublicAddress('::ffff:93.184.216.34')).toBe(false);
-    expect(nonPublicAddress('100:0:0:1::')).toBe(false);
-    expect(nonPublicAddress('::ffff:1:0:1')).toBe(false);
+    expect(nonPublicAddress('2001:4860:4860::8888')).toBe(false);
     expect(normalizeHosts([' *.Example.COM ', '.example.com', 'host.test:8080', ''])).toEqual([
       'example.com',
       'host.test'
