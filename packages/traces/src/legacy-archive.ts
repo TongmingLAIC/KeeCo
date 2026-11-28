@@ -257,22 +257,29 @@ export async function archiveLegacyTraces(
     };
   }
 
-  // Upload outside any transaction; deterministic keys make re-puts idempotent.
-  const encoded: { row: LegacyTraceRow; identityUserId: string; key: string; body: Buffer }[] = [];
+  // Upload before the ledger transaction. Include the envelope digest so a
+  // competing upload cannot overwrite the bytes a committed ledger row references.
+  const encoded: {
+    row: LegacyTraceRow;
+    identityUserId: string;
+    key: string;
+    sha256: string;
+    bytes: number;
+  }[] = [];
   for (const raw of fresh) {
     const row = raw as unknown as LegacyTraceRow;
     const identityUserId = identityByLegacy.get(row.user_id)!;
     const archive = await encodeTraceArchiveAsync(raw, new Date());
-    const key = traceArchiveKey(row.tenant_id, row.created_at, row.request_id);
+    const key = `${traceArchiveKey(row.tenant_id, row.created_at, row.request_id)}.${archive.sha256}`;
     await store.put(key, archive.body);
-    encoded.push({ row, identityUserId, key, body: archive.body });
+    encoded.push({ row, identityUserId, key, sha256: archive.sha256, bytes: archive.bytes });
   }
 
   const client = await pool.connect();
   let ledgerRows = 0;
   try {
     await client.query('BEGIN');
-    for (const { row, identityUserId, key, body } of encoded) {
+    for (const { row, identityUserId, key, sha256, bytes } of encoded) {
       const result = await client.query(
         `INSERT INTO trace_archive_ledger (
            tenant_id, request_id, archive_key, sha256, bytes, source, user_id,
@@ -285,8 +292,8 @@ export async function archiveLegacyTraces(
           options.tenantId,
           row.request_id,
           key,
-          createHash('sha256').update(body).digest('hex'),
-          body.length,
+          sha256,
+          bytes,
           identityUserId,
           displayNameById.get(identityUserId) ?? null,
           row.model_catalog_id,
@@ -324,7 +331,7 @@ export async function archiveLegacyTraces(
 
   return {
     ...reportBase,
-    bytes: encoded.reduce((sum, e) => sum + e.body.length, 0),
+    bytes: encoded.reduce((sum, e) => sum + e.bytes, 0),
     tokenSums: { source: expectedSum, ledger: tokenSumLedger },
     reconciled: tokenSumLedger === expectedSum,
     counts: {

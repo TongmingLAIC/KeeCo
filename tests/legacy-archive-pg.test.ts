@@ -1,11 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
-import { LegacyTraceArchiveError, archiveLegacyTraces, decodeTraceArchive } from '@keeco/traces';
+import {
+  LegacyTraceArchiveError,
+  PgTraceStore,
+  archiveLegacyTraces,
+  decodeTraceArchive
+} from '@keeco/traces';
 
 /**
  * Legacy trace cold-archive rehearsal — WRITTEN by the coding session,
@@ -310,6 +315,43 @@ describePg('legacy trace cold-archive (PostgreSQL)', () => {
     // Hot table receives nothing: legacy rows are cold-only.
     const hotCount = await pool.query('SELECT count(*)::int AS count FROM request_traces');
     expect(hotCount.rows[0]!.count).toBe(0);
+  });
+
+  it('keeps committed traces readable when overlapping imports upload different envelopes', async () => {
+    const store = new InMemoryObjectStore();
+    const target = { sourceSchema, tenantId: 'overlapping-imports' };
+    const { planDigest } = await archiveLegacyTraces(pool, store, target);
+    const apply = () => archiveLegacyTraces(pool, store, { ...target, mode: 'apply', planDigest });
+    const put = store.put.bind(store);
+
+    // Both imports see an empty ledger. Let the second commit while the first
+    // still holds its earlier envelope, then resume that upload.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-09-01T00:00:00Z'));
+      vi.spyOn(store, 'put').mockImplementationOnce(async (key, body) => {
+        vi.setSystemTime(new Date('2026-09-01T00:01:00Z'));
+        const winner = await apply();
+        expect(winner.counts.ledgerRows).toBe(2);
+        await put(key, body);
+      });
+      const late = await apply();
+      expect(late.counts.uploaded).toBe(2);
+      expect(late.counts.ledgerRows).toBe(0);
+      expect(late.reconciled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect((await apply()).counts.uploaded).toBe(0);
+    const traces = new PgTraceStore(pool);
+    for (const requestId of ['req_a', 'req_b']) {
+      expect(await traces.getTrace(store, target.tenantId, requestId)).toMatchObject({
+        archived: true,
+        requestId,
+        responseSnapshot: { id: `resp-${requestId}` }
+      });
+    }
   });
 
   it('re-run converges (idempotent)', async () => {
