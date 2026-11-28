@@ -22,8 +22,11 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ['::', 96],
   ['::1', 128],
+  ['::ffff:0:0:0', 96], // IPv4-translated (RFC 2765); distinct from ::ffff:0:0/96 mapped
+  ['100::', 64], // discard-only prefix (RFC 6666)
   ['fc00::', 7],
   ['fe80::', 10],
+  ['fec0::', 10], // deprecated site-local (RFC 3879)
   ['ff00::', 8],
   ['2001:db8::', 32],
   ['2001::', 32],
