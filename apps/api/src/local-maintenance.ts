@@ -163,7 +163,7 @@ export const DEFAULT_MAINTENANCE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 /** S23: "more than one day without a backup" is the stale warning threshold. */
 export const DEFAULT_MAINTENANCE_STALE_AFTER_MS = 24 * 60 * 60_000;
 
-const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-\d+)?\.sqlite3$/;
+const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-(\d+))?\.sqlite3$/;
 
 /**
  * The structural slice of `SqliteDatabase` this driver needs. Declared here
@@ -202,9 +202,11 @@ export interface LocalMaintenanceSweepOptions {
 interface Snapshot {
   readonly path: string;
   /** The recovery point: the snapshot file's own mtime (S23). */
-  readonly at: number;
-  /** Creation stamp encoded in the name; tie-break only (never the fact). */
+  readonly mtimeMs: number;
+  /** Completion time recorded by verifiedBackup in the paired manifest. */
+  readonly capturedAt: number;
   readonly nameAt: number;
+  readonly attempt: number;
   readonly bytes: number;
   readonly changeToken?: string;
 }
@@ -292,16 +294,16 @@ export class LocalMaintenanceSweep {
       diskScope: 'same-disk',
       // Filesystems can report fractional milliseconds; the public contract
       // uses integer epoch milliseconds, as do JavaScript Date values.
-      lastRecoveryPointAt: newest ? Math.floor(newest.at) : null,
+      lastRecoveryPointAt: newest ? Math.floor(newest.mtimeMs) : null,
       recoveryPoints: this.snapshots.length,
       intervalMs: this.intervalMs,
-      // Next eligible check, based on the real recovery point's time. Once
+      // Next eligible check, based on when the newest snapshot was captured. Once
       // due, unchanged data or battery deferral retries at the next tick;
       // skipping a copy never advances the reported recovery point.
       nextSweepAt: !this.started
         ? null
         : newest
-          ? Math.floor(Math.max(newest.at + this.intervalMs, this.nextCheckAt, this.now()))
+          ? Math.floor(Math.max(newest.capturedAt + this.intervalMs, this.nextCheckAt, this.now()))
           : this.now() + TICK_MS,
       staleAfterMs: this.staleAfterMs,
       retention: {
@@ -344,7 +346,7 @@ export class LocalMaintenanceSweep {
       if (this.due(before)) {
         const token = await this.database.changeToken?.();
         const newest = before[0];
-        const overdue = !newest || this.now() - newest.at >= this.staleAfterMs;
+        const overdue = !newest || this.now() - newest.capturedAt >= this.staleAfterMs;
         const changed = token === undefined || token !== newest?.changeToken;
         if (overdue || (changed && !(await this.deferHeavyWork?.().catch(() => false)))) {
           await this.createSnapshot(token);
@@ -362,7 +364,7 @@ export class LocalMaintenanceSweep {
   private due(snapshots: readonly Snapshot[]): boolean {
     const newest = snapshots[0];
     if (!newest) return true;
-    return this.now() - newest.at >= this.intervalMs;
+    return this.now() - newest.capturedAt >= this.intervalMs;
   }
 
   /** Reads the backup directory; only snapshot+manifest PAIRS are facts. */
@@ -379,22 +381,30 @@ export class LocalMaintenanceSweep {
       if (!present.has(manifestName)) continue;
       const manifest = await this.verifiedManifest(join(this.backupsDir, manifestName));
       if (!manifest) continue;
+      const capturedAt = Date.parse(manifest.createdAt);
+      if (!Number.isFinite(capturedAt)) continue;
       const facts = await stat(path);
       // Truncation can make a broken file look newest by mtime. Only a file
       // matching its verified byte count can displace an older recovery point.
       if (!facts.isFile() || facts.size <= 0 || facts.size !== manifest.bytes) continue;
       snapshots.push({
         path,
-        at: facts.mtimeMs,
+        mtimeMs: facts.mtimeMs,
+        capturedAt,
         nameAt: Number(match[1]),
+        attempt: Number(match[2] ?? 0),
         bytes: facts.size,
         ...(typeof manifest.changeToken === 'string' ? { changeToken: manifest.changeToken } : {})
       });
     }
-    // Newest file time wins; equal mtimes (a burst inside one millisecond)
-    // fall back to the creation stamp in the name. The REPORTED fact stays
-    // the mtime — the name never overrides it.
-    snapshots.sort((left, right) => right.at - left.at || right.nameAt - left.nameAt);
+    // Restoring an older pair can give it the newest mtime. Retention protects
+    // the newest database state; facts() reports that file's observed mtime.
+    snapshots.sort(
+      (left, right) =>
+        right.capturedAt - left.capturedAt ||
+        right.nameAt - left.nameAt ||
+        right.attempt - left.attempt
+    );
     return snapshots;
   }
 
@@ -467,7 +477,7 @@ export class LocalMaintenanceSweep {
     for (let index = 1; index < snapshots.length; index += 1) {
       const snapshot = snapshots[index]!;
       const tooMany = index >= this.maxSnapshots;
-      const tooOld = now - snapshot.at > this.maxAgeMs;
+      const tooOld = now - snapshot.capturedAt > this.maxAgeMs;
       const tooLarge = retainedBytes + snapshot.bytes > this.maxBytes;
       if (!tooMany && !tooOld && !tooLarge) {
         retainedBytes += snapshot.bytes;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  copyFile,
   mkdtemp,
   readdir,
   readFile,
@@ -25,15 +26,8 @@ import {
  * a fresh OS-temp directory; no PostgreSQL, daily data root, keyring or real
  * credential is touched.
  *
- * CLOCK DOMAIN (A05 static review, 2026-10-18): the sweep's recovery-point
- * FACT is the snapshot file's own mtime, while `due()` compares that fact
- * with the injected clock. A fake port that writes a file at real wall time
- * puts the fact in a DIFFERENT domain than the test clock (file time =
- * clock₀ + δ), so `clock += interval` would never reach `due()` and the
- * failure-injection cases could not fire. The fake therefore stamps the file
- * with the INJECTED clock (`utimes`), keeping the fact and the clock in one
- * domain; tests still advance by `interval + margin` so sub-millisecond
- * filesystem rounding can never flip a boundary.
+ * The fake stamps the snapshot file with the injected clock so the reported
+ * filesystem mtime is predictable. Tests advance by interval + margin.
  */
 
 const HOUR = 60 * 60_000;
@@ -82,6 +76,20 @@ function fakeBackups(now: () => number): { port: LocalMaintenanceBackupPort; har
     }
   };
   return { port, harness };
+}
+
+// The SQLite worker has its own clock. Date its real, verified backup in the
+// same time domain as the sweep so these fixtures can span days without waiting.
+function datedBackups(db: SqliteDatabase, now: () => number): LocalMaintenanceBackupPort {
+  return {
+    changeToken: () => db.changeToken(),
+    async verifiedBackup(path) {
+      const manifest = await db.verifiedBackup(path);
+      const at = new Date(now());
+      await utimes(path, at, at);
+      return { ...manifest, createdAt: at.toISOString() };
+    }
+  };
 }
 
 async function snapshotNames(dir: string): Promise<string[]> {
@@ -257,6 +265,12 @@ describe('data: personal local maintenance sweep (S23)', () => {
       join(dir, 'keeco-snapshot-1700000000001.sqlite3.manifest.json'),
       JSON.stringify({ integrity: 'failed', createdAt: '2023-11-14T00:00:00.000Z' })
     );
+    const undated = join(dir, 'keeco-snapshot-1700000000002.sqlite3');
+    await writeFile(undated, 'undated');
+    await writeFile(
+      undated + '.manifest.json',
+      JSON.stringify({ integrity: 'ok', diskScope: 'same-disk', bytes: 7, createdAt: 'unknown' })
+    );
     // Foreign files: never touched, even by retention.
     await writeFile(join(dir, 'notes.txt'), 'human notes');
     await writeFile(join(dir, 'keeco-snapshot-abc.sqlite3'), 'not our naming');
@@ -279,8 +293,76 @@ describe('data: personal local maintenance sweep (S23)', () => {
       // Retention never deletes a file it cannot prove it wrote.
       expect(files).toContain('keeco-snapshot-1700000000000.sqlite3');
       expect(files).toContain('keeco-snapshot-1700000000001.sqlite3');
+      expect(files).toContain('keeco-snapshot-1700000000002.sqlite3');
     } finally {
       await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('retains the newer database state after an older backup is copied back', async () => {
+    const dir = await newBackupsDir();
+    const db = await SqliteDatabase.open(join(dir, 'live.sqlite'));
+    let clock = Date.now() - 2 * HOUR;
+    const options = {
+      database: datedBackups(db, () => clock),
+      backupsDir: dir,
+      intervalMs: HOUR,
+      now: () => clock,
+      maxSnapshots: 1
+    };
+    const sweep = new LocalMaintenanceSweep(options);
+    try {
+      await db.query('CREATE TABLE notes (body TEXT)');
+      await sweep.sweepNow();
+      const older = join(dir, `keeco-snapshot-${clock}.sqlite3`);
+      const saved = join(dir, 'offline.sqlite');
+      await copyFile(older, saved);
+      await copyFile(older + '.manifest.json', saved + '.manifest.json');
+
+      clock += HOUR_PLUS;
+      await db.query("INSERT INTO notes VALUES ('only in the newer backup')");
+      await sweep.sweepNow();
+      const latest = join(dir, `keeco-snapshot-${clock}.sqlite3`);
+      await db.query('DELETE FROM notes');
+
+      // A normal copy gives the older pair a fresh filesystem timestamp.
+      await copyFile(saved, older);
+      await copyFile(saved + '.manifest.json', older + '.manifest.json');
+      expect((await stat(older)).mtimeMs).toBeGreaterThan((await stat(latest)).mtimeMs);
+      const restarted = new LocalMaintenanceSweep(options);
+      await restarted.sweepNow();
+      expect(await snapshotNames(dir)).toEqual([`keeco-snapshot-${clock}.sqlite3`]);
+      const restored = new DatabaseSync(latest, { readOnly: true });
+      try {
+        expect(restored.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+        expect(restored.prepare('SELECT body FROM notes').get()?.body).toBe(
+          'only in the newer backup'
+        );
+      } finally {
+        restored.close();
+      }
+    } finally {
+      await db.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('takes a due backup after copying a snapshot refreshes its file time', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({ database: port, backupsDir: dir, now: () => clock });
+    try {
+      await sweep.sweepNow();
+      clock += 24 * HOUR;
+      await utimes(harness.calls[0]!, new Date(clock), new Date(clock));
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(2);
+      expect(sweep.facts().lastRecoveryPointAt).toBe(
+        Math.floor((await stat(harness.calls[1]!)).mtimeMs)
+      );
+    } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -298,14 +380,17 @@ describe('data: personal local maintenance sweep (S23)', () => {
     }
     const day = 24 * HOUR;
     let clock = Date.now() - 16 * day;
-    const sweep = new LocalMaintenanceSweep({ database: db, backupsDir: dir, now: () => clock });
+    const sweep = new LocalMaintenanceSweep({
+      database: datedBackups(db, () => clock),
+      backupsDir: dir,
+      now: () => clock
+    });
     try {
       await db.query('CREATE TABLE notes (body TEXT)');
       await db.query("INSERT INTO notes VALUES ('recover me')");
       await sweep.sweepNow();
       const [first] = await snapshotNames(dir);
       const good = join(dir, first!);
-      await utimes(good, new Date(clock), new Date(clock));
 
       clock += day;
       await sweep.sweepNow();
