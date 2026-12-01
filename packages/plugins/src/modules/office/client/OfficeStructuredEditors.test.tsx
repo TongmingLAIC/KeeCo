@@ -3932,6 +3932,27 @@ it('extends and shrinks an Excel range on consecutive Shift arrows while retaini
     'A1'
   );
 }, 15000);
+it('skips hidden Excel rows when extending a selection or leaving a cell editor', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0]!.hiddenRows = [2, 3];
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+
+  fireEvent.keyDown(gridCell('A1'), { key: 'ArrowDown', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A4'));
+  expect(screen.getByRole('textbox', { name: '跳转到单元格' })).toHaveProperty('value', 'A1:A4');
+  fireEvent.keyDown(gridCell('A4'), { key: 'ArrowUp', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A1'));
+
+  fireEvent.keyDown(gridCell('A1'), { key: 'F2' });
+  const editor = screen.getByRole('textbox', { name: '数据 A1' });
+  expect(document.activeElement).toBe(editor);
+  fireEvent.keyDown(editor, { key: 'Enter' });
+  expect(document.activeElement).toBe(gridCell('A4'));
+  fireEvent.keyDown(gridCell('A4'), { key: 'Enter', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A1'));
+}, 30_000);
 it('uses F2 for editing, leaves caret arrows native, and cancels edits back to the selected cell', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);

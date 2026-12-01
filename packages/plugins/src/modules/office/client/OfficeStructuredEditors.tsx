@@ -4173,7 +4173,7 @@ export function OfficeSheetEditor({
       key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : key === 'Enter' ? (shift ? -1 : 1) : 0;
     const columnDelta =
       key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'Tab' ? (shift ? -1 : 1) : 0;
-    const row = Math.max(
+    let row = Math.max(
       1,
       Math.min(
         1048576,
@@ -4192,6 +4192,8 @@ export function OfficeSheetEditor({
     while (hiddenColumns.has(sheetColumnName(column)) && column >= 1 && column <= 16384)
       column += direction;
     if (column < 1 || column > 16384) return;
+    while (row >= 1 && row <= 1048576 && hiddenRows.has(row)) row += rowDelta || 1;
+    if (row < 1 || row > 1048576) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
   const findAction = (
