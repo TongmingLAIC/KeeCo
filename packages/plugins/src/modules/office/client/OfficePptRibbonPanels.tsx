@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
-import { Button, Popover, Tooltip } from '@keeco/components/basic';
+import { Button, Popover, Select, Tooltip } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import {
   ChevronDown,
@@ -355,20 +355,21 @@ export function OfficePptRibbonPanels({
             {interfaceCopy('备注')}
           </Button>
           {onZoom ? (
-            <label className="office-ppt-zoom-control">
+            <div className="office-ppt-zoom-control">
               <ZoomIn size={18} aria-hidden />
-              <select
+              <Select<number>
                 aria-label={interfaceCopy('幻灯片缩放')}
-                value={String(zoom ?? 100)}
-                onChange={(event) => onZoom(Number(event.target.value))}
-              >
-                {[50, 66, 75, 100, 125, 150, 200].map((value) => (
-                  <option key={value} value={String(value)}>
-                    {`${value}%`}
-                  </option>
-                ))}
-              </select>
-            </label>
+                size="small"
+                style={{ width: '100%' }}
+                value={zoom ?? 100}
+                onChange={onZoom}
+                options={[50, 66, 75, 100, 125, 150, 200].map((value) => ({
+                  value,
+                  label: `${value}%`
+                }))}
+                virtual={false}
+              />
+            </div>
           ) : (
             <OfficePendingCommand label={interfaceCopy('缩放')} icon={ZoomIn} />
           )}

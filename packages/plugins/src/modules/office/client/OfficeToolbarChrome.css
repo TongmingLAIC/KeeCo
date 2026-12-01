@@ -596,15 +596,6 @@
   font-size: 12px;
   color: var(--keeco-color-text-secondary);
 }
-.office-ppt-zoom-control select {
-  height: 22px;
-  padding: 0 4px;
-  border: 1px solid var(--keeco-color-split);
-  border-radius: 6px;
-  background: var(--keeco-color-bg-container);
-  color: inherit;
-  font-size: 12px;
-}
 .office-ppt-tool-row > .keeco-button,
 .office-ppt-tool-row > .office-pending-command > .keeco-button,
 .office-ppt-effect-gallery > .office-pending-command > .keeco-button {
