@@ -35,7 +35,11 @@ import {
   wordParagraphBookmarks,
   type WordBookmarkCommand
 } from './docx-bookmarks.js';
-import { applyDocxListLabels, ensureDocxListStyles } from './docx-numbering.js';
+import {
+  applyDocxListLabels,
+  ensureDocxListStyles,
+  ensureParagraphNumbering
+} from './docx-numbering.js';
 import { activeAlternateBranch, namespaceScopes, MARKUP_COMPAT } from './docx-alternate.js';
 import { wordTableGeometry, type WordCellView } from './docx-tables.js';
 import { WordImageReader } from './docx-images.js';
@@ -1241,6 +1245,41 @@ interface RunStyleCommand extends RunStyleFields {
   expectedText?: string;
 }
 
+/** List markers the reader can resolve; mirrors SUPPORTED_FORMATS in
+ *  docx-numbering.ts so a written list always renders a label. */
+type WordListFormat =
+  | 'bullet'
+  | 'decimal'
+  | 'decimalZero'
+  | 'lowerLetter'
+  | 'upperLetter'
+  | 'lowerRoman'
+  | 'upperRoman'
+  | 'chineseCounting'
+  | 'chineseCountingThousand';
+
+const WORD_LIST_FORMATS: readonly WordListFormat[] = [
+  'bullet',
+  'decimal',
+  'decimalZero',
+  'lowerLetter',
+  'upperLetter',
+  'lowerRoman',
+  'upperRoman',
+  'chineseCounting',
+  'chineseCountingThousand'
+];
+
+/** Apply (or remove) a bullet/number list on a paragraph. `format: 'none'`
+ *  removes the direct numbering so the paragraph falls back to its style. */
+interface SetParagraphListCommand {
+  type: 'setParagraphList';
+  blockId: string;
+  format: WordListFormat | 'none';
+  /** List depth 0–8; defaults to 0. */
+  level?: number;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1256,6 +1295,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | SetParagraphListCommand
   | SetBookmarkCommand
   | PageLayoutCommand
   | PageStoryCommand
@@ -1867,6 +1907,24 @@ function textCommands(raw: unknown): WordCommand[] {
           throw new OfficeError('operationInvalid', RUN_STYLE_GUIDANCE);
         parsed.push(command as unknown as RunStyleCommand);
       }
+      continue;
+    }
+    if (command['type'] === 'setParagraphList') {
+      const format = command['format'];
+      const level = command['level'];
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'format', 'level'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof format !== 'string' ||
+        !(format === 'none' || WORD_LIST_FORMATS.includes(format as WordListFormat)) ||
+        (level !== undefined &&
+          (!Number.isInteger(level) || (level as number) < 0 || (level as number) > 8))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word list command needs blockId and format (bullet, decimal, lowerLetter, chineseCounting, … or none), with optional level 0–8.'
+        );
+      parsed.push(command as unknown as SetParagraphListCommand);
       continue;
     }
     const imageCommand = parseWordImageCommand(command);
@@ -4101,6 +4159,65 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
   return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1)
+    if (left[index] !== right[index]) return false;
+  return true;
+}
+
+/** Give a paragraph a direct bullet/number list, or drop its direct numbering
+ *  (format 'none') so it falls back to the paragraph style. The numbering
+ *  definition lives in word/numbering.xml, created or reused by
+ *  ensureParagraphNumbering. */
+function applyParagraphList(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: SetParagraphListCommand
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  let document = documentPart;
+  const parts: Record<string, Uint8Array> = {};
+  let properties: WordProperty[];
+  if (command.format === 'none') {
+    properties = [{ localName: 'numPr', remove: true }];
+  } else {
+    const ensured = ensureParagraphNumbering(
+      archive.replace('word/document.xml', documentPart),
+      command.format,
+      command.level ?? 0
+    );
+    const numbered = new OoxmlPackage(ensured.content);
+    for (const name of numbered.names()) {
+      if (name === 'word/document.xml') continue;
+      if (!archive.has(name) || !sameBytes(archive.part(name), numbered.part(name)))
+        parts[name] = numbered.part(name);
+    }
+    properties = [
+      {
+        localName: 'numPr',
+        values: {},
+        children: [
+          { localName: 'ilvl', values: { val: String(command.level ?? 0) } },
+          { localName: 'numId', values: { val: String(ensured.numId) } }
+        ]
+      }
+    ];
+  }
+  const patches = propertyContainerPatches(
+    document,
+    paragraph,
+    'pPr',
+    properties,
+    PARAGRAPH_PROPERTY_ORDER,
+    root
+  );
+  if (patches.length) document = applyBytePatches(document, patches);
+  return { document, parts };
+}
+
 function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
@@ -4890,6 +5007,7 @@ export class DocxFormatEngine {
         'insertHeaderFooter',
         'setPageLayout',
         'setParagraphStyle',
+        'setParagraphList',
         'setHyperlink',
         'setBookmark',
         'setRunStyle'
@@ -5047,6 +5165,33 @@ export class DocxFormatEngine {
             count: { type: 'integer', minimum: 0 },
             expectedText: { type: 'string' },
             name: { type: 'string', pattern: '^[\\p{L}_][\\p{L}\\p{N}_]{0,39}$' }
+          }
+        },
+        setParagraphList: {
+          type: 'object',
+          required: ['type', 'blockId', 'format'],
+          additionalProperties: false,
+          description:
+            'Apply a bullet or number list to a paragraph by writing a direct w:numPr, creating a numbering definition in word/numbering.xml as needed. format is bullet, decimal, decimalZero, lowerLetter, upperLetter, lowerRoman, upperRoman, chineseCounting or chineseCountingThousand; "none" removes the direct numbering. level is the list depth 0–8 (default 0). The paragraph must be plain editable text.',
+          properties: {
+            type: { const: 'setParagraphList' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            format: {
+              type: 'string',
+              enum: [
+                'bullet',
+                'decimal',
+                'decimalZero',
+                'lowerLetter',
+                'upperLetter',
+                'lowerRoman',
+                'upperRoman',
+                'chineseCounting',
+                'chineseCountingThousand',
+                'none'
+              ]
+            },
+            level: { type: 'integer', minimum: 0, maximum: 8 }
           }
         },
         deleteParagraphRange: {
@@ -5548,6 +5693,13 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setParagraphList') {
+        const listed = applyParagraphList(archive, documentPart, command);
+        documentPart = listed.document;
+        if (Object.keys(listed.parts).length)
+          archive = new OoxmlPackage(archive.replaceParts(listed.parts));
         continue;
       }
       if (command.type === 'setRunStyle') {

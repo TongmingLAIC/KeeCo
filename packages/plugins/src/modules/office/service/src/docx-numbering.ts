@@ -60,6 +60,143 @@ function numberingPart(archive: OoxmlPackage) {
 
 /** Add standard OOXML numbering to the built-in list paragraph styles.
  * Existing numbering definitions and unrelated ZIP parts are preserved. */
+const LIST_FORMATS = new Set([
+  'bullet',
+  'decimal',
+  'decimalZero',
+  'lowerLetter',
+  'upperLetter',
+  'lowerRoman',
+  'upperRoman',
+  'chineseCounting',
+  'chineseCountingThousand'
+]);
+
+/** The `w:lvlText` and `w:numFmt` a marker format writes at one level. */
+function levelDefinition(format: string, level: number): { numFmt: string; lvlText: string } {
+  if (format === 'bullet') return { numFmt: 'bullet', lvlText: '•' };
+  const index = level + 1;
+  const patterns: Record<string, string> = {
+    decimal: `%${index}.`,
+    decimalZero: `%0${index}.`,
+    lowerLetter: `%${index})`,
+    upperLetter: `%${index})`,
+    lowerRoman: `%${index}.`,
+    upperRoman: `%${index}.`,
+    chineseCounting: `%${index}、`,
+    chineseCountingThousand: `%${index}、`
+  };
+  return { numFmt: format, lvlText: patterns[format] ?? `%${index}.` };
+}
+
+/**
+ * Give a paragraph a direct `w:numPr` pointing at a numbering definition for
+ * `format` at `level`. Each call reuses a matching abstractNum when one already
+ * exists (same format/level) so repeated grouping does not pile up definitions;
+ * otherwise it appends a fresh abstractNum + num. Returns the new document bytes
+ * and the numId so the caller can write the paragraph's `w:numPr`.
+ */
+export function ensureParagraphNumbering(
+  content: Uint8Array,
+  format: string,
+  level: number
+): { content: Uint8Array; numId: number } {
+  if (!LIST_FORMATS.has(format)) throw new Error(`Unsupported list format ${format}.`);
+  const archive = new OoxmlPackage(content);
+  const part = numberingPart(archive) ?? 'word/numbering.xml';
+  let numbering = archive.has(part)
+    ? wordNamespace(archive.part(part))
+    : encode(`<w:numbering xmlns:w="${WORD}"></w:numbering>`);
+  const root = parseXml(numbering);
+  const abstracts = new Map(
+    directChildren(root, WORD, 'abstractNum').map((node) => [value(node, 'abstractNumId'), node])
+  );
+  const nums = directChildren(root, WORD, 'num');
+  // Reuse an abstractNum whose level already matches this format and depth.
+  const wanted = levelDefinition(format, level);
+  let abstractId: number | undefined;
+  for (const [id, abstract] of abstracts) {
+    const lvl = directChildren(abstract, WORD, 'lvl').find(
+      (node) => Number(value(node, 'ilvl')) === level
+    );
+    if (
+      lvl &&
+      value(child(lvl, 'numFmt')) === wanted.numFmt &&
+      value(child(lvl, 'lvlText')) === wanted.lvlText
+    ) {
+      abstractId = Number(id);
+      break;
+    }
+  }
+  if (abstractId === undefined) {
+    abstractId =
+      Math.max(
+        -1,
+        ...directChildren(root, WORD, 'abstractNum').map(
+          (n) => Number(value(n, 'abstractNumId')) || 0
+        )
+      ) + 1;
+    const levels = Array.from({ length: level + 1 }, (_, depth) => {
+      const definition = levelDefinition(format, depth);
+      return `<w:lvl w:ilvl="${depth}"><w:start w:val="1"/><w:numFmt w:val="${definition.numFmt}"/><w:lvlText w:val="${definition.lvlText}"/><w:lvlJc w:val="left"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${720 * (depth + 1)}"/></w:tabs><w:ind w:left="${720 * (depth + 1)}" w:hanging="360"/></w:pPr></w:lvl>`;
+    }).join('');
+    const abstract = `<w:abstractNum w:abstractNumId="${abstractId}"><w:multiLevelType w:val="hybridMultilevel"/>${levels}</w:abstractNum>`;
+    const firstNum = nums[0];
+    numbering = firstNum
+      ? applyBytePatches(numbering, [
+          { start: firstNum.start, end: firstNum.start, bytes: encode(abstract) }
+        ])
+      : append(numbering, abstract);
+  }
+  // Find or create a `w:num` pointing at that abstractNum.
+  const existingNum = directChildren(parseXml(numbering), WORD, 'num').find(
+    (node) => Number(value(child(node, 'abstractNumId'))) === abstractId
+  );
+  let numId = existingNum ? Number(value(existingNum, 'numId')) : undefined;
+  if (numId === undefined) {
+    numId =
+      Math.max(
+        0,
+        ...directChildren(parseXml(numbering), WORD, 'num').map(
+          (n) => Number(value(n, 'numId')) || 0
+        )
+      ) + 1;
+    numbering = append(
+      numbering,
+      `<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`
+    );
+  }
+  const replacements: Record<string, Uint8Array> = { [part]: numbering };
+  const relPath = 'word/_rels/document.xml.rels';
+  const relations = archive.has(relPath)
+    ? archive.part(relPath)
+    : encode(`<Relationships xmlns="${REL}"></Relationships>`);
+  const relRoot = parseXml(relations);
+  if (!directChildren(relRoot, REL, 'Relationship').some((node) => attr(node, 'Type') === TYPE)) {
+    const ids = new Set(
+      directChildren(relRoot, REL, 'Relationship').map((node) => attr(node, 'Id'))
+    );
+    let id = 'rIdKeeCoNumbering';
+    while (ids.has(id)) id += 'N';
+    replacements[relPath] = append(
+      relations,
+      `<${tag(relRoot, 'Relationship')} Id="${id}" Type="${TYPE}" Target="${posix.relative('word', part)}"/>`
+    );
+  }
+  const types = archive.part('[Content_Types].xml');
+  const typesRoot = parseXml(types);
+  if (
+    !typesRoot.children.some(
+      (node) => node.kind === 'element' && attr(node, 'PartName') === '/' + part
+    )
+  )
+    replacements['[Content_Types].xml'] = append(
+      types,
+      `<${tag(typesRoot, 'Override')} PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>`
+    );
+  return { content: archive.replaceParts(replacements), numId };
+}
+
 export function ensureDocxListStyles(
   content: Uint8Array,
   requested: readonly string[]

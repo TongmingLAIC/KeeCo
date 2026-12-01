@@ -142,3 +142,26 @@ it('keeps the numbered list button disabled without a paragraph and mirrors List
   fireEvent.click(screen.getByRole('button', { name: '数字编号' }));
   expect(onToggle).toHaveBeenLastCalledWith('ListNumber');
 });
+
+it('applies a mapped marker format from the gallery and leaves unmapped samples disabled', async () => {
+  const onList = vi.fn();
+  render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>更多工具</button>}>
+      <OfficeWordListMenu kind="number" onList={onList} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '数字编号 更多选项' }));
+  const gallery = await screen.findByRole('group', { name: '数字编号样式' });
+  // Mapped samples are enabled and dispatch their format.
+  const decimal = within(gallery).getByRole('button', { name: '数字、字母、罗马数字（缩进）' });
+  expect(decimal.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(decimal);
+  expect(onList).toHaveBeenLastCalledWith('decimal');
+  const chinese = within(gallery).getByRole('button', { name: '中文数字' });
+  fireEvent.click(chinese);
+  expect(onList).toHaveBeenLastCalledWith('chineseCounting');
+  // An unmapped sample (multi-level) stays a disabled placeholder.
+  const multi = within(gallery).getByRole('button', { name: '多级数字（缩进）' });
+  expect(multi.hasAttribute('disabled')).toBe(true);
+});

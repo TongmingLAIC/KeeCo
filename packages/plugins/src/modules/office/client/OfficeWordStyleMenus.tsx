@@ -1,6 +1,18 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
 import type { UnderlineStyle } from '@keeco/shared/api/types/office';
+
+/** List marker formats the engine writes; mirrors the Word command enum. */
+export type WordListFormat =
+  | 'bullet'
+  | 'decimal'
+  | 'decimalZero'
+  | 'lowerLetter'
+  | 'upperLetter'
+  | 'lowerRoman'
+  | 'upperRoman'
+  | 'chineseCounting'
+  | 'chineseCountingThousand';
 import { underlineStyle } from './OfficeWordStyle';
 import { Button, Checkbox, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, List, ListOrdered } from 'lucide-react';
@@ -133,19 +145,29 @@ export function OfficeWordUnderlineMenu({
   );
 }
 
-type ListSample = { label: string; markers?: string[]; indented?: boolean };
+/** A gallery sample; `format` is set only when the engine can render its
+ *  leading marker exactly, so an unmapped sample stays a placeholder instead of
+ *  applying a different-looking list. */
+type ListSample = {
+  label: string;
+  markers?: string[];
+  indented?: boolean;
+  format?: WordListFormat | 'none';
+};
 const bullets: ListSample[] = [
   {
     get label() {
       return interfaceCopy('无项目符号');
-    }
+    },
+    format: 'none'
   },
   {
     get label() {
       return interfaceCopy('圆点、空心圆、方块');
     },
     markers: ['●', '○', '▪', '●'],
-    indented: true
+    indented: true,
+    format: 'bullet'
   },
   {
     get label() {
@@ -180,20 +202,23 @@ const numbering: ListSample[] = [
   {
     get label() {
       return interfaceCopy('无编号');
-    }
+    },
+    format: 'none'
   },
   {
     get label() {
       return interfaceCopy('数字、字母、罗马数字（缩进）');
     },
     markers: ['1.', 'a.', 'i.', '2.'],
-    indented: true
+    indented: true,
+    format: 'decimal'
   },
   {
     get label() {
       return interfaceCopy('数字、字母、罗马数字（齐头）');
     },
-    markers: ['1.', 'a.', 'i.', '2.']
+    markers: ['1.', 'a.', 'i.', '2.'],
+    format: 'decimal'
   },
   {
     get label() {
@@ -226,21 +251,24 @@ const numbering: ListSample[] = [
       return interfaceCopy('顿号数字');
     },
     markers: ['1、', 'a)', 'i)', '2、'],
-    indented: true
+    indented: true,
+    format: 'decimal'
   },
   {
     get label() {
       return interfaceCopy('右括号数字');
     },
     markers: ['1)', 'a)', 'i)', '2)'],
-    indented: true
+    indented: true,
+    format: 'decimal'
   },
   {
     get label() {
       return interfaceCopy('中文数字');
     },
     markers: ['一、', '1、', 'a)', '二、'],
-    indented: true
+    indented: true,
+    format: 'chineseCounting'
   },
   {
     get label() {
@@ -254,7 +282,8 @@ const numbering: ListSample[] = [
       return interfaceCopy('大写字母');
     },
     markers: ['A.', 'a.', 'i.', 'B.'],
-    indented: true
+    indented: true,
+    format: 'upperLetter'
   }
 ];
 
@@ -303,13 +332,16 @@ export function OfficeWordListMenu({
   kind,
   style,
   disabled = false,
-  onToggle
+  onToggle,
+  onList
 }: {
   kind: 'bullet' | 'number';
   /** The selected paragraph's style id, so the button can show it is active. */
   style?: string;
   disabled?: boolean;
   onToggle?: (style: string) => void;
+  /** Apply a specific marker format (or 'none'); enables the mapped samples. */
+  onList?: (format: WordListFormat | 'none') => void;
 }) {
   useInterfaceLanguage();
   const numbered = kind === 'number';
@@ -352,21 +384,40 @@ export function OfficeWordListMenu({
         aria-label={interfaceCopy('{{v0}}样式', { v0: label })}
       >
         <div className="office-word-list-gallery">
-          {(numbered ? numbering : bullets).map((sample) => (
-            <Tooltip
-              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })}
-              key={sample.label}
-            >
-              <span
-                tabIndex={0}
-                aria-label={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })}
+          {(numbered ? numbering : bullets).map((sample) => {
+            const applies = Boolean(onList && sample.format && !disabled);
+            return (
+              <Tooltip
+                title={
+                  applies
+                    ? sample.label
+                    : interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })
+                }
+                key={sample.label}
               >
-                <Button type="text" aria-label={sample.label} disabled>
-                  <ListPreview sample={sample} />
-                </Button>
-              </span>
-            </Tooltip>
-          ))}
+                <span
+                  tabIndex={0}
+                  aria-label={
+                    applies
+                      ? sample.label
+                      : interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })
+                  }
+                >
+                  <Button
+                    type="text"
+                    aria-label={sample.label}
+                    disabled={!applies}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      if (sample.format) onList?.(sample.format);
+                    }}
+                  >
+                    <ListPreview sample={sample} />
+                  </Button>
+                </span>
+              </Tooltip>
+            );
+          })}
         </div>
         {numbered ? (
           <Tooltip title={interfaceCopy('自动编号列表 · 此功能暂未接入')}>
