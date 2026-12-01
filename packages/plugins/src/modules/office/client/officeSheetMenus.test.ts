@@ -4,6 +4,7 @@ import {
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
+  officeSheetQuickDataItems,
   officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
@@ -482,4 +483,30 @@ it('detects when every row of a range is hidden', () => {
   expect(officeSheetRowsHidden('A2:C4', [2, 3])).toBe(false);
   expect(officeSheetRowsHidden('A2:C4', [])).toBe(false);
   expect(officeSheetRowsHidden('A2:A2', [2])).toBe(true);
+});
+
+it('groups and ungroups the selected rows and columns when an outline runner is wired', () => {
+  const run = vi.fn();
+  const items = officeSheetQuickDataItems('B2:C5', undefined, {
+    run,
+    disabled: false
+  }) as Array<Item & { key?: string; label?: unknown }>;
+  const byKey = (key: string) => items.find((item) => item.key === key)!;
+  expect(String(byKey('quick-data:group-columns').label)).toBe('将 [B - C] 列分为一组');
+  expect(String(byKey('quick-data:group-rows').label)).toBe('将 [2 - 5] 行分为一组');
+  byKey('quick-data:group-columns').onClick!();
+  expect(run).toHaveBeenLastCalledWith('column', 1);
+  byKey('quick-data:ungroup-columns').onClick!();
+  expect(run).toHaveBeenLastCalledWith('column', 0);
+  byKey('quick-data:group-rows').onClick!();
+  expect(run).toHaveBeenLastCalledWith('row', 1);
+  byKey('quick-data:ungroup-rows').onClick!();
+  expect(run).toHaveBeenLastCalledWith('row', 0);
+});
+
+it('keeps the grouping entries as pending placeholders without a runner', () => {
+  const items = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
+  const group = items.find((item) => item.key === 'quick-data:group-rows')!;
+  expect(group.disabled).toBe(true);
+  expect(group.onClick).toBeUndefined();
 });

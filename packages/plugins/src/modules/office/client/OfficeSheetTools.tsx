@@ -524,6 +524,30 @@ export function OfficeSheetTools({
     setSplitError('');
     void session.run('transact', { commands: [split.command] });
   };
+  // Grouping writes outlineLevel on the selected rows/columns; level 0 removes it.
+  const outlineRows = commands.includes('setRowOutline');
+  const outlineColumns = commands.includes('setColumnOutline');
+  const outlineDisabled = locked || !selected || (!outlineRows && !outlineColumns);
+  const outlineSelection = (kind: 'row' | 'column', level: number) => {
+    if (outlineDisabled || !selected) return;
+    if (kind === 'row' && !outlineRows) return;
+    if (kind === 'column' && !outlineColumns) return;
+    const command: OfficeCommand =
+      kind === 'row'
+        ? {
+            type: 'setRowOutline',
+            sheetId: sheet.sheetId,
+            row: `${selected.top}:${selected.bottom}`,
+            level
+          }
+        : {
+            type: 'setColumnOutline',
+            sheetId: sheet.sheetId,
+            column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+            level
+          };
+    void session.run('transact', { commands: [command] });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -983,10 +1007,11 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('数据')}
                   icon={ListFilter}
-                  items={officeSheetQuickDataItems(range, {
-                    run: splitColumn,
-                    disabled: splitDisabled
-                  })}
+                  items={officeSheetQuickDataItems(
+                    range,
+                    { run: splitColumn, disabled: splitDisabled },
+                    { run: outlineSelection, disabled: outlineDisabled }
+                  )}
                 />
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
               </div>

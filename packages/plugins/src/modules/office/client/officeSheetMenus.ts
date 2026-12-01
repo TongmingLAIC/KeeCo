@@ -243,7 +243,12 @@ export function officeSheetFreezeItems(
 
 export function officeSheetQuickDataItems(
   range: string,
-  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean }
+  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean },
+  outline?: {
+    /** Group or ungroup the selected rows/columns at this outline level (0 clears). */
+    run: (kind: 'row' | 'column', level: number) => void;
+    disabled: boolean;
+  }
 ): Items {
   const selected = sheetRange(range);
   const columns = selected
@@ -263,15 +268,47 @@ export function officeSheetQuickDataItems(
         }))
       }
     : pending('quick-data:split', interfaceCopy('分列'));
+  const groupEntry = (
+    key: string,
+    label: string,
+    kind: 'row' | 'column',
+    level: number
+  ): Items[number] =>
+    outline
+      ? {
+          key,
+          label,
+          disabled: outline.disabled,
+          onClick: () => outline.run(kind, level)
+        }
+      : pending(key, label);
   return [
     ...pendingItems('quick-data', [interfaceCopy('数据验证'), interfaceCopy('条件格式')]),
     splitEntry,
-    ...pendingItems('quick-data', [
+    groupEntry(
+      'quick-data:group-columns',
       interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
+      'column',
+      1
+    ),
+    groupEntry(
+      'quick-data:ungroup-columns',
       interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
+      'column',
+      0
+    ),
+    groupEntry(
+      'quick-data:group-rows',
       interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
-      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
-    ])
+      'row',
+      1
+    ),
+    groupEntry(
+      'quick-data:ungroup-rows',
+      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows }),
+      'row',
+      0
+    )
   ];
 }
 
