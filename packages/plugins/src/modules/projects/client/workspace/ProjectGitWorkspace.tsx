@@ -77,14 +77,18 @@ function ProjectGitView({
   const [commitOpen, setCommitOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
-  const [patch, setPatch] = useState<string>();
-  const [truncated, setTruncated] = useState(false);
+  const [details, setDetails] = useState<
+    | { key: string; kind: 'diff'; patch: string; truncated: boolean }
+    | { key: string; kind: 'log'; entries: string[] }
+  >();
+  const detailKey = JSON.stringify([selection.path, selection.staged, history]);
+  const currentDetails = details?.key === detailKey ? details : undefined;
+  const patch = currentDetails?.kind === 'diff' ? currentDetails.patch : undefined;
+  const log = currentDetails?.kind === 'log' ? currentDetails.entries : undefined;
   const [diffOptions, setDiffOptions] = useState({ split: false, wrap: false });
   const [diffToolbar, setDiffToolbar] = useState<HTMLDivElement | null>(null);
   const [treePosition, setTreePosition] = useState<'left' | 'right' | 'hidden'>('left');
-  const lastDiff = useRef('');
   const [loadingDiff, setLoadingDiff] = useState(false);
-  const [log, setLog] = useState<string[]>();
   const wasActive = useRef(active);
   useEffect(() => {
     if (!focus) return;
@@ -149,7 +153,7 @@ function ProjectGitView({
       .catch((cause) => {
         if (active) {
           setStatus(undefined);
-          setPatch(undefined);
+          setDetails(undefined);
           setLoadingDiff(false);
           setError(cause instanceof Error ? cause.message : interfaceCopy('Git 状态读取失败'));
         }
@@ -167,15 +171,9 @@ function ProjectGitView({
   )?.path;
   useEffect(() => {
     if (loadingStatus || !status || status.exitCode !== 0) return;
-    const diffKey = JSON.stringify([selection.path, selection.staged, history]);
-    if (lastDiff.current !== diffKey) {
-      setPatch(undefined);
-      setLog(undefined);
-    }
-    lastDiff.current = diffKey;
     setError('');
     if (!history && selectedConflict) {
-      setPatch(undefined);
+      setDetails(undefined);
       setLoadingDiff(false);
       return;
     }
@@ -186,14 +184,18 @@ function ProjectGitView({
         ? getProjectWorkspaceLog(projectId).then((result) => {
             if (active) {
               if (result.exitCode !== 0) throw new Error(interfaceCopy('无法读取提交历史'));
-              setLog(result.entries);
+              setDetails({ key: detailKey, kind: 'log', entries: result.entries });
             }
           })
         : getProjectWorkspaceDiff(projectId, selection.path, selection.staged).then((result) => {
             if (active) {
               if (result.exitCode !== 0) throw new Error(interfaceCopy('无法读取差异'));
-              setPatch(result.patch);
-              setTruncated(result.truncated);
+              setDetails({
+                key: detailKey,
+                kind: 'diff',
+                patch: result.patch,
+                truncated: result.truncated
+              });
             }
           })
     )
@@ -207,7 +209,7 @@ function ProjectGitView({
     return () => {
       active = false;
     };
-  }, [projectId, status, selection, history, loadingStatus, selectedConflict]);
+  }, [projectId, status, selection, history, loadingStatus, selectedConflict, detailKey]);
   useEffect(() => {
     if (loadingStatus || !status) return;
     let active = true;
@@ -512,7 +514,7 @@ function ProjectGitView({
           <>
             <ProjectDiffViewer
               patch={patch}
-              truncated={truncated}
+              truncated={currentDetails?.kind === 'diff' && currentDetails.truncated}
               viewOptions={diffOptions}
               onViewOptionsChange={setDiffOptions}
               toolbarContainer={diffToolbar}

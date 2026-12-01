@@ -205,6 +205,45 @@ it('removes the refresh overlay after a status read interrupts a pending diff an
   expect(screen.queryByText('正在刷新…')).toBeNull();
 });
 
+it('hides another file’s diff when selection changes during a status refresh', async () => {
+  const workspace = {
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 2,
+      entries: [' M first.txt', ' M second.txt'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  };
+  let finishRefresh!: (value: typeof workspace) => void;
+  vi.mocked(getProjectWorkspace)
+    .mockResolvedValueOnce(workspace)
+    .mockImplementationOnce(() => new Promise((resolve) => (finishRefresh = resolve)));
+  vi.mocked(getProjectWorkspaceDiff).mockImplementation(async (_projectId, path) => ({
+    exitCode: 0,
+    patch: `changes to ${path}`,
+    truncated: false,
+    totalBytes: 20
+  }));
+  render(
+    <ProjectGitWorkspace
+      projectId="p"
+      actionsContainer={null}
+      focus={{ path: 'first.txt', staged: false }}
+    />
+  );
+  await screen.findByText('changes to first.txt');
+
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+  fireEvent.click(screen.getByRole('treeitem', { name: '未暂存: second.txt' }));
+
+  expect(screen.queryByText('changes to first.txt')).toBeNull();
+  expect(screen.getByText('读取差异…')).toBeTruthy();
+  finishRefresh(workspace);
+  await screen.findByText('changes to second.txt');
+});
+
 it('shows the requested file when opening or reusing a project changes tab', async () => {
   vi.mocked(getProjectWorkspace).mockResolvedValue({
     state: null,
