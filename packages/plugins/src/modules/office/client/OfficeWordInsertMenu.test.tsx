@@ -375,6 +375,46 @@ it('opens header and footer text from the compact Page menu', async () => {
   expect(header).toHaveBeenCalledTimes(1);
 });
 
+it('enables footnote and endnote entries only when their tools are supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '尾注脚注' }));
+  let notes = await screen.findByRole('group', { name: '尾注脚注选项' });
+  expect(
+    within(notes)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([true, true, true]);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          footnoteTool: <button onClick={insert}>插入脚注</button>,
+          endnoteTool: <button onClick={insert}>插入尾注</button>
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '尾注脚注' }));
+  notes = await screen.findByRole('group', { name: '尾注脚注选项' });
+  expect(
+    within(notes)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([false, false, true]);
+  fireEvent.click(within(notes).getByRole('button', { name: '插入脚注' }));
+  fireEvent.click(within(notes).getByRole('button', { name: '插入尾注' }));
+  expect(insert).toHaveBeenCalledTimes(2);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

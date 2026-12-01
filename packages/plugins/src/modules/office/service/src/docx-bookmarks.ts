@@ -245,6 +245,95 @@ export function applyWordBookmark(
   ]);
 }
 
+/** Insert a run (e.g. a footnote reference) at a scalar text offset of a
+ *  paragraph. The run is placed as a direct `<w:p>` child; surrounding runs are
+ *  split at the boundary and keep their own `rPr`. A hyperlink that straddles the
+ *  offset is split into multiple wrappers so the run never lands inside a link. */
+export function insertWordRunAt(
+  bytes: Uint8Array,
+  paragraph: XmlElement,
+  offsetChars: number,
+  runMarkup: string,
+  textOf: (node: XmlElement) => string
+): Uint8Array {
+  const text = textOf(paragraph),
+    length = [...text].length;
+  if (offsetChars < 0 || offsetChars > length)
+    throw new OfficeError('operationInvalid', 'Word note position exceeds its paragraph.');
+  const raw = (node: XmlElement) => decode(bytes.subarray(node.start, node.end));
+  let offset = 0;
+  let placed = false;
+  const runFragment = (run: XmlElement, slice: string) => {
+    const open = decode(bytes.subarray(run.start, run.openEnd));
+    const close = decode(bytes.subarray(run.closeStart, run.end));
+    const props = directChildren(run, W, 'rPr')[0];
+    const textNode = (value: string) => `<w:t xml:space="preserve">${escapeXmlText(value)}</w:t>`;
+    return open + (props ? raw(props) : '') + textNode(slice) + close;
+  };
+  const walkRuns = (runs: XmlElement[]): string[] => {
+    const pieces: string[] = [];
+    for (const run of runs) {
+      const runChars = [...textOf(run)];
+      const from = offset;
+      const to = offset + runChars.length;
+      offset = to;
+      if (offsetChars === from) {
+        pieces.push(runMarkup);
+        placed = true;
+      }
+      if (offsetChars > from && offsetChars < to) {
+        const local = offsetChars - from;
+        pieces.push(runFragment(run, runChars.slice(0, local).join('')));
+        pieces.push(runMarkup);
+        pieces.push(runFragment(run, runChars.slice(local).join('')));
+        placed = true;
+        continue;
+      }
+      pieces.push(raw(run));
+    }
+    return pieces;
+  };
+  const inner: string[] = [];
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element') continue;
+    if (node.ns !== W || ['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) {
+      inner.push(raw(node));
+      continue;
+    }
+    if (node.localName === 'r') {
+      inner.push(...walkRuns([node]));
+      continue;
+    }
+    if (node.localName === 'hyperlink') {
+      const open = decode(bytes.subarray(node.start, node.openEnd));
+      const close = decode(bytes.subarray(node.closeStart, node.end));
+      const before = inner.length;
+      const pieces = walkRuns(directChildren(node, W, 'r'));
+      // If the run landed inside the link, emit the link halves around it so the
+      // reference stays a direct paragraph child (Word reads it from there).
+      const markIndex = placed && pieces.includes(runMarkup) ? pieces.indexOf(runMarkup) : -1;
+      if (markIndex >= 0) {
+        const head = pieces.slice(0, markIndex).join('');
+        const tail = pieces.slice(markIndex + 1).join('');
+        if (head) inner.push(open + head + close);
+        inner.push(runMarkup);
+        if (tail) inner.push(open + tail + close);
+      } else {
+        inner.push(open + pieces.join('') + close);
+      }
+      if (inner.length === before) inner.push(raw(node));
+      continue;
+    }
+    inner.push(raw(node));
+  }
+  if (offset !== length)
+    throw new OfficeError('operationInvalid', 'Word note position exceeds its paragraph.');
+  if (!placed) inner.push(runMarkup);
+  return applyBytePatches(bytes, [
+    { start: paragraph.openEnd, end: paragraph.closeStart, bytes: encode(inner.join('')) }
+  ]);
+}
+
 function nextBookmarkId(paragraph: XmlElement, globalUsed?: ReadonlySet<number>): number {
   const used = new Set<number>(globalUsed ?? []);
   for (const node of paragraph.children) {

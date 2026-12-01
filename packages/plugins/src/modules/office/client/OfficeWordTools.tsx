@@ -125,6 +125,8 @@ export function OfficeWordTools({
   onToggleComments,
   ruler,
   onToggleRuler,
+  onInsertFootnote,
+  onInsertEndnote,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -179,6 +181,9 @@ export function OfficeWordTools({
   /** Whether the horizontal page ruler is shown; toggling is view-only. */
   ruler?: boolean;
   onToggleRuler?: () => void;
+  /** Opens the footnote/endnote text prompt; omitted disables those entries. */
+  onInsertFootnote?: () => void;
+  onInsertEndnote?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -276,7 +281,9 @@ export function OfficeWordTools({
           pageNumberHeaderTool,
           pageNumberCurrentTool,
           headerTool,
-          footerTool
+          footerTool,
+          onInsertFootnote: onInsertFootnote ? () => onInsertFootnote() : undefined,
+          onInsertEndnote: onInsertEndnote ? () => onInsertEndnote() : undefined
         })
       },
       {
@@ -399,7 +406,7 @@ export function OfficeWordTools({
             key: 'footnote',
             label: interfaceCopy('插入脚注'),
             icon: FileText,
-            disabled: true,
+            disabled: !onInsertFootnote,
             groupStart: true
           },
           {
@@ -418,7 +425,7 @@ export function OfficeWordTools({
             key: 'endnote',
             label: interfaceCopy('插入尾注'),
             icon: FileText,
-            disabled: true,
+            disabled: !onInsertEndnote,
             groupStart: true
           },
           {
@@ -561,6 +568,15 @@ export function OfficeWordTools({
         return;
       }
       if (locked) return;
+      // Inserting a note writes the document, so it runs after the lock gate.
+      if (key === 'footnote') {
+        onInsertFootnote?.();
+        return;
+      }
+      if (key === 'endnote') {
+        onInsertEndnote?.();
+        return;
+      }
       const [kind, value] = key.split(':');
       const pageLayout =
         kind === 'columns'

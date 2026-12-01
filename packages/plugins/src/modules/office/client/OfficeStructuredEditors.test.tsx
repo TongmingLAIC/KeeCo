@@ -195,6 +195,60 @@ it('applies a Word palette color to the preserved text range and retains it acro
   );
 });
 
+it('renders a footnote superscript and the page footnote list from inspect notes', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '正文',
+          editable: true,
+          runs: [
+            { text: '正文', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 1 } }
+          ]
+        }
+      ],
+      notes: [{ id: 1, kind: 'footnote', text: '见附录' }]
+    }
+  };
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const marker = container.querySelector('.office-word-note-ref') as HTMLElement;
+  expect(marker).not.toBeNull();
+  expect(marker.textContent).toBe('1');
+  expect(marker.dataset.noteId).toBe('1');
+  const notes = await screen.findByRole('list', { name: '脚注' });
+  expect(notes.textContent).toContain('见附录');
+});
+
+it('inserts a footnote through the compact Insert menu after collecting its text', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /尾注脚注/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /插入脚注/ }));
+  const input = (await screen.findByRole('textbox', { name: '注释内容' })) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '见附录' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '插入' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({ type: 'insertFootnote', blockId: 'p1', text: '见附录' })
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
+
 it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
   view.result!.inspect!.blocks = [
     {

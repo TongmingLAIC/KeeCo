@@ -116,7 +116,14 @@ export interface DocxBlock {
   columnBreak?: boolean;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
-  runs?: { text: string; link?: string; format?: NonNullable<DocxBlock['format']> }[];
+  runs?: {
+    text: string;
+    link?: string;
+    format?: NonNullable<DocxBlock['format']>;
+    /** A footnote/endnote reference at this run; renders as a superscript
+     *  marker pointing at the matching entry in the page footnotes. */
+    note?: { kind: 'footnote' | 'endnote'; id: number };
+  }[];
   images?: {
     imageId: string;
     imageIndex?: number;
@@ -277,6 +284,8 @@ export interface OfficeInspectResult {
     header?: WordPageStoryParagraph[];
     footer?: WordPageStoryParagraph[];
   }>;
+  /** Footnote and endnote text by id, matching the note reference runs. */
+  notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
   pageLayout?: {
     pageSize: string;

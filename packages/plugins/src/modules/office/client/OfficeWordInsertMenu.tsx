@@ -92,11 +92,27 @@ export function wordPageNumberItems(
     }
   ];
 }
-export const wordFootnoteItems = [
-  pending('footnote', '插入脚注'),
-  pending('endnote', '插入尾注'),
-  pending('locate-note', '定位到脚注尾注')
-];
+export function wordFootnoteItems(
+  tools: {
+    footnoteTool?: ReactNode;
+    endnoteTool?: ReactNode;
+    onInsertFootnote?: () => void;
+    onInsertEndnote?: () => void;
+  } = {}
+): WordMenuItem[] {
+  const entry = (key: 'footnote' | 'endnote', label: string) => {
+    // A rendered tool (toolbar panel) or a bound callback (menu dropdown) both
+    // enable the entry; the dropdown fires the callback through its parent's key.
+    const tool = key === 'footnote' ? tools.footnoteTool : tools.endnoteTool;
+    const handler = key === 'footnote' ? tools.onInsertFootnote : tools.onInsertEndnote;
+    return { key, label: tool ?? interfaceCopy(label), disabled: !tool && !handler };
+  };
+  return [
+    entry('footnote', '插入脚注'),
+    entry('endnote', '插入尾注'),
+    pending('locate-note', '定位到脚注尾注')
+  ];
+}
 /** Section break entries, keyed by the command's `breakType`. */
 export function wordBreakItems(
   tools: {
@@ -157,7 +173,11 @@ export function wordInsertItems({
   pageNumberHeaderTool,
   pageNumberCurrentTool,
   headerTool,
-  footerTool
+  footerTool,
+  footnoteTool,
+  endnoteTool,
+  onInsertFootnote,
+  onInsertEndnote
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -176,6 +196,10 @@ export function wordInsertItems({
   pageNumberCurrentTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
+  footnoteTool?: ReactNode;
+  endnoteTool?: ReactNode;
+  onInsertFootnote?: () => void;
+  onInsertEndnote?: () => void;
 }): WordMenuItem[] {
   return [
     {
@@ -231,7 +255,17 @@ export function wordInsertItems({
       icon: List,
       disabled: !tocTool
     },
-    { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
+    {
+      key: 'notes',
+      label: interfaceCopy('尾注脚注'),
+      icon: FileText,
+      children: wordFootnoteItems({
+        footnoteTool,
+        endnoteTool,
+        onInsertFootnote,
+        onInsertEndnote
+      })
+    },
     {
       key: 'caption',
       label: captionTool ?? interfaceCopy('题注'),

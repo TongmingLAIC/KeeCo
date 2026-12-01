@@ -132,6 +132,36 @@
 .office-word-story p {
   margin: 0;
 }
+/* Footnote/endnote reference markers rendered after a paragraph's text. */
+.office-word-note-refs {
+  white-space: nowrap;
+}
+.office-word-note-ref {
+  margin-inline-start: 1px;
+  font-size: 0.75em;
+  line-height: 0;
+  vertical-align: super;
+  color: var(--keeco-color-primary);
+  cursor: default;
+}
+/* Per-page note text shown above the footer story. */
+.office-word-footnotes {
+  margin: 12px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--keeco-color-split);
+  font-size: 9pt;
+  line-height: 1.35;
+  color: var(--keeco-color-text-secondary);
+  list-style: none;
+}
+.office-word-footnotes li {
+  display: flex;
+  gap: 4px;
+}
+.office-word-footnotes sup {
+  font-size: 0.75em;
+  vertical-align: super;
+}
 .office-word-paragraph[contenteditable] {
   min-height: 1.25em;
   white-space: pre-wrap;

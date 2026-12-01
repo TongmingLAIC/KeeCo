@@ -31,6 +31,7 @@ import {
 } from './docx-hyperlinks.js';
 import {
   applyWordBookmark,
+  insertWordRunAt,
   validWordBookmarkName,
   wordParagraphBookmarks,
   type WordBookmarkCommand
@@ -63,6 +64,12 @@ const FOOTER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
 const HEADER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
+const FOOTNOTE_REL = `${WORD_REL}/footnotes`;
+const ENDNOTE_REL = `${WORD_REL}/endnotes`;
+const FOOTNOTE_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml';
+const ENDNOTE_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml';
 
 interface DocxResult {
   document: Uint8Array;
@@ -182,7 +189,22 @@ function editableParagraph(paragraph: XmlElement): boolean {
         if (!editablePicture(part)) return false;
         continue;
       }
-      if (!['rPr', 't', 'tab', 'br', 'cr', 'fldChar', 'instrText'].includes(part.localName))
+      // Field chars/instructions (page numbers) and footnote/endnote references
+      // are zero-width run children; they do not affect text offsets, so a
+      // paragraph that carries one stays editable.
+      if (
+        ![
+          'rPr',
+          't',
+          'tab',
+          'br',
+          'cr',
+          'fldChar',
+          'instrText',
+          'footnoteReference',
+          'endnoteReference'
+        ].includes(part.localName)
+      )
         return false;
       if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
         return false;
@@ -572,15 +594,34 @@ function paragraphView(
   const text = wordText(paragraph, scopes);
   const props = child(paragraph, 'pPr');
   const style = props ? child(props, 'pStyle') : undefined;
+  const noteOf = (run: XmlElement): { kind: 'footnote' | 'endnote'; id: number } | undefined => {
+    for (const [local, kind] of [
+      ['footnoteReference', 'footnote'],
+      ['endnoteReference', 'endnote']
+    ] as const) {
+      const reference = directChildren(run, WORD, local)[0];
+      if (reference) {
+        const value = Number(attr(reference, 'id', WORD));
+        return { kind, id: Number.isSafeInteger(value) ? value : -1 };
+      }
+    }
+    return undefined;
+  };
   const runs = wordParagraphRuns(paragraph)
-    .map((run) => ({
-      text: wordText(run, scopes),
-      format: runFormat(run),
-      ...(wordRunLink(paragraph, run, linkTargets)
-        ? { link: wordRunLink(paragraph, run, linkTargets) }
-        : {})
-    }))
-    .filter((run) => run.text !== '');
+    .map((run) => {
+      const note = noteOf(run);
+      return {
+        text: wordText(run, scopes),
+        format: runFormat(run),
+        ...(note ? { note } : {}),
+        ...(wordRunLink(paragraph, run, linkTargets)
+          ? { link: wordRunLink(paragraph, run, linkTargets) }
+          : {})
+      };
+    })
+    // A note reference carries no text but must survive so the client can render
+    // its superscript marker.
+    .filter((run) => run.text !== '' || run.note !== undefined);
   const firstRun = wordParagraphRuns(paragraph)[0];
   const editable = editableParagraph(paragraph);
   const regions = editable ? paragraphRegions(paragraph) : [];
@@ -1246,6 +1287,16 @@ type PageStoryCommand =
       expectedText: string;
     };
 
+/** Insert a footnote or endnote reference at a character offset of a body
+ *  paragraph and store its text in the matching OOXML note part. */
+interface InsertNoteCommand {
+  type: 'insertFootnote' | 'insertEndnote';
+  blockId: string;
+  /** Scalar offset in the paragraph text where the reference sits; default end. */
+  at?: number;
+  text: string;
+}
+
 interface RunStyleFields {
   clearFormatting?: true;
   fontLatin?: string;
@@ -1344,6 +1395,7 @@ type WordCommand =
   | SetBookmarkCommand
   | PageLayoutCommand
   | PageStoryCommand
+  | InsertNoteCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1882,6 +1934,24 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word page field requires a paragraph blockId, its full expectedText and an optional non-negative caret offset.'
         );
       parsed.push(command as unknown as PageStoryCommand);
+      continue;
+    }
+    if (command['type'] === 'insertFootnote' || command['type'] === 'insertEndnote') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'at', 'text'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        (command['at'] !== undefined &&
+          (!Number.isSafeInteger(command['at']) || (command['at'] as number) < 0)) ||
+        typeof command['text'] !== 'string' ||
+        !validWordText(command['text']) ||
+        [...command['text']].length < 1 ||
+        [...command['text']].length > 1024
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word note requires blockId, an optional non-negative offset and 1-1024 characters of text.'
+        );
+      parsed.push(command as unknown as InsertNoteCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -3727,6 +3797,114 @@ function applyStoryParagraph(
   };
 }
 
+/** The standalone OOXML note part holding the separator/continuation entries Word
+ *  requires plus every footnote or endnote's text, keyed by id. */
+function notePartName(kind: 'footnote' | 'endnote'): string {
+  return `word/${kind}s.xml`;
+}
+
+function noteRootName(kind: 'footnote' | 'endnote'): string {
+  return kind === 'footnote' ? 'footnotes' : 'endnotes';
+}
+
+/** A fresh note part with the two mandatory separator entries (ids -1 and 0). */
+function emptyNotePartXml(kind: 'footnote' | 'endnote'): string {
+  const n = (local: string): string => `w:${local}`;
+  const root = noteRootName(kind);
+  const entry = (type: string, id: number) =>
+    `<${n(kind)} ${n('type')}="${type}" ${n('id')}="${id}">` +
+    `<${n('p')}><${n('r')}><${n('separator')}/></${n('r')}></${n('p')}></${n(kind)}>`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<${n(root)} xmlns:w="${WORD}">` +
+    entry('separator', -1) +
+    entry('continuationSeparator', 0) +
+    `</${n(root)}>`
+  );
+}
+
+/** Insert a footnote or endnote reference at a paragraph offset and append its
+ *  text to word/footnotes.xml (or endnotes.xml), creating that part, its
+ *  relationship and content-type override when absent. */
+function applyInsertNote(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: InsertNoteCommand
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const kind = command.type === 'insertFootnote' ? 'footnote' : 'endnote';
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+  const partName = notePartName(kind);
+  const rootName = noteRootName(kind);
+  // Read or initialize the note part.
+  const existing = archive.has(partName) ? new TextDecoder().decode(archive.part(partName)) : '';
+  const noteXml = existing || emptyNotePartXml(kind);
+  const noteRoot = parseXml(encode(noteXml));
+  const entries = directChildren(noteRoot, WORD, kind);
+  // Collect the used ids so a new reference never reuses one (separators use -1/0).
+  const usedIds = new Set<number>();
+  for (const entry of entries) {
+    const id = Number(attr(entry, 'id', WORD));
+    if (Number.isSafeInteger(id)) usedIds.add(id);
+  }
+  let id = 1;
+  while (usedIds.has(id)) id += 1;
+  const text = command.text;
+  const entryMarkup =
+    `<${xmlName(noteRoot.prefix, kind)} ${xmlName(noteRoot.prefix, 'id')}="${id}">` +
+    `<w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>` +
+    `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:${kind}Ref/></w:r>` +
+    `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r></w:p>` +
+    `</${xmlName(noteRoot.prefix, kind)}>`;
+  const updatedNotes = appendXmlChild(encode(noteXml), noteRoot, entryMarkup);
+  // Place the reference run in the body paragraph at the requested offset.
+  const referenceMarkup =
+    `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
+    `<w:${kind}Reference w:id="${id}"/></w:r>`;
+  const chars = [...wordText(paragraph)].length;
+  const at = command.at === undefined ? chars : command.at;
+  const updatedDocument = insertWordRunAt(documentPart, paragraph, at, referenceMarkup, (node) =>
+    wordText(node)
+  );
+  // Register the part once (content-type override + relationship).
+  const parts: Record<string, Uint8Array> = { [partName]: updatedNotes };
+  if (!existing) {
+    const types = parseXml(archive.part('[Content_Types].xml'));
+    if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+      throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+    const contentType = kind === 'footnote' ? FOOTNOTE_CONTENT_TYPE : ENDNOTE_CONTENT_TYPE;
+    const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
+      (override) => attr(override, 'PartName') === `/${partName}`
+    );
+    if (!hasOverride)
+      parts['[Content_Types].xml'] = appendXmlChild(
+        archive.part('[Content_Types].xml'),
+        types,
+        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${contentType}"/>`
+      );
+    const existingRelations = archive.has('word/_rels/document.xml.rels')
+      ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
+      : '';
+    const relationshipId = kind === 'footnote' ? 'rIdOfficeFootnotes' : 'rIdOfficeEndnotes';
+    const relationsPart = existingRelations
+      ? archive.part('word/_rels/document.xml.rels')
+      : encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+    const relations = parseXml(relationsPart);
+    const hasRelation = directChildren(relations, PACKAGE_REL, 'Relationship').some(
+      (relation) => attr(relation, 'Id') === relationshipId
+    );
+    if (!hasRelation)
+      parts['word/_rels/document.xml.rels'] = appendXmlChild(
+        relationsPart,
+        relations,
+        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${kind === 'footnote' ? FOOTNOTE_REL : ENDNOTE_REL}" Target="${posix.relative('word', partName)}"/>`
+      );
+  }
+  return { document: updatedDocument, parts };
+}
+
 interface WordProperty {
   ns?: string;
   localName: string;
@@ -5077,6 +5255,28 @@ function pageStoryParagraphs(root: XmlElement): Array<Record<string, unknown>> {
   return paragraphs;
 }
 
+/** Footnote and endnote text, keyed by the id its reference run points at. The
+ *  mandatory separator entries (ids -1 and 0) carry no note text, so they are
+ *  skipped. */
+function wordNotes(
+  archive: OoxmlPackage
+): Array<{ id: number; kind: 'footnote' | 'endnote'; text: string }> {
+  const notes: Array<{ id: number; kind: 'footnote' | 'endnote'; text: string }> = [];
+  for (const kind of ['footnote', 'endnote'] as const) {
+    const part = notePartName(kind);
+    if (!archive.has(part)) continue;
+    const root = parseXml(archive.part(part));
+    for (const entry of directChildren(root, WORD, kind)) {
+      const id = Number(attr(entry, 'id', WORD));
+      if (!Number.isSafeInteger(id) || id < 1) continue;
+      // The note body renders a self-referencing <w:footnoteRef/>, which has no
+      // text; wordText walks the runs and returns only the visible note text.
+      notes.push({ id, kind, text: wordText(entry) });
+    }
+  }
+  return notes;
+}
+
 function wordSections(body: XmlElement): XmlElement[] {
   return body.children.flatMap((node) => {
     if (node.kind !== 'element' || node.ns !== WORD) return [];
@@ -5240,6 +5440,8 @@ export class DocxFormatEngine {
         'removePageNumber',
         'insertHeaderFooter',
         'insertPageField',
+        'insertFootnote',
+        'insertEndnote',
         'setPageLayout',
         'setParagraphStyle',
         'setParagraphList',
@@ -5323,6 +5525,32 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             at: { type: 'integer', minimum: 0 },
             expectedText: { type: 'string' }
+          }
+        },
+        insertFootnote: {
+          type: 'object',
+          required: ['type', 'blockId', 'text'],
+          additionalProperties: false,
+          description:
+            'Insert a footnote reference into a body paragraph and store its text at the bottom of the page. at is an optional scalar offset in the paragraph text (default the paragraph end). The paragraph must be an editable body paragraph.',
+          properties: {
+            type: { const: 'insertFootnote' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            at: { type: 'integer', minimum: 0 },
+            text: { type: 'string', minLength: 1, maxLength: 1024 }
+          }
+        },
+        insertEndnote: {
+          type: 'object',
+          required: ['type', 'blockId', 'text'],
+          additionalProperties: false,
+          description:
+            'Insert an endnote reference into a body paragraph and store its text in the endnotes part. Same fields as insertFootnote; the note is rendered at the document end.',
+          properties: {
+            type: { const: 'insertEndnote' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            at: { type: 'integer', minimum: 0 },
+            text: { type: 'string', minLength: 1, maxLength: 1024 }
           }
         },
         setPageLayout: {
@@ -5970,6 +6198,12 @@ export class DocxFormatEngine {
         documentPart = applyPageField(documentPart, command);
         continue;
       }
+      if (command.type === 'insertFootnote' || command.type === 'insertEndnote') {
+        const updated = applyInsertNote(archive, documentPart, command);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
         continue;
@@ -6313,6 +6547,7 @@ export class DocxFormatEngine {
           title,
           blocks,
           pageStories: wordPageStories(archive, sections),
+          notes: wordNotes(archive),
           styles,
           pageLayout: pageLayout(body),
           statistics: { paragraphs, tables, characters },

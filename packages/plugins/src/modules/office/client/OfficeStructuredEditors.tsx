@@ -159,6 +159,7 @@ import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWo
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -388,9 +389,15 @@ export function OfficeTextEditor({
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [noteDialog, setNoteDialog] = useState<{
+    kind: 'footnote' | 'endnote';
+    blockId: string;
+    at?: number;
+  }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -603,6 +610,22 @@ export function OfficeTextEditor({
     session.staged
   );
   const blocks = structuralDraft.blocks;
+  // Number note references in document order per kind, and index their text so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteIndex = (() => {
+    const number: Record<string, number> = {};
+    const kindCount: Record<string, number> = { footnote: 0, endnote: 0 };
+    const text: Record<string, string> = {};
+    for (const note of session.document?.result?.inspect?.notes ?? [])
+      text[`${note.kind}:${note.id}`] = note.text;
+    for (const block of blocks)
+      for (const run of block.runs ?? [])
+        if (run.note) {
+          const key = `${run.note.kind}:${run.note.id}`;
+          if (!(key in number)) number[key] = ++kindCount[run.note.kind]!;
+        }
+    return { number, text };
+  })();
   const selectedText = wordDraftText(
     blocks.find((block) => block.blockId === selected),
     session.values
@@ -1256,6 +1279,52 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A note reference lives inside one editable body paragraph. Use the caret's
+  // block/offset when it points at an editable paragraph, else the first one.
+  const noteUnavailable = formatLocked || locked || !active || !session.document;
+  const openNote = (kind: 'footnote' | 'endnote') => {
+    if (noteUnavailable) return;
+    const cursorBlockId = reading.blockId;
+    const cursorBlock = blocks.find(
+      (block) =>
+        block.blockId === cursorBlockId && block.type === 'paragraph' && block.editable !== false
+    );
+    const target =
+      cursorBlock ??
+      blocks.find(
+        (block) => block.type === 'paragraph' && !block.table && block.editable !== false
+      );
+    if (!target) return;
+    cancelPainter();
+    const caret = reading.range;
+    const at =
+      cursorBlock && caret && caret.start === caret.start + caret.count ? caret.start : undefined;
+    setNoteDialog({ kind, blockId: target.blockId, at });
+  };
+  const footnoteTool = (
+    <TextButton
+      type="text"
+      disabled={noteUnavailable}
+      title={interfaceCopy('在当前段落插入脚注')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openNote('footnote')}
+    >
+      <FileText size={15} aria-hidden />
+      {interfaceCopy('插入脚注')}
+    </TextButton>
+  );
+  const endnoteTool = (
+    <TextButton
+      type="text"
+      disabled={noteUnavailable}
+      title={interfaceCopy('在当前段落插入尾注')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openNote('endnote')}
+    >
+      <FileText size={15} aria-hidden />
+      {interfaceCopy('插入尾注')}
+    </TextButton>
+  );
   // A page number is a whole-section command, so it needs no selection; it is
   // disabled only while locked or without a document.
   const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
@@ -2018,6 +2087,22 @@ export function OfficeTextEditor({
           }}
           onChange={(value, caret) => stageInput(block, value, caret)}
         />
+        {block.runs?.some((run) => run.note) ? (
+          <span className="office-word-note-refs">
+            {block.runs.map((run, runIndex) =>
+              run.note ? (
+                <sup
+                  key={runIndex}
+                  className="office-word-note-ref"
+                  data-note-kind={run.note.kind}
+                  data-note-id={run.note.id}
+                >
+                  {noteIndex.number[`${run.note.kind}:${run.note.id}`] ?? ''}
+                </sup>
+              ) : null
+            )}
+          </span>
+        ) : null}
       </div>
     );
   };
@@ -2922,6 +3007,8 @@ export function OfficeTextEditor({
       items={wordInsertItems({
         pictureTool,
         tableTool,
+        footnoteTool,
+        endnoteTool,
         linkTool: (
           <TextButton
             type="text"
@@ -3178,6 +3265,8 @@ export function OfficeTextEditor({
         onToggleComments={toggleComments}
         ruler={rulerVisible}
         onToggleRuler={toggleRuler}
+        onInsertFootnote={() => openNote('footnote')}
+        onInsertEndnote={() => openNote('endnote')}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3566,6 +3655,28 @@ export function OfficeTextEditor({
                   />
                 );
               })}
+              {(() => {
+                const seen = new Set<string>();
+                const entries = pageBlocks.flatMap((block) =>
+                  (block.runs ?? []).flatMap((run) => {
+                    if (!run.note) return [];
+                    const key = `${run.note.kind}:${run.note.id}`;
+                    if (seen.has(key)) return [];
+                    seen.add(key);
+                    return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
+                  })
+                );
+                if (!entries.length) return null;
+                return (
+                  <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
+                    {entries.map((entry) => (
+                      <li key={entry.key}>
+                        <sup>{entry.number}</sup> {entry.text}
+                      </li>
+                    ))}
+                  </ol>
+                );
+              })()}
               <OfficeWordPageStory
                 kind="footer"
                 label={interfaceCopy('页脚')}
@@ -3612,6 +3723,16 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {noteDialog && active ? (
+        <OfficeWordNoteDialog
+          session={session}
+          kind={noteDialog.kind}
+          blockId={noteDialog.blockId}
+          at={noteDialog.at}
+          locked={Boolean(formatLocked)}
+          onClose={() => setNoteDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
