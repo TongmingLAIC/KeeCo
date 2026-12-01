@@ -1322,3 +1322,49 @@ it('measures unsaved cell draft text when auto-fitting column width', async () =
     ]
   });
 });
+
+it('opens the dropdown-validation dialog only when the host wires the command', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const onDataValidation = vi.fn();
+  const renderMenu = (onData?: () => void) => (
+    <OfficeSheetTools
+      session={{ capabilities: {} } as unknown as OfficeSession}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      onDataValidation={onData}
+    />
+  );
+  const unwiredView = render(renderMenu());
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  const unwired = await screen.findByRole('menuitem', { name: '下拉选项' });
+  expect(unwired.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(unwired);
+  expect(onDataValidation).not.toHaveBeenCalled();
+  unwiredView.unmount();
+
+  render(renderMenu(onDataValidation));
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  const wired = await screen.findByRole('menuitem', { name: '下拉选项' });
+  expect(wired.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(wired);
+  expect(onDataValidation).toHaveBeenCalledOnce();
+  vi.unstubAllGlobals();
+});

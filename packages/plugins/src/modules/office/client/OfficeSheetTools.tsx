@@ -90,7 +90,8 @@ export function OfficeSheetTools({
   onToggleInvert,
   cellStyleAction,
   formatPainterAction,
-  findAction
+  findAction,
+  onDataValidation
 }: {
   format?: XlsxCellFormat;
   onFormat?: (patch: Partial<XlsxCellFormat>) => void;
@@ -120,6 +121,8 @@ export function OfficeSheetTools({
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
   findAction?: ReactNode;
+  /** Open the dropdown-validation dialog for the current selection. */
+  onDataValidation?: () => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -817,16 +820,17 @@ export function OfficeSheetTools({
                       onClick: () => splitColumn(kind)
                     }))
                   },
-                  ...[
-                    interfaceCopy('条件格式'),
-                    interfaceCopy('分组'),
-                    interfaceCopy('数据验证'),
-                    interfaceCopy('下拉选项')
-                  ].map((label) => ({
+                  ...[interfaceCopy('条件格式'), interfaceCopy('数据验证')].map((label) => ({
                     key: label,
                     label,
                     disabled: true
-                  }))
+                  })),
+                  {
+                    key: 'dropdown',
+                    label: interfaceCopy('下拉选项'),
+                    disabled: !onDataValidation || !selected,
+                    onClick: () => onDataValidation?.()
+                  }
                 ]
               },
               {

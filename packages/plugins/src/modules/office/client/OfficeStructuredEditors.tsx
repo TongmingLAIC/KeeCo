@@ -133,6 +133,7 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
@@ -3722,6 +3723,7 @@ export function OfficeSheetEditor({
   const [renameError, setRenameError] = useState('');
   /** Format painter: a copied cell style waiting to be applied to the next selection. */
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
+  const [dataValidationOpen, setDataValidationOpen] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -4675,6 +4677,11 @@ export function OfficeSheetEditor({
           </TextButton>
         }
         findAction={findAction}
+        onDataValidation={
+          !cellLocked && xlsxCommands?.includes('setDataValidation')
+            ? () => setDataValidationOpen(true)
+            : undefined
+        }
         clearFormatAction={
           <TextButton
             type="text"
@@ -5770,6 +5777,15 @@ export function OfficeSheetEditor({
             </StatusNotice>
           ) : null}
         </Modal>
+      ) : null}
+      {dataValidationOpen && sheet && range ? (
+        <OfficeSheetDataValidationDialog
+          sheetId={sheet.sheetId}
+          range={range}
+          session={session}
+          disabled={cellLocked || !xlsxCommands?.includes('setDataValidation')}
+          onClose={() => setDataValidationOpen(false)}
+        />
       ) : null}
     </div>
   );

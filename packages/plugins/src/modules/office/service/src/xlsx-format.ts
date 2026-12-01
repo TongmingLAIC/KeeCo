@@ -145,6 +145,13 @@ type CellEdit =
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
   | {
+      type: 'setDataValidation';
+      sheetId: string;
+      range: string;
+      kind: 'list' | 'none';
+      values?: string[];
+    }
+  | {
       type: 'setTable';
       sheetId: string;
       range: string;
@@ -197,6 +204,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setDataValidation',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -427,6 +435,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'mergeCells' ||
       command['type'] === 'unmergeCells' ||
       command['type'] === 'setAutoFilter' ||
+      command['type'] === 'setDataValidation' ||
       command['type'] === 'reorderRangeRows' ||
       command['type'] === 'setRangeValues'
     ) {
@@ -440,10 +449,27 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               'range',
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
+              ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
             ].includes(key)
         ) ||
         (command['type'] === 'setAutoFilter' && typeof command['enabled'] !== 'boolean') ||
+        (command['type'] === 'setDataValidation' &&
+          !(
+            command['kind'] === 'none' ||
+            (command['kind'] === 'list' &&
+              Array.isArray(command['values']) &&
+              command['values'].length >= 1 &&
+              command['values'].length <= 32 &&
+              (command['values'] as unknown[]).every(
+                (item) =>
+                  typeof item === 'string' &&
+                  item.trim() !== '' &&
+                  [...item].length <= 255 &&
+                  validCellText(item) &&
+                  !item.includes(',')
+              ))
+          )) ||
         !bounds
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet range is invalid.');
@@ -2189,6 +2215,94 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
     ]);
   return insertWorksheetChild(source, root, 'autoFilter', markup);
+}
+
+/** Set a dropdown (list) validation over `range`, or clear validations on it.
+ *  The list is written as an inline `formula1` so the file needs no extra
+ *  defined name; items are comma-joined, which is why values may not contain a
+ *  comma (the engine's validation rejects one). A matching existing entry is
+ *  replaced in place; otherwise one `dataValidation` is appended to the sheet's
+ *  single `dataValidations` container. */
+function patchDataValidation(
+  source: Uint8Array,
+  range: RangeBounds,
+  kind: 'list' | 'none',
+  values: string[]
+): Uint8Array {
+  const root = parseXml(source);
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  const containers = directChildren(root, SHEET, 'dataValidations');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple data validation groups.');
+  const container = containers[0];
+  const prefix = container?.prefix ?? root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const entries = container
+    ? directChildren(container, SHEET, 'dataValidation').filter(
+        (node) => attr(node, 'sqref') === ref
+      )
+    : [];
+  if (kind === 'none') {
+    if (!entries.length || !container) return source;
+    const remaining = directChildren(container, SHEET, 'dataValidation').length - entries.length;
+    const removals = entries.map((node) => ({
+      start: node.start,
+      end: node.end,
+      bytes: new Uint8Array()
+    }));
+    // An empty container is invalid in Excel, so drop it with its last entry.
+    if (!remaining)
+      return applyBytePatches(source, [
+        { start: container.start, end: container.end, bytes: new Uint8Array() }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { count: String(remaining) }))
+      },
+      ...removals
+    ]);
+  }
+  const escaped = values.map((value) => `"${value.replaceAll('"', '""')}"`).join(',');
+  const validation =
+    `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+    `<${name('formula1')}>${escapeXmlText(escaped)}</${name('formula1')}>` +
+    `</${name('dataValidation')}>`;
+  if (entries.length)
+    return applyBytePatches(
+      source,
+      entries.map((node) => ({ start: node.start, end: node.end, bytes: encode(validation) }))
+    );
+  if (container) {
+    // Keep the count attribute in step so Excel reads the new entry.
+    const total = directChildren(container, SHEET, 'dataValidation').length + 1;
+    if (container.end === container.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: container.start,
+          end: container.end,
+          bytes: encode(
+            `${openMarkup(container, { count: String(total) }).slice(0, -2)}>${validation}</${container.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { count: String(total) }))
+      },
+      { start: container.closeStart, end: container.closeStart, bytes: encode(validation) }
+    ]);
+  }
+  return insertWorksheetChild(
+    source,
+    root,
+    'dataValidations',
+    `<${name('dataValidations')} count="1">${validation}</${name('dataValidations')}>`
+  );
 }
 
 const WORKBOOK_CHILD_ORDER = [
@@ -6221,6 +6335,20 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setDataValidation: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'kind'],
+    additionalProperties: false,
+    description:
+      'Add a dropdown (list) data validation over a range, or clear the validations on it with kind "none". values lists 1–32 dropdown options, each up to 255 characters and without a comma (the list is comma-joined inline). Re-applying to the same range replaces the entry.',
+    properties: {
+      type: { const: 'setDataValidation' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      kind: { type: 'string', enum: ['list', 'none'] },
+      values: { type: 'array', items: { type: 'string' } }
+    }
+  },
   setColumnWidth: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'width'],
@@ -6436,6 +6564,7 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setDataValidation',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -7153,6 +7282,7 @@ export class XlsxFormatEngine {
         command.type === 'setRowHeight' ||
         command.type === 'setRowOutline' ||
         command.type === 'setColumnOutline' ||
+        command.type === 'setDataValidation' ||
         command.type === 'setTable' ||
         command.type === 'setTableStyle' ||
         command.type === 'removeTable' ||
@@ -7269,6 +7399,17 @@ export class XlsxFormatEngine {
           command.enabled
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        continue;
+      } else if (command.type === 'setDataValidation') {
+        const bounds = rangeBounds(command.range)!;
+        updated = archive.replaceParts({
+          [entry.part]: patchDataValidation(
+            archive.part(entry.part),
+            bounds,
+            command.kind,
+            command.values ?? []
+          )
+        });
         continue;
       } else if (command.type === 'setRangeValues' || command.type === 'reorderRangeRows') {
         recalculate = true;
