@@ -158,6 +158,7 @@ import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSy
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
+import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -386,8 +387,10 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
+  const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -1212,6 +1215,21 @@ export function OfficeTextEditor({
       {interfaceCopy('更新目录')}
     </TextButton>
   );
+  // A caption lands after the current paragraph, so it needs an editable,
+  // non-table body paragraph to anchor on.
+  const captionUnavailable =
+    formatLocked ||
+    locked ||
+    !active ||
+    !session.document ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false;
+  const openCaption = () => {
+    if (captionUnavailable || !selectedBlock) return;
+    setCaptionDialog({ afterBlockId: selectedBlock.blockId });
+  };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
@@ -3141,6 +3159,8 @@ export function OfficeTextEditor({
         tocTool={tocTool}
         updateTocTool={updateTocTool}
         tocSettingsTool={tocSettingsTool}
+        onInsertCaption={openCaption}
+        captionUnavailable={captionUnavailable}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
         pageNumberCurrentTool={pageNumberCurrentTool}
@@ -3584,6 +3604,14 @@ export function OfficeTextEditor({
           currentLevel={currentTocLevel}
           disabled={formatLocked || locked}
           onClose={() => setTocSettingsOpen(false)}
+        />
+      ) : null}
+      {captionDialog && active ? (
+        <OfficeWordCaptionDialog
+          session={session}
+          afterBlockId={captionDialog.afterBlockId}
+          locked={captionUnavailable}
+          onClose={() => setCaptionDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

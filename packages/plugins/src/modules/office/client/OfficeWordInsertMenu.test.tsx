@@ -198,6 +198,27 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('enables the caption entry only when a handler is wired and dispatches on click', async () => {
+  const insert = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} onInsertCaption={insert} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const enabled = await screen.findByRole('menuitem', { name: '题注' });
+  expect(enabled.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(enabled);
+  expect(insert).toHaveBeenCalledTimes(1);
+  unmount();
+
+  // Without a handler the entry stays a disabled placeholder.
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '题注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
+});
+
 it('toggles the ruler from the compact Page menu when a handler is wired', async () => {
   const toggle = vi.fn();
   render(

@@ -106,6 +106,8 @@ export function OfficeWordTools({
   tocTool,
   updateTocTool,
   tocSettingsTool,
+  onInsertCaption,
+  captionUnavailable,
   pageNumberTool,
   pageNumberHeaderTool,
   pageNumberCurrentTool,
@@ -151,6 +153,10 @@ export function OfficeWordTools({
   updateTocTool?: ReactNode;
   /** Opens the directory-level settings; present only when a TOC exists. */
   tocSettingsTool?: ReactNode;
+  /** Opens the caption dialog for the active paragraph; omitted to stay disabled. */
+  onInsertCaption?: () => void;
+  /** True when no editable body paragraph is available to anchor a caption. */
+  captionUnavailable?: boolean;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   pageNumberCurrentTool?: ReactNode;
@@ -239,6 +245,15 @@ export function OfficeWordTools({
         : interfaceCopy('替换未保存，请核对文档状态后重试。')
     );
   };
+  const captionTool = onInsertCaption ? (
+    <TextButton
+      type="text"
+      disabled={captionUnavailable === true}
+      onClick={() => onInsertCaption()}
+    >
+      {interfaceCopy('题注')}
+    </TextButton>
+  ) : undefined;
   const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
     items: [
       {
@@ -256,6 +271,7 @@ export function OfficeWordTools({
           sectionBreakTool,
           dividerTool,
           tocTool,
+          captionTool,
           pageNumberTool,
           pageNumberHeaderTool,
           pageNumberCurrentTool,
@@ -424,7 +440,12 @@ export function OfficeWordTools({
             disabled: true,
             groupStart: true
           },
-          { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true }
+          {
+            key: 'caption',
+            label: interfaceCopy('题注'),
+            icon: AlignLeft,
+            disabled: !onInsertCaption || captionUnavailable === true
+          }
         ]
       },
       {
@@ -533,6 +554,10 @@ export function OfficeWordTools({
         const value = key.slice('scale:'.length);
         if (value === 'fit') onFitWidth?.();
         else if (Number.isFinite(Number(value))) onZoom?.(Number(value));
+        return;
+      }
+      if (key === 'caption') {
+        onInsertCaption?.();
         return;
       }
       if (locked) return;
@@ -644,7 +669,12 @@ export function OfficeWordTools({
         },
         { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
         { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
-        { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },
+        {
+          key: 'caption',
+          label: interfaceCopy('题注'),
+          icon: AlignLeft,
+          disabled: !onInsertCaption || captionUnavailable === true
+        },
         {
           key: 'locate-note',
           label: interfaceCopy('定位到脚注尾注'),

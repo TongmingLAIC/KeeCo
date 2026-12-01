@@ -152,6 +152,7 @@ export function wordInsertItems({
   sectionBreakTool,
   dividerTool,
   tocTool,
+  captionTool,
   pageNumberTool,
   pageNumberHeaderTool,
   pageNumberCurrentTool,
@@ -169,6 +170,7 @@ export function wordInsertItems({
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  captionTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   pageNumberCurrentTool?: ReactNode;
@@ -230,7 +232,12 @@ export function wordInsertItems({
       disabled: !tocTool
     },
     { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
-    { ...pending('caption', '题注'), icon: AlignLeft },
+    {
+      key: 'caption',
+      label: captionTool ?? interfaceCopy('题注'),
+      icon: AlignLeft,
+      disabled: !captionTool
+    },
     {
       key: 'page-number',
       label: interfaceCopy('页码'),

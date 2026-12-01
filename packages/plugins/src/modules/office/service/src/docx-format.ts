@@ -1184,6 +1184,20 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Insert a caption line under (or above) an anchor block. The number is a
+ * static, document-order count of the same label so the reader sees "图 1"
+ * immediately; Word itself would use a SEQ field, but this engine reads only
+ * literal text, so a field would show nothing. */
+interface InsertCaptionCommand {
+  type: 'insertCaption';
+  /** Insert after this block; omit to append before the trailing section. */
+  afterBlockId?: string;
+  /** Caption label such as 图 or 表; the count is per label. */
+  label: string;
+  /** Caption description after the number; may be empty. */
+  text: string;
+}
+
 /** Bookmarks are invisible anchors: `start`/`count` address a native text range
  * and the bookmark spans exactly that range (or a caret point when count is 0). */
 type SetBookmarkCommand = WordBookmarkCommand;
@@ -1326,6 +1340,7 @@ type WordCommand =
   | ParagraphRangeCommand
   | InsertTableCommand
   | SetParagraphListCommand
+  | InsertCaptionCommand
   | SetBookmarkCommand
   | PageLayoutCommand
   | PageStoryCommand
@@ -1645,6 +1660,27 @@ function textCommands(raw: unknown): WordCommand[] {
         'Word 表格创建'
       );
       parsed.push(command as unknown as InsertTableCommand);
+      continue;
+    }
+    if (command['type'] === 'insertCaption') {
+      const label = command['label'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'label', 'text'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        typeof label !== 'string' ||
+        label.trim() === '' ||
+        [...label].length > 32 ||
+        !validWordText(label) ||
+        typeof command['text'] !== 'string' ||
+        [...command['text']].length > 1024 ||
+        !validWordText(command['text'])
+      )
+        throw new OfficeError('operationInvalid', 'Word caption command is invalid.');
+      parsed.push(command as unknown as InsertCaptionCommand);
       continue;
     }
     if (command['type'] === 'splitParagraph') {
@@ -3019,6 +3055,36 @@ function applyStructure(
       design,
       Boolean(design.tableStyle)
     )
+  );
+}
+
+/** Count existing captions that share a label and insert the next one as a
+ * Caption-styled paragraph. The count is the document-order position among
+ * paragraphs already starting with `<label> <n>`, so inserting a caption twice
+ * yields 图 1 and 图 2 without a Word field. */
+function applyCaption(documentPart: Uint8Array, command: InsertCaptionCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError('operationInvalid', 'Word captions must be inserted in the body.');
+  const prefix = body.prefix;
+  const label = command.label.trim();
+  const marker = `${label} `;
+  let count = 0;
+  for (const paragraph of ids.keys()) if (wordText(paragraph).startsWith(marker)) count += 1;
+  const text = `${label} ${count + 1}${command.text ? ` ${command.text}` : ''}`;
+  return insertAt(
+    documentPart,
+    body,
+    anchor,
+    insertedParagraph(text, 'Caption', paragraphIdAllocator(ids)(), prefix)
   );
 }
 
@@ -5164,6 +5230,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
         'insertPageNumber',
@@ -5583,6 +5650,19 @@ export class DocxFormatEngine {
             columns: { type: 'integer', minimum: 1 }
           }
         },
+        insertCaption: {
+          type: 'object',
+          required: ['type', 'label', 'text'],
+          additionalProperties: false,
+          description:
+            'Insert a Caption-styled paragraph after an anchor block (or append to the body). The number is the next document-order count of the same label, written as literal text ("图 1", "表 2"), not a Word SEQ field; text is the description after the number and may be empty.',
+          properties: {
+            type: { const: 'insertCaption' },
+            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
+            label: { type: 'string', minLength: 1, maxLength: 32 },
+            text: { type: 'string', maxLength: 1024 }
+          }
+        },
         setTextBody: {
           type: 'object',
           required: ['type', 'blockId', 'text'],
@@ -5946,6 +6026,10 @@ export class DocxFormatEngine {
         documentPart = applyStructure(documentPart, command, wordTableDesign(archive));
         continue;
       }
+      if (command.type === 'insertCaption') {
+        documentPart = applyCaption(documentPart, command);
+        continue;
+      }
       if (command.type === 'insertTableOfContents') {
         documentPart = applyTableOfContents(archive, documentPart, command);
         continue;
@@ -5993,6 +6077,9 @@ export class DocxFormatEngine {
       .filter((style): style is string => style !== undefined);
     for (const command of commands)
       if (command.type === 'splitParagraph' && command.nextStyle) styles.push(command.nextStyle);
+    // The caption always uses the built-in Caption style; add it if the
+    // document lacks it, so applying the style can never throw.
+    if (commands.some((command) => command.type === 'insertCaption')) styles.push('Caption');
     if (
       commands.some(
         (command) =>
