@@ -183,7 +183,9 @@ export default function WhiteboardEditor({
   }, [isDirty, onDirtyChange]);
   const accept = useCallback((next: Whiteboard) => {
     if (active.current && next.id === currentId.current)
-      setBoard((old) => (!old || old.id !== next.id || next.version >= old.version ? next : old));
+      // Only a strictly newer snapshot is news: an equal version is the board
+      // already on screen, and accepting it re-renders the canvas on every poll.
+      setBoard((old) => (!old || old.id !== next.id || next.version > old.version ? next : old));
   }, []);
   useEffect(() => {
     active.current = true;
