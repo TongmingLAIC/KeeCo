@@ -132,13 +132,14 @@ export function OfficeSlideThumbnails({
   // Filmstrip-local clipboard of copied slide ids in page order. Kept as a ref:
   // copying must survive re-renders and slide refreshes without reselecting.
   const copiedSlideIds = useRef<string[]>([]);
-  const [menu, setMenu] = useState<number>();
+  const [menuSlideId, setMenuSlideId] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     slides[selected] ? [slides[selected].slideId] : []
   );
   const selectionAnchor = useRef(slides[selected]?.slideId ?? '');
   useEffect(() => {
     const available = new Set(slides.map((slide) => slide.slideId));
+    setMenuSlideId((current) => (current && !available.has(current) ? undefined : current));
     setSelectedIds((current) => {
       const kept = current.filter((id) => available.has(id));
       if (kept.length === current.length) return current;
@@ -181,15 +182,15 @@ export function OfficeSlideThumbnails({
     onSelect(index);
   };
   useEffect(() => {
-    if (menu === undefined) return;
-    const close = () => setMenu(undefined);
+    if (menuSlideId === undefined) return;
+    const close = () => setMenuSlideId(undefined);
     window.addEventListener('click', close);
     window.addEventListener('resize', close);
     return () => {
       window.removeEventListener('click', close);
       window.removeEventListener('resize', close);
     };
-  }, [menu]);
+  }, [menuSlideId]);
   useEffect(() => {
     const root = strip.current;
     if (!root) return;
@@ -210,7 +211,7 @@ export function OfficeSlideThumbnails({
     return {
       onClick: ({ key, domEvent }) => {
         domEvent.stopPropagation();
-        setMenu(undefined);
+        setMenuSlideId(undefined);
         if (key === 'reference' && referenceIndexes.length > 0 && referenceIndexes.length <= 16)
           actions?.onReference?.(referenceIndexes);
         if (key === 'insert') actions?.onInsertAfter?.(index);
@@ -306,8 +307,8 @@ export function OfficeSlideThumbnails({
           <li key={slide.slideId}>
             <Dropdown
               trigger={['contextMenu']}
-              open={menu === index}
-              onOpenChange={(open) => setMenu(open ? index : undefined)}
+              open={menuSlideId === slide.slideId}
+              onOpenChange={(open) => setMenuSlideId(open ? slide.slideId : undefined)}
               disabled={actions?.disabled}
               classNames={{ root: 'office-float-dropdown' }}
               menu={menuFor(index)}

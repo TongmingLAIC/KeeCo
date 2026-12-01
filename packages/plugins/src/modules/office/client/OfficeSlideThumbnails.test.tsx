@@ -170,6 +170,32 @@ it('offers right-click page actions targeted at the chosen slide', async () => {
   expect(actions.onDelete).toHaveBeenCalledWith(1);
 });
 
+it('keeps an open page menu on its slide when the deck order changes', async () => {
+  const slides = [1, 2, 3].map((number) => ({
+    slideId: `slide-${number}`,
+    elements: []
+  }));
+  const onDelete = vi.fn();
+  const props = { activeSvg: '', onSelect: vi.fn(), renderSlide: async () => svg };
+  const actions = { disabled: false, onDelete };
+  const view = render(
+    <OfficeSlideThumbnails {...props} slides={slides} selected={1} actions={actions} />
+  );
+  fireEvent.contextMenu(screen.getByRole('button', { name: '第 2 页：幻灯片' }));
+  expect(await screen.findByRole('menuitem', { name: '删除本页' })).toBeTruthy();
+
+  const reordered = [slides[2]!, slides[0]!, slides[1]!];
+  view.rerender(
+    <OfficeSlideThumbnails {...props} slides={reordered} selected={2} actions={actions} />
+  );
+  const deleteItem = (await screen.findAllByRole('menuitem', { name: '删除本页' })).find(
+    (item) => item.closest<HTMLElement>('.office-float-dropdown')?.style.pointerEvents !== 'none'
+  );
+  expect(deleteItem).toBeDefined();
+  fireEvent.click(deleteItem!);
+  expect(onDelete).toHaveBeenCalledExactlyOnceWith(2);
+});
+
 it('references the selected slide range in page order while retaining stable slide ids', async () => {
   const slides = [1, 2, 3, 4].map((number) => ({
     slideId: `slide-${number}`,
