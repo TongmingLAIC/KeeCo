@@ -95,6 +95,7 @@ function ProjectFiles({
   const { store } = useEditorDraft();
   const [revision, setRevision] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
+  const quickOpenButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [directory, setDirectory] = useState('');
   const [dialog, setDialog] = useState<
     | { action: 'create'; parent: string }
@@ -142,6 +143,8 @@ function ProjectFiles({
         event.shiftKey ||
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== 'p' ||
+        !quickOpenButton.current ||
+        quickOpenButton.current.closest('[hidden], [aria-hidden="true"]') ||
         [...document.querySelectorAll('[role="dialog"]')].some(
           (dialog) => dialog.getClientRects().length > 0
         )
@@ -702,6 +705,7 @@ function ProjectFiles({
               />
             )}
             <IconButton
+              ref={quickOpenButton}
               label={interfaceCopy('快速打开文件（Ctrl / ⌘ P）')}
               icon={<Search size={15} />}
               onClick={() => setQuickOpen(true)}

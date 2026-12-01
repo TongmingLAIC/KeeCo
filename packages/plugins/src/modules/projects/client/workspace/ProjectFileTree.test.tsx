@@ -5,6 +5,7 @@ import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import {
   getProjectWorkspace,
   listProjectFiles,
+  listProjectFilePaths,
   readProjectFile,
   writeProjectFile,
   removeProjectFile,
@@ -24,6 +25,7 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   }),
   getProjectWorkspace: vi.fn(),
   listProjectFiles: vi.fn(),
+  listProjectFilePaths: vi.fn(),
   readProjectFile: vi.fn(),
   writeProjectFile: vi.fn(),
   removeProjectFile: vi.fn(),
@@ -94,6 +96,33 @@ it('loads and opens files while optional Git status is still pending', async () 
   const signal = vi.mocked(getProjectWorkspace).mock.calls[0][1];
   view.unmount();
   expect(signal?.aborted).toBe(true);
+});
+
+it('opens quick file search for the visible project instead of a retained hidden tab', async () => {
+  prepareFiles();
+  vi.mocked(listProjectFilePaths).mockImplementation(async (projectId) => ({
+    paths: [`${projectId}.txt`],
+    truncated: false
+  }));
+  const openProjectFile = vi.fn();
+  render(
+    <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
+      <div role="tabpanel" hidden>
+        <ProjectFileTree projectId="background" presentation="directory" />
+      </div>
+      <div role="tabpanel">
+        <ProjectFileTree projectId="current" presentation="directory" />
+      </div>
+    </FileOpenProvider>
+  );
+
+  fireEvent.keyDown(window, { key: 'p', ctrlKey: true });
+
+  const search = await screen.findByRole('combobox', { name: '按文件名或路径查找' });
+  await screen.findByRole('option', { name: /current\.txt/ });
+  expect(listProjectFilePaths).toHaveBeenCalledOnce();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(openProjectFile).toHaveBeenCalledWith('current', 'current.txt', { preview: false });
 });
 
 it('protects unsaved editors when dragging to root and uses the freshly observed revision', async () => {
