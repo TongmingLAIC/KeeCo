@@ -2221,8 +2221,11 @@ export function displayList(model: DocumentModel, slideId: string, parts: PartMa
   const fonts = fontsFromParts(parts);
   context.fonts = fonts;
   const visuals = new Set<string>();
+  const showInheritedShapes = (layer: XmlElement | undefined) =>
+    !layer || !['0', 'false'].includes(attr(layer, 'showMasterSp') ?? '');
+  const showLayout = showInheritedShapes(context.slide);
   const decorations = [
-    ...(context.layout
+    ...(showLayout && context.layout
       ? collectShapes(
           context.layout,
           context.layoutPart ?? '',
@@ -2233,7 +2236,7 @@ export function displayList(model: DocumentModel, slideId: string, parts: PartMa
           visuals
         )
       : []),
-    ...(context.master
+    ...(showLayout && showInheritedShapes(context.layout) && context.master
       ? collectShapes(
           context.master,
           context.masterPart ?? '',

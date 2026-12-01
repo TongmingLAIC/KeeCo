@@ -8,6 +8,7 @@ import {
   displayList,
   renderSvg
 } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { c1Presentation, designedPresentation } from './fixtures.js';
 import { testHost } from './host.js';
 
@@ -79,3 +80,43 @@ test('render keeps master photo backgrounds, shape picture fills and inherited p
   expect(list.backgroundFill?.crop).toBeTruthy();
   expect(list.coverage.missing.length).toBe(0);
 });
+
+test.each([
+  { slideFlag: '', layoutFlag: '', layoutVisible: true, masterVisible: true },
+  { slideFlag: '0', layoutFlag: '1', layoutVisible: false, masterVisible: false },
+  { slideFlag: 'true', layoutFlag: 'false', layoutVisible: true, masterVisible: false }
+])(
+  'renders the correct background graphics for slide flag "$slideFlag" and layout flag "$layoutFlag"',
+  ({ slideFlag, layoutFlag, layoutVisible, masterVisible }) => {
+    const parts = Object.fromEntries(openDocument(designedPresentation(), testHost).parts);
+    const editPart = (part: string, edit: (xml: string) => string) => {
+      parts[part] = new TextEncoder().encode(edit(new TextDecoder().decode(parts[part])));
+    };
+    const shape = (id: number, name: string) =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+      '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3657600" cy="380000"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+      `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${name}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    editPart('ppt/slideMasters/slideMaster1.xml', (xml) =>
+      xml.replace('</p:spTree>', `${shape(20, 'Master watermark')}</p:spTree>`)
+    );
+    editPart('ppt/slideLayouts/slideLayout1.xml', (xml) =>
+      (layoutFlag
+        ? xml.replace('<p:sldLayout ', `<p:sldLayout showMasterSp="${layoutFlag}" `)
+        : xml
+      ).replace('</p:spTree>', `${shape(21, 'Layout footer')}</p:spTree>`)
+    );
+    if (slideFlag)
+      editPart('ppt/slides/slide1.xml', (xml) =>
+        xml.replace('<p:sld ', `<p:sld showMasterSp="${slideFlag}" `)
+      );
+
+    const opened = openDocument(zipFromParts(parts), testHost);
+    const list = displayList(opened.model, opened.model.slides[0]!.slideId, opened.parts);
+    const svg = renderSvg(list);
+    expect(svg.includes('Master watermark')).toBe(masterVisible);
+    expect(svg.includes('Layout footer')).toBe(layoutVisible);
+    expect(list.backgroundImage).toMatch(/^data:image\/png;base64,/);
+    expect(list.items.find((item) => item.name === 'Picture 2')?.width).toBeGreaterThan(0);
+  }
+);
