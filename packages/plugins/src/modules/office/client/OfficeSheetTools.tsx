@@ -84,6 +84,8 @@ export function OfficeSheetTools({
   onToggleGridlines,
   dark,
   onToggleDark,
+  themeMode,
+  onSetThemeMode,
   invert,
   onToggleInvert,
   cellStyleAction,
@@ -109,6 +111,9 @@ export function OfficeSheetTools({
   /** Whether the sheet chrome uses a dark palette; explicit cell fills stay. */
   dark?: boolean;
   onToggleDark?: () => void;
+  /** The chosen theme; 'system' follows the OS preference and supersedes `dark`. */
+  themeMode?: 'light' | 'dark' | 'system';
+  onSetThemeMode?: (mode: 'light' | 'dark' | 'system') => void;
   /** Whether cell fills/ink are inverted in dark mode; the file keeps its colours. */
   invert?: boolean;
   onToggleInvert?: () => void;
@@ -817,7 +822,16 @@ export function OfficeSheetTools({
                   selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom },
-                  { gridlines, onToggleGridlines, dark, onToggleDark, invert, onToggleInvert },
+                  {
+                    gridlines,
+                    onToggleGridlines,
+                    dark,
+                    onToggleDark,
+                    themeMode,
+                    onSetThemeMode,
+                    invert,
+                    onToggleInvert
+                  },
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),

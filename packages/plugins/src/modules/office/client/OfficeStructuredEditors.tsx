@@ -211,6 +211,25 @@ const emptySheetViewport: SheetViewport = {
   hasCellSelection: false,
   scroll: emptyOfficeScroll
 };
+/** Tracks the OS light/dark preference for the 'system' sheet theme. */
+function usePrefersDark(): boolean {
+  const [dark, setDark] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setDark(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return dark;
+}
+
 const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
   // Zoom is a per-workbook reading preference, not part of the document.
@@ -220,6 +239,9 @@ const sheetReadingSchema = z.object({
   // Dark sheet chrome is a reading preference; explicit cell fills keep their
   // own colours, so the saved workbook is never recoloured.
   dark: z.boolean().optional(),
+  // The chosen theme; 'system' follows the OS light/dark preference at runtime
+  // and supersedes the legacy `dark` flag.
+  themeMode: z.enum(['light', 'dark', 'system']).optional(),
   // Smart invert flips only the *rendered* cell fill and ink so a light cell
   // stays readable on dark chrome; the file keeps its own colours.
   invert: z.boolean().optional(),
@@ -3756,9 +3778,12 @@ export function OfficeSheetEditor({
   const gridlines = reading.gridlines !== false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
-  const darkSheet = reading.dark === true;
-  const toggleDarkSheet = () =>
-    setReading((current) => ({ ...current, dark: current.dark !== true }));
+  const prefersDark = usePrefersDark();
+  const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');
+  const darkSheet = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
+  const setThemeMode = (mode: 'light' | 'dark' | 'system') =>
+    setReading((current) => ({ ...current, themeMode: mode, dark: undefined }));
+  const toggleDarkSheet = () => setThemeMode(darkSheet ? 'light' : 'dark');
   const smartInvert = darkSheet && reading.invert === true;
   const toggleSmartInvert = () =>
     setReading((current) => ({ ...current, invert: current.invert !== true }));
@@ -4628,6 +4653,8 @@ export function OfficeSheetEditor({
         onToggleGridlines={toggleGridlines}
         dark={darkSheet}
         onToggleDark={toggleDarkSheet}
+        themeMode={themeMode}
+        onSetThemeMode={setThemeMode}
         invert={smartInvert}
         onToggleInvert={toggleSmartInvert}
         formatPainterAction={

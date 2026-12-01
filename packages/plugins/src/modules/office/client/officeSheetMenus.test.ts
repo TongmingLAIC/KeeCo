@@ -243,6 +243,37 @@ it('offers smart invert only in dark mode and runs it when clicked', () => {
   expect(onToggleInvert).toHaveBeenCalledTimes(1);
 });
 
+it('switches between light, dark and system themes with a single active check', () => {
+  const onSetThemeMode = vi.fn();
+  const build = (themeMode: 'light' | 'dark' | 'system') =>
+    officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, undefined, {
+      themeMode,
+      onSetThemeMode,
+      onToggleInvert: vi.fn()
+    }) as Array<{ key?: string; children?: Array<Item & { label?: unknown }> }>;
+  const theme = build('light').find((item) => item.key === 'view-theme')!;
+  const labels = theme.children!.map((child) => String(child.label));
+  expect(labels).toEqual(['✓ 浅色模式', '深色模式', '跟随系统', '表格智能反色']);
+  const byKey = (mode: 'light' | 'dark' | 'system') =>
+    theme.children!.find((child: Item & { key?: string }) => child.key === `view-theme:${mode}`)!;
+
+  byKey('system').onClick!();
+  expect(onSetThemeMode).toHaveBeenLastCalledWith('system');
+  byKey('dark').onClick!();
+  expect(onSetThemeMode).toHaveBeenLastCalledWith('dark');
+  // Re-selecting the active mode is a no-op.
+  onSetThemeMode.mockClear();
+  byKey('light').onClick!();
+  expect(onSetThemeMode).not.toHaveBeenCalled();
+
+  // 'system' resolves to dark at runtime, so smart invert stays available.
+  const system = build('system').find((item) => item.key === 'view-theme')!;
+  const invert = system.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(invert.disabled).not.toBe(true);
+});
+
 it('toggles the filter through the view submenu when a handler is supplied', () => {
   const onToggle = vi.fn();
   const view = officeSheetViewItems(
