@@ -230,6 +230,45 @@ it('toggles the ruler from the compact Page menu when a handler is wired', async
   expect(toggle).toHaveBeenCalledTimes(1);
 });
 
+it('enables compact Reference note entries only when their handlers are wired', async () => {
+  const footnote = vi.fn();
+  const endnote = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      onInsertFootnote={footnote}
+      onInsertEndnote={endnote}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const enabledFootnote = await screen.findByRole('menuitem', { name: '插入脚注' });
+  expect(enabledFootnote.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(enabledFootnote);
+  expect(footnote).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '插入尾注' }));
+  expect(endnote).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '插入脚注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('toggles the outline panel from the ribbon Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '✓ 大纲' }));
+  expect(screen.queryByRole('navigation', { name: '文档大纲' })).toBeNull();
+});
+
 it('toggles comment marks from the compact Page menu when a handler is wired', async () => {
   const toggle = vi.fn();
   render(

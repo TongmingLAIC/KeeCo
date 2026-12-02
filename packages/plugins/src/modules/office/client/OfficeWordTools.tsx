@@ -344,7 +344,12 @@ export function OfficeWordTools({
             icon: SeparatorHorizontal,
             children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
           },
-          { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
+          {
+            key: 'outline',
+            label: (panel === 'outline' ? '✓ ' : '') + interfaceCopy('大纲'),
+            icon: ListTree,
+            groupStart: true
+          },
           {
             key: 'bookmark',
             label: bookmarkTool ?? interfaceCopy('书签'),
@@ -683,8 +688,18 @@ export function OfficeWordTools({
           icon: List,
           disabled: !tocTool
         },
-        { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
-        { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
+        {
+          key: 'footnote',
+          label: interfaceCopy('插入脚注'),
+          icon: FileText,
+          disabled: !onInsertFootnote
+        },
+        {
+          key: 'endnote',
+          label: interfaceCopy('插入尾注'),
+          icon: FileText,
+          disabled: !onInsertEndnote
+        },
         {
           key: 'caption',
           label: interfaceCopy('题注'),
