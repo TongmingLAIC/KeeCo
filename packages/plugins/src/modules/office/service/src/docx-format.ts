@@ -3076,9 +3076,12 @@ function applyCaption(documentPart: Uint8Array, command: InsertCaptionCommand): 
     throw new OfficeError('operationInvalid', 'Word captions must be inserted in the body.');
   const prefix = body.prefix;
   const label = command.label.trim();
-  const marker = `${label} `;
+  // Count only paragraphs that are actually captions of this label: the text
+  // must be `<label> <number>`, not just start with `<label> `, so a body
+  // paragraph that happens to open with "图 " (e.g. "图 书馆…") is not counted.
+  const marker = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\d+`);
   let count = 0;
-  for (const paragraph of ids.keys()) if (wordText(paragraph).startsWith(marker)) count += 1;
+  for (const paragraph of ids.keys()) if (marker.test(wordText(paragraph))) count += 1;
   const text = `${label} ${count + 1}${command.text ? ` ${command.text}` : ''}`;
   return insertAt(
     documentPart,

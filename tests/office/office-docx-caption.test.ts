@@ -47,6 +47,23 @@ it('keeps separate counters per label and appends without an anchor', () => {
   expect(texts).toEqual(['图 1 A', '表 1 B', '图 2 C']);
 });
 
+it('does not count a body paragraph that merely opens with the label', () => {
+  // "图 书馆…" is body text, not a caption, so the first real caption is 图 1.
+  const base = engine.apply(engine.create('题注', 'blank').document, [
+    { type: 'insertParagraph', text: '图 书馆开放时间' }
+  ]).document;
+  const anchor = (engine.inspect(base).metadata.blocks as Block[]).find(
+    (block) => block.text === '图 书馆开放时间'
+  )!;
+  const result = engine.apply(base, [
+    { type: 'insertCaption', afterBlockId: anchor.blockId, label: '图', text: '第一张' }
+  ]).document;
+  const captions = (engine.inspect(result).metadata.blocks as Block[])
+    .filter((block) => block.style === 'Caption')
+    .map((block) => block.text);
+  expect(captions).toEqual(['图 1 第一张']);
+});
+
 it('rejects an empty label and a missing anchor', () => {
   const blank = engine.create('题注', 'blank').document;
   expect(() => engine.apply(blank, [{ type: 'insertCaption', label: '  ', text: '' }])).toThrow();
