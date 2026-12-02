@@ -277,6 +277,25 @@ it('enables compact Reference note entries only when their handlers are wired', 
   expect(disabled.getAttribute('aria-disabled')).toBe('true');
 });
 
+it('enables the ribbon View presentation entry only when a handler is wired and dispatches on click', async () => {
+  const present = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} expanded onPresent={present} />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const enabled = screen.getByRole('button', { name: '开始演示' }) as HTMLButtonElement;
+  expect(enabled.disabled).toBe(false);
+  fireEvent.click(enabled);
+  expect(present).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  expect((screen.getByRole('button', { name: '开始演示' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
 it('toggles the outline panel from the ribbon Page menu', async () => {
   render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));

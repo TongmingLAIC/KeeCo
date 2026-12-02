@@ -5182,6 +5182,29 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   );
 });
 
+it('opens the read-only slideshow from the ribbon View menu and pages through it', async () => {
+  view.result.inspect = {
+    ...view.result.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="演示.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '开始演示' }));
+  const dialog = await screen.findByRole('dialog', { name: '文档演示' });
+  expect(within(dialog).getByText('第一页')).toBeTruthy();
+  expect(within(dialog).getByText('1 / 2')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'ArrowRight' });
+  await waitFor(() => expect(within(dialog).getByText('第二页')).toBeTruthy());
+  expect(within(dialog).getByText('2 / 2')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '文档演示' })).toBeNull());
+});
+
 it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
   // The default view has only a plain body paragraph.
   render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);

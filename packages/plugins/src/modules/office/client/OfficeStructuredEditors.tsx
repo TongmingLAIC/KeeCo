@@ -20,6 +20,7 @@ import {
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordPresentation } from './OfficeWordPresentation';
 import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
@@ -561,6 +562,7 @@ export function OfficeTextEditor({
   // app, fills the screen. `fullscreenchange` is the authority: the user can leave
   // with Esc without touching our menu.
   const [wordFullscreen, setWordFullscreen] = useState(false);
+  const [wordPresenting, setWordPresenting] = useState(false);
   useEffect(() => {
     const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
     sync();
@@ -3301,6 +3303,8 @@ export function OfficeTextEditor({
         onFitWidth={onFitWidth}
         fullscreen={wordFullscreen}
         onToggleFullscreen={toggleWordFullscreen}
+        onPresent={() => setWordPresenting(true)}
+        presentDisabled={Boolean(session.dirty)}
         viewLayout={wordLayout}
         onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
         comments={commentsVisible}
@@ -3732,6 +3736,21 @@ export function OfficeTextEditor({
           ))}
         </div>
       </OfficeWordTools>
+      {wordPresenting && active ? (
+        <OfficeWordPresentation
+          blocks={blocks}
+          layout={session.document?.result?.inspect?.pageLayout}
+          pageStories={session.document?.result?.inspect?.pageStories}
+          noteNumber={noteIndex.number}
+          noteText={noteIndex.text}
+          renderImage={(blockId, image) =>
+            session.document ? (
+              <OfficeWordImage document={session.document} blockId={blockId} image={image} />
+            ) : null
+          }
+          onClose={() => setWordPresenting(false)}
+        />
+      ) : null}
       {settingsDialog && active ? (
         <OfficeWordSettingsDialog
           kind={settingsDialog}

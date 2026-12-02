@@ -121,6 +121,8 @@ export function OfficeWordTools({
   onFitWidth,
   fullscreen,
   onToggleFullscreen,
+  onPresent,
+  presentDisabled,
   viewLayout,
   onViewLayout,
   comments,
@@ -180,6 +182,10 @@ export function OfficeWordTools({
   /** True while the document canvas owns the browser fullscreen element. */
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /** Enters the full-screen read-only slideshow over the document pages. */
+  onPresent?: () => void;
+  /** True while the document is unsaved or locked, so presenting would show stale pages. */
+  presentDisabled?: boolean;
   /** Reading layout of the page canvas; the saved document is unaffected. */
   viewLayout?: 'pages' | 'continuous' | 'web';
   onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
@@ -540,7 +546,7 @@ export function OfficeWordTools({
             key: 'presentation',
             label: interfaceCopy('开始演示'),
             icon: Play,
-            disabled: true,
+            disabled: !onPresent || presentDisabled === true,
             groupStart: true
           }
         ]
@@ -559,6 +565,11 @@ export function OfficeWordTools({
       }
       if (key === 'fullscreen') {
         onToggleFullscreen?.();
+        return;
+      }
+      // The slideshow is a read-only view, so it opens while the document is locked.
+      if (key === 'presentation') {
+        onPresent?.();
         return;
       }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
