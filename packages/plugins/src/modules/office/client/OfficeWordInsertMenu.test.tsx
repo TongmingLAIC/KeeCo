@@ -437,7 +437,7 @@ it('enables footnote and endnote entries only when their tools are supplied', as
         items={wordInsertItems({
           footnoteTool: <button onClick={insert}>插入脚注</button>,
           endnoteTool: <button onClick={insert}>插入尾注</button>,
-          onLocateNote: insert
+          locateNoteTool: <button onClick={insert}>定位到脚注尾注</button>
         })}
       />
     </OfficeToolbarPopover>

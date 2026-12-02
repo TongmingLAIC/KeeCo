@@ -1350,6 +1350,20 @@ export function OfficeTextEditor({
       {interfaceCopy('插入尾注')}
     </TextButton>
   );
+  const locateNoteTool =
+    noteIndex.anchors.footnote.length || noteIndex.anchors.endnote.length ? (
+      <TextButton
+        type="text"
+        title={interfaceCopy('跳到第一条脚注或尾注引用')}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() =>
+          navigateNote(noteIndex.anchors.footnote.length ? 'footnote' : 'endnote', 'first')
+        }
+      >
+        <FileText size={15} aria-hidden />
+        {interfaceCopy('定位到脚注尾注')}
+      </TextButton>
+    ) : undefined;
   // A page number is a whole-section command, so it needs no selection; it is
   // disabled only while locked or without a document.
   const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
@@ -3034,11 +3048,7 @@ export function OfficeTextEditor({
         tableTool,
         footnoteTool,
         endnoteTool,
-        onLocateNote:
-          noteIndex.anchors.footnote.length || noteIndex.anchors.endnote.length
-            ? () =>
-                navigateNote(noteIndex.anchors.footnote.length ? 'footnote' : 'endnote', 'first')
-            : undefined,
+        locateNoteTool,
         linkTool: (
           <TextButton
             type="text"
