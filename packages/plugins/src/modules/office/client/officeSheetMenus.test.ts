@@ -541,3 +541,24 @@ it('keeps the grouping entries as pending placeholders without a runner', () => 
   expect(group.disabled).toBe(true);
   expect(group.onClick).toBeUndefined();
 });
+
+it('wires the validation and conditional-format entries when their runners are bound', () => {
+  const validation = vi.fn();
+  const conditionalFormat = vi.fn();
+  const wired = officeSheetQuickDataItems('B2:C5', undefined, undefined, {
+    validation,
+    conditionalFormat
+  }) as Array<Item & { key?: string; label?: unknown }>;
+  const byKey = (key: string) => wired.find((item) => item.key === key)!;
+  expect(String(byKey('quick-data:validation').label)).toBe('数据验证');
+  expect(byKey('quick-data:validation').disabled).toBe(false);
+  byKey('quick-data:validation').onClick!();
+  expect(validation).toHaveBeenCalledTimes(1);
+  expect(String(byKey('quick-data:conditional-format').label)).toBe('条件格式');
+  byKey('quick-data:conditional-format').onClick!();
+  expect(conditionalFormat).toHaveBeenCalledTimes(1);
+
+  const pending = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
+  expect(pending.find((item) => item.key === 'quick-data:validation')!.disabled).toBe(true);
+  expect(pending.find((item) => item.key === 'quick-data:conditional-format')!.disabled).toBe(true);
+});

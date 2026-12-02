@@ -1038,7 +1038,8 @@ export function OfficeSheetTools({
                   items={officeSheetQuickDataItems(
                     range,
                     { run: splitColumn, disabled: splitDisabled },
-                    { run: outlineSelection, disabled: outlineDisabled }
+                    { run: outlineSelection, disabled: outlineDisabled },
+                    { validation: onDataValidation, conditionalFormat: onConditionalFormat }
                   )}
                 />
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />

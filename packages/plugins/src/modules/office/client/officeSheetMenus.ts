@@ -248,7 +248,8 @@ export function officeSheetQuickDataItems(
     /** Group or ungroup the selected rows/columns at this outline level (0 clears). */
     run: (kind: 'row' | 'column', level: number) => void;
     disabled: boolean;
-  }
+  },
+  data?: { validation?: () => void; conditionalFormat?: () => void }
 ): Items {
   const selected = sheetRange(range);
   const columns = selected
@@ -283,7 +284,22 @@ export function officeSheetQuickDataItems(
         }
       : pending(key, label);
   return [
-    ...pendingItems('quick-data', [interfaceCopy('数据验证'), interfaceCopy('条件格式')]),
+    data?.validation
+      ? {
+          key: 'quick-data:validation',
+          label: interfaceCopy('数据验证'),
+          disabled: !selected,
+          onClick: data.validation
+        }
+      : pending('quick-data:validation', interfaceCopy('数据验证')),
+    data?.conditionalFormat
+      ? {
+          key: 'quick-data:conditional-format',
+          label: interfaceCopy('条件格式'),
+          disabled: !selected,
+          onClick: data.conditionalFormat
+        }
+      : pending('quick-data:conditional-format', interfaceCopy('条件格式')),
     splitEntry,
     groupEntry(
       'quick-data:group-columns',

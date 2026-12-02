@@ -3288,6 +3288,8 @@ export function OfficeTextEditor({
         tocSettingsTool={tocSettingsTool}
         onInsertCaption={openCaption}
         captionUnavailable={captionUnavailable}
+        onInsertDivider={insertDivider}
+        dividerUnavailable={pageBreakUnavailable}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
         pageNumberCurrentTool={pageNumberCurrentTool}

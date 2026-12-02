@@ -108,6 +108,8 @@ export function OfficeWordTools({
   tocSettingsTool,
   onInsertCaption,
   captionUnavailable,
+  onInsertDivider,
+  dividerUnavailable,
   pageNumberTool,
   pageNumberHeaderTool,
   pageNumberCurrentTool,
@@ -161,6 +163,10 @@ export function OfficeWordTools({
   onInsertCaption?: () => void;
   /** True when no editable body paragraph is available to anchor a caption. */
   captionUnavailable?: boolean;
+  /** Inserts a horizontal divider after the active paragraph; omitted to stay disabled. */
+  onInsertDivider?: () => void;
+  /** True when no editable body paragraph is available to anchor a divider. */
+  dividerUnavailable?: boolean;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   pageNumberCurrentTool?: ReactNode;
@@ -459,7 +465,7 @@ export function OfficeWordTools({
             key: 'split-line',
             label: interfaceCopy('分隔线'),
             icon: Minus,
-            disabled: true,
+            disabled: !onInsertDivider || dividerUnavailable === true,
             groupStart: true
           },
           {
@@ -596,7 +602,11 @@ export function OfficeWordTools({
         return;
       }
       if (locked) return;
-      // Inserting a note writes the document, so it runs after the lock gate.
+      // Inserting a note or divider writes the document, so both run after the lock gate.
+      if (key === 'split-line') {
+        onInsertDivider?.();
+        return;
+      }
       if (key === 'footnote') {
         onInsertFootnote?.();
         return;

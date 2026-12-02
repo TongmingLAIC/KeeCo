@@ -219,6 +219,23 @@ it('enables the caption entry only when a handler is wired and dispatches on cli
   expect(disabled.getAttribute('aria-disabled')).toBe('true');
 });
 
+it('enables the ribbon Reference divider entry only when a handler is wired and dispatches on click', async () => {
+  const insert = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} expanded onInsertDivider={insert} />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const enabled = screen.getByRole('button', { name: '分隔线' }) as HTMLButtonElement;
+  expect(enabled.disabled).toBe(false);
+  fireEvent.click(enabled);
+  expect(insert).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  expect((screen.getByRole('button', { name: '分隔线' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('toggles the ruler from the compact Page menu when a handler is wired', async () => {
   const toggle = vi.fn();
   render(
