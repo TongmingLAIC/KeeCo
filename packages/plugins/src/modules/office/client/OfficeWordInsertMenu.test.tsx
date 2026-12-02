@@ -436,7 +436,8 @@ it('enables footnote and endnote entries only when their tools are supplied', as
       <OfficeWordInsertPanel
         items={wordInsertItems({
           footnoteTool: <button onClick={insert}>插入脚注</button>,
-          endnoteTool: <button onClick={insert}>插入尾注</button>
+          endnoteTool: <button onClick={insert}>插入尾注</button>,
+          onLocateNote: insert
         })}
       />
     </OfficeToolbarPopover>
@@ -448,10 +449,72 @@ it('enables footnote and endnote entries only when their tools are supplied', as
     within(notes)
       .getAllByRole('button')
       .map((item) => (item as HTMLButtonElement).disabled)
-  ).toEqual([false, false, true]);
+  ).toEqual([false, false, false]);
   fireEvent.click(within(notes).getByRole('button', { name: '插入脚注' }));
   fireEvent.click(within(notes).getByRole('button', { name: '插入尾注' }));
-  expect(insert).toHaveBeenCalledTimes(2);
+  fireEvent.click(within(notes).getByRole('button', { name: '定位到脚注尾注' }));
+  expect(insert).toHaveBeenCalledTimes(3);
+});
+
+it('navigates between note references from the ribbon Reference menu', async () => {
+  const navigate = vi.fn();
+  const { rerender } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: true, endnote: false }}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const previous = screen.getByRole('button', { name: '上一条脚注' });
+  expect((previous as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(previous);
+  expect(navigate).toHaveBeenCalledWith('footnote', 'previous');
+  fireEvent.click(screen.getByRole('button', { name: '下一条脚注' }));
+  expect(navigate).toHaveBeenCalledWith('footnote', 'next');
+  expect((screen.getByRole('button', { name: '上一条尾注' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+
+  rerender(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: false, endnote: false }}
+    />
+  );
+  expect((screen.getByRole('button', { name: '上一条脚注' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
+it('enables the compact locate-note entry only when navigation is wired', async () => {
+  const navigate = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: true, endnote: false }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const locate = await screen.findByRole('menuitem', { name: '定位到脚注尾注' });
+  expect(locate.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(locate);
+  expect(navigate).toHaveBeenCalledWith('footnote', 'first');
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '定位到脚注尾注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
 });
 
 it('enables the divider entry only when a divider tool is supplied', async () => {

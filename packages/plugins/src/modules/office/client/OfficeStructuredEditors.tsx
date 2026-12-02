@@ -617,16 +617,40 @@ export function OfficeTextEditor({
     const number: Record<string, number> = {};
     const kindCount: Record<string, number> = { footnote: 0, endnote: 0 };
     const text: Record<string, string> = {};
+    // Reference-bearing block ids in document order, for previous/next jumps.
+    const anchors: Record<'footnote' | 'endnote', string[]> = { footnote: [], endnote: [] };
     for (const note of session.document?.result?.inspect?.notes ?? [])
       text[`${note.kind}:${note.id}`] = note.text;
     for (const block of blocks)
       for (const run of block.runs ?? [])
         if (run.note) {
           const key = `${run.note.kind}:${run.note.id}`;
-          if (!(key in number)) number[key] = ++kindCount[run.note.kind]!;
+          if (!(key in number)) {
+            number[key] = ++kindCount[run.note.kind]!;
+            anchors[run.note.kind].push(block.blockId);
+          }
         }
-    return { number, text };
+    return { number, text, anchors };
   })();
+  const focusBlock = (id: string) => {
+    const block = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+    ].find((node) => node.dataset.officeBlock === id);
+    block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  };
+  const navigateNote = (kind: 'footnote' | 'endnote', direction: 'previous' | 'next' | 'first') => {
+    const list = noteIndex.anchors[kind];
+    if (!list.length) return;
+    const current = list.indexOf(selected ?? '');
+    const target =
+      direction === 'first'
+        ? list[0]
+        : direction === 'next'
+          ? list[current < 0 ? 0 : Math.min(current + 1, list.length - 1)]
+          : list[current < 0 ? list.length - 1 : Math.max(current - 1, 0)];
+    if (target) focusBlock(target);
+  };
   const selectedText = wordDraftText(
     blocks.find((block) => block.blockId === selected),
     session.values
@@ -3010,6 +3034,11 @@ export function OfficeTextEditor({
         tableTool,
         footnoteTool,
         endnoteTool,
+        onLocateNote:
+          noteIndex.anchors.footnote.length || noteIndex.anchors.endnote.length
+            ? () =>
+                navigateNote(noteIndex.anchors.footnote.length ? 'footnote' : 'endnote', 'first')
+            : undefined,
         linkTool: (
           <TextButton
             type="text"
@@ -3268,6 +3297,11 @@ export function OfficeTextEditor({
         onToggleRuler={toggleRuler}
         onInsertFootnote={() => openNote('footnote')}
         onInsertEndnote={() => openNote('endnote')}
+        onNavigateNote={navigateNote}
+        noteNavigation={{
+          footnote: noteIndex.anchors.footnote.length > 0,
+          endnote: noteIndex.anchors.endnote.length > 0
+        }}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3562,13 +3596,7 @@ export function OfficeTextEditor({
         }
         session={session}
         activeBlock={selected}
-        onFocusBlock={(id) => {
-          const block = [
-            ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
-          ].find((node) => node.dataset.officeBlock === id);
-          block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-          block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-        }}
+        onFocusBlock={focusBlock}
       >
         <div
           ref={wordPages}

@@ -127,6 +127,8 @@ export function OfficeWordTools({
   onToggleRuler,
   onInsertFootnote,
   onInsertEndnote,
+  onNavigateNote,
+  noteNavigation,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -184,6 +186,10 @@ export function OfficeWordTools({
   /** Opens the footnote/endnote text prompt; omitted disables those entries. */
   onInsertFootnote?: () => void;
   onInsertEndnote?: () => void;
+  /** Jumps between note references; omitted disables the navigation entries. */
+  onNavigateNote?: (kind: 'footnote' | 'endnote', direction: 'previous' | 'next' | 'first') => void;
+  /** True when the document has no note reference of that kind to jump to. */
+  noteNavigation?: { footnote: boolean; endnote: boolean };
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -283,7 +289,11 @@ export function OfficeWordTools({
           headerTool,
           footerTool,
           onInsertFootnote: onInsertFootnote ? () => onInsertFootnote() : undefined,
-          onInsertEndnote: onInsertEndnote ? () => onInsertEndnote() : undefined
+          onInsertEndnote: onInsertEndnote ? () => onInsertEndnote() : undefined,
+          onLocateNote:
+            onNavigateNote && (noteNavigation?.footnote || noteNavigation?.endnote)
+              ? () => onNavigateNote(noteNavigation.footnote ? 'footnote' : 'endnote', 'first')
+              : undefined
         })
       },
       {
@@ -418,13 +428,13 @@ export function OfficeWordTools({
             key: 'previous-footnote',
             label: interfaceCopy('上一条脚注'),
             icon: ArrowUp,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.footnote
           },
           {
             key: 'next-footnote',
             label: interfaceCopy('下一条脚注'),
             icon: ArrowDown,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.footnote
           },
           {
             key: 'endnote',
@@ -437,13 +447,13 @@ export function OfficeWordTools({
             key: 'previous-endnote',
             label: interfaceCopy('上一条尾注'),
             icon: ArrowUp,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.endnote
           },
           {
             key: 'next-endnote',
             label: interfaceCopy('下一条尾注'),
             icon: ArrowDown,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.endnote
           },
           {
             key: 'split-line',
@@ -570,6 +580,19 @@ export function OfficeWordTools({
       }
       if (key === 'caption') {
         onInsertCaption?.();
+        return;
+      }
+      // Note navigation is view-only, so it works while the document is locked.
+      if (key === 'previous-footnote' || key === 'next-footnote') {
+        onNavigateNote?.('footnote', key === 'previous-footnote' ? 'previous' : 'next');
+        return;
+      }
+      if (key === 'previous-endnote' || key === 'next-endnote') {
+        onNavigateNote?.('endnote', key === 'previous-endnote' ? 'previous' : 'next');
+        return;
+      }
+      if (key === 'locate-note') {
+        onNavigateNote?.(noteNavigation?.footnote ? 'footnote' : 'endnote', 'first');
         return;
       }
       if (locked) return;
@@ -709,7 +732,7 @@ export function OfficeWordTools({
         {
           key: 'locate-note',
           label: interfaceCopy('定位到脚注尾注'),
-          disabled: true,
+          disabled: !onNavigateNote || !(noteNavigation?.footnote || noteNavigation?.endnote),
           groupStart: true
         }
       ]

@@ -249,6 +249,49 @@ it('inserts a footnote through the compact Insert menu after collecting its text
   );
 });
 
+it('jumps to the first footnote reference from the compact Reference menu', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          editable: true,
+          runs: [
+            { text: '第一段', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 1 } }
+          ]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '中间', editable: true },
+        {
+          blockId: 'p3',
+          type: 'paragraph',
+          text: '第三段',
+          editable: true,
+          runs: [
+            { text: '第三段', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 2 } }
+          ]
+        }
+      ],
+      notes: [
+        { id: 1, kind: 'footnote', text: '注一' },
+        { id: 2, kind: 'footnote', text: '注二' }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '定位到脚注尾注' }));
+  expect(scrollIntoView).toHaveBeenCalled();
+});
+
 it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
   view.result!.inspect!.blocks = [
     {

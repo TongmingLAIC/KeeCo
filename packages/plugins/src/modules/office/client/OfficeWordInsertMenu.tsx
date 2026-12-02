@@ -98,6 +98,7 @@ export function wordFootnoteItems(
     endnoteTool?: ReactNode;
     onInsertFootnote?: () => void;
     onInsertEndnote?: () => void;
+    onLocateNote?: () => void;
   } = {}
 ): WordMenuItem[] {
   const entry = (key: 'footnote' | 'endnote', label: string) => {
@@ -110,7 +111,16 @@ export function wordFootnoteItems(
   return [
     entry('footnote', '插入脚注'),
     entry('endnote', '插入尾注'),
-    pending('locate-note', '定位到脚注尾注')
+    tools.onLocateNote
+      ? {
+          key: 'locate-note',
+          label: (
+            <button type="button" onClick={tools.onLocateNote}>
+              {interfaceCopy('定位到脚注尾注')}
+            </button>
+          )
+        }
+      : { key: 'locate-note', label: interfaceCopy('定位到脚注尾注'), disabled: true }
   ];
 }
 /** Section break entries, keyed by the command's `breakType`. */
@@ -177,7 +187,8 @@ export function wordInsertItems({
   footnoteTool,
   endnoteTool,
   onInsertFootnote,
-  onInsertEndnote
+  onInsertEndnote,
+  onLocateNote
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -200,6 +211,7 @@ export function wordInsertItems({
   endnoteTool?: ReactNode;
   onInsertFootnote?: () => void;
   onInsertEndnote?: () => void;
+  onLocateNote?: () => void;
 }): WordMenuItem[] {
   return [
     {
@@ -263,7 +275,8 @@ export function wordInsertItems({
         footnoteTool,
         endnoteTool,
         onInsertFootnote,
-        onInsertEndnote
+        onInsertEndnote,
+        onLocateNote
       })
     },
     {
