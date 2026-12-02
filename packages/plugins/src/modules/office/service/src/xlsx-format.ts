@@ -152,6 +152,19 @@ type CellEdit =
       values?: string[];
     }
   | {
+      type: 'setConditionalFormat';
+      sheetId: string;
+      range: string;
+      rule:
+        | {
+            operator: 'greaterThan' | 'lessThan' | 'between';
+            value1: string;
+            value2?: string;
+            fill: string;
+          }
+        | 'none';
+    }
+  | {
       type: 'setTable';
       sheetId: string;
       range: string;
@@ -205,6 +218,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'unmergeCells',
         'setAutoFilter',
         'setDataValidation',
+        'setConditionalFormat',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -436,6 +450,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'unmergeCells' ||
       command['type'] === 'setAutoFilter' ||
       command['type'] === 'setDataValidation' ||
+      command['type'] === 'setConditionalFormat' ||
       command['type'] === 'reorderRangeRows' ||
       command['type'] === 'setRangeValues'
     ) {
@@ -450,10 +465,27 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
               ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
+              ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
             ].includes(key)
         ) ||
         (command['type'] === 'setAutoFilter' && typeof command['enabled'] !== 'boolean') ||
+        (command['type'] === 'setConditionalFormat' &&
+          !(
+            command['rule'] === 'none' ||
+            (typeof command['rule'] === 'object' &&
+              command['rule'] !== null &&
+              ['greaterThan', 'lessThan', 'between'].includes(
+                (command['rule'] as Record<string, unknown>)['operator'] as string
+              ) &&
+              typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
+              ((command['rule'] as Record<string, unknown>)['operator'] !== 'between' ||
+                typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string') &&
+              typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
+              /^#[0-9A-Fa-f]{6}$/.test(
+                (command['rule'] as Record<string, unknown>)['fill'] as string
+              ))
+          )) ||
         (command['type'] === 'setDataValidation' &&
           !(
             command['kind'] === 'none' ||
@@ -2303,6 +2335,135 @@ function patchDataValidation(
     'dataValidations',
     `<${name('dataValidations')} count="1">${validation}</${name('dataValidations')}>`
   );
+}
+
+/** A cellIs conditional-format rule: the fill applies when the cell value
+ *  compares as `operator` against `value1` (and `value2` for between). */
+type ConditionalFormatRule = {
+  operator: 'greaterThan' | 'lessThan' | 'between';
+  value1: string;
+  value2?: string;
+  fill: string;
+};
+
+/** Append a `dxf` (differential format) with the given solid fill to
+ *  `xl/styles.xml`, or reuse an identical one. Returns the patched styles
+ *  bytes and the 0-based `dxfId` the rule references. */
+function ensureDxfFill(
+  stylesSource: Uint8Array,
+  fill: string
+): { bytes: Uint8Array; dxfId: number } {
+  const root = parseXml(stylesSource);
+  const prefix = root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const rgb = `FF${fill.replace('#', '').toUpperCase()}`;
+  const dxfMarkup =
+    `<${name('dxf')}><${name('fill')}><${name('patternFill')}>` +
+    `<${name('bgColor')} rgb="${rgb}"/>` +
+    `</${name('patternFill')}></${name('fill')}></${name('dxf')}>`;
+  const containers = directChildren(root, SHEET, 'dxfs');
+  const container = containers[0];
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple dxf groups.');
+  if (container) {
+    const dxfs = directChildren(container, SHEET, 'dxf');
+    for (let index = 0; index < dxfs.length; index += 1) {
+      const node = dxfs[index]!;
+      const bg = child(child(node, 'fill') ?? node, 'patternFill');
+      const colorNode = bg ? child(bg, 'bgColor') : undefined;
+      if (attr(colorNode ?? node, 'rgb') === rgb) return { bytes: stylesSource, dxfId: index };
+    }
+    const total = dxfs.length + 1;
+    const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+    if (container.end === container.openEnd)
+      return {
+        bytes: applyBytePatches(stylesSource, [
+          {
+            start: container.start,
+            end: container.end,
+            bytes: encode(
+              `${openMarkup(container, { count: String(total) }).slice(0, -2)}>${dxfMarkup}</${container.rawName}>`
+            )
+          }
+        ]),
+        dxfId: total - 1
+      };
+    return {
+      bytes: applyBytePatches(stylesSource, [
+        {
+          start: container.start,
+          end: container.openEnd,
+          bytes: encode(openMarkup(container, { count: String(total) }))
+        },
+        { start: container.closeStart, end: container.closeStart, bytes: encode(dxfMarkup) }
+      ]),
+      dxfId: total - 1
+    };
+  }
+  // No dxfs container yet: insert it after cellXfs (schema order).
+  const cellXfs = child(root, 'cellXfs');
+  if (!cellXfs || root.end === root.openEnd)
+    throw new OfficeError('operationUnsupported', 'Workbook styles cannot be safely extended.');
+  const markup = `<${name('dxfs')} count="1">${dxfMarkup}</${name('dxfs')}>`;
+  return {
+    bytes: applyBytePatches(stylesSource, [
+      { start: cellXfs.end, end: cellXfs.end, bytes: new TextEncoder().encode(markup) }
+    ]),
+    dxfId: 0
+  };
+}
+
+/** Set a cellIs conditional-format rule over `range`, or clear the rules on
+ *  it. The fill lives in a shared `dxf` in `xl/styles.xml`; the worksheet gets
+ *  one `conditionalFormatting` block per range. Re-applying to the same range
+ *  replaces its rule. */
+function patchConditionalFormat(
+  sheetSource: Uint8Array,
+  stylesSource: Uint8Array,
+  range: RangeBounds,
+  rule: ConditionalFormatRule | 'none'
+): { sheet: Uint8Array; styles: Uint8Array } {
+  const root = parseXml(sheetSource);
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const blocks = directChildren(root, SHEET, 'conditionalFormatting').filter(
+    (node) => attr(node, 'sqref') === ref
+  );
+  if (rule === 'none') {
+    if (!blocks.length) return { sheet: sheetSource, styles: stylesSource };
+    return {
+      sheet: applyBytePatches(
+        sheetSource,
+        blocks.map((node) => ({ start: node.start, end: node.end, bytes: new Uint8Array() }))
+      ),
+      styles: stylesSource
+    };
+  }
+  const { bytes: styles, dxfId } = ensureDxfFill(stylesSource, rule.fill);
+  const prefix = root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const formulas =
+    rule.operator === 'between'
+      ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
+        `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
+      : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
+  const markup =
+    `<${name('conditionalFormatting')} sqref="${ref}">` +
+    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="1" operator="${rule.operator}">` +
+    formulas +
+    `</${name('cfRule')}></${name('conditionalFormatting')}>`;
+  if (blocks.length)
+    return {
+      sheet: applyBytePatches(
+        sheetSource,
+        blocks.map((node) => ({ start: node.start, end: node.end, bytes: encode(markup) }))
+      ),
+      styles
+    };
+  return {
+    sheet: insertWorksheetChild(sheetSource, root, 'conditionalFormatting', markup),
+    styles
+  };
 }
 
 const WORKBOOK_CHILD_ORDER = [
@@ -6349,6 +6510,34 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       values: { type: 'array', items: { type: 'string' } }
     }
   },
+  setConditionalFormat: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'rule'],
+    additionalProperties: false,
+    description:
+      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value (greaterThan, lessThan or between) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+    properties: {
+      type: { const: 'setConditionalFormat' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      rule: {
+        anyOf: [
+          { const: 'none' },
+          {
+            type: 'object',
+            required: ['operator', 'value1', 'fill'],
+            additionalProperties: false,
+            properties: {
+              operator: { type: 'string', enum: ['greaterThan', 'lessThan', 'between'] },
+              value1: { type: 'string' },
+              value2: { type: 'string' },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          }
+        ]
+      }
+    }
+  },
   setColumnWidth: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'width'],
@@ -6565,6 +6754,7 @@ export class XlsxFormatEngine {
         'unmergeCells',
         'setAutoFilter',
         'setDataValidation',
+        'setConditionalFormat',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -7283,6 +7473,7 @@ export class XlsxFormatEngine {
         command.type === 'setRowOutline' ||
         command.type === 'setColumnOutline' ||
         command.type === 'setDataValidation' ||
+        command.type === 'setConditionalFormat' ||
         command.type === 'setTable' ||
         command.type === 'setTableStyle' ||
         command.type === 'removeTable' ||
@@ -7409,6 +7600,19 @@ export class XlsxFormatEngine {
             command.kind,
             command.values ?? []
           )
+        });
+        continue;
+      } else if (command.type === 'setConditionalFormat') {
+        const bounds = rangeBounds(command.range)!;
+        const patched = patchConditionalFormat(
+          archive.part(entry.part),
+          archive.part('xl/styles.xml'),
+          bounds,
+          command.rule
+        );
+        updated = archive.replaceParts({
+          [entry.part]: patched.sheet,
+          'xl/styles.xml': patched.styles
         });
         continue;
       } else if (command.type === 'setRangeValues' || command.type === 'reorderRangeRows') {

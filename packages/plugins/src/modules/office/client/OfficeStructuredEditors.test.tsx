@@ -4069,6 +4069,43 @@ function pointCell(address: string) {
   fireEvent.pointerDown(gridCell(address), { pointerId: 1, button: 0, buttons: 1 });
   fireEvent.pointerUp(gridCell(address), { pointerId: 1, button: 0, buttons: 0 });
 }
+
+it('applies a conditional format from the Data menu dialog', async () => {
+  gridFixture();
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setConditionalFormat'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  render(<OfficeDocumentEditor documentId="word" name="条件格式.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '条件格式' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '值' }), {
+    target: { value: '100' }
+  });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '填充色' }), {
+    target: { value: '#FF0000' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '确定' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'A1:A1',
+            rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+          }
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
 it('selects and drags Excel cells without entering text editors, and annotates the canonical region', async () => {
   gridFixture();
   const request = vi.fn();

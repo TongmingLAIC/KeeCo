@@ -91,7 +91,8 @@ export function OfficeSheetTools({
   cellStyleAction,
   formatPainterAction,
   findAction,
-  onDataValidation
+  onDataValidation,
+  onConditionalFormat
 }: {
   format?: XlsxCellFormat;
   onFormat?: (patch: Partial<XlsxCellFormat>) => void;
@@ -123,6 +124,8 @@ export function OfficeSheetTools({
   findAction?: ReactNode;
   /** Open the dropdown-validation dialog for the current selection. */
   onDataValidation?: () => void;
+  /** Open the conditional-format dialog for the current selection. */
+  onConditionalFormat?: () => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -820,11 +823,18 @@ export function OfficeSheetTools({
                       onClick: () => splitColumn(kind)
                     }))
                   },
-                  ...[interfaceCopy('条件格式'), interfaceCopy('数据验证')].map((label) => ({
-                    key: label,
-                    label,
-                    disabled: true
-                  })),
+                  {
+                    key: 'conditional-format',
+                    label: interfaceCopy('条件格式'),
+                    disabled: !onConditionalFormat || !selected,
+                    onClick: () => onConditionalFormat?.()
+                  },
+                  {
+                    key: 'data-validation',
+                    label: interfaceCopy('数据验证'),
+                    disabled: !onDataValidation || !selected,
+                    onClick: () => onDataValidation?.()
+                  },
                   {
                     key: 'dropdown',
                     label: interfaceCopy('下拉选项'),

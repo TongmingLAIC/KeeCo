@@ -133,6 +133,7 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -3984,6 +3985,7 @@ export function OfficeSheetEditor({
   /** Format painter: a copied cell style waiting to be applied to the next selection. */
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
+  const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -4940,6 +4942,11 @@ export function OfficeSheetEditor({
         onDataValidation={
           !cellLocked && xlsxCommands?.includes('setDataValidation')
             ? () => setDataValidationOpen(true)
+            : undefined
+        }
+        onConditionalFormat={
+          !cellLocked && xlsxCommands?.includes('setConditionalFormat')
+            ? () => setConditionalFormatOpen(true)
             : undefined
         }
         clearFormatAction={
@@ -6045,6 +6052,15 @@ export function OfficeSheetEditor({
           session={session}
           disabled={cellLocked || !xlsxCommands?.includes('setDataValidation')}
           onClose={() => setDataValidationOpen(false)}
+        />
+      ) : null}
+      {conditionalFormatOpen && sheet && range ? (
+        <OfficeSheetConditionalFormatDialog
+          sheetId={sheet.sheetId}
+          range={range}
+          session={session}
+          disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
+          onClose={() => setConditionalFormatOpen(false)}
         />
       ) : null}
     </div>

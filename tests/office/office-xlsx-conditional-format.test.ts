@@ -1,0 +1,121 @@
+import { expect, test } from 'vitest';
+import { zipFromParts } from '@keeco/office-kernel';
+import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+
+const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
+const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
+
+const engine = new XlsxFormatEngine();
+const sheetXml = (content: Uint8Array): string =>
+  new TextDecoder().decode(new OoxmlPackage(content).part('xl/worksheets/sheet1.xml'));
+const stylesXml = (content: Uint8Array): string =>
+  new TextDecoder().decode(new OoxmlPackage(content).part('xl/styles.xml'));
+
+function fixture(extra = ''): Uint8Array {
+  return zipFromParts({
+    '[Content_Types].xml': bytes(
+      `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-document.spreadsheetml.worksheet+xml"/></Types>`
+    ),
+    'xl/workbook.xml': bytes(
+      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    ),
+    'xl/_rels/workbook.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`
+    ),
+    'xl/worksheets/sheet1.xml': bytes(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${extra}</worksheet>`
+    ),
+    'xl/styles.xml': bytes(
+      `<styleSheet xmlns="${SHEET}"><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="1"><xf numFmtId="0"/></cellXfs></styleSheet>`
+    )
+  });
+}
+
+test('writes a cellIs greaterThan rule with a new dxf fill', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('<conditionalFormatting sqref="B2:B10">');
+  expect(sheet).toContain('<cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan">');
+  expect(sheet).toContain('<formula>100</formula>');
+  const styles = stylesXml(saved.document);
+  expect(styles).toContain('<dxfs count="1">');
+  expect(styles).toContain('<bgColor rgb="FFFF0000"/>');
+});
+
+test('writes a between rule with two formulas', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'between', value1: '10', value2: '20', fill: '#00FF00' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('operator="between"');
+  expect(sheet).toContain('<formula>10</formula>');
+  expect(sheet).toContain('<formula>20</formula>');
+});
+
+test('reuses an existing dxf with the same fill and replaces the rule on the same range', () => {
+  const first = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const second = engine.apply(first.document, [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'lessThan', value1: '50', fill: '#FF0000' }
+    }
+  ]);
+  const sheet = sheetXml(second.document);
+  expect(sheet).toContain('operator="lessThan"');
+  expect(sheet).not.toContain('operator="greaterThan"');
+  // The same fill is reused, so no second dxf is added.
+  expect(stylesXml(second.document)).toContain('<dxfs count="1">');
+});
+
+test('clears the rule on a range with none', () => {
+  const seeded = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const cleared = engine.apply(seeded.document, [
+    { type: 'setConditionalFormat', sheetId: 's1', range: 'B2:B10', rule: 'none' }
+  ]);
+  expect(sheetXml(cleared.document)).not.toContain('conditionalFormatting');
+});
+
+test('rejects an invalid fill color', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { operator: 'greaterThan', value1: '1', fill: 'red' }
+      }
+    ])
+  ).toThrow();
+});
