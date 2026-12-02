@@ -152,6 +152,7 @@ import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from 
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
+import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -357,6 +358,7 @@ export function OfficeTextEditor({
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
+  const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
@@ -1126,9 +1128,20 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  // An existing TOC is a run of at least two consecutive paragraphs that are
-  // only internal hyperlinks — the same shape the engine writes and detects.
+  // An existing TOC is a run of paragraphs that carry a TOC<n> style (what this
+  // engine now writes) or, for older revisions, at least two consecutive
+  // paragraphs that are only internal hyperlinks.
+  const tocEntries = blocks.filter(
+    (block) =>
+      block.type === 'paragraph' &&
+      !block.table &&
+      !/^Heading[1-6]$/i.test(block.style ?? '') &&
+      Boolean(block.runs?.length) &&
+      block.runs!.every((part) => part.link?.startsWith('#'))
+  );
+  const styledTocEntries = tocEntries.filter((block) => /^TOC[1-9]$/i.test(block.style ?? ''));
   const hasTableOfContents = (() => {
+    if (styledTocEntries.length) return true;
     let run = 0;
     for (const block of blocks) {
       const entry =
@@ -1143,6 +1156,12 @@ export function OfficeTextEditor({
     }
     return false;
   })();
+  // Deepest level currently listed, inferred from the TOC<n> styles so the
+  // settings dialog opens on the existing depth.
+  const currentTocLevel = styledTocEntries.reduce((deepest, block) => {
+    const level = Number(/^TOC([1-9])$/i.exec(block.style ?? '')?.[1] ?? 0);
+    return Math.max(deepest, level);
+  }, 0);
   const updateTocUnavailable =
     formatLocked || locked || !active || !session.document || !hasTableOfContents;
   const updateToc = () => {
@@ -2663,6 +2682,19 @@ export function OfficeTextEditor({
       {interfaceCopy('文档目录')}
     </TextButton>
   );
+  // Settings only make sense once a TOC exists; the dialog rebuilds it in place.
+  const tocSettingsTool =
+    hasTableOfContents && !formatLocked && !locked && active ? (
+      <TextButton
+        type="text"
+        title={interfaceCopy('选择目录显示的标题层级')}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setTocSettingsOpen(true)}
+      >
+        <Settings2 size={15} aria-hidden />
+        {interfaceCopy('设置目录')}
+      </TextButton>
+    ) : undefined;
   const pageNumberTool = (
     <TextButton
       type="text"
@@ -3016,6 +3048,7 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         updateTocTool={updateTocTool}
+        tocSettingsTool={tocSettingsTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
         headerTool={headerTool}
@@ -3450,6 +3483,14 @@ export function OfficeTextEditor({
           target={storyDialog}
           locked={Boolean(pageNumberUnavailable)}
           onClose={() => setStoryDialog(undefined)}
+        />
+      ) : null}
+      {tocSettingsOpen && active ? (
+        <OfficeWordTocSettingsDialog
+          session={session}
+          currentLevel={currentTocLevel}
+          disabled={formatLocked || locked}
+          onClose={() => setTocSettingsOpen(false)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

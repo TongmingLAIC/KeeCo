@@ -105,6 +105,7 @@ export function OfficeWordTools({
   dividerTool,
   tocTool,
   updateTocTool,
+  tocSettingsTool,
   pageNumberTool,
   pageNumberHeaderTool,
   headerTool,
@@ -147,6 +148,8 @@ export function OfficeWordTools({
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   updateTocTool?: ReactNode;
+  /** Opens the directory-level settings; present only when a TOC exists. */
+  tocSettingsTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   headerTool?: ReactNode;
@@ -368,9 +371,9 @@ export function OfficeWordTools({
           },
           {
             key: 'toc-settings',
-            label: interfaceCopy('设置目录'),
+            label: tocSettingsTool ?? interfaceCopy('设置目录'),
             icon: Settings2,
-            disabled: true
+            disabled: !tocSettingsTool
           },
           {
             key: 'footnote',

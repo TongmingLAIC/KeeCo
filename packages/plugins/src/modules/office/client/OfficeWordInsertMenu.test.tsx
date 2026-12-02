@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordTools } from './OfficeWordTools';
@@ -583,4 +584,29 @@ it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', a
   expect((tocEntry as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(tocEntry);
   expect(toc).toHaveBeenCalledTimes(1);
+});
+
+it('enables the table-of-contents settings only when a tool is supplied', async () => {
+  const onClick = vi.fn();
+  const renderMenu = (tocSettingsTool?: ReactNode) => (
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      tocSettingsTool={tocSettingsTool}
+    />
+  );
+  const openReference = async () => {
+    fireEvent.click(await screen.findByRole('tab', { name: '引用' }));
+    return screen.findByRole('button', { name: /^设置目录/ });
+  };
+  const view = render(renderMenu());
+  const disabled = await openReference();
+  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  view.unmount();
+
+  render(renderMenu(<button onClick={onClick}>设置目录</button>));
+  await openReference();
+  fireEvent.click(screen.getByRole('button', { name: '设置目录' }));
+  expect(onClick).toHaveBeenCalledOnce();
 });

@@ -735,7 +735,16 @@ function builtInStyle(name: string, prefix: string): string {
     ListParagraph: 24,
     ListBullet: 24,
     ListNumber: 24,
-    Caption: 20
+    Caption: 20,
+    TOC1: 24,
+    TOC2: 24,
+    TOC3: 24,
+    TOC4: 24,
+    TOC5: 24,
+    TOC6: 24,
+    TOC7: 24,
+    TOC8: 24,
+    TOC9: 24
   };
   const size = sizes[name];
   if (!size) throw new OfficeError('operationInvalid', `Word style ${name} is not defined.`);
@@ -750,7 +759,7 @@ function builtInStyle(name: string, prefix: string): string {
       : '';
   const fonts = name === 'Normal' ? `<${element('rFonts')} w:eastAsia="宋体"/>` : '';
   const bold =
-    name !== 'Normal' && !name.startsWith('List') && name !== 'Caption'
+    name !== 'Normal' && !name.startsWith('List') && !/^TOC[1-9]$/.test(name) && name !== 'Caption'
       ? `<${element('b')} w:val="1"/>`
       : '';
   const italic = name === 'Quote' ? `<${element('i')} w:val="1"/>` : '';
@@ -836,16 +845,23 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
       directChildren(root, WORD, 'style').map((style) => attribute(style, 'styleId'))
     );
     const missing = new Set(requested.filter((name) => name !== '' && !existing.has(name)));
+    // TOC levels and the Hyperlink character style are fixed OOXML conventions
+    // every document can carry, so they are added on demand even to a themed
+    // template with a closed style map.
+    const addable = (name: string): boolean => name === 'Hyperlink' || /^TOC[1-9]$/.test(name);
     const closedCatalog =
       existing.has('Caption') ||
       existing.has('Subtitle') ||
       existing.has('ListNumber') ||
       existing.has('List1') ||
       existing.has('ThemeTable');
-    if (closedCatalog && missing.size > 0)
+    if (closedCatalog && [...missing].some((name) => !addable(name)))
       throw new OfficeError(
         'operationInvalid',
-        `样式 ${[...missing].sort().join('、')} 不在这份文档的样式映射里。`
+        `样式 ${[...missing]
+          .filter((name) => !addable(name))
+          .sort()
+          .join('、')} 不在这份文档的样式映射里。`
       );
     if (missing.size > 0 && !existing.has('Normal')) missing.add('Normal');
     if (missing.size > 0) {
@@ -1115,12 +1131,16 @@ interface InsertTableOfContentsCommand {
   afterBlockId?: string;
   /** Insert the entries at the very start of the body, before any content. */
   position?: 'start';
+  /** Deepest heading level (1–9) to list; omit for every level. */
+  maxLevel?: number;
 }
 
 /** Rebuild the existing static table of contents from the current headings,
  *  keeping its position. Fails when the document has no TOC yet. */
 interface UpdateTableOfContentsCommand {
   type: 'updateTableOfContents';
+  /** Deepest heading level (1–9) to list; omit for every level. */
+  maxLevel?: number;
 }
 
 interface SplitParagraphCommand {
@@ -1264,6 +1284,11 @@ type WordCommand =
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
+}
+
+/** Deepest table-of-contents level; 1 is the top heading, 9 the deepest. */
+function validTocLevel(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
 }
 
 const HIGHLIGHT_COLORS = [
@@ -1481,22 +1506,28 @@ function textCommands(raw: unknown): WordCommand[] {
     }
     if (command['type'] === 'insertTableOfContents') {
       if (
-        Object.keys(command).some((key) => !['type', 'afterBlockId', 'position'].includes(key)) ||
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'position', 'maxLevel'].includes(key)
+        ) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
           !validParagraphId(command['afterBlockId'])) ||
         (command['position'] !== undefined && command['position'] !== 'start')
       )
         throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
+      if (command['maxLevel'] !== undefined && !validTocLevel(command['maxLevel']))
+        throw new OfficeError('operationInvalid', 'Word table of contents level is invalid.');
       parsed.push(command as unknown as InsertTableOfContentsCommand);
       continue;
     }
     if (command['type'] === 'updateTableOfContents') {
-      if (Object.keys(command).some((key) => key !== 'type'))
+      if (Object.keys(command).some((key) => key !== 'type' && key !== 'maxLevel'))
         throw new OfficeError(
           'operationInvalid',
-          'Word update table of contents takes no other fields.'
+          'Word update table of contents only accepts maxLevel.'
         );
+      if (command['maxLevel'] !== undefined && !validTocLevel(command['maxLevel']))
+        throw new OfficeError('operationInvalid', 'Word table of contents level is invalid.');
       parsed.push(command as unknown as UpdateTableOfContentsCommand);
       continue;
     }
@@ -2156,6 +2187,14 @@ interface TocHeading {
   blockId: string;
 }
 
+/** Keep only headings at or above the requested depth. The heading level is
+ *  0-based (Heading 1 is level 0), while `maxLevel` is 1-based, so a heading
+ *  qualifies when `level + 1 <= maxLevel`. */
+function tocHeadingsWithinLevel(headings: TocHeading[], maxLevel?: number): TocHeading[] {
+  if (maxLevel === undefined) return headings;
+  return headings.filter((heading) => heading.level + 1 <= maxLevel);
+}
+
 /** Headings and existing entries of a static table of contents. Word lists
  *  body-level headings only, so text inside table cells never becomes an entry. */
 function tocState(
@@ -2187,23 +2226,38 @@ function tocState(
     headings.push({ paragraph, level, text, blockId });
   }
   const headingSet = new Set(headings.map((heading) => heading.paragraph));
-  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
-  // such paragraph can be ordinary content (a plain link line), so an existing
-  // TOC is a run of at least two in a row — which is how this engine writes it.
-  const isEntry = (paragraph: XmlElement): boolean => {
-    if (headingSet.has(paragraph)) return false;
+  // A TOC entry is a paragraph carrying a `TOC<n>` style or a whole paragraph
+  // that is only an internal hyperlink. The style identifies a single entry,
+  // so a one-level TOC (one entry) is still recognised; a plain hyperlink
+  // paragraph can be ordinary content, so unstyled entries must come in a run
+  // of at least two — which is how older revisions wrote them.
+  const entryKind = (paragraph: XmlElement): 'styled' | 'linked' | undefined => {
+    if (headingSet.has(paragraph)) return undefined;
+    const style = child(paragraph, 'pPr') && child(child(paragraph, 'pPr')!, 'pStyle');
+    if (style && /^TOC[1-9]$/i.test(attribute(style, 'val') ?? '')) return 'styled';
     const links = directChildren(paragraph, WORD, 'hyperlink');
-    return (
-      links.length > 0 &&
+    return links.length > 0 &&
       links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
       directChildren(paragraph, WORD, 'r').length === 0
-    );
+      ? 'linked'
+      : undefined;
   };
-  let run: XmlElement[] = [];
+  // Keep the longest contiguous run of entry paragraphs so replacing it in
+  // place rewrites the whole TOC and never leaves a stale entry behind.
+  let current: XmlElement[] = [];
+  let currentStyled = false;
   let existingRun: XmlElement[] = [];
   for (const paragraph of bodyParagraphs) {
-    run = isEntry(paragraph) ? [...run, paragraph] : [];
-    if (run.length >= 2 && !existingRun.length) existingRun = run;
+    const kind = entryKind(paragraph);
+    if (!kind) {
+      current = [];
+      currentStyled = false;
+      continue;
+    }
+    current = [...current, paragraph];
+    currentStyled ||= kind === 'styled';
+    if ((currentStyled || current.length >= 2) && current.length >= existingRun.length)
+      existingRun = current;
   }
   return { headings, existingRun };
 }
@@ -2277,7 +2331,7 @@ function tocEntriesMarkup(
     .map((heading, index) =>
       insertedParagraph(
         heading.text,
-        '',
+        `TOC${Math.min(heading.level, 8) + 1}`,
         allocate(),
         prefix,
         undefined,
@@ -2306,11 +2360,17 @@ function applyTableOfContents(
   const afterBlockId = command.afterBlockId ?? '';
   if (afterBlockId && !named.has(afterBlockId))
     throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
-  const { headings, existingRun } = tocState(archive, root, body, ids);
-  if (!headings.length)
+  const { headings: allHeadings, existingRun } = tocState(archive, root, body, ids);
+  const headings = tocHeadingsWithinLevel(allHeadings, command.maxLevel);
+  if (!allHeadings.length)
     throw new OfficeError(
       'operationInvalid',
       'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
+    );
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'No headings are within the selected table of contents levels.'
     );
   // A second insertion would append a whole second TOC: the entries carry no
   // marker of their own, so nothing downstream can tell the two apart. Refuse
@@ -2349,16 +2409,26 @@ function applyTableOfContents(
 /** Rebuild the existing static table of contents from the current headings.
  * Heading bookmarks are reused (or added), and the entry paragraphs are
  * replaced in place, so the TOC keeps its position in the document. */
-function applyUpdateTableOfContents(archive: OoxmlPackage, documentPart: Uint8Array): Uint8Array {
+function applyUpdateTableOfContents(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: UpdateTableOfContentsCommand
+): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
   const ids = paragraphIDs(root, body, documentPart);
-  const { headings, existingRun } = tocState(archive, root, body, ids);
-  if (!headings.length)
+  const { headings: allHeadings, existingRun } = tocState(archive, root, body, ids);
+  if (!allHeadings.length)
     throw new OfficeError(
       'operationInvalid',
       'The document has no headings; set paragraphs to a heading style before updating the table of contents.'
+    );
+  const headings = tocHeadingsWithinLevel(allHeadings, command.maxLevel);
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'No headings are within the selected table of contents levels.'
     );
   if (!existingRun.length)
     throw new OfficeError(
@@ -2378,7 +2448,7 @@ function applyUpdateTableOfContents(archive: OoxmlPackage, documentPart: Uint8Ar
       'The table of contents entries could not be located after updating heading bookmarks.'
     );
   const entries = tocEntriesMarkup(
-    updated.headings,
+    tocHeadingsWithinLevel(updated.headings, command.maxLevel),
     names,
     updatedBody.prefix,
     paragraphIdAllocator(updatedIds)
@@ -5213,15 +5283,23 @@ export class DocxFormatEngine {
           required: ['type'],
           additionalProperties: false,
           description:
-            'Rebuild the existing static table of contents from the current headings and keep its position: heading bookmarks are reused or added, and the entry paragraphs are replaced in place. Requires at least one heading and an existing table of contents.',
-          properties: { type: { const: 'updateTableOfContents' } }
+            'Rebuild the existing static table of contents from the current headings and keep its position: heading bookmarks are reused or added, and the entry paragraphs are replaced in place. Requires at least one heading and an existing table of contents. maxLevel (1–9) limits the listed headings to that depth.',
+          properties: {
+            type: { const: 'updateTableOfContents' },
+            maxLevel: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 9,
+              description: 'Deepest heading level to list; omit for every level.'
+            }
+          }
         },
         insertTableOfContents: {
           type: 'object',
           required: ['type'],
           additionalProperties: false,
           description:
-            'Insert a static table of contents: bookmark every heading and add one hyperlinked entry paragraph per heading, indented by heading level. Requires at least one heading (a paragraph with a heading style or outline level). Inspect the saved revision to see the new entries.',
+            'Insert a static table of contents: bookmark every heading and add one hyperlinked entry paragraph per heading, indented by heading level. Requires at least one heading (a paragraph with a heading style or outline level). maxLevel (1–9) limits the listed headings to that depth. Inspect the saved revision to see the new entries.',
           properties: {
             type: { const: 'insertTableOfContents' },
             afterBlockId: {
@@ -5232,6 +5310,12 @@ export class DocxFormatEngine {
             position: {
               const: 'start',
               description: 'Insert the entries at the very start of the body, before any content.'
+            },
+            maxLevel: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 9,
+              description: 'Deepest heading level to list; omit for every level.'
             }
           }
         },
@@ -5603,7 +5687,7 @@ export class DocxFormatEngine {
         continue;
       }
       if (command.type === 'updateTableOfContents') {
-        documentPart = applyUpdateTableOfContents(archive, documentPart);
+        documentPart = applyUpdateTableOfContents(archive, documentPart, command);
         continue;
       }
       const root = parseXml(documentPart);
@@ -5655,6 +5739,15 @@ export class DocxFormatEngine {
       )
     )
       styles.push('Hyperlink');
+    // Entries carry a TOC<n> style so an existing TOC is recognisable even when
+    // it holds a single entry. Register every level the document may produce.
+    if (
+      commands.some(
+        (command) =>
+          command.type === 'insertTableOfContents' || command.type === 'updateTableOfContents'
+      )
+    )
+      for (let level = 1; level <= 9; level += 1) styles.push(`TOC${level}`);
     const styled = ensureDocxListStyles(ensureDocxStyles(updated, styles), styles);
     return this.inspect(styled);
   }

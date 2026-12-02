@@ -221,5 +221,73 @@ it('validates the update command shape', () => {
   const document = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
   expect(() =>
     engine.apply(document, [{ type: 'updateTableOfContents', afterBlockId: 'p1' }])
-  ).toThrow(/takes no other fields/i);
+  ).toThrow(/only accepts maxLevel/i);
+  expect(() => engine.apply(document, [{ type: 'updateTableOfContents', maxLevel: 0 }])).toThrow(
+    /invalid/i
+  );
+  expect(() => engine.apply(document, [{ type: 'insertTableOfContents', maxLevel: 10 }])).toThrow(
+    /invalid/i
+  );
+});
+
+it('limits the entries to the requested heading depth', () => {
+  const deep = engine.apply(headingsDoc(), [
+    { type: 'insertParagraph', text: '小节一', style: 'Heading 3' }
+  ]).document;
+  const result = engine.apply(deep, [{ type: 'insertTableOfContents', maxLevel: 2 }]).document;
+  const blocks = engine.inspect(result).metadata.blocks as Block[];
+  const entries = blocks.filter((b) => b.runs?.some((run) => run.link?.startsWith('#')));
+  // Heading 3 (level 3) is deeper than maxLevel 2, so it is not listed.
+  expect(entries.map((b) => b.text)).toEqual(['第一章', '第一节']);
+});
+
+it('rebuilds the table of contents at a new depth on update', () => {
+  const inserted = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  const shallower = engine.apply(inserted, [
+    { type: 'updateTableOfContents', maxLevel: 1 }
+  ]).document;
+  const entries = (engine.inspect(shallower).metadata.blocks as Block[]).filter((b) =>
+    b.runs?.some((run) => run.link?.startsWith('#'))
+  );
+  expect(entries.map((b) => b.text)).toEqual(['第一章']);
+  // Widening the depth again restores the deeper heading, still one entry each.
+  const deeper = engine.apply(shallower, [{ type: 'updateTableOfContents', maxLevel: 2 }]).document;
+  expect(
+    (engine.inspect(deeper).metadata.blocks as Block[])
+      .filter((b) => b.runs?.some((run) => run.link?.startsWith('#')))
+      .map((b) => b.text)
+  ).toEqual(['第一章', '第一节']);
+});
+
+it('marks every entry with its TOC level style so one entry is still recognised', () => {
+  const inserted = engine.apply(headingsDoc(), [
+    { type: 'insertTableOfContents', maxLevel: 1 }
+  ]).document;
+  const blocks = engine.inspect(inserted).metadata.blocks as Block[];
+  const entries = blocks.filter((b) => /^TOC\d/i.test(b.style ?? ''));
+  expect(entries.map((b) => [b.style, b.text])).toEqual([['TOC1', '第一章']]);
+  // The single-entry TOC is still detected and updatable.
+  const grown = engine.apply(inserted, [
+    { type: 'insertParagraph', text: '第二节', style: 'Heading 1' }
+  ]).document;
+  const updated = engine.apply(grown, [{ type: 'updateTableOfContents', maxLevel: 1 }]).document;
+  expect(
+    (engine.inspect(updated).metadata.blocks as Block[])
+      .filter((b) => /^TOC\d/i.test(b.style ?? ''))
+      .map((b) => b.text)
+  ).toEqual(['第一章', '第二节']);
+});
+
+it('adds TOC styles to a themed template with a closed style map', () => {
+  const themed = engine.create('主题文档', 'briefing').document;
+  const withHeading = engine.apply(themed, [
+    { type: 'insertParagraph', text: '主题章', style: 'Heading 1' }
+  ]).document;
+  const result = engine.apply(withHeading, [
+    { type: 'insertTableOfContents', maxLevel: 1 }
+  ]).document;
+  const entries = (engine.inspect(result).metadata.blocks as Block[]).filter((b) =>
+    /^TOC\d/i.test(b.style ?? '')
+  );
+  expect(entries.map((b) => b.text)).toEqual(['主题章']);
 });
