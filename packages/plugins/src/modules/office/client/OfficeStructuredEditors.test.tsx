@@ -5204,8 +5204,8 @@ it('inserts a table of contents after a leading title paragraph', async () => {
 });
 
 it('opens the read-only slideshow from the ribbon View menu and pages through it', async () => {
-  view.result.inspect = {
-    ...view.result.inspect,
+  view.result!.inspect = {
+    ...view.result!.inspect,
     blocks: [
       { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
       { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
