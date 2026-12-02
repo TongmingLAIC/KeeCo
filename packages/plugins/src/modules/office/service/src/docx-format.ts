@@ -3852,17 +3852,24 @@ function applyInsertNote(
   let id = 1;
   while (usedIds.has(id)) id += 1;
   const text = command.text;
+  // The note body lives in the note part, so its runs use that part's prefix;
+  // the reference run lives in the body, so it uses the document's prefix.
+  // A document authored with a non-"w" (or default) Word namespace stays valid.
+  const notePrefix = (local: string): string => xmlName(noteRoot.prefix, local);
+  const noteAttr = noteRoot.prefix ? `${noteRoot.prefix}:` : '';
   const entryMarkup =
-    `<${xmlName(noteRoot.prefix, kind)} ${xmlName(noteRoot.prefix, 'id')}="${id}">` +
-    `<w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>` +
-    `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:${kind}Ref/></w:r>` +
-    `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r></w:p>` +
-    `</${xmlName(noteRoot.prefix, kind)}>`;
+    `<${notePrefix(kind)} ${notePrefix('id')}="${id}">` +
+    `<${notePrefix('p')}><${notePrefix('pPr')}><${notePrefix('pStyle')} ${noteAttr}val="FootnoteText"/></${notePrefix('pPr')}>` +
+    `<${notePrefix('r')}><${notePrefix('rPr')}><${notePrefix('rStyle')} ${noteAttr}val="FootnoteReference"/></${notePrefix('rPr')}><${notePrefix(`${kind}Ref`)}/></${notePrefix('r')}>` +
+    `<${notePrefix('r')}><${notePrefix('t')} xml:space="preserve">${escapeXmlText(text)}</${notePrefix('t')}></${notePrefix('r')}></${notePrefix('p')}>` +
+    `</${notePrefix(kind)}>`;
   const updatedNotes = appendXmlChild(encode(noteXml), noteRoot, entryMarkup);
   // Place the reference run in the body paragraph at the requested offset.
+  const bodyPrefix = (local: string): string => xmlName(paragraph.prefix, local);
+  const bodyAttr = paragraph.prefix ? `${paragraph.prefix}:` : '';
   const referenceMarkup =
-    `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
-    `<w:${kind}Reference w:id="${id}"/></w:r>`;
+    `<${bodyPrefix('r')}><${bodyPrefix('rPr')}><${bodyPrefix('rStyle')} ${bodyAttr}val="FootnoteReference"/></${bodyPrefix('rPr')}>` +
+    `<${bodyPrefix(`${kind}Reference`)} ${bodyAttr}id="${id}"/></${bodyPrefix('r')}>`;
   const chars = [...wordText(paragraph)].length;
   const at = command.at === undefined ? chars : command.at;
   const updatedDocument = insertWordRunAt(documentPart, paragraph, at, referenceMarkup, (node) =>
