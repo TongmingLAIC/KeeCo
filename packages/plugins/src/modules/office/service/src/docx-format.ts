@@ -182,7 +182,8 @@ function editableParagraph(paragraph: XmlElement): boolean {
         if (!editablePicture(part)) return false;
         continue;
       }
-      if (!['rPr', 't', 'tab', 'br', 'cr'].includes(part.localName)) return false;
+      if (!['rPr', 't', 'tab', 'br', 'cr', 'fldChar', 'instrText'].includes(part.localName))
+        return false;
       if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
         return false;
     }
@@ -1220,6 +1221,15 @@ type PageStoryCommand =
       type: 'insertHeaderFooter';
       target: 'header' | 'footer';
       text: string;
+    }
+  | {
+      /** Insert an automatic PAGE field at a caret in a body paragraph. */
+      type: 'insertPageField';
+      blockId: string;
+      /** Caret offset in Unicode scalars; omit for the paragraph end. */
+      at?: number;
+      /** Full paragraph text; checked before any change. */
+      expectedText: string;
     };
 
 interface RunStyleFields {
@@ -1815,6 +1825,25 @@ function textCommands(raw: unknown): WordCommand[] {
         throw new OfficeError(
           'operationInvalid',
           'Word header/footer text requires target "header" or "footer" and 1-1024 characters.'
+        );
+      parsed.push(command as unknown as PageStoryCommand);
+      continue;
+    }
+    if (command['type'] === 'insertPageField') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'at', 'expectedText'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['expectedText'] !== 'string' ||
+        (command['at'] !== undefined &&
+          (typeof command['at'] !== 'number' ||
+            !Number.isSafeInteger(command['at']) ||
+            command['at'] < 0))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word page field requires a paragraph blockId, its full expectedText and an optional non-negative caret offset.'
         );
       parsed.push(command as unknown as PageStoryCommand);
       continue;
@@ -3300,6 +3329,71 @@ function applyHeaderFooterText(
 }
 
 /** True when the header/footer part already renders an automatic page number. */
+const PAGE_FIELD_RUNS =
+  '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+  '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+  '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
+
+/** Insert an automatic PAGE field at a caret inside a body paragraph. A caret
+ *  inside a run splits it, and the field runs copy that run's rPr so the page
+ *  number matches the surrounding text. */
+function applyPageField(
+  documentPart: Uint8Array,
+  command: { blockId: string; at?: number; expectedText: string }
+): Uint8Array {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const chars = [...wordText(paragraph)];
+  if (chars.join('') !== command.expectedText)
+    throw new OfficeError(
+      'operationInvalid',
+      'Word page field position no longer matches expectedText. Inspect the exact paragraph first.'
+    );
+  const at = command.at ?? chars.length;
+  if (at > chars.length)
+    throw new OfficeError('operationInvalid', 'Word page field position exceeds its paragraph.');
+  let offset = 0;
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element' || node.ns !== WORD || node.localName !== 'r') continue;
+    const runChars = [...wordText(node)];
+    const from = offset;
+    offset = from + runChars.length;
+    if (at < from || at > offset) continue;
+    if (!rangeRunCanSplit(node))
+      throw new OfficeError(
+        'operationUnsupported',
+        'The page field position splits a picture or unsupported run content.'
+      );
+    const open = decode(documentPart.subarray(node.start, node.openEnd));
+    const close = decode(documentPart.subarray(node.closeStart, node.end));
+    const props = directChildren(node, WORD, 'rPr')[0];
+    const rPr = props ? decode(documentPart.subarray(props.start, props.end)) : '';
+    const local = at - from;
+    // An empty half emits nothing rather than an empty run.
+    const half = (slice: string): string =>
+      slice === '' ? '' : open + rPr + textParts(slice, node.prefix) + close;
+    const markup =
+      local === 0
+        ? PAGE_FIELD_RUNS + half(runChars.join(''))
+        : local === runChars.length
+          ? half(runChars.join('')) + PAGE_FIELD_RUNS
+          : half(runChars.slice(0, local).join('')) +
+            PAGE_FIELD_RUNS +
+            half(runChars.slice(local).join(''));
+    return applyBytePatches(documentPart, [
+      { start: node.start, end: node.end, bytes: encode(markup) }
+    ]);
+  }
+  // No run carried the caret: an empty paragraph, or a caret at the very end
+  // after trailing markers. Append before </w:p>.
+  return applyBytePatches(documentPart, [
+    { start: paragraph.closeStart, end: paragraph.closeStart, bytes: encode(PAGE_FIELD_RUNS) }
+  ]);
+}
+
 function pageFieldNodes(root: XmlElement): XmlElement[] {
   const result: XmlElement[] = [];
   const stack: Array<{ instruction: string; nodes: XmlElement[] }> = [];
@@ -5075,6 +5169,7 @@ export class DocxFormatEngine {
         'insertPageNumber',
         'removePageNumber',
         'insertHeaderFooter',
+        'insertPageField',
         'setPageLayout',
         'setParagraphStyle',
         'setParagraphList',
@@ -5145,6 +5240,19 @@ export class DocxFormatEngine {
             type: { const: 'insertHeaderFooter' },
             target: { type: 'string', enum: ['header', 'footer'] },
             text: { type: 'string', minLength: 1, maxLength: 1024 }
+          }
+        },
+        insertPageField: {
+          type: 'object',
+          required: ['type', 'blockId', 'expectedText'],
+          additionalProperties: false,
+          description:
+            'Insert an automatic PAGE field at a caret in a body paragraph, like Word\'s "Page Number > Current Position". at is the caret offset in Unicode scalars (omit for the paragraph end); expectedText is the full current paragraph text and is checked before any change. The field adds no text of its own, so existing offsets stay valid.',
+          properties: {
+            type: { const: 'insertPageField' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            at: { type: 'integer', minimum: 0 },
+            expectedText: { type: 'string' }
           }
         },
         setPageLayout: {
@@ -5773,6 +5881,10 @@ export class DocxFormatEngine {
         const updated = applyHeaderFooterText(archive, documentPart, command.target, command.text);
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
+      if (command.type === 'insertPageField') {
+        documentPart = applyPageField(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphStyle') {

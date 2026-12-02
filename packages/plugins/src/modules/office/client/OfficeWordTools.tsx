@@ -108,6 +108,7 @@ export function OfficeWordTools({
   tocSettingsTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  pageNumberCurrentTool,
   headerTool,
   footerTool,
   zoom,
@@ -152,6 +153,7 @@ export function OfficeWordTools({
   tocSettingsTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  pageNumberCurrentTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
   /** Document zoom in percent and its setter; omitted when no zoom control is bound. */
@@ -256,6 +258,7 @@ export function OfficeWordTools({
           tocTool,
           pageNumberTool,
           pageNumberHeaderTool,
+          pageNumberCurrentTool,
           headerTool,
           footerTool
         })
@@ -301,6 +304,7 @@ export function OfficeWordTools({
             icon: Hash,
             groupStart: true,
             children: wordPageNumberItems({
+              current: pageNumberCurrentTool,
               header: pageNumberHeaderTool,
               footer: pageNumberTool
             })
@@ -615,6 +619,7 @@ export function OfficeWordTools({
           label: interfaceCopy('页码'),
           icon: Hash,
           children: wordPageNumberItems({
+            current: pageNumberCurrentTool,
             header: pageNumberHeaderTool,
             footer: pageNumberTool
           })

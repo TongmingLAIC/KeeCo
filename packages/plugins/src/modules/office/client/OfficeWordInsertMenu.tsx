@@ -74,10 +74,12 @@ export function wordHeaderFooterItems(
   return [entry('header', '插入页眉'), entry('footer', '插入页脚')];
 }
 export function wordPageNumberItems(
-  tools: { header?: ReactNode; footer?: ReactNode } = {}
+  tools: { current?: ReactNode; header?: ReactNode; footer?: ReactNode } = {}
 ): WordMenuItem[] {
   return [
-    pending('current', '当前位置'),
+    tools.current
+      ? { key: 'current', label: tools.current, disabled: false }
+      : pending('current', '当前位置'),
     {
       key: 'header',
       label: tools.header ?? interfaceCopy('设置页眉'),
@@ -152,6 +154,7 @@ export function wordInsertItems({
   tocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  pageNumberCurrentTool,
   headerTool,
   footerTool
 }: {
@@ -168,6 +171,7 @@ export function wordInsertItems({
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  pageNumberCurrentTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
 }): WordMenuItem[] {
@@ -232,6 +236,7 @@ export function wordInsertItems({
       label: interfaceCopy('页码'),
       icon: Hash,
       children: wordPageNumberItems({
+        current: pageNumberCurrentTool,
         header: pageNumberHeaderTool,
         footer: pageNumberTool
       })

@@ -2775,6 +2775,53 @@ export function OfficeTextEditor({
       {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
     </TextButton>
   );
+  // "当前位置" inserts an automatic PAGE field at the caret in the body, like
+  // Word's Page Number > Current Position. It needs an editable body paragraph.
+  const pageFieldUnavailable =
+    pageNumberUnavailable ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated) ||
+    multiSelection.length > 1;
+  const insertPageFieldAtCaret = () => {
+    if (pageFieldUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    const paragraphText = wordDraftText(selectedBlock, session.values);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertPageField',
+            blockId: selectedBlock.blockId,
+            at: textRange.start,
+            expectedText: paragraphText
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  const pageNumberCurrentTool = (
+    <TextButton
+      type="text"
+      disabled={pageFieldUnavailable}
+      title={
+        pageFieldUnavailable
+          ? interfaceCopy('请将光标置于可编辑的正文段落')
+          : interfaceCopy('在光标处插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertPageFieldAtCaret}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('当前位置')}
+    </TextButton>
+  );
   const storyTool = (target: 'header' | 'footer') => (
     <TextButton
       type="text"
@@ -2917,6 +2964,7 @@ export function OfficeTextEditor({
         tocTool,
         pageNumberTool,
         pageNumberHeaderTool,
+        pageNumberCurrentTool,
         headerTool,
         footerTool
       })}
@@ -3095,6 +3143,7 @@ export function OfficeTextEditor({
         tocSettingsTool={tocSettingsTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        pageNumberCurrentTool={pageNumberCurrentTool}
         headerTool={headerTool}
         footerTool={footerTool}
         zoom={zoom}

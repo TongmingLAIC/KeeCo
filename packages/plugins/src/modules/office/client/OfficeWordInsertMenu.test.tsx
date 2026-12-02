@@ -610,3 +610,34 @@ it('enables the table-of-contents settings only when a tool is supplied', async 
   fireEvent.click(screen.getByRole('button', { name: '设置目录' }));
   expect(onClick).toHaveBeenCalledOnce();
 });
+
+it('enables the page-number 当前位置 entry only when its tool is bound', async () => {
+  const current = vi.fn();
+  const renderTools = (withCurrent: boolean) =>
+    render(
+      <OfficeViewActive.Provider value={true}>
+        <OfficeWordTools
+          session={session}
+          onFocusBlock={() => {}}
+          expanded
+          pageNumberCurrentTool={
+            withCurrent ? <button onClick={current}>当前位置</button> : undefined
+          }
+        />
+      </OfficeViewActive.Provider>
+    );
+  // Without the tool the entry stays a disabled placeholder.
+  const first = renderTools(false);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  const placeholder = await screen.findByRole('menuitem', { name: '当前位置' });
+  expect((placeholder as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
+  first.unmount();
+  // With the tool bound the entry renders the tool node and fires it.
+  renderTools(true);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  const entry = await screen.findByRole('menuitem', { name: '当前位置' });
+  fireEvent.click(within(entry).getByRole('button', { name: '当前位置' }));
+  expect(current).toHaveBeenCalledTimes(1);
+});
