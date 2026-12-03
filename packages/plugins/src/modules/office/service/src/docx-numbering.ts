@@ -76,9 +76,11 @@ const LIST_FORMATS = new Set([
 function levelDefinition(format: string, level: number): { numFmt: string; lvlText: string } {
   if (format === 'bullet') return { numFmt: 'bullet', lvlText: '•' };
   const index = level + 1;
+  // `w:lvlText` only accepts `%1`-`%9` as level placeholders, so padding stays
+  // out of the pattern: `w:numFmt="decimalZero"` is what pads the marker.
   const patterns: Record<string, string> = {
     decimal: `%${index}.`,
-    decimalZero: `%0${index}.`,
+    decimalZero: `%${index}.`,
     lowerLetter: `%${index})`,
     upperLetter: `%${index})`,
     lowerRoman: `%${index}.`,
