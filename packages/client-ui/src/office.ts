@@ -186,6 +186,10 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {

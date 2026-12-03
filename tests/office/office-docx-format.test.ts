@@ -170,6 +170,75 @@ describe('Word format computation', () => {
     expect(xml).toContain('</w:r></w:p>');
   });
 
+  test('reads a phonetic guide as base text only and exposes the annotation', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="0"/><w:hpsRaise w:val="0"/><w:hpsBaseText w:val="0"/><w:lid w:val="zh-CN"/></w:rubyPr><w:rt><w:r><w:t>wén zì</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase></w:ruby><w:r><w:t>末尾</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const block = (engine.inspect(source).metadata['blocks'] as Array<Record<string, unknown>>)[0]!;
+    expect(block['text']).toBe('文字末尾');
+    expect(block['editable']).toBe(false);
+    expect(block['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
+  });
+
+  test('applies and removes a phonetic guide over one run', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p w14:paraId="00000001" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:r><w:t>文字</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const applied = engine.apply(source, [
+      {
+        type: 'setRuby',
+        blockId: 'p1',
+        start: 0,
+        count: 2,
+        expectedText: '文字',
+        rubyText: 'wén zì'
+      }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain(
+      '<w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="0"/><w:hpsRaise w:val="0"/><w:hpsBaseText w:val="0"/><w:lid w:val="zh-CN"/></w:rubyPr><w:rt><w:r><w:t xml:space="preserve">wén zì</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase></w:ruby>'
+    );
+    const readback = (
+      engine.inspect(applied.document).metadata['blocks'] as Array<Record<string, unknown>>
+    )[0]!;
+    expect(readback['text']).toBe('文字');
+    expect(readback['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
+
+    const removed = engine.apply(applied.document, [
+      { type: 'setRuby', blockId: 'p1', start: 0, count: 2, rubyText: null }
+    ]);
+    const removedXml = new TextDecoder().decode(
+      new OoxmlPackage(removed.document).part('word/document.xml')
+    );
+    expect(removedXml).not.toContain('<w:ruby>');
+    expect(removedXml).toContain('<w:r><w:t>文字</w:t></w:r>');
+    expect(
+      (engine.inspect(removed.document).metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+        'editable'
+      ]
+    ).toBe(true);
+  });
+
+  test('rejects a phonetic range that does not cover exactly one run', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>ABCD</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setRuby', blockId: 'p1', start: 1, count: 2, rubyText: 'x' }])
+    ).toThrow(/phonetic guides must cover exactly one run/i);
+  });
+
   test('replaces a scalar range without flattening unaffected runs or unknown parts', () => {
     const engine = new DocxFormatEngine();
     const original = documentFixture();
