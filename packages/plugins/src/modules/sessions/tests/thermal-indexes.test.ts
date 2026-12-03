@@ -71,7 +71,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     {
       domain: 'sessions',
       previous: 5,
-      latest: 7,
+      latest: 10,
       open: (db: SqliteDatabase) => new SqliteSessionStore(db, new SqliteRunBindingPort(db))
     },
     {
@@ -140,7 +140,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'"))
           .rows[0]?.['version']
       )
-    ).toBe(7);
+    ).toBe(10);
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sync-replicas'"))
