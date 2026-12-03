@@ -156,7 +156,7 @@ it('writes a decimalZero lvlText whose markers render as 01. 02. 03.', () => {
   expect(numbering).not.toContain('%0');
 });
 
-it('pads a nested decimalZero level through its own placeholder', () => {
+it('pads a nested decimalZero level through its level placeholder', () => {
   const doc = engine.apply(engine.create('补零嵌套', 'blank').document, [
     { type: 'insertParagraph', text: '甲' },
     { type: 'insertParagraph', text: '乙' }
