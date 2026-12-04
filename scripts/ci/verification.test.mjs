@@ -814,16 +814,6 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
-  for (const [name, job] of Object.entries(jobs)) {
-    if (name === 'external-content-scanner-macos') continue;
-    if (name === 'scope' || name === 'verify') {
-      assert.equal(job['runs-on'], 'ubuntu-latest');
-      continue;
-    }
-    assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
-    assert(job['runs-on'].includes('keeco-prod'), `${name} must select the keeco-prod runner pool`);
-    assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
-  }
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
   );

@@ -10,8 +10,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  DEBIAN_MIRROR: ${{ vars.CI_DEBIAN_MIRROR || 'http://deb.debian.org' }}
 jobs:
   scope:
     runs-on: ubuntu-latest
@@ -40,7 +38,7 @@ jobs:
   prepare:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
@@ -99,7 +97,7 @@ jobs:
   local-sqlite:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -138,7 +136,7 @@ jobs:
   source-checks:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -163,7 +161,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +185,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-builds == 'true'
     name: Build ${{ matrix.target }}
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -214,7 +212,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -262,21 +260,10 @@ jobs:
           /usr/bin/bwrap --version
           /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
       - name: Prepare Chromium for browser integration tests
-        run: |
-          browsers=/opt/keeco/pw-browsers
-          version=$(node -p "require('playwright-core/package.json').version")
-          if test -r "$browsers/playwright-core.version" &&
-             test "$(cat "$browsers/playwright-core.version")" = "$version" &&
-             PLAYWRIGHT_BROWSERS_PATH="$browsers" node -e \
-               "require('node:fs').accessSync(require('playwright-core').chromium.executablePath(), require('node:fs').constants.X_OK)"; then
-            echo "PLAYWRIGHT_BROWSERS_PATH=$browsers" >> "$GITHUB_ENV"
-            echo "Using preinstalled Chromium for Playwright $version"
-          else
-            npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
-          fi
+        run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
-        run: docker build --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
+        run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
       - name: Run backend test shard with an isolated database
         env:
           KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
@@ -301,7 +288,7 @@ jobs:
     # Unblock every test shard before the independent image build occupies a runner.
     needs: [scope, prepare]
     if: needs.scope.outputs.deployment-image == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -310,7 +297,7 @@ jobs:
         with:
           node-version: 24
       - name: Build deployment image
-        run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
+        run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database
         run: sh scripts/smoke-container.sh "$DEPLOYMENT_IMAGE"
       - name: Remove the deployment image tag for this run
@@ -374,7 +361,7 @@ jobs:
   external-content-scanner:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
@@ -405,14 +392,6 @@ jobs:
         with:
           path: .local/app-store-scanner/tools
           key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/imports/src/scanning/external-scan-policy.ts') }}
-      - name: Reuse preinstalled scanner engines when available
-        run: |
-          policy=$(sha256sum packages/imports/src/scanning/external-scan-policy.ts | cut -d ' ' -f 1)
-          preinstalled="/opt/keeco/scanners/$policy"
-          if ! test -e .local/app-store-scanner/tools && test -d "$preinstalled"; then
-            mkdir -p .local/app-store-scanner
-            cp -R "$preinstalled" .local/app-store-scanner/tools
-          fi
       - run: npm run test:scanner:install
       - name: Cache verified scanner tools before running tests
         if: steps.scanner-cache.outputs.cache-hit != 'true'
