@@ -166,6 +166,47 @@ it.each([true, false])(
   }
 );
 
+it('reloads an open binary preview at the new project file revision', async () => {
+  vi.stubGlobal('URL', {
+    createObjectURL: vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new'),
+    revokeObjectURL: vi.fn()
+  });
+  const binary = {
+    file: { ...file, path: 'image.png' },
+    formatClass: 'binary' as const,
+    contentLength: 5,
+    note: 'binary'
+  };
+  vi.mocked(readProjectFileContent)
+    .mockResolvedValueOnce(binary)
+    .mockResolvedValueOnce({ ...binary, file: { ...binary.file, version: 5, digest: 'new' } });
+  vi.mocked(readProjectFileBlob).mockResolvedValue(new Blob(['image']));
+  const { container: actionsContainer } = render(<div />);
+  render(
+    <ProjectFileEditor
+      projectId="p"
+      path="image.png"
+      tabKey="p:image.png"
+      actionsContainer={actionsContainer}
+      registerGuard={vi.fn()}
+    />
+  );
+  expect((await screen.findByRole('img', { name: 'image.png' })).getAttribute('src')).toBe(
+    'blob:old'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'image.png' }).getAttribute('src')).toBe('blob:new')
+  );
+  expect(readProjectFileBlob).toHaveBeenLastCalledWith(
+    'p',
+    'image.png',
+    5,
+    expect.any(AbortSignal)
+  );
+  expect(writeProjectFile).not.toHaveBeenCalled();
+});
+
 it('reads on a phone without mounting an editor, restoring drafts or saving via keyboard', async () => {
   presentation.readOnly = true;
   const guard = vi.fn();
