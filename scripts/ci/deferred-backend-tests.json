@@ -6,8 +6,19 @@
     "unified capability authorization, isolated database keeps historical account decisions inert at admission and dispatch while enforcing provider and resource authority"
   ],
   "tests/coding-real-model-acceptance.test.ts": [
+    "checks compaction outcomes without counting fixtures as real models",
+    "checks compaction-failed outcomes without counting fixtures as real models",
+    "checks correct outcomes without counting fixtures as real models",
+    "checks goal-objective-retry outcomes without counting fixtures as real models",
+    "checks hardcoded outcomes without counting fixtures as real models",
+    "checks manifest-correct outcomes without counting fixtures as real models",
+    "checks manifest-partial outcomes without counting fixtures as real models",
+    "checks metadata-only outcomes without counting fixtures as real models",
     "checks mixed outcomes without counting fixtures as real models",
-    "checks mixed-lost-context outcomes without counting fixtures as real models"
+    "checks mixed-lost-context outcomes without counting fixtures as real models",
+    "checks review-then-diff outcomes without counting fixtures as real models",
+    "checks snapshot-git-recovery outcomes without counting fixtures as real models",
+    "checks stale-diff outcomes without counting fixtures as real models"
   ],
   "tests/connections-remote-routes.test.ts": [
     "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
