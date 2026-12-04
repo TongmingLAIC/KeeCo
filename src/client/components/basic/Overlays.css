@@ -99,16 +99,23 @@
   margin: 0;
   padding: 0;
 }
+/* An edge-to-edge surface. The container is transparent and unpadded so a dark
+   stage or media backdrop fills the viewport without a light border; safe-area
+   is honoured by the body so content stays clear of notches and rounded corners.
+   This mirrors the square variant's zero-padding container (Overlays.css below). */
 .keeco-overlay-screen.ant-modal .ant-modal-container {
   height: 100dvh;
   max-height: 100dvh;
   border-radius: 0;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .keeco-overlay-screen.ant-modal .ant-modal-body {
   flex: 1;
   height: auto;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 
 /* Drawing and other square surfaces use the same viewport and safe-area owner. */
