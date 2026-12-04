@@ -240,19 +240,21 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
-      - name: Check whether this shard starts the LinkeeMem engine
-        id: memory-engine
-        if: matrix.project == 'serial'
+      - name: Select integration tools for this shard
+        id: tools
         env:
+          PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
         run: |
-          jq -r --arg suite "backend-serial-${SHARD%/*}" \
-            '"needed=" + (.suites[$suite].files | contains(["tests/external-framework-sharing.local.test.ts"]) | tostring)' \
-            .local/ci/plan/plan.json >> "$GITHUB_OUTPUT"
+          jq -r --arg suite "backend-$PROJECT-${SHARD%/*}" '
+            .suites[$suite].files |
+            "memory=" + (contains(["tests/external-framework-sharing.local.test.ts"]) | tostring),
+            "attach=" + (any(.[]; . == "tests/interaction/attach.test.ts" or . == "tests/interaction/attach-invalidation.test.ts") | tostring)
+          ' .local/ci/plan/plan.json >> "$GITHUB_OUTPUT"
       # The gated Klein tests need the private MCPWorkflow commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
-        if: matrix.project == 'unit' || steps.memory-engine.outputs.needed == 'true'
+        if: matrix.project == 'unit' || steps.tools.outputs.memory == 'true'
         with:
           python-version: '3.12'
       - name: Prepare the MCPWorkflow toolchain pinned by the Klein lock
@@ -270,6 +272,20 @@ jobs:
           /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
       - name: Prepare Chromium for browser integration tests
         run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+      - name: Restore the packaged sandbox for standalone Chromium
+        if: steps.tools.outputs.attach == 'true'
+        run: |
+          helper=/opt/google/chrome/chrome-sandbox
+          test "$(dpkg-query -S "$helper")" = "google-chrome-stable: $helper"
+          (cd / && grep -E '^[[:xdigit:]]{32}  opt/google/chrome/chrome-sandbox$' /var/lib/dpkg/info/google-chrome-stable.md5sums | md5sum --check --strict -)
+          test "$(stat -c '%u:%g' "$helper")" = 0:0
+          test ! -L "$helper"
+          test ! -w "$helper"
+          test ! -w "$(dirname "$helper")"
+          sudo chmod 4755 "$helper"
+          chrome=$(node -p "require('playwright').chromium.executablePath()")
+          CHROME_DEVEL_SANDBOX="$helper" timeout 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe" --dump-dom about:blank >/dev/null
+          echo "CHROME_DEVEL_SANDBOX=$helper" >> "$GITHUB_ENV"
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
         run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
@@ -282,8 +298,6 @@ jobs:
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
-          # Raw Playwright Chromium hosts use the packaged Chrome sandbox on Ubuntu.
-          CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
           # One schema migration at a time on the runner's disk-backed PostgreSQL service.
           VITEST_MAX_WORKERS: '1'
           KEECO_CI_DEFER_BASELINE: '1'
