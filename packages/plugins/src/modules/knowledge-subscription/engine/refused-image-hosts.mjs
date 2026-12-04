@@ -32,7 +32,11 @@ export function refusedImageHostQuestion(what, host, names) {
   if (full.length <= 160) return full;
   const shorter = `来源「${source}」的配图域名「${host}」未放行，是否放行以便后续${what}显示配图？`;
   if (shorter.length <= 160) return shorter;
-  return `配图域名「${host}」未放行，是否放行？`;
+  const prefix = '配图域名「';
+  const suffix = '」未放行，是否放行？';
+  const room = 160 - prefix.length - suffix.length;
+  const shown = host.length <= room ? host : `${host.slice(0, Math.max(1, room - 1))}…`;
+  return prefix + shown + suffix;
 }
 
 /**
