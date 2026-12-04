@@ -814,7 +814,7 @@ describe('PDF format groundwork', () => {
   });
 });
 
-async function outlineFixture(): Promise<Uint8Array> {
+async function outlineFixture(chapterTitle = 'Chapter 1'): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   for (let index = 0; index < 3; index += 1) doc.addPage([200, 100]);
   const ctx = doc.context;
@@ -843,7 +843,7 @@ async function outlineFixture(): Promise<Uint8Array> {
   root.set(PDFName.of('Count'), PDFNumber.of(3));
   ctx.assign(rootRef, root);
   item(chapter1, {
-    Title: PDFString.of('Chapter 1'),
+    Title: PDFString.of(chapterTitle),
     Parent: rootRef,
     Next: chapter2,
     First: section,
@@ -873,6 +873,14 @@ test('reads a depth-first PDF outline with resolved target pages', async () => {
   // A scoped page read does not carry the document-wide outline.
   const page = await engine.inspect(await outlineFixture(), { page: 2 });
   expect(page.metadata['outline']).toBeUndefined();
+});
+
+test('retains navigable PDF bookmarks grouped under a blank title', async () => {
+  const inspected = await new PdfFormatEngine().inspect(await outlineFixture(' '));
+  expect(inspected.metadata['outline']).toEqual([
+    { title: 'Section 1.1', page: 2, level: 0 },
+    { title: 'Chapter 2', page: 3, level: 0 }
+  ]);
 });
 
 test('renders bounded PDF page images in the worker with explicit remaining coverage', async () => {
