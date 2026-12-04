@@ -7,9 +7,16 @@ import { useRetainedPortal } from '../../src/client/shared/hooks/useRetainedPort
 import { createRoot } from 'react-dom/client';
 import { App } from '../../src/client/components/basic';
 import { ConfigProvider, theme } from 'antd';
+import {
+  applyTypographyToDocument,
+  defaultAppearanceFontId,
+  defaultAppearanceFontSizeLevel,
+  resolveAppearanceFontStack
+} from '../../src/client/shared/appearanceTypography';
 import { setupI18n } from '../../src/client/shared/i18n';
 import { OfficeDocumentEditor } from '../../packages/plugins/src/modules/office/client/OfficeDocumentEditor';
 
+applyTypographyToDocument(defaultAppearanceFontId, defaultAppearanceFontSizeLevel);
 void setupI18n('zh-CN');
 function References() {
   useOfficeReferenceSettings({
@@ -64,6 +71,7 @@ createRoot(document.getElementById('root')!).render(
   <ConfigProvider
     theme={{
       algorithm: location.search.includes('dark') ? theme.darkAlgorithm : theme.defaultAlgorithm,
+      token: { fontFamily: resolveAppearanceFontStack() },
       cssVar: true
     }}
   >
