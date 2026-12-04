@@ -5886,7 +5886,7 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
-  expect(box.getAttribute('aria-checked')).toBe('false');
+  expect((box as HTMLInputElement).checked).toBe(false);
   fireEvent.click(box);
   fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>

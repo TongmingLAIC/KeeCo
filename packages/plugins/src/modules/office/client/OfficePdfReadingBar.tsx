@@ -82,7 +82,6 @@ export function OfficePdfReadingBar({
                     type="text"
                     size="small"
                     block
-                    className={entry.page === page ? 'is-current' : undefined}
                     aria-current={entry.page === page ? 'page' : undefined}
                     disabled={entry.page < 1 || entry.page > count}
                     title={entry.title}

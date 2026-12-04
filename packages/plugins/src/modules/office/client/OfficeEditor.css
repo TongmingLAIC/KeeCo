@@ -1265,6 +1265,12 @@
   outline: 1px solid var(--keeco-color-primary);
   outline-offset: 1px;
 }
+/* The editable 待办事项 control is a shared Checkbox; only its float placement
+   on the paragraph's first line belongs to the host, not its appearance. */
+.office-word-todo-check {
+  float: left;
+  margin: 6px 6px 0 2px;
+}
 .office-word-block.is-todo-done .office-word-paragraph {
   text-decoration: line-through;
   color: var(--keeco-color-text-secondary);

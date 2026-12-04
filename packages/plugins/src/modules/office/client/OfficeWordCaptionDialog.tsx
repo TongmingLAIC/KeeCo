@@ -1,13 +1,15 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
+import { Button, Modal, Select } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type { OfficeSession } from './useOfficeSession';
 
 /** Common caption labels; the engine numbers them per label independently. */
 export const WORD_CAPTION_LABELS = ['图', '表', '公式'] as const;
 export const WORD_CAPTION_TEXT_MAX = 1024;
+/** Sentinel choice that clears the label so the free-text field takes over. */
+const CUSTOM_CAPTION_LABEL = '__custom';
 
 export function OfficeWordCaptionDialog({
   session,
@@ -73,26 +75,23 @@ export function OfficeWordCaptionDialog({
       <div className="office-word-bookmark-fields">
         <label>
           {interfaceCopy('标签')}
-          <select
+          <Select
             aria-label={interfaceCopy('题注标签')}
             value={
               WORD_CAPTION_LABELS.includes(label as (typeof WORD_CAPTION_LABELS)[number])
                 ? label
-                : '__custom'
+                : CUSTOM_CAPTION_LABEL
             }
             disabled={locked || saving}
-            onChange={(event) => {
-              setLabel(event.target.value === '__custom' ? '' : event.target.value);
+            options={[
+              ...WORD_CAPTION_LABELS.map((value) => ({ value, label: value })),
+              { value: CUSTOM_CAPTION_LABEL, label: interfaceCopy('自定义…') }
+            ]}
+            onChange={(value: string) => {
+              setLabel(value === CUSTOM_CAPTION_LABEL ? '' : value);
               setError('');
             }}
-          >
-            {WORD_CAPTION_LABELS.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-            <option value="__custom">{interfaceCopy('自定义…')}</option>
-          </select>
+          />
         </label>
         {!WORD_CAPTION_LABELS.includes(label as (typeof WORD_CAPTION_LABELS)[number]) ? (
           <label>

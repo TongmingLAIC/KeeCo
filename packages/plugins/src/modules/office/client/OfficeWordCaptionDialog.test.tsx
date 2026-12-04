@@ -19,9 +19,8 @@ it('submits a caption anchored to the given paragraph with the chosen label', as
     <OfficeWordCaptionDialog session={session} afterBlockId="p2" locked={false} onClose={onClose} />
   );
   const dialog = screen.getByRole('dialog', { name: '插入题注' });
-  fireEvent.change(within(dialog).getByRole('combobox', { name: '题注标签' }), {
-    target: { value: '表' }
-  });
+  fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: '题注标签' }));
+  fireEvent.click(await screen.findByText('表', { selector: '.ant-select-item-option-content' }));
   fireEvent.change(within(dialog).getByRole('textbox', { name: '题注文字' }), {
     target: { value: '数据来源' }
   });
