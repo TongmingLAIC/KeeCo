@@ -835,21 +835,20 @@
   display: grid;
   gap: var(--keeco-space-2);
 }
-.office-pdf-thumbnail {
+/* The shared list-item button owns its surface, hover fill, focus ring and
+   cursor. The strip's grid and the current-page marker are layout and product
+   state; scoping them under the list keeps the cascade independent of load
+   order against the library's own (0,3,0) hover rule. */
+.office-pdf-thumbnails ol .office-pdf-thumbnail {
   display: grid;
   justify-items: center;
   gap: var(--keeco-space-1);
   width: 100%;
   padding: var(--keeco-space-1);
+  /* Reserve the marker's border so selecting a page does not shift the grid. */
   border: 1px solid transparent;
-  border-radius: var(--keeco-radius-sm);
-  background: transparent;
-  cursor: pointer;
 }
-.office-pdf-thumbnail:hover {
-  border-color: var(--keeco-color-primary-border);
-}
-.office-pdf-thumbnail[aria-current='page'] {
+.office-pdf-thumbnails ol .office-pdf-thumbnail[aria-current='page'] {
   border-color: var(--keeco-color-primary);
   background: var(--keeco-color-primary-soft);
 }
@@ -908,19 +907,15 @@
   padding: 0;
   list-style: none;
 }
+/* Only the row's two-column layout belongs here. The shared Button keeps its
+   own padding, type scale and current-entry highlight. */
 .office-pdf-outline .keeco-button {
   display: flex;
   justify-content: space-between;
   gap: var(--keeco-space-2);
   width: 100%;
   height: auto;
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  font-size: 12px;
   text-align: start;
-}
-.office-pdf-outline .keeco-button.is-current {
-  color: var(--keeco-color-primary);
-  font-weight: 500;
 }
 .office-pdf-outline-title {
   overflow: hidden;

@@ -1,16 +1,16 @@
+/* The shared screen overlay owns the viewport, stacking and safe-area inset;
+   this is the dark reading stage inside it. */
 .office-word-present {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  height: 100%;
+  min-height: 0;
   padding: 24px;
   overflow: auto;
   background: var(--keeco-color-media-backdrop);
   color: var(--keeco-color-on-media);
-  outline: none;
 }
 .office-word-present-paper {
   box-sizing: border-box;
@@ -58,16 +58,8 @@
   background: var(--keeco-color-bg-elevated);
   box-shadow: var(--keeco-shadow-modal);
 }
+/* Only the equal-width paging affordance is a layout concern of this bar; the
+   shared Button owns its own surface, disabled treatment and pointer. */
 .office-word-present-nav button {
   min-width: 64px;
-  padding: 4px 12px;
-  border: 1px solid var(--keeco-color-border);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.office-word-present-nav button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }

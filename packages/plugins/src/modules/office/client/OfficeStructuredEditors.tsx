@@ -1,5 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { DocumentCellInput } from '@keeco/components/basic';
+import { Checkbox, DocumentCellInput } from '@keeco/components/basic';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -2073,22 +2073,12 @@ export function OfficeTextEditor({
           ))}
         </div>
         {draftBlock.checkbox ? (
-          <span
-            role="checkbox"
-            aria-checked={draftBlock.checkbox.checked}
+          <Checkbox
             aria-label={interfaceCopy('待办事项')}
-            tabIndex={0}
-            className="office-word-todo-box"
-            onClick={() => toggleTodoCheck(block)}
-            onKeyDown={(event) => {
-              if (event.key === ' ' || event.key === 'Enter') {
-                event.preventDefault();
-                toggleTodoCheck(block);
-              }
-            }}
-          >
-            {draftBlock.checkbox.checked ? '☒' : '☐'}
-          </span>
+            checked={draftBlock.checkbox.checked}
+            className="office-word-todo-check"
+            onChange={() => toggleTodoCheck(block)}
+          />
         ) : null}
         <OfficeWordText
           block={draftBlock}

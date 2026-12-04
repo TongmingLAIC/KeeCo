@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, Modal } from '@keeco/components/basic';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages } from './OfficeWordTools';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
@@ -39,16 +40,13 @@ export function OfficeWordPresentation({
   useInterfaceLanguage();
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
   const [index, setIndex] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
   const last = Math.max(0, pages.length - 1);
   const shown = Math.min(index, last);
 
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
-
+  // The shared Modal owns focus trapping and focus restoration. The document
+  // listener stays so paging keys and Escape keep working wherever focus is —
+  // a reading surface may leave focus on the page behind it. Calling onClose
+  // twice is harmless; the overlay is unmounted by its parent either way.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -70,7 +68,7 @@ export function OfficeWordPresentation({
     };
     globalThis.document.addEventListener('keydown', onKeyDown);
     return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, [last, onClose]);
+  }, [last]);
 
   const pageBlocks = pages[shown] ?? [];
   const tables = new Set<string>();
@@ -144,77 +142,82 @@ export function OfficeWordPresentation({
   };
 
   return (
-    <div
-      ref={root}
-      className="office-word-present"
-      role="dialog"
-      aria-modal="true"
-      aria-label={interfaceCopy('文档演示')}
-      tabIndex={-1}
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest('button')) return;
-        const { left, width } = event.currentTarget.getBoundingClientRect();
-        setIndex((value) =>
-          event.clientX - left < width / 2 ? Math.max(0, value - 1) : Math.min(last, value + 1)
-        );
-      }}
+    <Modal
+      open
+      title={interfaceCopy('文档演示')}
+      overlaySize="screen"
+      bodyLayout="canvas"
+      headerHidden
+      footer={null}
+      closable={false}
+      mask={{ closable: false }}
+      onCancel={() => onClose()}
     >
-      <article
-        className="office-word-present-paper"
-        style={{
-          width: layout ? `${layout.widthPt}pt` : '595.3pt',
-          minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
-          paddingTop: `${layout?.marginTopPt ?? 72}pt`,
-          paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
-          paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
-          paddingRight: `${layout?.marginRightPt ?? 90}pt`,
-          fontFamily: wordFontFamily({})
+      <div
+        className="office-word-present"
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('button')) return;
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          setIndex((value) =>
+            event.clientX - left < width / 2 ? Math.max(0, value - 1) : Math.min(last, value + 1)
+          );
         }}
       >
-        {story('header')}
-        {pageBlocks.map((block) => {
-          if (block.type === 'paragraph') return paragraph(block);
-          const tableId = block.type === 'table' ? block.blockId : block.table;
-          if (!tableId || tables.has(tableId)) return null;
-          const table = (blocks ?? NO_BLOCKS).find(
-            (item) => item.blockId === tableId && item.type === 'table'
-          );
-          if (table?.parentTable) return null;
-          tables.add(tableId);
-          return (
-            <OfficeWordTable
-              key={tableId}
-              table={table ?? { blockId: tableId, type: 'table' }}
-              blocks={blocks ?? NO_BLOCKS}
-              renderParagraph={paragraph}
-            />
-          );
-        })}
-        {notesOnPage.length ? (
-          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-            {notesOnPage.map((entry) => (
-              <li key={entry.key}>
-                <sup>{entry.number}</sup> {entry.text}
-              </li>
-            ))}
-          </ol>
-        ) : null}
-        {story('footer')}
-      </article>
-      <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
-        <button type="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
-          {interfaceCopy('上一页')}
-        </button>
-        <span>
-          {pageNumber} / {pages.length}
-        </span>
-        <button type="button" disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
-          {interfaceCopy('下一页')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {interfaceCopy('退出演示')}
-        </button>
-      </nav>
-    </div>
+        <article
+          className="office-word-present-paper"
+          style={{
+            width: layout ? `${layout.widthPt}pt` : '595.3pt',
+            minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
+            paddingTop: `${layout?.marginTopPt ?? 72}pt`,
+            paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
+            paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
+            paddingRight: `${layout?.marginRightPt ?? 90}pt`,
+            fontFamily: wordFontFamily({})
+          }}
+        >
+          {story('header')}
+          {pageBlocks.map((block) => {
+            if (block.type === 'paragraph') return paragraph(block);
+            const tableId = block.type === 'table' ? block.blockId : block.table;
+            if (!tableId || tables.has(tableId)) return null;
+            const table = (blocks ?? NO_BLOCKS).find(
+              (item) => item.blockId === tableId && item.type === 'table'
+            );
+            if (table?.parentTable) return null;
+            tables.add(tableId);
+            return (
+              <OfficeWordTable
+                key={tableId}
+                table={table ?? { blockId: tableId, type: 'table' }}
+                blocks={blocks ?? NO_BLOCKS}
+                renderParagraph={paragraph}
+              />
+            );
+          })}
+          {notesOnPage.length ? (
+            <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+              {notesOnPage.map((entry) => (
+                <li key={entry.key}>
+                  <sup>{entry.number}</sup> {entry.text}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {story('footer')}
+        </article>
+        <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
+          <Button disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
+            {interfaceCopy('上一页')}
+          </Button>
+          <span>
+            {pageNumber} / {pages.length}
+          </span>
+          <Button disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
+            {interfaceCopy('下一页')}
+          </Button>
+          <Button onClick={onClose}>{interfaceCopy('退出演示')}</Button>
+        </nav>
+      </div>
+    </Modal>
   );
 }
