@@ -538,18 +538,14 @@ import {
 import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
 import {
   AccountClaimAuthorizer,
-  AccountParticipationService,
-  AccountPrincipalFacet,
   ChannelBindingError,
   ChannelBindingService,
-  DevicePrincipalFacet,
   DeviceSubjectAuthorizer,
   EnterpriseCodeService,
   INSTALLED_MCP_ACTION_PERMISSIONS,
   IdentityAuthorizationService,
   IdentityService,
   LoginDeviceError,
-  LoginThrottle,
   OrgSyncService,
   PgAccountClaimMaterialStore,
   PgAccountClaimProofs,
@@ -561,7 +557,6 @@ import {
   PgHandoffGovernance,
   PgIdentityAuditWriter,
   PgIdentityExitFacts,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
@@ -569,9 +564,7 @@ import {
   ServiceAccountService,
   bindLoginDevice,
   createAuthorizationPortPlugin,
-  createCompositePrincipalPlugin,
-  resolveChannelActor,
-  type DeviceCredentialAuthority
+  resolveChannelActor
 } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
@@ -716,7 +709,6 @@ import { enterpriseModelAccessAllowed } from '@keeco/identity';
 import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
 import {
   PgCompositionPublicationStore,
-  accountIdentityRegistration,
   automationRegistration,
   compositionArtifactVerifier,
   conversionRegistration,
@@ -730,7 +722,6 @@ import {
   resolveProfile,
   skillsRegistration,
   tagsRegistration,
-  teamSpacesRegistration,
   webSearchRegistration,
   type LockedProfile
 } from '@keeco/plugins';
@@ -913,10 +904,11 @@ import {
   isLoopbackAddress,
   PROTECTED_API_PREFIXES
 } from './composition/web/request-policy.js';
+import { assembleIdentity } from './composition/web/identity-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
-import { createSessionGuard, readSessionToken } from './session-auth.js';
+import { readSessionToken } from './session-auth.js';
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSkillHubRoutes } from './skill-hub.js';
@@ -1222,121 +1214,26 @@ async function buildAppCore(
   // pretending to be persistent). Tests may inject a service explicitly.
   // The store is hoisted (round 22): the resource-authorization plane below
   // reads users through the SAME store instance.
-  const identityStore = pool ? new PgIdentityStore(pool) : null;
-  const identity =
-    options.identity ??
-    (identityStore
-      ? new IdentityService({
-          store: identityStore,
-          tenantId: config.runtime.tenantId
-        })
-      : null);
-  const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
-  // Session enforcement for business surfaces. Active only when identity is:
-  // without a database the foundation stays in its documented trusted-local
-  // profile (single operator, loopback-class trust) and these routes stay open.
-  const accountParticipation = pool ? new AccountParticipationService(pool) : null;
+  const {
+    identityStore,
+    accountIdentityFiber,
+    teamSpaceFiber,
+    identity,
+    scope,
+    accountParticipation,
+    accountIdentity,
+    teamSpaces,
+    sessionGuard,
+    deviceTrustForPrincipal
+  } = await assembleIdentity({
+    pool,
+    identityOverride: options.identity,
+    config,
+    composition,
+    context: runtime.context
+  });
   let standardMcpSession: StandardMcpSession | null = null;
   let bundleSession: BundleSession | null = null;
-  const accountIdentityFiber = pool
-    ? await composition.mount(
-        accountIdentityRegistration(pool, {
-          sessionTtlMs: config.identity.sessionTtlMs,
-          rememberMeTtlMs: config.identity.rememberMeTtlMs,
-          throttle: new LoginThrottle({
-            maxAttempts: config.identity.maxLoginAttempts,
-            lockoutMs: config.identity.lockoutMs
-          })
-        })
-      )
-    : null;
-  const accountIdentity = accountIdentityFiber ? runtime.context.accountIdentity.accounts : null;
-
-  const teamSpaceFiber = pool ? await composition.mount(teamSpacesRegistration(pool)) : null;
-  const teamSpaces = teamSpaceFiber ? runtime.context.teamSpaces.teams : null;
-  const sessionGuard = identity
-    ? createSessionGuard({
-        identity,
-        cookieName: config.identity.cookieName,
-        ...(accountParticipation ? { participation: accountParticipation } : {}),
-        ...(accountIdentity ? { accounts: accountIdentity } : {})
-      })
-    : null;
-  // 2026-10-30 设计 §4.1：主体服务（仅 Web）。账号 facet 解析会话，
-  // 设备 facet 解析云端设备通道的 Bearer 凭据（§7.5）；设备信任库在
-  // 后文装配，这里经惰性引用接线——装配完成前解析不出设备主体（fail-closed）。
-  const deviceTrustForPrincipal: { current: DeviceCredentialAuthority | null } = { current: null };
-  if (sessionGuard && identity && accountParticipation) {
-    const accountFacet = new AccountPrincipalFacet(
-      async (facts) => {
-        const cookie = facts.headers['cookie'];
-        const token = readSessionToken(
-          Array.isArray(cookie) ? cookie.join(';') : cookie,
-          config.identity.cookieName
-        );
-        if (!token) return null;
-        const principal = await sessionGuard!.resolve(token).catch(() => null);
-        if (!principal?.accountId || !principal.session) return null;
-        return {
-          accountId: principal.accountId,
-          tenantId: principal.user.tenantId,
-          userId: principal.user.id,
-          sessionId: String(principal.session.id ?? '')
-        };
-      },
-      {
-        profile: async (accountId) => {
-          const row = pool
-            ? (
-                await pool.query<{ display_name: string | null; email: string | null }>(
-                  `SELECT u.display_name,u.email FROM identity_accounts a
-                     JOIN identity_users u ON u.id=a.owner_user_id
-                     WHERE a.id=$1 AND a.status='active' LIMIT 1`,
-                  [accountId]
-                )
-              ).rows[0]
-            : undefined;
-          return {
-            displayName: row?.display_name ?? '账号用户',
-            email: row?.email ?? null
-          };
-        },
-        memberships: async (accountId) => {
-          if (!pool) return [];
-          const rows = await pool.query<{
-            tenant_id: string;
-            tenant_name: string | null;
-            role: string | null;
-          }>(
-            `SELECT u.tenant_id,t.name AS tenant_name,COALESCE(u.roles->>0,'member') AS role
-                 FROM identity_account_memberships m
-                 JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id
-                 JOIN identity_tenants t ON t.id=u.tenant_id
-                 WHERE m.account_id=$1 AND m.status='linked' AND u.status='active' AND t.status='active'`,
-            [accountId]
-          );
-          return rows.rows.map((row) => ({
-            tenantId: String(row.tenant_id),
-            tenantName: row.tenant_name ?? String(row.tenant_id),
-            role: row.role ?? 'member',
-            state: 'active' as const
-          }));
-        }
-      }
-    );
-    await composition.mount({
-      name: '@keeco/identity/principal',
-      plugin: createCompositePrincipalPlugin([
-        accountFacet,
-        new DevicePrincipalFacet({
-          resolveDevicePrincipal: (input) =>
-            deviceTrustForPrincipal.current
-              ? deviceTrustForPrincipal.current.resolveDevicePrincipal(input)
-              : Promise.resolve(null)
-        })
-      ])
-    });
-  }
   // Identity applies to every Web route, including hosts without artifact storage.
   const principalService = runtime.context.principal ?? null;
   if (principalService) {
