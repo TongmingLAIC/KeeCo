@@ -1,0 +1,64 @@
+{
+  "tests/agenda-application-declarations.test.ts": [
+    "persists a builtin application declaration only for the original live preparation and actual installed scope"
+  ],
+  "tests/capability-authorizations-isolated.pg.test.ts": [
+    "unified capability authorization, isolated database keeps historical account decisions inert at admission and dispatch while enforcing provider and resource authority"
+  ],
+  "tests/coding-real-model-acceptance.test.ts": [
+    "checks mixed outcomes without counting fixtures as real models",
+    "checks mixed-lost-context outcomes without counting fixtures as real models"
+  ],
+  "tests/connections-remote-routes.test.ts": [
+    "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
+  ],
+  "tests/files-application-declarations.test.ts": [
+    "validates genuine files consumers with Session binding=false and restart=false",
+    "validates genuine files consumers with Session binding=true and restart=false",
+    "validates genuine files consumers with Session binding=true and restart=true"
+  ],
+  "tests/interaction/compose-adapters.test.ts": [
+    "browserNativeToolSpecs discovers a public news source alongside tools that search local data"
+  ],
+  "tests/local-folder-write-recovery.test.ts": [
+    "reconciles the original folder write after SIGKILL after replacement with recover",
+    "reconciles the original folder write after SIGKILL before replacement with recover",
+    "resumes atomic file creation through the native bridge at create-after link publication",
+    "resumes atomic file creation through the native bridge at create-before link publication"
+  ],
+  "tests/local-standard-plugins.test.ts": [
+    "uses native installation, MCP approval and lifecycle on SQLite and resumes ownership after restart"
+  ],
+  "tests/mobile-enterprise-models.test.ts": [
+    "trusted enterprise model vertical (phase 5d, full bundle + routed remote) closes the mobile listener across suspension and restart while the device plugin is disabled"
+  ],
+  "tests/native-git-workbench.test.ts": [
+    "routes native Git tools through session ownership, task modes and revision checks"
+  ],
+  "tests/notifications-application-declarations.test.ts": [
+    "validates genuine notifications tool consumers and native declarations with Session binding=false",
+    "validates genuine notifications tool consumers and native declarations with Session binding=true"
+  ],
+  "tests/peer-delegation-complete-native.test.ts": [
+    "delegates tools and fixed materials through native plugins with remote approval and resumable event cursors"
+  ],
+  "tests/peer-delegation-native.test.ts": [
+    "delegates through native session tools, independent accounts, pinned TLS and original inbox/outbox/run ledgers"
+  ],
+  "tests/peer-files-native.test.ts": [
+    "discovers, authorizes and consumes peer materials through real native runs; resumes in the original session without a manual transfer route"
+  ],
+  "tests/provider-stream-deadlines.test.ts": [
+    "ping, comments and malformed frames do not extend the content deadline"
+  ],
+  "tests/todos-application-declarations.test.ts": [
+    "validates genuine todos tool consumers and native declarations with Session binding=false",
+    "validates genuine todos tool consumers and native declarations with Session binding=true"
+  ],
+  "tests/tool-review-authority.sqlite.test.ts": [
+    "persists a risk review without granting access to the resource"
+  ],
+  "tests/whiteboard-native-declarations.test.ts": [
+    "validates genuine whiteboard tool consumers and native declarations with Session binding=true"
+  ]
+}

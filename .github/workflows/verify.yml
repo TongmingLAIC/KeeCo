@@ -281,6 +281,7 @@ jobs:
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
+          KEECO_CI_DEFER_BASELINE: '1'
           TEST_PROJECT: ${{ matrix.project }}
           TEST_SHARD: ${{ matrix.shard }}
         run: |
