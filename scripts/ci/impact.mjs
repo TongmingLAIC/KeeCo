@@ -10,8 +10,13 @@ export function scopePolicy(scope) {
   const client = system || scope === 'client' || scope === 'client-docs';
   const docs = system || scope === 'docs' || scope === 'client-docs';
   return {
-    prepare: scope !== 'plugins',
-    'source-checks': scope !== 'plugins',
+    // The system-level client guards (`src/client/*.test.mjs`, run by
+    // `npm run test:node -w @keeco/client` inside source-checks) walk
+    // `packages/plugins/src/modules/*/client/**`. A plugin-only change can
+    // therefore break them, so their job and its prepared build must run for
+    // plugin scope too. Unrelated heavy jobs stay narrowed below.
+    prepare: true,
+    'source-checks': true,
     'client-tests': client,
     'client-builds': client || docs,
     'backend-tests': client,
