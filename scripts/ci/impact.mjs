@@ -24,8 +24,8 @@ export function scopePolicy(scope) {
 export function backendMatrix(scope) {
   if (!scopePolicy(scope)['backend-tests']) return [];
   return [
-    ['serial', scope === 'system' ? 6 : 2],
-    ['unit', scope === 'system' ? 4 : 2]
+    ['unit', scope === 'system' ? 4 : 2],
+    ['serial', scope === 'system' ? 6 : 2]
   ].flatMap(([project, count]) =>
     Array.from({ length: count }, (_, index) => ({ project, shard: `${index + 1}/${count}` }))
   );

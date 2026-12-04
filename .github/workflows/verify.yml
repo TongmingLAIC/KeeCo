@@ -275,13 +275,13 @@ jobs:
       - name: Restore the packaged sandbox for standalone Chromium
         if: steps.tools.outputs.attach == 'true'
         run: |
-          helper=/opt/google/chrome/chrome-sandbox
-          test "$(dpkg-query -S "$helper")" = "google-chrome-stable: $helper"
-          (cd / && grep -E '^[[:xdigit:]]{32}  opt/google/chrome/chrome-sandbox$' /var/lib/dpkg/info/google-chrome-stable.md5sums | md5sum --check --strict -)
-          test "$(stat -c '%u:%g' "$helper")" = 0:0
-          test ! -L "$helper"
-          test ! -w "$helper"
-          test ! -w "$(dirname "$helper")"
+          source=/opt/google/chrome/chrome-sandbox
+          helper=/usr/lib/keeco-ci/chrome-sandbox
+          test "$(dpkg-query -S "$source")" = "google-chrome-stable: $source"
+          sudo install -d -o root -g root -m 0755 /usr/lib/keeco-ci
+          sudo install -o root -g root -m 0755 "$source" "$helper"
+          checksum=$(awk '$2 == "opt/google/chrome/chrome-sandbox" {print $1}' /var/lib/dpkg/info/google-chrome-stable.md5sums)
+          printf '%s  %s\n' "$checksum" "$helper" | md5sum --check --strict -
           sudo chmod 4755 "$helper"
           chrome=$(node -p "require('playwright').chromium.executablePath()")
           CHROME_DEVEL_SANDBOX="$helper" timeout 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe" --dump-dom about:blank >/dev/null
