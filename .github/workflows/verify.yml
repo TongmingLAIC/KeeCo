@@ -283,6 +283,8 @@ jobs:
           M01B_CODEX_PG: '1'
           # Raw Playwright Chromium hosts use the packaged Chrome sandbox on Ubuntu.
           CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
+          # One schema migration at a time on the runner's disk-backed PostgreSQL service.
+          VITEST_MAX_WORKERS: '1'
           KEECO_CI_DEFER_BASELINE: '1'
           TEST_PROJECT: ${{ matrix.project }}
           TEST_SHARD: ${{ matrix.shard }}
