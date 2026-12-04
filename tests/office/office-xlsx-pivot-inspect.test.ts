@@ -12,7 +12,7 @@ const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-ty
 const engine = new XlsxFormatEngine();
 
 /** A workbook whose sheet1 owns one pivot table, pivoting from a shared cache. */
-function pivotFixture(): Uint8Array {
+function pivotFixture(reorderedPart?: 'worksheet' | 'pivot table'): Uint8Array {
   return zipFromParts({
     '[Content_Types].xml': bytes(
       `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-document.spreadsheetml.worksheet+xml"/></Types>`
@@ -30,7 +30,9 @@ function pivotFixture(): Uint8Array {
       `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
     ),
     'xl/worksheets/_rels/sheet1.xml.rels': bytes(
-      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/pivotTable" Target="../pivotTables/pivotTable1.xml"/></Relationships>`
+      reorderedPart === 'worksheet'
+        ? `<Relationships xmlns="${PACKAGE_REL}"><Relationship Target="../pivotTables/pivotTable1.xml" Id="rId1" Type="${REL}/pivotTable"/></Relationships>`
+        : `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/pivotTable" Target="../pivotTables/pivotTable1.xml"/></Relationships>`
     ),
     'xl/pivotTables/pivotTable1.xml': bytes(
       `<pivotTableDefinition xmlns="${SHEET}" name="PivotTable1"><location ref="A3:B6" firstHeaderRow="1"/>` +
@@ -40,7 +42,9 @@ function pivotFixture(): Uint8Array {
         `</pivotTableDefinition>`
     ),
     'xl/pivotTables/_rels/pivotTable1.xml.rels': bytes(
-      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>`
+      reorderedPart === 'pivot table'
+        ? `<Relationships xmlns="${PACKAGE_REL}"><Relationship Type="${REL}/pivotCacheDefinition" Id="rId1" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>`
+        : `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>`
     ),
     'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
       `<pivotCacheDefinition xmlns="${SHEET}" recordCount="2">` +
@@ -111,6 +115,27 @@ test('edits cells outside the pivot output but refuses edits inside it', () => {
     ])
   ).toThrow(/数据透视表|pivot/i);
 });
+
+test.each(['worksheet', 'pivot table'] as const)(
+  'recognizes pivot output and cache with reordered %s relationship attributes',
+  (reorderedPart) => {
+    const source = pivotFixture(reorderedPart);
+    const sheet = (engine.inspect(source).metadata.sheets as Record<string, unknown>[])[0]!;
+    expect(sheet).toMatchObject({
+      editable: true,
+      pivotRanges: ['A3:B6'],
+      pivots: [{ name: 'PivotTable1', summary: { source: 'Source!A1:C20' } }]
+    });
+    const saved = engine.apply(source, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'A1', number: 42 }
+    ]).document;
+    const reopened = (engine.inspect(saved).metadata.sheets as Record<string, unknown>[])[0]!;
+    expect(reopened['cells']).toContainEqual(expect.objectContaining({ cell: 'A1', value: '42' }));
+    expect(() =>
+      engine.apply(source, [{ type: 'setTableCell', sheetId: 's1', cell: 'A4', number: 2 }])
+    ).toThrow(/数据透视表|pivot/i);
+  }
+);
 
 test('leaves an ordinary sheet editable with no pivot or reason', () => {
   const result = engine.inspect(
