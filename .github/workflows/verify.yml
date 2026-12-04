@@ -281,6 +281,8 @@ jobs:
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
+          # Raw Playwright Chromium hosts use the packaged Chrome sandbox on Ubuntu.
+          CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
           KEECO_CI_DEFER_BASELINE: '1'
           TEST_PROJECT: ${{ matrix.project }}
           TEST_SHARD: ${{ matrix.shard }}
