@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { HumanDecisionView } from '@keeco/contracts';
 import HumanDecisionPanel from './HumanDecisionPanel';
@@ -91,6 +92,32 @@ it('removes stale choices after session access is revoked', async () => {
   mocks.get.mockRejectedValue(Object.assign(new Error('会话访问已撤销'), { status: 403 }));
   await screen.findByText('会话访问已撤销', {}, { timeout: 3000 });
   expect(screen.queryByRole('button', { name: '确认完成' })).toBeNull();
+});
+
+it('does not re-render when the 2s poll returns an unchanged snapshot', async () => {
+  // The panel polls every 2s while a decision is pending. The endpoint builds
+  // a fresh body per request, so accepting an equal payload would replace the
+  // snapshot identity and re-render the whole panel on every idle tick.
+  mocks.get.mockImplementation(async () => snapshot());
+  let commits = 0;
+  render(
+    <Profiler
+      id="human-decision-panel"
+      onRender={() => {
+        commits += 1;
+      }}
+    >
+      <HumanDecisionPanel sessionId="session" />
+    </Profiler>
+  );
+  await screen.findByRole('button', { name: '确认完成' });
+  const settled = commits;
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  expect(commits).toBe(settled);
+  // Control: a real change still reaches the panel; the guard only drops
+  // payloads that are byte-for-byte equal.
+  mocks.get.mockImplementation(async () => snapshot([{ ...item, status: 'answered' }]));
+  expect(await screen.findByText(/你的选择已保存/, {}, { timeout: 4000 })).toBeTruthy();
 });
 
 it('does not append a global automatic-decision counter after the conversation', async () => {
