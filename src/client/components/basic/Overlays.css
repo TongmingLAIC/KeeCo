@@ -99,10 +99,15 @@
   margin: 0;
   padding: 0;
 }
-/* An edge-to-edge surface. The container is transparent and unpadded so a dark
-   stage or media backdrop fills the viewport without a light border; safe-area
-   is honoured by the body so content stays clear of notches and rounded corners.
-   This mirrors the square variant's zero-padding container (Overlays.css below). */
+/* An edge-to-edge surface: the viewport itself is the visible area, so every box
+   between it and the content is transparent and unpadded. Any padding here would
+   leave a gap where the antd mask shows through the light page behind it.
+   Safe-area is the content layer's job — a media backdrop must reach the physical
+   screen edge while its content stays clear of notches and rounded corners.
+   This differs from `square` below: that variant is a centred, rounded card whose
+   own background is the visible surface, so it keeps the container's contentBg.
+   Like `square`, it zeroes container and body padding so the body's child fills
+   the box. */
 .keeco-overlay-screen.ant-modal .ant-modal-container {
   height: 100dvh;
   max-height: 100dvh;
@@ -114,8 +119,7 @@
 .keeco-overlay-screen.ant-modal .ant-modal-body {
   flex: 1;
   height: auto;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 0;
 }
 
 /* Drawing and other square surfaces use the same viewport and safe-area owner. */
