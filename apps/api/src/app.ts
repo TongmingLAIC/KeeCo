@@ -910,9 +910,14 @@ import {
 import { registerSecuritySurface } from './composition/web/security-surface.js';
 import {
   CONNECTION_PUBLIC_PATHS,
-  isLoopbackAddress,
   PROTECTED_API_PREFIXES
 } from './composition/web/request-policy.js';
+import {
+  createCatalogAdminChecker,
+  createSkillAuthorizer,
+  createTenantPermissionChecker,
+  registerPrincipalResolution
+} from './composition/web/request-identity.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1339,58 +1344,10 @@ async function buildAppCore(
   }
   // Identity applies to every Web route, including hosts without artifact storage.
   const principalService = runtime.context.principal ?? null;
-  if (principalService) {
-    app.addHook('onRequest', async (request: FastifyRequest) => {
-      const facts = {
-        url: request.url,
-        method: request.method,
-        headers: request.headers,
-        loopback: isLoopbackAddress(request.socket.remoteAddress),
-        trustedHostChannel: null,
-        remoteAddress: request.socket.remoteAddress ?? null
-      };
-      const resolved = await principalService.resolve(facts).catch(() => null);
-      (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
-    });
-  }
-  /**
-   * Tenant-scoped permission judgment at the resource boundary (P01 round-23
-   * 收编): the directory is the sole authority (D4) — one targeted authorize()
-   * per request, per route, no ambient permission set on the principal.
-   * FAIL-CLOSED: when the resource authorization plane is absent (no database
-   * assembly), every judgment is false — no fallback to a local role set, no
-   * second authority.
-   */
-  const hasTenantPermission = async (
-    user: { id: string; tenantId: string },
-    permission: string
-  ): Promise<boolean> => {
-    if (!resourceAuthorization) return false;
-    const decision = await resourceAuthorization.authorize({
-      subjectId: user.id,
-      scope: { kind: 'tenant', tenantId: user.tenantId },
-      permission
-    });
-    return decision.allowed;
-  };
-  // 'model.manage' is held by exactly system_admin/tenant_admin/model_admin,
-  // so the effective set is identical to the interim CATALOG_ADMIN_ROLES
-  // mapping it replaced.
-  const isCatalogAdmin = (user: { id: string; tenantId: string }): Promise<boolean> =>
-    hasTenantPermission(user, 'model.manage');
-  // A person's own Skill resources do not require a management role. Shared
-  // scopes continue through directory authorization; no ambient role is added.
-  const authorizeSkill = async (
-    actor: { tenantId: string; userId: string },
-    permission: string
-  ): Promise<boolean> => {
-    if (
-      (permission === 'workspace.access' || permission === 'workspace.content.manage') &&
-      (await accountParticipation?.ownsResourceCatalog(actor))
-    )
-      return true;
-    return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
-  };
+  if (principalService) registerPrincipalResolution(app, principalService);
+  const hasTenantPermission = createTenantPermissionChecker(() => resourceAuthorization);
+  const isCatalogAdmin = createCatalogAdminChecker(hasTenantPermission);
+  const authorizeSkill = createSkillAuthorizer({ accountParticipation, hasTenantPermission });
   // Provider-credential sealing (P03): the database model catalog is the model
   // authority. Without a configured master key the catalog surface and
   // database model resolution stay disabled — no silent plaintext fallback.
