@@ -2,6 +2,9 @@
   "tests/agenda-application-declarations.test.ts": [
     "persists a builtin application declaration only for the original live preparation and actual installed scope"
   ],
+  "tests/agent-plugins-install-api.test.ts": [
+    "standard plugin thin API contract (persistence proven separately) requires explicit upgrade target and delegates CAS/revocation with trusted actor"
+  ],
   "tests/capability-authorizations-isolated.pg.test.ts": [
     "unified capability authorization, isolated database keeps historical account decisions inert at admission and dispatch while enforcing provider and resource authority"
   ],
@@ -23,6 +26,9 @@
   "tests/coding-skills-harness.test.ts": [
     "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
   ],
+  "tests/connections-github-refresh.test.ts": [
+    "rejects a lifetime that cannot be represented as a timestamp"
+  ],
   "tests/connections-remote-routes.test.ts": [
     "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
   ],
@@ -30,6 +36,9 @@
     "validates genuine files consumers with Session binding=false and restart=false",
     "validates genuine files consumers with Session binding=true and restart=false",
     "validates genuine files consumers with Session binding=true and restart=true"
+  ],
+  "tests/interaction/browser-provider.test.ts": [
+    "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
   ],
   "tests/interaction/compose-adapters.test.ts": [
     "browserNativeToolSpecs discovers a public news source alongside tools that search local data"
@@ -68,8 +77,14 @@
   "tests/peer-files-native.test.ts": [
     "discovers, authorizes and consumes peer materials through real native runs; resumes in the original session without a manual transfer route"
   ],
+  "tests/peer-session-commit-guard.pg.test.ts": [
+    "serializes a remote commit with revocation and rejects the stale grant on the next operation"
+  ],
   "tests/provider-stream-deadlines.test.ts": [
     "ping, comments and malformed frames do not extend the content deadline"
+  ],
+  "tests/task-draft-permission.test.ts": [
+    "global task permission policy applies the same task evidence and decision to connector.draft.update"
   ],
   "tests/todos-application-declarations.test.ts": [
     "validates genuine todos tool consumers and native declarations with Session binding=false",
