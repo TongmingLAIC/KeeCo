@@ -239,10 +239,19 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
+      - name: Check whether this shard starts the LinkeeMem engine
+        id: memory-engine
+        if: matrix.project == 'serial'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          jq -r --arg suite "backend-serial-${SHARD%/*}" \
+            '"needed=" + (.suites[$suite].files | contains(["tests/external-framework-sharing.local.test.ts"]) | tostring)' \
+            .local/ci/plan/plan.json >> "$GITHUB_OUTPUT"
       # The gated Klein tests need the private MCPWorkflow commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
-        if: matrix.project == 'unit'
+        if: matrix.project == 'unit' || steps.memory-engine.outputs.needed == 'true'
         with:
           python-version: '3.12'
       - name: Prepare the MCPWorkflow toolchain pinned by the Klein lock
