@@ -228,6 +228,7 @@ jobs:
         ports:
           - '5432'
         options: >-
+          --shm-size 512m
           --health-cmd "pg_isready -U keeco -d keeco_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
