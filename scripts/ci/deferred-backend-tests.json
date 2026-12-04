@@ -20,6 +20,9 @@
     "checks snapshot-git-recovery outcomes without counting fixtures as real models",
     "checks stale-diff outcomes without counting fixtures as real models"
   ],
+  "tests/coding-skills-harness.test.ts": [
+    "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
+  ],
   "tests/connections-remote-routes.test.ts": [
     "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
   ],
@@ -31,11 +34,17 @@
   "tests/interaction/compose-adapters.test.ts": [
     "browserNativeToolSpecs discovers a public news source alongside tools that search local data"
   ],
+  "tests/local-automation-harness.test.ts": [
+    "executes a scheduled plugin through personal-local Session with its current authority"
+  ],
   "tests/local-folder-write-recovery.test.ts": [
     "reconciles the original folder write after SIGKILL after replacement with recover",
     "reconciles the original folder write after SIGKILL before replacement with recover",
     "resumes atomic file creation through the native bridge at create-after link publication",
     "resumes atomic file creation through the native bridge at create-before link publication"
+  ],
+  "tests/local-sandbox-readiness.test.ts": [
+    "projects readiness independently of single-call approval, disable and revocation"
   ],
   "tests/local-standard-plugins.test.ts": [
     "uses native installation, MCP approval and lifecycle on SQLite and resumes ownership after restart"
