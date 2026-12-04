@@ -816,9 +816,12 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert.equal(jobs.verify.if, '${{ always() }}');
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'external-content-scanner-macos') continue;
+    if (name === 'scope' || name === 'verify') {
+      assert.equal(job['runs-on'], 'ubuntu-latest');
+      continue;
+    }
     assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
-    const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
-    assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
+    assert(job['runs-on'].includes('keeco-prod'), `${name} must select the keeco-prod runner pool`);
     assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
   }
   const cancellation = parse(

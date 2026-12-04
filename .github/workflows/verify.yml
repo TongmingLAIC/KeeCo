@@ -14,8 +14,7 @@ env:
   DEBIAN_MIRROR: ${{ vars.CI_DEBIAN_MIRROR || 'http://deb.debian.org' }}
 jobs:
   scope:
-    # Keep lightweight gates out of the four ECS build/test workers' queue.
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
@@ -321,7 +320,7 @@ jobs:
             docker image rm "$DEPLOYMENT_IMAGE"
           fi
   verify:
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
