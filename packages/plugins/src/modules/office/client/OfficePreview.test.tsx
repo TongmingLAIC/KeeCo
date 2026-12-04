@@ -204,6 +204,34 @@ it('keeps slide layout and insertion controls in the bottom status row when navi
   );
 });
 
+it('keeps the editing slide after presenting from the beginning', async () => {
+  await import('./OfficePptEditor');
+  await act(async () => {
+    render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={() => {}} />);
+  });
+  await screen.findByRole('img', { name: '第 1 页：封面' });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '下一页幻灯片' })));
+  expect(screen.getByRole('img', { name: '第 2 页：交接流程' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('tab', { name: '放映' }));
+  fireEvent.click(screen.getByRole('button', { name: '从头演示' }));
+  const slideshow = await screen.findByRole('dialog', { name: '幻灯片放映' });
+  await within(slideshow).findByAltText('放映第 1 页');
+  fireEvent.keyDown(slideshow, { key: 'Escape' });
+
+  const filmstrip = screen.getByRole('navigation', { name: '幻灯片缩略图' });
+  expect(
+    within(filmstrip).getByRole('button', { current: 'page' }).getAttribute('aria-label')
+  ).toBe('第 2 页：交接流程');
+  expect(screen.getByRole('img', { name: '第 2 页：交接流程' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '从当前页演示' }));
+  await screen.findByAltText('放映第 2 页');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('retains real bottom thumbnails and exports the current version instead of downloading a stale original', async () => {
   const close = vi.fn();
   render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={close} />);

@@ -494,7 +494,8 @@ function EditableOfficeDocument({
   const [slidesToolbar, setSlidesToolbar] = useState<HTMLDivElement | null>(null);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
-  const [presenting, setPresenting] = useState(false);
+  const [presentationStartIndex, setPresentationStartIndex] = useState<number>();
+  const presenting = presentationStartIndex !== undefined;
   const [editingOutline, setEditingOutline] = useState(false);
   const [templateDraft, setTemplateDraft] = useState<string | null>(null);
   const [templateSaving, setTemplateSaving] = useState(false);
@@ -1420,12 +1421,12 @@ function EditableOfficeDocument({
           }}
         />
       ) : null}
-      {presenting ? (
+      {presentationStartIndex !== undefined ? (
         <OfficeSlideShow
           slides={slides}
-          initialIndex={index}
+          initialIndex={presentationStartIndex}
           renderSlide={renderSlide}
-          onClose={() => setPresenting(false)}
+          onClose={() => setPresentationStartIndex(undefined)}
         />
       ) : null}
       {document?.generation && (!tabHosted || document.generation.status !== 'completed') ? (
@@ -1698,8 +1699,7 @@ function EditableOfficeDocument({
                 toolbarContainer={slidesToolbar}
                 onPresent={(fromStart) => {
                   if (locked || dirty) return;
-                  if (fromStart) setSlideIndex(0);
-                  setPresenting(true);
+                  setPresentationStartIndex(fromStart ? 0 : index);
                 }}
                 session={session}
                 zoom={zoom / 100}
@@ -2104,7 +2104,7 @@ function EditableOfficeDocument({
                 aria-label={interfaceCopy('放映')}
                 title={interfaceCopy('放映幻灯片')}
                 disabled={locked || dirty}
-                onClick={() => setPresenting(true)}
+                onClick={() => setPresentationStartIndex(index)}
               />
             ) : null}
             {document && !sourceFormat && format !== 'pdf' ? (
