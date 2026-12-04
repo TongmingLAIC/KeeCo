@@ -68,6 +68,46 @@ test('writes a between rule with two formulas', () => {
   expect(sheet).toContain('<formula>20</formula>');
 });
 
+test('assigns a distinct priority after imported rules and retains it on replacement', () => {
+  const imported =
+    '<conditionalFormatting sqref="A1:B5"><cfRule type="cellIs" priority="3" operator="greaterThan" stopIfTrue="1"><formula>20</formula></cfRule></conditionalFormatting>';
+  const added = engine.apply(fixture(imported), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    },
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'lessThan', value1: '50', fill: '#FF0000' }
+    }
+  ]);
+  const sheet = sheetXml(added.document);
+  expect(sheet).toContain(imported);
+  expect(sheet).toContain('<cfRule type="cellIs" dxfId="0" priority="4" operator="greaterThan">');
+  expect(sheet).toContain('<cfRule type="cellIs" dxfId="0" priority="5" operator="lessThan">');
+
+  const replaced = engine.apply(added.document, [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'lessThan', value1: '10', fill: '#FF0000' }
+    }
+  ]);
+  const replacedSheet = sheetXml(replaced.document);
+  expect(replacedSheet).toContain(imported);
+  expect(replacedSheet).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="4" operator="lessThan"><formula>10</formula>'
+  );
+  expect(replacedSheet).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="5" operator="lessThan"><formula>50</formula>'
+  );
+});
+
 test('reuses an existing dxf with the same fill and replaces the rule on the same range', () => {
   const first = engine.apply(fixture(), [
     {
@@ -90,6 +130,23 @@ test('reuses an existing dxf with the same fill and replaces the rule on the sam
   expect(sheet).not.toContain('operator="greaterThan"');
   // The same fill is reused, so no second dxf is added.
   expect(stylesXml(second.document)).toContain('<dxfs count="1">');
+});
+
+test('assigns a new priority when replacing a rule with a previously duplicated priority', () => {
+  const imported =
+    '<conditionalFormatting sqref="B2:B10"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>100</formula></cfRule></conditionalFormatting>' +
+    '<conditionalFormatting sqref="B3:B5"><cfRule type="cellIs" priority="1" operator="lessThan"><formula>10</formula></cfRule></conditionalFormatting>';
+  const saved = engine.apply(fixture(imported), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'lessThan', value1: '50', fill: '#FF0000' }
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain(
+    '<cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>50</formula>'
+  );
 });
 
 test('clears the rule on a range with none', () => {

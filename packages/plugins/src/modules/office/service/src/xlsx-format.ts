@@ -2428,9 +2428,8 @@ function patchConditionalFormat(
   const root = parseXml(sheetSource);
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const blocks = directChildren(root, SHEET, 'conditionalFormatting').filter(
-    (node) => attr(node, 'sqref') === ref
-  );
+  const formatting = directChildren(root, SHEET, 'conditionalFormatting');
+  const blocks = formatting.filter((node) => attr(node, 'sqref') === ref);
   if (rule === 'none') {
     if (!blocks.length) return { sheet: sheetSource, styles: stylesSource };
     return {
@@ -2441,6 +2440,25 @@ function patchConditionalFormat(
       styles: stylesSource
     };
   }
+  const usedPriorities = new Set<number>();
+  let lastPriority = 0;
+  let replacedPriority = Infinity;
+  for (const block of formatting) {
+    const replacing = attr(block, 'sqref') === ref;
+    for (const existingRule of directChildren(block, SHEET, 'cfRule')) {
+      const existingPriority = Number(attr(existingRule, 'priority'));
+      if (!Number.isSafeInteger(existingPriority) || existingPriority < 1) continue;
+      if (replacing) replacedPriority = Math.min(replacedPriority, existingPriority);
+      else {
+        usedPriorities.add(existingPriority);
+        lastPriority = Math.max(lastPriority, existingPriority);
+      }
+    }
+  }
+  const priority =
+    Number.isFinite(replacedPriority) && !usedPriorities.has(replacedPriority)
+      ? replacedPriority
+      : lastPriority + 1;
   const { bytes: styles, dxfId } = ensureDxfFill(stylesSource, rule.fill);
   const prefix = root.prefix;
   const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
@@ -2451,14 +2469,18 @@ function patchConditionalFormat(
       : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
   const markup =
     `<${name('conditionalFormatting')} sqref="${ref}">` +
-    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="1" operator="${rule.operator}">` +
+    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
     formulas +
     `</${name('cfRule')}></${name('conditionalFormatting')}>`;
   if (blocks.length)
     return {
       sheet: applyBytePatches(
         sheetSource,
-        blocks.map((node) => ({ start: node.start, end: node.end, bytes: encode(markup) }))
+        blocks.map((node, index) => ({
+          start: node.start,
+          end: node.end,
+          bytes: index === 0 ? encode(markup) : new Uint8Array()
+        }))
       ),
       styles
     };
