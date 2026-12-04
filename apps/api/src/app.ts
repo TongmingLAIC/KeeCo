@@ -258,7 +258,7 @@ import { hostBundleRestoreFilter } from './builtin-bundles.js';
 import { BundleSession } from './bundle-session.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
-import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
+import { registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
@@ -576,21 +576,12 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
 import {
-  GatewayKeyService,
   GatewaySecurityPolicyService,
   GovernedGatewayKeyService,
-  ModelCatalogService,
-  ModelPublicationRevisionService,
   PgClaimPreferencePort,
-  PgGatewayApiKeyStore,
   PgGatewayKeyAuditWriter,
   PgGatewayKeyTransactor,
   PgGovernedKeyStore,
-  PgModelCatalogStore,
-  PgModelPublicationRevisionStore,
-  ProviderCredentialResolver,
-  ProviderProbe,
-  TenantScopeModelAccessPolicy,
   createAssemblyModelCapacity,
   createProviderUsageLookup,
   resolveDefaultModelIdentifier,
@@ -654,7 +645,6 @@ import {
 } from '@keeco/protocol-mcp';
 import { PgBudgetReservations, createInMemoryRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
-import { SecretsBox } from '@keeco/secrets';
 import {
   InMemoryObjectStore,
   S3ObjectStore,
@@ -712,7 +702,6 @@ import {
   composeConversionPorts,
   type ConversionService
 } from '@keeco/conversion';
-import { enterpriseModelAccessAllowed } from '@keeco/identity';
 import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
 import {
   PgCompositionPublicationStore,
@@ -913,6 +902,11 @@ import {
   isLoopbackAddress,
   PROTECTED_API_PREFIXES
 } from './composition/web/request-policy.js';
+import {
+  assembleGatewayKeys,
+  assembleModelCatalogCore,
+  assembleModelCatalogService
+} from './composition/web/model-catalog-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1391,142 +1385,30 @@ async function buildAppCore(
       return true;
     return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
   };
-  // Provider-credential sealing (P03): the database model catalog is the model
-  // authority. Without a configured master key the catalog surface and
-  // database model resolution stay disabled — no silent plaintext fallback.
-  const secretsBox = config.secrets
-    ? new SecretsBox({
-        ...(config.secrets.masterKey !== undefined ? { masterKey: config.secrets.masterKey } : {}),
-        previousMasterKeys: config.secrets.previousMasterKeys,
-        allowDevFallback: config.secrets.allowDevFallback
-      })
-    : null;
-  const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
-  const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
-  // Display provenance only; resource authorization is still evaluated per operation.
-  const enterpriseSources = new Map<string, { expiresAt: number; value: Promise<boolean> }>();
-  const enterpriseSource = (tenantId: string): Promise<boolean> => {
-    const cached = enterpriseSources.get(tenantId);
-    if (cached && cached.expiresAt > Date.now()) return cached.value;
-    const value = pool
-      ? pool
-          .query("SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'", [tenantId])
-          .then((result) => result.rows.length > 0)
-      : Promise.resolve(false);
-    if (enterpriseSources.size >= 1024) enterpriseSources.clear();
-    enterpriseSources.set(tenantId, { value, expiresAt: Date.now() + 30_000 });
-    void value.catch(() => enterpriseSources.delete(tenantId));
-    return value;
-  };
-  const modelPolicy = catalogStore
-    ? new TenantScopeModelAccessPolicy(
-        catalogStore,
-        async (principal) => {
-          const identity = await readResourceIdentity(pool!, {
-            ...(principal.accountAuthentication
-              ? { account: principal.accountAuthentication }
-              : {}),
-            user: { id: principal.userId, tenantId: principal.tenantId }
-          });
-          return (
-            identity?.members.map((member) => ({
-              userId: member.id,
-              tenantId: member.tenant_id
-            })) ?? []
-          );
-        },
-        async (model) => model.ownerUserId === null && (await enterpriseSource(model.tenantId)),
-        async (principal, model) =>
-          model.ownerUserId !== null ||
-          enterpriseModelAccessAllowed(
-            pool!,
-            {
-              ...(principal.accountAuthentication
-                ? { account: principal.accountAuthentication }
-                : {}),
-              user: { id: principal.userId, tenantId: principal.tenantId }
-            },
-            model.tenantId,
-            model.id
-          )
-      )
-    : null;
-  // Four-module separation D-1/C-1: one advisory capacity resolver shared by
-  // the assembly port and both native history bridges of this process.
-  const assemblyModelCapacity =
-    catalogStore && modelPolicy
-      ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
-      : undefined;
-  const modelPins = pool ? new PgModelPublicationRevisionStore(pool) : undefined;
-  const modelPublicationRevisions =
-    modelPins && catalogStore && modelPolicy
-      ? new ModelPublicationRevisionService(catalogStore, modelPolicy, modelPins)
-      : null;
-  // B04: the governed client the hot-update trigger hands to refreshed
-  // routes; assigned once the model client is assembled below.
-  const catalogGovernedClient: { current: import('@keeco/agent-runtime').ModelClient | null } = {
-    current: null
-  };
-  const communityModelHub = config.modelHub ? new CommunityModelHub(config.modelHub) : null;
-  const modelCatalog =
-    catalogStore && catalogCredentials && modelPolicy
-      ? new ModelCatalogService(
-          catalogStore,
-          catalogCredentials,
-          new ProviderProbe({
-            store: catalogStore,
-            credentials: catalogCredentials,
-            ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {})
-          }),
-          modelPolicy,
-          // B04: provider changes hot-swap the governed route set — new
-          // requests take the new routes immediately; in-flight requests
-          // keep the registration they resolved (C08.12).
-          () => {
-            void catalogStore!
-              .listProviders(config.runtime.tenantId, { ownerUserId: null })
-              .then((providers) =>
-                runtime.harness.updateCatalogRoutes(
-                  boundCatalogRouteRegistration(
-                    providers,
-                    catalogGovernedClient.current!,
-                    // Same R03.1 trusted resolver as the initial registration —
-                    // a route swap never widens identity to fallback principals.
-                    apiRunLedger && apiRunBindingReader
-                      ? catalogInvocationResolver({
-                          ledger: apiRunLedger,
-                          runs: apiRunBindingReader
-                        })
-                      : async () => null,
-                    nativeCurrentRunContext(
-                      runStore,
-                      () => runtime.agentContext,
-                      assemblyModelCapacity
-                    )
-                  )
-                )
-              )
-              .catch(() => {
-                // A failed refresh keeps the previous route set serving;
-                // the next catalog change retries.
-              });
-          }
-        )
-      : null;
-  // Gateway admin (P09): API key lifecycle and the usage ledger read model.
-  // Database-backed only — without PostgreSQL these routes stay unregistered,
-  // same honesty rule as the catalog surface.
-  // The key store is hoisted (round 22): the execution-binding service-account
-  // liveness port below reads key facts through the SAME store instance.
-  const gatewayKeyStore = pool ? new PgGatewayApiKeyStore(pool) : null;
-  const gatewayKeys = gatewayKeyStore
-    ? new GatewayKeyService(gatewayKeyStore, {
-        legacyPepper:
-          config.gateway.legacyKeyPepper === undefined
-            ? null
-            : Buffer.from(config.gateway.legacyKeyPepper, 'utf8')
-      })
-    : null;
+  const modelCatalogCore = assembleModelCatalogCore({ pool, config });
+  const {
+    secretsBox,
+    catalogStore,
+    catalogCredentials,
+    enterpriseSource,
+    modelPolicy,
+    assemblyModelCapacity,
+    modelPins,
+    modelPublicationRevisions,
+    catalogGovernedClient,
+    communityModelHub
+  } = modelCatalogCore;
+  const modelCatalog = assembleModelCatalogService({
+    core: modelCatalogCore,
+    config,
+    ...(options.modelProviderFetch ? { modelProviderFetch: options.modelProviderFetch } : {}),
+    runStore,
+    runLedger: () => apiRunLedger,
+    runBindingReader: () => apiRunBindingReader,
+    harness: runtime.harness,
+    agentContext: () => runtime.agentContext
+  });
+  const { gatewayKeyStore, gatewayKeys } = assembleGatewayKeys({ pool, config });
   let officeRuntime: OfficeExecutorBinding | null = null;
   let officeFiber: Fiber | null = null;
   let officeHost: OfficeHost | null = null;
