@@ -161,6 +161,7 @@ export function OfficePptAdvancedTools({
   verticalAlignAction,
   fillAction,
   outlineAction,
+  textInsetAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -206,6 +207,7 @@ export function OfficePptAdvancedTools({
   verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
   outlineAction?: ReactNode;
+  textInsetAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -334,6 +336,7 @@ export function OfficePptAdvancedTools({
             verticalAlignAction={verticalAlignAction}
             fillAction={fillAction}
             outlineAction={outlineAction}
+            textInsetAction={textInsetAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -396,6 +399,7 @@ export function OfficePptAdvancedTools({
                   <OfficePptDrawingTools
                     fillAction={fillAction}
                     outlineAction={outlineAction}
+                    textInsetAction={textInsetAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}

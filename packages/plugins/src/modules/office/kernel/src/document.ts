@@ -1908,6 +1908,14 @@ function assertF2(
       // textAnchor is a body-level property, verified independently of runs.
       if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
         return 'fail';
+      if (command.textInsets !== undefined) {
+        const actual = element.textInsetsEmu;
+        if (!actual) return 'fail';
+        for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+          const expected = command.textInsets[side];
+          if (expected !== undefined && actual[side] !== expected) return 'fail';
+        }
+      }
       if (
         command.lineColor !== undefined &&
         (command.lineColor === 'none'

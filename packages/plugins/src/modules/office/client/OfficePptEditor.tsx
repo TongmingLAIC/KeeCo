@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -159,6 +160,7 @@ type PptTextStylePatch = {
   fontLatin?: string;
   fontEa?: string;
   textAnchor?: 'top' | 'center' | 'bottom';
+  textInsets?: { left?: number; right?: number; top?: number; bottom?: number };
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -908,6 +910,7 @@ export function OfficePptEditor({
       selectedTextTarget() &&
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
+      patch.textInsets === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined
     ) {
@@ -2169,6 +2172,18 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  // Text-body margins target an editable text body on the selected shape.
+  const textInsetAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextInsets
+        key={element.elementId}
+        value={element.textInsetsEmu}
+        disabled={styleDisabled}
+        onChange={(inset) =>
+          style({ textInsets: { left: inset, right: inset, top: inset, bottom: inset } })
+        }
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2196,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        textInsetAction={textInsetAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
