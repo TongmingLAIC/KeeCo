@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -145,6 +146,8 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  lineStartArrow?: boolean;
+  lineEndArrow?: boolean;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -909,7 +912,9 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.lineStartArrow === undefined &&
+      patch.lineEndArrow === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2169,6 +2174,17 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  // Arrowheads attach to a visible line; a lineless shape cannot show them.
+  const lineArrowAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineArrow
+        key={element.elementId}
+        start={element.lineStartArrow}
+        end={element.lineEndArrow}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(patch) => style(patch)}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2197,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        lineArrowAction={lineArrowAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
