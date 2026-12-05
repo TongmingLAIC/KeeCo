@@ -1653,6 +1653,28 @@ it('sets the shape outline colour from the 边框设置 picker', async () => {
   );
 });
 
+it('sets the shape fill transparency from the 填充透明度 menu', async () => {
+  const filled = elements.map((element) =>
+    element.elementId === 'shape-1' ? { ...element, fillColor: '#3366CC' } : element
+  );
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: filled } }));
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '填充透明度' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '50%' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        fillTransparency: 50
+      })
+    ],
+    undefined
+  );
+});
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));

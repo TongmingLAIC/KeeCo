@@ -123,6 +123,7 @@ export function OfficePptCompactTools({
   lineSpacingAction,
   verticalAlignAction,
   fillAction,
+  fillTransparencyAction,
   outlineAction,
   slideSize,
   onSlideSize,
@@ -147,6 +148,7 @@ export function OfficePptCompactTools({
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
+  fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
@@ -270,6 +272,7 @@ export function OfficePptCompactTools({
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
           <OfficePptDrawingTools
             fillAction={fillAction}
+            fillTransparencyAction={fillTransparencyAction}
             outlineAction={outlineAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}

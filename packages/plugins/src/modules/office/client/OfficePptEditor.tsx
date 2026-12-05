@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptFillTransparency } from './OfficePptFillTransparency';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -143,6 +144,7 @@ interface Props {
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
 type PptTextStylePatch = {
   fillColor?: string;
+  fillTransparency?: number;
   lineColor?: string;
   lineWidthPt?: number;
   highlightColor?: string;
@@ -907,6 +909,7 @@ export function OfficePptEditor({
       textSelection &&
       selectedTextTarget() &&
       patch.fillColor === undefined &&
+      patch.fillTransparency === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined
@@ -2288,6 +2291,22 @@ export function OfficePptEditor({
                 {interfaceCopy('填充颜色')}
               </TextButton>
             </OfficeColorPicker>
+          ) : null
+        }
+        fillTransparencyAction={
+          element?.kind === 'shape' && !element.parentId ? (
+            <OfficePptFillTransparency
+              key={element.elementId}
+              value={element.fillTransparency}
+              // Transparency attenuates an explicit solid fill; a theme,
+              // gradient or transparent fill has no rgb to fade.
+              disabled={
+                styleDisabled ||
+                element.fillColor === undefined ||
+                element.fillColor === 'transparent'
+              }
+              onChange={(fillTransparency) => style({ fillTransparency })}
+            />
           ) : null
         }
         imageAction={imageAction}

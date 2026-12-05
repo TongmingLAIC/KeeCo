@@ -47,10 +47,16 @@ const escape = (text: string) =>
     .replaceAll('"', '&quot;');
 const drawing = (name: string, body: string) =>
   `<a:${name} xmlns:a="${NS.drawing}">${body}</a:${name}>`;
-const fill = (color: string) =>
+/** OOXML alpha runs 0..100000 (100% opaque); transparency percent inverts it. */
+const fillAlpha = (transparency: number) =>
+  transparency <= 0 ? '' : `<a:alpha val="${Math.round((100 - transparency) * 1000)}"/>`;
+const fill = (color: string, transparency = 0) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
-    : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
+    : drawing(
+        'solidFill',
+        `<a:srgbClr val="${color.slice(1).toUpperCase()}">${fillAlpha(transparency)}</a:srgbClr>`
+      );
 /** An spPr/ln outline element; 'none' writes noFill (no visible line). */
 const outline = (color: string, widthPt?: number) =>
   color === 'none'
@@ -223,17 +229,34 @@ export function applySetElementStyle(
   const shape = () => nativeElement(parts, element);
   const mutate = (fn: (bytes: Uint8Array) => Uint8Array) =>
     parts.set(element.partName, fn(parts.get(element.partName)!));
-  if (command.fillColor !== undefined) {
+  if (command.fillColor !== undefined || command.fillTransparency !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
-    mutate((bytes) =>
-      replaceChild(
-        bytes,
-        properties,
-        ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'],
-        fill(command.fillColor!)
-      )
-    );
+    if (command.fillColor !== undefined) {
+      mutate((bytes) =>
+        replaceChild(
+          bytes,
+          properties,
+          ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'],
+          fill(command.fillColor!, command.fillTransparency)
+        )
+      );
+    } else {
+      // Transparency alone rewrites the existing solid fill's alpha; a theme,
+      // gradient or transparent fill has no explicit rgb to attenuate.
+      const solid = directChildren(properties, NS.drawing, 'solidFill')[0];
+      const existingColor = solid && solidFillHex(solid);
+      if (existingColor) {
+        mutate((bytes) =>
+          replaceChild(
+            bytes,
+            properties,
+            ['solidFill'],
+            fill(existingColor, command.fillTransparency)
+          )
+        );
+      }
+    }
   }
   // Vertical anchor is a body-level property (`a:bodyPr@anchor`), independent of
   // run styling; set it before the text-style early return so it applies alone.

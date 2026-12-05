@@ -92,6 +92,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setElementStyle: [
     'elementId',
     'fillColor',
+    'fillTransparency',
     'lineColor',
     'lineWidthPt',
     'highlightColor',
@@ -150,6 +151,7 @@ const styleFields = [
   'characterSpacingPt',
   'baseline',
   'fillColor',
+  'fillTransparency',
   'lineColor',
   'lineWidthPt',
   'textColor',
@@ -494,6 +496,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         // 'none' removes the line; otherwise a #rrggbb colour.
         command.lineColor !== 'none' &&
         (typeof command.lineColor !== 'string' || !/^#[a-f0-9]{6}$/i.test(command.lineColor))
+      )
+        invalid();
+      if (
+        command.fillTransparency !== undefined &&
+        (!Number.isFinite(command.fillTransparency) ||
+          command.fillTransparency < 0 ||
+          command.fillTransparency > 100)
       )
         invalid();
       if (
