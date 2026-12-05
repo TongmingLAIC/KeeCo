@@ -335,8 +335,9 @@ function paragraphsFrom(
     const spacing = (name: 'spcBef' | 'spcAft') => {
       const node = pPr && directChildren(pPr, NS.drawing, name)[0];
       const points = node && directChildren(node, NS.drawing, 'spcPts')[0];
-      const value = points && Number(attr(points, 'val')) / 100;
-      return value && Number.isFinite(value) ? value : undefined;
+      if (!points) return undefined;
+      const value = Number(attr(points, 'val')) / 100;
+      return Number.isFinite(value) ? value : undefined;
     };
     const lineSpacing = pPr && directChildren(pPr, NS.drawing, 'lnSpc')[0];
     const percent = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPct')[0];

@@ -782,30 +782,36 @@ export function applySetParagraphProps(
     'buAutoNum',
     'buChar'
   ];
-  const fragmentParts: string[] = [];
+  const fragments: Array<[string, string]> = [];
   if (command.lineSpacingPercent !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'lnSpc',
       `<a:lnSpc xmlns:a="${NS.drawing}"><a:spcPct val="${Math.round(command.lineSpacingPercent * 1000)}"/></a:lnSpc>`
-    );
+    ]);
   }
   if (command.spaceBeforePt !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'spcBef',
       `<a:spcBef xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceBeforePt * 100)}"/></a:spcBef>`
-    );
+    ]);
   }
   if (command.spaceAfterPt !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'spcAft',
       `<a:spcAft xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceAfterPt * 100)}"/></a:spcAft>`
-    );
+    ]);
   }
   if (command.bullet === 'char') {
-    fragmentParts.push(`<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`);
+    fragments.push([
+      'buChar',
+      `<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`
+    ]);
   } else if (command.bullet === 'number') {
-    fragmentParts.push(`<a:buAutoNum xmlns:a="${NS.drawing}" type="arabicPeriod"/>`);
+    fragments.push(['buAutoNum', `<a:buAutoNum xmlns:a="${NS.drawing}" type="arabicPeriod"/>`]);
   } else if (command.bullet === 'none') {
-    fragmentParts.push(`<a:buNone xmlns:a="${NS.drawing}"/>`);
+    fragments.push(['buNone', `<a:buNone xmlns:a="${NS.drawing}"/>`]);
   }
-  if (!fragmentParts.length) return;
+  if (!fragments.length) return;
   mutate((current) => {
     const node = pPr();
     const existing = node.children.filter(
@@ -814,6 +820,16 @@ export function applySetParagraphProps(
         child.ns === NS.drawing &&
         spacingNames.includes(child.localName)
     );
+    // Keep untouched spacing children; only the commanded ones are replaced.
+    const raw = new Map<string, string>();
+    for (const child of existing) {
+      raw.set(child.localName, utf8Decode(current.slice(child.start, child.end)));
+    }
+    for (const [name, xml] of fragments) raw.set(name, xml);
+    const fragment = spacingNames
+      .filter((name) => raw.has(name))
+      .map((name) => raw.get(name)!)
+      .join('');
     const removed = existing.length
       ? applyBytePatches(
           current,
@@ -824,7 +840,6 @@ export function applySetParagraphProps(
           }))
         )
       : current;
-    const fragment = fragmentParts.join('');
     // A self-closing <a:pPr/> has openEnd === end and no inner content, so
     // inserting child nodes at openEnd would land them outside the element.
     // Expand it to <a:pPr>...</a:pPr> first; bullet children require it.
