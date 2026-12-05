@@ -47,7 +47,12 @@ export default function HumanDecisionPanel({
     async (signal?: AbortSignal) => {
       const next = await apiGet<Snapshot>(base, signal ? { signal } : undefined);
       if (mounted.current && !signal?.aborted) {
-        setSnapshot(next);
+        // The 2s poll keeps running while a decision is open and the endpoint
+        // builds a fresh body per request. Keep the previous identity when
+        // nothing changed so an idle tick does not re-render the panel.
+        setSnapshot((current) =>
+          current && JSON.stringify(current) === JSON.stringify(next) ? current : next
+        );
         setReadError('');
       }
     },
