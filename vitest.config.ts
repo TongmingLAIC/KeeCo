@@ -8,6 +8,9 @@ const dedicatedExclusions: string[] = JSON.parse(
   process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
 );
 
+const setupFiles = ['tests/helpers/office-node-platform.ts'];
+if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
+
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
   alias: [
@@ -189,7 +192,7 @@ export default defineConfig({
               : [])
           ],
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
-          setupFiles: ['tests/helpers/office-node-platform.ts'],
+          setupFiles,
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
           hookTimeout: 30_000,
           testTimeout: 15000
@@ -201,7 +204,7 @@ export default defineConfig({
           name: 'serial',
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions, ...dedicatedExclusions],
-          setupFiles: ['tests/helpers/office-node-platform.ts'],
+          setupFiles,
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

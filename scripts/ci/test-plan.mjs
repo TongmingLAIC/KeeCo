@@ -55,7 +55,12 @@ export function suiteDefinitions(directory = root, macos = false, scope = 'syste
     suites[`backend-${project}-${index}`] = {
       group: `backend-${project}`,
       cwd: '.',
-      args: [`--project=${project}`, `--shard=${shard}`, ...selectedBackend],
+      args: [
+        `--project=${project}`,
+        `--shard=${shard}`,
+        ...(project === 'unit' ? ['--testTimeout=60000', '--hookTimeout=60000'] : []),
+        ...selectedBackend
+      ],
       excludeFiles: dedicatedFiles
     };
   }

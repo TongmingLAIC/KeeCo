@@ -224,30 +224,32 @@ test.each(['', '?wide=1', '?wide=1&styled=1'])(
       expect(Math.abs(inputBounds.width - bounds.width)).toBeLessThan(2);
       expect(await input.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       // The widened portion must contain painted glyphs, not just an expanded empty cell.
-      const png = await cell.screenshot();
-      const tailInk = await page.evaluate(
-        async ({ base64, clippedAt }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${base64}`;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          const ctx = canvas.getContext('2d')!;
-          ctx.drawImage(image, 0, 0);
-          const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          let ink = 0;
-          for (let y = 2; y < canvas.height - 2; y++)
-            for (let x = clippedAt + 2; x < canvas.width - 10; x++) {
-              const i = (y * canvas.width + x) * 4;
-              if (data[i]! < 100 && data[i + 1]! < 100 && data[i + 2]! < 100) ink++;
-            }
-          return ink;
-        },
-        { base64: png.toString('base64'), clippedAt: Math.ceil(initial!.width) }
-      );
+      const tailInk = async () => {
+        const png = await cell.screenshot();
+        return page.evaluate(
+          async ({ base64, clippedAt }) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${base64}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const ctx = canvas.getContext('2d')!;
+            ctx.drawImage(image, 0, 0);
+            const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            let ink = 0;
+            for (let y = 2; y < canvas.height - 2; y++)
+              for (let x = clippedAt + 2; x < canvas.width - 10; x++) {
+                const i = (y * canvas.width + x) * 4;
+                if (data[i]! < 100 && data[i + 1]! < 100 && data[i + 2]! < 100) ink++;
+              }
+            return ink;
+          },
+          { base64: png.toString('base64'), clippedAt: Math.ceil(initial!.width) }
+        );
+      };
       // Regular lowercase glyphs at the default size have less dark coverage than wide or bold text.
-      expect(tailInk).toBeGreaterThan(24);
+      await expect.poll(tailInk, { timeout: 5000 }).toBeGreaterThan(24);
     } finally {
       await context.close();
     }
