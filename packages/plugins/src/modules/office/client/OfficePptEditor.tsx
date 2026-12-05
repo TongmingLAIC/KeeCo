@@ -145,6 +145,7 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  glow?: boolean;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -909,7 +910,8 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.glow === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2169,6 +2171,20 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  const glowAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('发光效果')}
+        aria-pressed={Boolean(element.glow)}
+        disabled={styleDisabled}
+        onClick={() => style({ glow: !element.glow })}
+        type="text"
+      >
+        <Sparkles size={14} />
+      </TextButton>
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2197,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        glowAction={glowAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

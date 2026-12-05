@@ -43,6 +43,8 @@ export interface OfficeElement {
   lineColor?: string;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

@@ -192,6 +192,7 @@ export function OfficePptDrawingTools({
   orderDisabled = false,
   layersAction,
   outlineAction,
+  glowAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -206,6 +207,8 @@ export function OfficePptDrawingTools({
   layersAction?: ReactNode;
   /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
   outlineAction?: ReactNode;
+  /** Shape glow toggle; absent keeps 效果 as a roadmap placeholder. */
+  glowAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -287,7 +290,7 @@ export function OfficePptDrawingTools({
       </Flyout>
       <div className="office-ppt-drawing-grid">
         {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
-        <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />
+        {glowAction ?? <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />}
         {fillAction ?? (
           <OfficePendingCommand
             label={interfaceCopy('填充颜色')}

@@ -61,6 +61,8 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -194,6 +196,13 @@ function lineStyle(
     lineWidthPt:
       Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
   };
+}
+
+/** Whether an spPr/effectLst carries a glow child. */
+function hasGlow(shapeProperties: XmlElement | undefined): boolean | undefined {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  if (!effects) return undefined;
+  return directChildren(effects, NS.drawing, 'glow').length > 0 ? true : undefined;
 }
 
 function highlightColor(
@@ -509,6 +518,7 @@ export function projectSlide(
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
       ...lineStyle(shapeProperties, scheme),
+      glow: hasGlow(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
