@@ -35,6 +35,7 @@ import {
   type OfficeChartSeries,
   type SetChartDataCommand,
   type SetNotesCommand,
+  type SetSlideHiddenCommand,
   type SetTableCellCommand,
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
@@ -516,6 +517,56 @@ function replaceParagraphs(
         }
       ])
     );
+}
+/** Hide or show a slide during a show via `p:sld@show`. PowerPoint writes
+ * `show="0"` to hide; any other value (or the attribute's absence) shows it. */
+export function applySetSlideHidden(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideHiddenCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const existing = root.attrs.find((item) => item.localName === 'show' && !item.ns);
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        {
+          start: existing.valueStart,
+          end: existing.valueEnd,
+          bytes: utf8Encode(command.hidden ? '0' : '1')
+        }
+      ])
+    );
+    return parts;
+  }
+  if (!command.hidden) return parts;
+  // No show attribute yet: an absent attribute already means "shown", so only
+  // hiding needs to write it. Insert before the opening tag's closing `>`,
+  // expanding a self-closing `<p:sld/>` so the attribute stays inside it.
+  const opening = utf8Decode(data.slice(root.start, root.openEnd));
+  if (opening.endsWith('/>')) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        {
+          start: root.start,
+          end: root.end,
+          bytes: utf8Encode(`${opening.slice(0, -2)} show="0"></${root.rawName}>`)
+        }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: root.openEnd - 1, end: root.openEnd - 1, bytes: utf8Encode(' show="0"') }
+    ])
+  );
+  return parts;
 }
 export function applySetNotes(
   parts: PartMap,

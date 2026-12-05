@@ -2,7 +2,7 @@ import './OfficeReferenceSettings.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps, SplitHandle } from '@keeco/components/basic';
-import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Presentation, Trash2 } from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -61,6 +61,8 @@ export interface SlidePageActions {
   onInsertAfter?: (index: number) => void;
   onMoveUp?: (index: number) => void;
   onMoveDown?: (index: number) => void;
+  /** Hide or show a slide in a slide show; the slide stays in the deck. */
+  onToggleHidden?: (index: number, hidden: boolean) => void;
   onDelete?: (index: number) => void;
   /** Copy-paste support: duplicate whole slides after a position, in order. */
   onDuplicateSlides?: (sourceSlideIds: string[], afterIndex: number) => void;
@@ -217,6 +219,7 @@ export function OfficeSlideThumbnails({
         if (key === 'insert') actions?.onInsertAfter?.(index);
         if (key === 'up') actions?.onMoveUp?.(index);
         if (key === 'down') actions?.onMoveDown?.(index);
+        if (key === 'hide') actions?.onToggleHidden?.(index, !slides[index]?.hidden);
         if (key === 'delete') actions?.onDelete?.(index);
       },
       items: [
@@ -246,6 +249,16 @@ export function OfficeSlideThumbnails({
           icon: <ArrowDown size={13} aria-hidden />,
           label: interfaceCopy('下移一页'),
           disabled: index === slides.length - 1
+        },
+        {
+          key: 'hide',
+          icon: slides[index]?.hidden ? (
+            <Eye size={13} aria-hidden />
+          ) : (
+            <EyeOff size={13} aria-hidden />
+          ),
+          label: slides[index]?.hidden ? interfaceCopy('显示本页') : interfaceCopy('隐藏本页'),
+          disabled: !actions?.onToggleHidden
         },
         { type: 'divider' },
         {
@@ -443,7 +456,7 @@ function SlideThumbnail({
     <ControlButton
       ref={button}
       htmlType="button"
-      className="office-slide-thumbnail"
+      className={`office-slide-thumbnail${slide.hidden ? ' is-hidden-slide' : ''}`}
       aria-label={interfaceCopy('第 {{v0}} 页：{{v1}}', { v0: index + 1, v1: title })}
       aria-current={selected ? 'page' : undefined}
       aria-pressed={selectedForReference}
@@ -483,6 +496,12 @@ function SlideThumbnail({
       <span className="office-slide-thumbnail-number" aria-hidden hidden={outline}>
         {index + 1}
       </span>
+      {slide.hidden && !outline ? (
+        <span className="office-slide-thumbnail-hidden" title={interfaceCopy('放映时隐藏')}>
+          <EyeOff size={12} aria-hidden />
+          {interfaceCopy('隐藏')}
+        </span>
+      ) : null}
     </ControlButton>
   );
 }

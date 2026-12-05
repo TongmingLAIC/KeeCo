@@ -170,6 +170,33 @@ it('offers right-click page actions targeted at the chosen slide', async () => {
   expect(actions.onDelete).toHaveBeenCalledWith(1);
 });
 
+it('hides and shows a slide from the page menu and marks hidden pages', async () => {
+  const slides = [1, 2].map((number) => ({
+    slideId: `slide-${number}`,
+    elements: []
+  }));
+  const onToggleHidden = vi.fn();
+  const props = { activeSvg: '', onSelect: vi.fn(), renderSlide: async () => svg };
+  const actions = { disabled: false, onToggleHidden };
+  const view = render(
+    <OfficeSlideThumbnails {...props} slides={slides} selected={0} actions={actions} />
+  );
+  fireEvent.contextMenu(screen.getByRole('button', { name: '第 1 页：幻灯片' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏本页' }));
+  expect(onToggleHidden).toHaveBeenCalledWith(0, true);
+
+  const hidden = [{ ...slides[0]!, hidden: true }, slides[1]!];
+  view.rerender(
+    <OfficeSlideThumbnails {...props} slides={hidden} selected={0} actions={actions} />
+  );
+  const first = screen.getByRole('button', { name: '第 1 页：幻灯片' });
+  expect(first.className).toContain('is-hidden-slide');
+  expect(within(first).getByText('隐藏')).toBeTruthy();
+  fireEvent.contextMenu(first);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示本页' }));
+  expect(onToggleHidden).toHaveBeenLastCalledWith(0, false);
+});
+
 it('keeps an open page menu on its slide when the deck order changes', async () => {
   const slides = [1, 2, 3].map((number) => ({
     slideId: `slide-${number}`,

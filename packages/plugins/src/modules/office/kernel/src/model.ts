@@ -564,7 +564,7 @@ export function projectSlide(
     orderKey,
     presentationSlideId,
     elements,
-    hidden: false,
+    hidden: ['0', 'false'].includes(attr(root, 'show') ?? ''),
     // Slides without their own background inherit the master background.
     backgroundColor:
       solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground

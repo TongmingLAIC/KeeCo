@@ -72,6 +72,8 @@ export interface OfficeSlide {
   notes?: string;
   /** Layout name stored on this slide. */
   layout?: string;
+  /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
+  hidden?: boolean;
 }
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
