@@ -1179,6 +1179,23 @@ it('sets the deck master background from the 美化 tab instead of a placeholder
   );
 });
 
+it('sets one slide background override from the 美化 tab', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const trigger = within(panel).getByRole('button', { name: '本页背景' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(trigger);
+  const palette = await screen.findByRole('listbox', { name: '本页背景' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  // A per-slide override targets the current slide, not the deck master.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'slide-background:slide-1',
+    [{ type: 'setSlideBackground', slideId: 'slide-1', color: '#FADB14' }],
+    undefined
+  );
+});
+
 it('sets the deck slide size from the 美化 ratio menu instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));

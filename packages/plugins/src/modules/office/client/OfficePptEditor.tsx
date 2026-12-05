@@ -1989,6 +1989,45 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // Per-slide background override; "inherit" clears it so the layout/master
+  // shows again. Only this slide changes, unlike the master background above.
+  const slideBackgroundAction =
+    locked || !session.document ? undefined : (
+      <OfficeColorPicker
+        label={interfaceCopy('本页背景')}
+        value={slide.backgroundColor?.startsWith('#') ? slide.backgroundColor : undefined}
+        theme={themePalette}
+        disabled={styleDisabled}
+        allowTransparent
+        transparentLabel={interfaceCopy('透明')}
+        closeOnPick
+        onChange={(color) =>
+          apply(`slide-background:${slide.slideId}`, [
+            { type: 'setSlideBackground', slideId: slide.slideId, color: color ?? 'transparent' }
+          ])
+        }
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('本页背景')}
+          disabled={styleDisabled}
+          type="text"
+        >
+          <span className="office-color-dot" aria-hidden>
+            <span
+              className="office-color-dot-fill"
+              style={{
+                background: slide.backgroundColor?.startsWith('#')
+                  ? slide.backgroundColor
+                  : 'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+              }}
+            />
+          </span>
+          {interfaceCopy('本页背景')}
+        </TextButton>
+      </OfficeColorPicker>
+    );
   // Slide size is deck-level, so the checked entry comes from the inspected
   // aspect ratio rather than any element selection.
   const slideSize = officePptSlideSize(inspect?.pageWidthEmu, inspect?.pageHeightEmu);
@@ -2211,7 +2250,14 @@ export function OfficePptEditor({
         onAlign={alignAction}
         alignDisabled={locked}
         alignCount={alignCount}
-        backgroundAction={backgroundAction}
+        backgroundAction={
+          backgroundAction || slideBackgroundAction ? (
+            <>
+              {backgroundAction}
+              {slideBackgroundAction}
+            </>
+          ) : undefined
+        }
         slideSize={slideSize}
         onSlideSize={slideSizeAction}
         alignmentActions={

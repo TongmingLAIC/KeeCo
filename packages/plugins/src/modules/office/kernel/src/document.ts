@@ -57,6 +57,7 @@ import {
   applyInsertTable,
   applyMoveSlide,
   applySetNotes,
+  applySetSlideBackground,
   applySetChartData,
   applySetTableCell,
   applySetTableColumnWidth,
@@ -125,6 +126,8 @@ export interface InspectView {
     orderKey: number;
     notes?: string | undefined;
     layout?: string | undefined;
+    /** This slide's effective background (#rrggbb) from its own override, layout or master. */
+    backgroundColor?: string | undefined;
     /** No title text and no body text. A cover or end slide with a title is not empty. */
     empty: boolean;
     elements: Array<{
@@ -584,6 +587,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         slideId: slide.slideId,
         partName: slide.partName,
         orderKey: slide.orderKey,
+        ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
@@ -1455,6 +1459,8 @@ export function applyCommands(
       applyMasterBackground(parts, command);
     } else if (command.type === 'setSlideSize') {
       applySlideSize(parts, command);
+    } else if (command.type === 'setSlideBackground') {
+      applySetSlideBackground(parts, model, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -2042,6 +2048,17 @@ function assertF2(
         command.size
       ];
       if (model.pageWidthEmu !== expected[0] || model.pageHeightEmu !== expected[1]) return 'fail';
+    }
+    if (command.type === 'setSlideBackground') {
+      // A hex override must resolve to itself on that slide; the inherited
+      // background is only meaningful when the override is absent.
+      const target = model.slides.find((slide) => slide.slideId === command.slideId);
+      if (!target) return 'fail';
+      if (
+        command.color.startsWith('#') &&
+        target.backgroundColor?.toUpperCase() !== command.color.toUpperCase()
+      )
+        return 'fail';
     }
     if (
       command.type === 'deleteElement' &&
