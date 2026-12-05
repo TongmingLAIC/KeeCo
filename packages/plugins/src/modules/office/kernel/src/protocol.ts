@@ -319,6 +319,8 @@ export interface SetParagraphPropsCommand {
   bullet?: 'none' | 'char' | 'number';
   /** Required single character when bullet === "char". */
   bulletChar?: string;
+  /** Bullet glyph colour #rrggbb, or '' to inherit the text colour. */
+  bulletColor?: string;
 }
 
 export interface InsertTableCommand {
@@ -582,7 +584,7 @@ export const COMMAND_REGISTRY: Record<
   setParagraphProps: {
     edit: true,
     description:
-      'Format one paragraph: align, lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets). Text content is unchanged.'
+      'Format one paragraph: align, lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets, bulletColor #rrggbb or "" to inherit). Text content is unchanged.'
   },
   insertTable: {
     edit: true,

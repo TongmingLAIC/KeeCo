@@ -16,6 +16,8 @@ export interface OfficeElement {
     indentLevel?: number;
     bullet?: 'none' | 'char' | 'number';
     bulletChar?: string;
+    /** Bullet glyph colour (#rrggbb) when explicitly set. */
+    bulletColor?: string;
     runs?: {
       startScalar: number;
       endScalar: number;

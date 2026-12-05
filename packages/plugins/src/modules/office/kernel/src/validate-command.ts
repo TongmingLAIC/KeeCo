@@ -117,7 +117,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'spaceAfterPt',
     'indentLevel',
     'bullet',
-    'bulletChar'
+    'bulletChar',
+    'bulletColor'
   ],
   insertTable: [
     'sharePlaceholder',
@@ -170,7 +171,8 @@ const paragraphFields = [
   'spaceAfterPt',
   'indentLevel',
   'bullet',
-  'bulletChar'
+  'bulletChar',
+  'bulletColor'
 ];
 const optional = new Set([
   'picture',
@@ -567,6 +569,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if ((command.bullet === 'char') !== (command.bulletChar !== undefined)) invalid();
+      if (
+        command.bulletColor !== undefined &&
+        command.bulletColor !== '' &&
+        (typeof command.bulletColor !== 'string' || !/^#[a-f0-9]{6}$/i.test(command.bulletColor))
+      )
+        invalid();
     }
     if (command.type === 'insertTable') {
       validateTableCells(command.cells, command.rows, command.columns);

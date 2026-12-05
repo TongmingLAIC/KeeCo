@@ -39,6 +39,7 @@ export interface Paragraph {
   indentLevel?: number | undefined;
   bullet?: 'none' | 'char' | 'number' | undefined;
   bulletChar?: string | undefined;
+  bulletColor?: string | undefined;
 }
 
 export interface ElementModel {
@@ -178,6 +179,22 @@ function solidColor(
   return value ? `#${value.toUpperCase()}` : undefined;
 }
 
+/** A buClr container holds its colour child directly (srgbClr/schemeClr),
+ * unlike a fill which wraps the colour in solidFill. */
+function buClrColor(
+  buClr: XmlElement | undefined,
+  scheme?: Record<string, string>
+): string | undefined {
+  if (!buClr) return undefined;
+  const srgb = directChildren(buClr, NS.drawing, 'srgbClr')[0];
+  const hex = srgb && attr(srgb, 'val');
+  if (hex) return /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+  const schemeRef = directChildren(buClr, NS.drawing, 'schemeClr')[0];
+  const slot = schemeRef && attr(schemeRef, 'val');
+  const value = slot && scheme?.[SCHEME_ALIAS[slot] ?? slot];
+  return value ? `#${value.toUpperCase()}` : undefined;
+}
+
 /** Read the explicit outline of a shape from spPr/ln. No line, noFill line,
  * or an absent explicit colour yields no model line. */
 function lineStyle(
@@ -244,14 +261,24 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 /** Read a paragraph's bullet kind from its pPr, matching the writer in
  * style-ops applySetParagraphProps: buNone / buAutoNum / buChar. */
 function paragraphBullet(
-  pPr: XmlElement
-): { kind: 'none' | 'char' | 'number'; char?: string } | undefined {
+  pPr: XmlElement,
+  scheme?: Record<string, string>
+): { kind: 'none' | 'char' | 'number'; char?: string; color?: string } | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
-  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0]) return { kind: 'number' };
+  // buClr is a colour container holding srgbClr/schemeClr directly (no
+  // solidFill wrapper), so it cannot reuse solidColor.
+  const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
+  const color = buClrColor(buClr, scheme);
+  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0])
+    return color ? { kind: 'number', color } : { kind: 'number' };
   const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
   if (buChar) {
     const char = attr(buChar, 'char');
-    return char ? { kind: 'char', char } : { kind: 'char' };
+    return {
+      kind: 'char',
+      ...(char ? { char } : {}),
+      ...(color ? { color } : {})
+    };
   }
   return undefined;
 }
@@ -341,7 +368,7 @@ function paragraphsFrom(
     const lineSpacing = pPr && directChildren(pPr, NS.drawing, 'lnSpc')[0];
     const percent = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPct')[0];
     const points = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPts')[0];
-    const bullet = pPr && paragraphBullet(pPr);
+    const bullet = pPr && paragraphBullet(pPr, scheme);
     paragraphs.push({
       ...(sizes.length
         ? { fontSizePt: sizes.reduce((largest, size) => Math.max(largest, size), 0) }
@@ -367,7 +394,8 @@ function paragraphsFrom(
         ? { indentLevel: Number(attr(pPr, 'lvl')) }
         : {}),
       ...(bullet ? { bullet: bullet.kind } : {}),
-      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {})
+      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {}),
+      ...(bullet?.color ? { bulletColor: bullet.color } : {})
     });
   });
   return paragraphs;

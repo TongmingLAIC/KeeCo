@@ -782,6 +782,9 @@ export function applySetParagraphProps(
     'buAutoNum',
     'buChar'
   ];
+  // Only the properties the command sets are replaced; existing spacing and
+  // bullet children it does not touch are kept in schema order, so a
+  // bulletColor-only change never drops an existing bullet or line spacing.
   const fragmentParts: string[] = [];
   if (command.lineSpacingPercent !== undefined) {
     fragmentParts.push(
@@ -798,6 +801,13 @@ export function applySetParagraphProps(
       `<a:spcAft xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceAfterPt * 100)}"/></a:spcAft>`
     );
   }
+  if (command.bulletColor !== undefined) {
+    fragmentParts.push(
+      command.bulletColor === ''
+        ? ''
+        : `<a:buClr xmlns:a="${NS.drawing}"><a:srgbClr val="${command.bulletColor.slice(1).toUpperCase()}"/></a:buClr>`
+    );
+  }
   if (command.bullet === 'char') {
     fragmentParts.push(`<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`);
   } else if (command.bullet === 'number') {
@@ -806,6 +816,13 @@ export function applySetParagraphProps(
     fragmentParts.push(`<a:buNone xmlns:a="${NS.drawing}"/>`);
   }
   if (!fragmentParts.length) return;
+  // Names this command replaces, so the untouched ones can be carried over.
+  const replaced = new Set<string>();
+  if (command.lineSpacingPercent !== undefined) replaced.add('lnSpc');
+  if (command.spaceBeforePt !== undefined) replaced.add('spcBef');
+  if (command.spaceAfterPt !== undefined) replaced.add('spcAft');
+  if (command.bullet !== undefined) replaced.add('buChar').add('buAutoNum').add('buNone');
+  if (command.bulletColor !== undefined) replaced.add('buClr');
   mutate((current) => {
     const node = pPr();
     const existing = node.children.filter(
@@ -824,7 +841,24 @@ export function applySetParagraphProps(
           }))
         )
       : current;
-    const fragment = fragmentParts.join('');
+    // Carry over existing children the command does not replace, keyed by name.
+    const kept = new Map<string, string>();
+    for (const child of existing)
+      if (!replaced.has(child.localName))
+        kept.set(child.localName, utf8Decode(current.slice(child.start, child.end)));
+    // New fragments take precedence over kept ones; emit in schema order.
+    const newByName = new Map<string, string>();
+    for (const part of fragmentParts) {
+      const match = /^<a:([A-Za-z]+)/.exec(part);
+      if (match) newByName.set(match[1]!, part);
+    }
+    const fragment = spacingNames
+      .flatMap((name) => {
+        if (newByName.has(name)) return [newByName.get(name)!];
+        if (kept.has(name)) return [kept.get(name)!];
+        return [];
+      })
+      .join('');
     // A self-closing <a:pPr/> has openEnd === end and no inner content, so
     // inserting child nodes at openEnd would land them outside the element.
     // Expand it to <a:pPr>...</a:pPr> first; bullet children require it.
