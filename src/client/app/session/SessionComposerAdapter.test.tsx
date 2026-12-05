@@ -4660,6 +4660,66 @@ it('hands back the draft that was set aside when a queued edit is cancelled', as
   expect(onQueueEditSettled).toHaveBeenCalled();
 });
 
+it('restores the unsent draft after saving a queued edit', async () => {
+  const { loadSessionDraft } = await import('./sessionDraft');
+  const submit = okSubmit();
+  const editQueued = vi.fn().mockResolvedValue(undefined);
+  const onQueueEditSettled = vi.fn();
+  const scope = 'session:s1';
+  const session = {
+    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  const view = renderWithProps(session, { scope });
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ scope, queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  fireEvent.change(input, { target: { value: '十一点出发' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(onQueueEditSettled).toHaveBeenCalledOnce());
+
+  expect(editQueued).toHaveBeenCalledExactlyOnceWith('q1', '十一点出发');
+  expect(submit).not.toHaveBeenCalled();
+  expect(input.value).toBe('还没发的草稿');
+  expect(loadSessionDraft('user', scope)).toBe('还没发的草稿');
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+});
+
+it('keeps the active queued edit when an earlier queued edit finishes', async () => {
+  let finishEdit!: () => void;
+  const editQueued = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise<void>((resolve) => (finishEdit = resolve)))
+    .mockResolvedValue(undefined);
+  const secondQueuedMessage = { ...queuedMessage, id: 'q2', inputSeq: 3, text: '十二点到达' };
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(okSubmit(), {
+      liveRun: { runId: 'run' },
+      inputs: [queuedMessage, secondQueuedMessage]
+    }),
+    editQueued
+  };
+  const view = renderWithProps(session, {});
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  fireEvent.change(input, { target: { value: '十一点出发' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(editQueued).toHaveBeenCalledExactlyOnceWith('q1', '十一点出发');
+  view.rerenderWith({ queueEditRequest: { inputId: 'q2', key: 2 }, onQueueEditSettled });
+  await act(async () => finishEdit());
+
+  expect(input.value).toBe('十二点到达');
+  expect(screen.getByText('正在编辑排队消息')).toBeTruthy();
+  expect(onQueueEditSettled).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '一点到达' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(onQueueEditSettled).toHaveBeenCalledOnce());
+  expect(editQueued).toHaveBeenLastCalledWith('q2', '一点到达');
+  expect(input.value).toBe('还没发的草稿');
+});
+
 it('releases the editor when the message leaves the queue and keeps its text as a plain draft', async () => {
   const submit = okSubmit();
   const onQueueEditSettled = vi.fn();
