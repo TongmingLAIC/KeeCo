@@ -57,6 +57,8 @@ export interface ElementModel {
   capability: FeatureState;
   /** Explicit styles only; inherited theme/master styles remain draft-only. */
   fillColor?: string | undefined;
+  /** Solid fill transparency in percent; undefined when opaque or absent. */
+  fillTransparency?: number | undefined;
   /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
@@ -176,6 +178,18 @@ function solidColor(
   const slot = schemeRef && attr(schemeRef, 'val');
   const value = slot && scheme?.[SCHEME_ALIAS[slot] ?? slot];
   return value ? `#${value.toUpperCase()}` : undefined;
+}
+
+/** Solid fill transparency in percent from an spPr solidFill's srgbClr alpha.
+ * OOXML alpha runs 0..100000 (opaque); transparency inverts it. Absent or
+ * fully opaque alpha yields undefined so opaque fills read as the default. */
+function fillTransparency(element: XmlElement | undefined): number | undefined {
+  const solid = element && directChildren(element, NS.drawing, 'solidFill')[0];
+  const srgb = solid && directChildren(solid, NS.drawing, 'srgbClr')[0];
+  const alpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+  const value = alpha && Number(attr(alpha, 'val'));
+  if (value === undefined || !Number.isFinite(value) || value >= 100000) return undefined;
+  return Math.round((100 - value / 1000) * 100) / 100;
 }
 
 /** Read the explicit outline of a shape from spPr/ln. No line, noFill line,
@@ -508,6 +522,7 @@ export function projectSlide(
       cyEmu: readEmu(ext, 'cy'),
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
+      fillTransparency: fillTransparency(shapeProperties),
       ...lineStyle(shapeProperties, scheme),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,

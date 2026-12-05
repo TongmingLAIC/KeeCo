@@ -139,6 +139,7 @@ export interface InspectView {
       parentId?: string | undefined;
       transformEditable: boolean;
       fillColor?: string | undefined;
+      fillTransparency?: number | undefined;
       textColor?: string | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
@@ -503,6 +504,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           parentId: element.parentId,
           transformEditable: element.transformEditable,
           fillColor: element.fillColor,
+          fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
           textColor: element.textColor,
@@ -1903,6 +1905,15 @@ function assertF2(
       if (
         command.fillColor !== undefined &&
         element.fillColor?.toUpperCase() !== command.fillColor.toUpperCase()
+      )
+        return 'fail';
+      if (
+        command.fillTransparency !== undefined &&
+        // Transparency only writes onto an explicit solid fill: either this
+        // command sets the colour, or the shape already carries one.
+        (command.fillColor !== undefined ||
+          (element.fillColor !== undefined && element.fillColor !== 'transparent')) &&
+        Math.abs((element.fillTransparency ?? 0) - command.fillTransparency) > 0.011
       )
         return 'fail';
       // textAnchor is a body-level property, verified independently of runs.
