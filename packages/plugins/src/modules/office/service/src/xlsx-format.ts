@@ -2299,7 +2299,7 @@ function patchDataValidation(
       ...removals
     ]);
   }
-  const escaped = values.map((value) => `"${value.replaceAll('"', '""')}"`).join(',');
+  const escaped = `"${values.join(',').replaceAll('"', '""')}"`;
   const validation =
     `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
     `<${name('formula1')}>${escapeXmlText(escaped)}</${name('formula1')}>` +

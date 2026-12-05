@@ -46,12 +46,27 @@ test('writes an inline list validation over the range', () => {
   const xml = sheetXml(saved.document);
   expect(xml).toContain('<dataValidations count="1">');
   expect(xml).toContain('sqref="B2:B5"');
-  expect(xml).toContain('<formula1>"是","否","待定"</formula1>');
+  expect(xml).toContain('<formula1>"是,否,待定"</formula1>');
+});
+
+test('keeps quotes and ampersands in inline list values', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setDataValidation',
+      sheetId: 's1',
+      range: 'B2:B5',
+      kind: 'list',
+      values: ['In "review"', 'Research & Development']
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain(
+    '<formula1>"In ""review"",Research &amp; Development"</formula1>'
+  );
 });
 
 test('replaces an existing entry on the same range and keeps others', () => {
   const seeded = fixture(
-    '<dataValidations count="2"><dataValidation type="list" sqref="B2:B5"><formula1>"旧1","旧2"</formula1></dataValidation><dataValidation type="list" sqref="C1:C3"><formula1>"X"</formula1></dataValidation></dataValidations>'
+    '<dataValidations count="2"><dataValidation type="list" sqref="B2:B5"><formula1>"旧1,旧2"</formula1></dataValidation><dataValidation type="list" sqref="C1:C3"><formula1>"X"</formula1></dataValidation></dataValidations>'
   );
   const saved = engine.apply(seeded, [
     { type: 'setDataValidation', sheetId: 's1', range: 'B2:B5', kind: 'list', values: ['新1'] }
@@ -117,5 +132,5 @@ test('expands a self-closing container instead of leaving it empty', () => {
   const xml = sheetXml(saved.document);
   expect(xml).toContain('<dataValidations count="1">');
   expect(xml).not.toContain('<dataValidations count="0"/>');
-  expect(xml).toContain('<formula1>"甲","乙"</formula1>');
+  expect(xml).toContain('<formula1>"甲,乙"</formula1>');
 });
