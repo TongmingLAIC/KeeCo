@@ -82,6 +82,73 @@ function Flyout({
   );
 }
 
+/** Soft-edge picker for a selected shape. Each preset writes a:softEdge@rad via
+ *  setElementStyle; 无 removes it (radius 0). */
+export function OfficePptSoftEdgeMenu({
+  value,
+  disabled = false,
+  onChange
+}: {
+  value?: number;
+  disabled?: boolean;
+  onChange: (softEdgePt: number) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const options = [
+    [0, '无'],
+    [2.5, '2.5 磅'],
+    [5, '5 磅'],
+    [10, '10 磅'],
+    [20, '20 磅']
+  ] as const;
+  const active = value ?? 0;
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomLeft"
+      open={open}
+      onOpenChange={setOpen}
+      content={
+        <div
+          className="office-ppt-settings-menu"
+          role="group"
+          aria-label={interfaceCopy('柔化边缘选项')}
+        >
+          {options.map(([radius, label]) => (
+            <Button
+              key={radius}
+              type="text"
+              disabled={disabled}
+              aria-pressed={Math.abs(active - radius) < 0.01}
+              aria-label={interfaceCopy(label)}
+              onClick={() => {
+                onChange(radius);
+                setOpen(false);
+              }}
+            >
+              <span>{interfaceCopy(label)}</span>
+              {Math.abs(active - radius) < 0.01 ? <Check size={14} aria-hidden /> : null}
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      <Button
+        type="text"
+        disabled={disabled}
+        aria-label={interfaceCopy('柔化边缘')}
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <WandSparkles size={14} aria-hidden />
+        <span>{interfaceCopy('柔化边缘')}</span>
+        <ChevronDown size={10} aria-hidden />
+      </Button>
+    </Popover>
+  );
+}
+
 export function OfficePptParagraphTools({
   paragraphActions,
   alignmentActions,
@@ -192,6 +259,7 @@ export function OfficePptDrawingTools({
   orderDisabled = false,
   layersAction,
   outlineAction,
+  softEdgeAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -206,6 +274,8 @@ export function OfficePptDrawingTools({
   layersAction?: ReactNode;
   /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
   outlineAction?: ReactNode;
+  /** Soft-edge blur control; absent keeps 柔化边缘 as a roadmap item. */
+  softEdgeAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -288,6 +358,13 @@ export function OfficePptDrawingTools({
       <div className="office-ppt-drawing-grid">
         {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />
+        {softEdgeAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('柔化边缘')}
+            icon={WandSparkles}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
         {fillAction ?? (
           <OfficePendingCommand
             label={interfaceCopy('填充颜色')}

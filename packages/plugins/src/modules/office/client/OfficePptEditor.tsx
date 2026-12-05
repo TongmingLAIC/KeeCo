@@ -86,7 +86,7 @@ import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { officePptSlideSize } from './OfficePptStartMenus';
+import { OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -159,6 +159,7 @@ type PptTextStylePatch = {
   fontLatin?: string;
   fontEa?: string;
   textAnchor?: 'top' | 'center' | 'bottom';
+  softEdgePt?: number;
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -909,7 +910,8 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.softEdgePt === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2169,6 +2171,14 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  const softEdgeAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptSoftEdgeMenu
+        value={element.softEdgePt}
+        disabled={styleDisabled}
+        onChange={(softEdgePt) => style({ softEdgePt })}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2191,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        softEdgeAction={softEdgeAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
