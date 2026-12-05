@@ -251,6 +251,19 @@ export interface SetTableRowHeightCommand {
   heightEmu: number;
 }
 
+/** Preset line dash values shared with a:prstDash in DrawingML. */
+export type OfficeLineDash =
+  | 'solid'
+  | 'dash'
+  | 'dot'
+  | 'sysDash'
+  | 'sysDot'
+  | 'sysDashDot'
+  | 'sysDashDotDot'
+  | 'lgDash'
+  | 'lgDashDot'
+  | 'lgDashDotDot';
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -259,6 +272,8 @@ export interface SetElementStyleCommand {
   lineColor?: string;
   /** Outline width in points; 0.25 to 20. Zero omits the width (default hairline). */
   lineWidthPt?: number;
+  /** Outline dash preset (a:prstDash); "solid" or absent draws a continuous line. */
+  lineDash?: OfficeLineDash;
   /** #rrggbb, or transparent to clear explicit and inherited text highlighting. */
   highlightColor?: string;
   /** #rrggbb, or '' to remove the explicit fill and inherit the placeholder/master colour. */
@@ -572,7 +587,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body).'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body).'
   },
   setTextRangeStyle: {
     edit: true,

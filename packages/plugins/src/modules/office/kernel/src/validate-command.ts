@@ -94,6 +94,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'fillColor',
     'lineColor',
     'lineWidthPt',
+    'lineDash',
     'highlightColor',
     'textColor',
     'fontSizePt',
@@ -152,6 +153,7 @@ const styleFields = [
   'fillColor',
   'lineColor',
   'lineWidthPt',
+  'lineDash',
   'textColor',
   'fontSizePt',
   'bold',
@@ -501,6 +503,22 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         (!Number.isFinite(command.lineWidthPt) ||
           command.lineWidthPt < 0.25 ||
           command.lineWidthPt > 20)
+      )
+        invalid();
+      if (
+        command.lineDash !== undefined &&
+        ![
+          'solid',
+          'dash',
+          'dot',
+          'sysDash',
+          'sysDot',
+          'sysDashDot',
+          'sysDashDotDot',
+          'lgDash',
+          'lgDashDot',
+          'lgDashDotDot'
+        ].includes(command.lineDash)
       )
         invalid();
       if (
