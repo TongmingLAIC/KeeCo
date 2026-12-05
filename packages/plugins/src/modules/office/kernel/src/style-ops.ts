@@ -267,6 +267,57 @@ export function applySetElementStyle(
       );
     }
   }
+  if (command.glow !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    if (command.glow) {
+      const glowXml = `<a:glow xmlns:a="${NS.drawing}" rad="50800"><a:srgbClr val="4F81BD"><a:alpha val="60000"/></a:srgbClr></a:glow>`;
+      if (effects) {
+        // Replace only the glow node so shadow/softEdge survive.
+        const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+        if (glowNode)
+          mutate((bytes) =>
+            applyBytePatches(bytes, [
+              { start: glowNode.start, end: glowNode.end, bytes: utf8Encode(glowXml) }
+            ])
+          );
+        else
+          mutate((bytes) =>
+            insertBeforeChild(
+              bytes,
+              effects,
+              ['prstShdw', 'reflection', 'softEdge', 'scene3d'],
+              glowXml
+            )
+          );
+      } else {
+        mutate((bytes) =>
+          replaceChild(
+            bytes,
+            properties,
+            ['effectLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${glowXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+      if (glowNode) {
+        const remaining = effects.children.filter(
+          (node): node is XmlElement => node.kind === 'element' && node !== glowNode
+        );
+        // A lone glow collapses the now-empty effectLst; other effects keep it.
+        mutate((bytes) =>
+          remaining.length
+            ? applyBytePatches(bytes, [
+                { start: glowNode.start, end: glowNode.end, bytes: new Uint8Array() }
+              ])
+            : replaceChild(bytes, properties, ['effectLst'], '')
+        );
+      }
+    }
+  }
   const hasTextStyle = [
     command.textColor,
     command.highlightColor,
