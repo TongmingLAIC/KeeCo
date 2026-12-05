@@ -606,6 +606,35 @@ export function OfficePptAdvancedTools({
                       ]);
                   }}
                 />
+                <AntSelect
+                  size="small"
+                  aria-label={interfaceCopy('演示表格 {{v0}} 行 {{v1}} 列垂直对齐', {
+                    v0: cell.row + 1,
+                    v1: cell.column + 1
+                  })}
+                  disabled={locked || !cell.editable}
+                  value={cell.anchor ?? 'top'}
+                  onChange={(anchor: 'top' | 'center' | 'bottom') => {
+                    if (anchor === (cell.anchor ?? 'top')) return;
+                    session.apply(
+                      `table-cell-anchor:${element.elementId}:${cell.row}:${cell.column}`,
+                      [
+                        {
+                          type: 'setTableCellAnchor',
+                          elementId: element.elementId,
+                          row: cell.row,
+                          column: cell.column,
+                          anchor
+                        }
+                      ]
+                    );
+                  }}
+                  options={[
+                    { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+                    { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
+                    { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+                  ]}
+                />
               </label>
             ))}
           </div>

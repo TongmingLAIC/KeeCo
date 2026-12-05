@@ -510,7 +510,7 @@ export function renderSvg(list: DisplayList): string {
               cell.y + 2,
               Math.max(4, cell.width - 8),
               Math.max(4, cell.height - 4),
-              't',
+              cell.anchor ?? 't',
               1,
               list.fonts
             );

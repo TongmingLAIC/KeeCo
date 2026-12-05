@@ -50,6 +50,8 @@ export interface DisplayTableCell {
   height: number;
   fill?: string | undefined;
   stroke?: string | undefined;
+  /** Vertical text anchor from tcPr@anchor; defaults to top when absent. */
+  anchor?: 't' | 'ctr' | 'b' | undefined;
   paragraphs: DisplayParagraph[];
 }
 
@@ -1747,6 +1749,9 @@ function parseTable(
           height: rowHeight,
           fill: css(childColor(fillNode, theme)) ?? rowFill,
           stroke: border ? css(childColor(border, theme)) : undefined,
+          anchor:
+            (properties && (attr(properties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
+            undefined,
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
                 paragraphOf(
