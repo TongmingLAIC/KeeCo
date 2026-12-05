@@ -61,6 +61,7 @@ import {
   applySetTableCell,
   applySetTableColumnWidth,
   applySetTableRowHeight,
+  applySetTableCellFill,
   applySetTransform,
   tableCell,
   nativeText,
@@ -198,6 +199,7 @@ export interface InspectView {
             text: string;
             editable: boolean;
             fontSizePt?: number | undefined;
+            fillColor?: string | undefined;
           }>
         | undefined;
       chart?:
@@ -625,6 +627,13 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
       ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))
       : []
   };
+  const cellFill = (cell: XmlElement): string | undefined => {
+    const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+    const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
+    const srgb = fill && directChildren(fill, NS.drawing, 'srgbClr')[0];
+    const hex = srgb && attr(srgb, 'val');
+    return hex && /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+  };
   const cells = rows.flatMap((line, row) =>
     directChildren(line, NS.drawing, 'tc').map((cell, column) => ({
       row,
@@ -634,6 +643,7 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
         Number(
           elementsByNs(cell, NS.drawing, 'rPr')[0]?.attrs.find((a) => a.rawName === 'sz')?.value
         ) / 100 || undefined,
+      ...(cellFill(cell) ? { fillColor: cellFill(cell) } : {}),
       editable:
         !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
@@ -1437,6 +1447,8 @@ export function applyCommands(
       applySetTableColumnWidth(parts, model, command);
     } else if (command.type === 'setTableRowHeight') {
       applySetTableRowHeight(parts, model, command);
+    } else if (command.type === 'setTableCellFill') {
+      applySetTableCellFill(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
@@ -1860,6 +1872,21 @@ function assertF2(
       ) !== command.text
     )
       return 'fail';
+    if (command.type === 'setTableCellFill') {
+      const cell = tableCell(
+        parts,
+        findElement(model, command.elementId).element,
+        command.row,
+        command.column
+      );
+      const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+      const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
+      const srgb = fill && directChildren(fill, NS.drawing, 'srgbClr')[0];
+      const value = srgb && attr(srgb, 'val');
+      const actual = value ? `#${value.toUpperCase()}` : undefined;
+      const expected = command.fillColor === 'none' ? undefined : command.fillColor.toUpperCase();
+      if (actual !== expected) return 'fail';
+    }
     if (command.type === 'setTableColumnWidth') {
       const table = elementsByNs(
         nativeElement(parts, findElement(model, command.elementId).element),

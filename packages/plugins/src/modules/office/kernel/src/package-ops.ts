@@ -38,6 +38,7 @@ import {
   type SetTableCellCommand,
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
+  type SetTableCellFillCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1248,6 +1249,76 @@ export function applySetTableCell(
     applyBytePatches(bytes, [
       { start: par.start, end: pars.at(-1)!.end, bytes: utf8Encode(replacement) }
     ])
+  );
+  return parts;
+}
+
+/** Fill one table cell via a:tcPr/a:solidFill. 'none' removes the explicit cell
+ * fill so the table style's banding/header fill applies again. The fill is the
+ * first child of tcPr in schema order, ahead of the border and text properties. */
+export function applySetTableCellFill(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableCellFillCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const cell = tableCell(parts, element, command.row, command.column);
+  const bytes = requirePart(parts, element.partName);
+  const cellProps = directChildren(cell, NS.drawing, 'tcPr')[0];
+  const fillNode = cellProps && directChildren(cellProps, NS.drawing, 'solidFill')[0];
+  if (command.fillColor === 'none') {
+    if (!fillNode) return parts;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: fillNode.start, end: fillNode.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const fragment = `<a:solidFill xmlns:a="${NS.drawing}"><a:srgbClr val="${command.fillColor.slice(1).toUpperCase()}"/></a:solidFill>`;
+  if (fillNode) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: fillNode.start, end: fillNode.end, bytes: utf8Encode(fragment) }
+      ])
+    );
+    return parts;
+  }
+  if (cellProps) {
+    // solidFill precedes borders (lnL/lnR/lnT/lnB) in CT_TableCellProperties.
+    const border = ['lnL', 'lnR', 'lnT', 'lnB'].reduce<XmlElement | undefined>(
+      (found, name) => found ?? directChildren(cellProps, NS.drawing, name)[0],
+      undefined
+    );
+    if (cellProps.openEnd === cellProps.end) {
+      // Self-closing <a:tcPr/>: expand it so the fill lands inside.
+      const opening = utf8Decode(bytes.slice(cellProps.start, cellProps.openEnd));
+      parts.set(
+        element.partName,
+        applyBytePatches(bytes, [
+          {
+            start: cellProps.start,
+            end: cellProps.end,
+            bytes: utf8Encode(`${opening.slice(0, -2)}>${fragment}</${cellProps.rawName}>`)
+          }
+        ])
+      );
+      return parts;
+    }
+    const offset = border ? border.start : cellProps.closeStart;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: offset, end: offset, bytes: utf8Encode(fragment) }])
+    );
+    return parts;
+  }
+  // No tcPr yet: insert one with the fill at the head of the cell.
+  const tcPr = `<a:tcPr xmlns:a="${NS.drawing}">${fragment}</a:tcPr>`;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: cell.openEnd, end: cell.openEnd, bytes: utf8Encode(tcPr) }])
   );
   return parts;
 }

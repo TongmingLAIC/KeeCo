@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
@@ -83,6 +83,43 @@ it('resizes a table row from the table editor in centimetres', () => {
   fireEvent.blur(firstRow);
   expect(apply).toHaveBeenLastCalledWith('table-row:table-1:0', [
     { type: 'setTableRowHeight', elementId: 'table-1', row: 0, heightEmu: 1_080_000 }
+  ]);
+});
+
+it('fills a table cell from the table editor', async () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 1_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true, fillColor: '#112233' }],
+    tableGeometry: { headerRows: 0, rowHeights: [1_000_000], columnWidths: [1_800_000, 1_800_000] }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  fireEvent.click(screen.getByLabelText('单元格填充 1 行 1 列'));
+  const palette = await screen.findByRole('listbox', { name: '单元格填充 1 行 1 列' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  expect(apply).toHaveBeenLastCalledWith('table-cell-fill:table-1:0:0', [
+    { type: 'setTableCellFill', elementId: 'table-1', row: 0, column: 0, fillColor: '#FADB14' }
   ]);
 });
 
