@@ -43,6 +43,8 @@ export interface OfficeElement {
   lineColor?: string;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

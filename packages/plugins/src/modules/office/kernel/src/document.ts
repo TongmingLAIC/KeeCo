@@ -140,6 +140,7 @@ export interface InspectView {
       transformEditable: boolean;
       fillColor?: string | undefined;
       textColor?: string | undefined;
+      lineTransparency?: number | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -505,6 +506,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fillColor: element.fillColor,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
+          lineTransparency: element.lineTransparency,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -1919,6 +1921,12 @@ function assertF2(
         command.lineWidthPt !== undefined &&
         element.lineColor !== undefined &&
         Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
+      )
+        return 'fail';
+      if (
+        command.lineTransparency !== undefined &&
+        element.lineColor !== undefined &&
+        Math.abs((element.lineTransparency ?? 0) - command.lineTransparency) > 0.011
       )
         return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {

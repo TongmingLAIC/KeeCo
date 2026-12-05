@@ -61,6 +61,8 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -183,16 +185,29 @@ function solidColor(
 function lineStyle(
   shapeProperties: XmlElement | undefined,
   scheme?: Record<string, string>
-): { lineColor?: string | undefined; lineWidthPt?: number | undefined } {
+): {
+  lineColor?: string | undefined;
+  lineWidthPt?: number | undefined;
+  lineTransparency?: number | undefined;
+} {
   const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
   const color = solidColor(ln, scheme);
   if (!color) return {};
   const width = Number(attr(ln, 'w'));
+  const srgb =
+    directChildren(ln, NS.drawing, 'solidFill')[0] &&
+    directChildren(directChildren(ln, NS.drawing, 'solidFill')[0]!, NS.drawing, 'srgbClr')[0];
+  const alpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+  const alphaValue = alpha && Number(attr(alpha, 'val'));
   return {
     lineColor: color,
     lineWidthPt:
-      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
+      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined,
+    lineTransparency:
+      alphaValue && Number.isFinite(alphaValue) && alphaValue < 100000
+        ? Math.round((100 - alphaValue / 1000) * 100) / 100
+        : undefined
   };
 }
 
