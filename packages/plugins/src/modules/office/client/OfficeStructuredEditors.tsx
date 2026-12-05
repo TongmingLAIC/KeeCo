@@ -819,6 +819,9 @@ export function OfficeTextEditor({
       });
   }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
+  const selectedDraftBlock = selectedBlock
+    ? wordDraftBlock(selectedBlock, structuralDraft.staged)
+    : undefined;
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -862,8 +865,8 @@ export function OfficeTextEditor({
     : [];
   const selectionStyle: { format: WordFormat; mixed: Set<keyof WordFormat> } = selectedStyles[0]
     ? { format: { ...selectedStyles[0].format }, mixed: new Set(selectedStyles[0].mixed) }
-    : selectedBlock
-      ? wordSelectionStyle(wordDraftBlock(selectedBlock, structuralDraft.staged), textRange, [])
+    : selectedDraftBlock
+      ? wordSelectionStyle(selectedDraftBlock, textRange, [])
       : { format: {}, mixed: new Set<keyof WordFormat>() };
   for (const style of selectedStyles.slice(1)) {
     for (const key of style.mixed) selectionStyle.mixed.add(key);
@@ -1848,15 +1851,17 @@ export function OfficeTextEditor({
           {
             type: 'setTodo',
             blockId: block.blockId,
-            present: block.checkbox === undefined,
+            present: wordDraftBlock(block, structuralDraft.staged).checkbox === undefined,
             checked: false
           }
         ]);
   };
   const toggleTodoCheck = (block: DocxBlock) => {
     if (formatLocked || block.editable === false || block.truncated) return;
+    const checkbox = wordDraftBlock(block, structuralDraft.staged).checkbox;
+    if (!checkbox) return;
     session.stage(`todo:${block.blockId}`, [
-      { type: 'setTodo', blockId: block.blockId, present: true, checked: !block.checkbox?.checked }
+      { type: 'setTodo', blockId: block.blockId, present: true, checked: !checkbox.checked }
     ]);
   };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
@@ -2556,9 +2561,9 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('待办事项')}
-        aria-pressed={selectedBlock?.checkbox !== undefined}
+        aria-pressed={selectedDraftBlock?.checkbox !== undefined}
         title={
-          selectedBlock?.checkbox !== undefined
+          selectedDraftBlock?.checkbox !== undefined
             ? interfaceCopy('待办事项 · 再次点击移除复选框')
             : interfaceCopy('待办事项 · 为段落添加复选框')
         }

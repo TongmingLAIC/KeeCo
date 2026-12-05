@@ -1,5 +1,6 @@
 import { selectOption, selectedOption } from '@keeco/shared/test/selectOption';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { restoreWordRange } from './OfficeWordText';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -5896,7 +5897,7 @@ it('keeps the symbol window open for repeated inserts and follows a new document
   expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
 });
 
-it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
+it('toggles a draft todo checkbox on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {
       kind: 'docx',
@@ -5905,11 +5906,19 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(first);
   restoreWordRange(first, { start: 0, count: 0 });
   fireEvent.mouseUp(first);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
-  fireEvent.click(await screen.findByRole('button', { name: '待办事项' }));
+  const todo = await screen.findByRole('button', { name: '待办事项' });
+  fireEvent.click(todo);
+  expect(screen.getByRole('checkbox', { name: '待办事项' })).toBeTruthy();
+  fireEvent.click(todo);
+  expect(screen.queryByRole('checkbox', { name: '待办事项' })).toBeNull();
+  expect(todo.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(todo);
+  expect(todo.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -5922,7 +5931,8 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   );
 });
 
-it('renders a clickable checkbox on a paragraph that already has one', async () => {
+it('toggles an inline Word checkbox repeatedly before saving', async () => {
+  const user = userEvent.setup();
   view.result = {
     inspect: {
       kind: 'docx',
@@ -5939,16 +5949,25 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
   expect(box.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(box);
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: true })).toBe(box);
+  fireEvent.click(box);
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: false })).toBe(box);
+  box.focus();
+  await user.keyboard(' ');
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: true })).toBe(box);
+  await user.keyboard(' ');
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: false })).toBe(box);
   fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [{ type: 'setTodo', blockId: 'p1', present: true, checked: true }]
+        commands: [{ type: 'setTodo', blockId: 'p1', present: true, checked: false }]
       }),
       expect.any(String)
     )
