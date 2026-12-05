@@ -251,6 +251,17 @@ export interface SetTableRowHeightCommand {
   heightEmu: number;
 }
 
+export interface SetTableCellFillCommand {
+  type: 'setTableCellFill';
+  elementId: string;
+  /** Zero-based cell coordinates. */
+  row: number;
+  column: number;
+  /** #rrggbb fill for this cell, or 'none' to clear the explicit cell fill and
+   * inherit the table style. */
+  fillColor: string;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -467,6 +478,7 @@ export type DocumentCommand =
   | SetTableCellCommand
   | SetTableColumnWidthCommand
   | SetTableRowHeightCommand
+  | SetTableCellFillCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
@@ -568,6 +580,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Resize zero-based row of a native table to heightEmu (positive integer EMU); the table frame height grows or shrinks to match.'
+  },
+  setTableCellFill: {
+    edit: true,
+    description:
+      "Fill one native table cell: fields elementId, row, column (zero-based), and fillColor ('#rrggbb', or 'none' to clear the explicit cell fill and inherit the table style)."
   },
   setElementStyle: {
     edit: true,

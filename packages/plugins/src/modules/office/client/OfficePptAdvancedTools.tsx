@@ -45,6 +45,7 @@ import {
   OfficePptTemplateMenu
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { OfficeColorPicker } from './OfficeStylePickers';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import {
   OfficePptParagraphTools,
@@ -606,6 +607,52 @@ export function OfficePptAdvancedTools({
                       ]);
                   }}
                 />
+                <OfficeColorPicker
+                  label={interfaceCopy('单元格填充 {{v0}} 行 {{v1}} 列', {
+                    v0: cell.row + 1,
+                    v1: cell.column + 1
+                  })}
+                  value={cell.fillColor}
+                  disabled={locked || !cell.editable}
+                  allowTransparent
+                  transparentLabel={interfaceCopy('无填充')}
+                  closeOnPick
+                  onChange={(color) =>
+                    session.apply(
+                      `table-cell-fill:${element.elementId}:${cell.row}:${cell.column}`,
+                      [
+                        {
+                          type: 'setTableCellFill',
+                          elementId: element.elementId,
+                          row: cell.row,
+                          column: cell.column,
+                          fillColor: color ?? 'none'
+                        }
+                      ]
+                    )
+                  }
+                >
+                  <TextButton
+                    type="text"
+                    size="small"
+                    aria-label={interfaceCopy('单元格填充 {{v0}} 行 {{v1}} 列', {
+                      v0: cell.row + 1,
+                      v1: cell.column + 1
+                    })}
+                    disabled={locked || !cell.editable}
+                  >
+                    <span className="office-color-dot" aria-hidden>
+                      <span
+                        className="office-color-dot-fill"
+                        style={{
+                          background:
+                            cell.fillColor ??
+                            'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+                        }}
+                      />
+                    </span>
+                  </TextButton>
+                </OfficeColorPicker>
               </label>
             ))}
           </div>

@@ -56,7 +56,7 @@ export interface OfficeElement {
   fontEa?: string;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
   textAnchor?: 'top' | 'center' | 'bottom';
-  cells?: { row: number; column: number; text: string; editable: boolean }[];
+  cells?: { row: number; column: number; text: string; editable: boolean; fillColor?: string }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
