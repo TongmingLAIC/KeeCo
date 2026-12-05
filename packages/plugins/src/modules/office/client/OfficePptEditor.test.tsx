@@ -889,6 +889,41 @@ it('keeps paragraph actions bound to selection and dismisses their flyout when c
   await waitFor(() => expect(screen.queryByRole('group', { name: '幻灯片段落工具' })).toBeNull());
 });
 
+it('changes the numbered bullet style for the selected object', async () => {
+  render(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [
+          elements[0]!,
+          {
+            ...elements[1]!,
+            paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', bullet: 'number' as const }]
+          }
+        ]
+      }
+    })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.mouseDown(within(panel).getByRole('combobox', { name: '编号样式' }));
+  fireEvent.click(await screen.findByText('i, ii, iii'));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bullet: 'number',
+        bulletNumberType: 'romanLcPeriod'
+      })
+    ],
+    undefined
+  );
+});
+
 it('toggles paragraph bullets and steps indent for the selected object', async () => {
   const view = render(workspace());
   fireEvent.click(object('说明'));

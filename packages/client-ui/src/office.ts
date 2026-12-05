@@ -16,6 +16,8 @@ export interface OfficeElement {
     indentLevel?: number;
     bullet?: 'none' | 'char' | 'number';
     bulletChar?: string;
+    /** Number style for number bullets (arabicPeriod/alphaLcPeriod/…). */
+    bulletNumberType?: string;
     runs?: {
       startScalar: number;
       endScalar: number;

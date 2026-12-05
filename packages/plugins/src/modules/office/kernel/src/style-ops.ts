@@ -801,7 +801,8 @@ export function applySetParagraphProps(
   if (command.bullet === 'char') {
     fragmentParts.push(`<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`);
   } else if (command.bullet === 'number') {
-    fragmentParts.push(`<a:buAutoNum xmlns:a="${NS.drawing}" type="arabicPeriod"/>`);
+    const type = command.bulletNumberType ?? 'arabicPeriod';
+    fragmentParts.push(`<a:buAutoNum xmlns:a="${NS.drawing}" type="${type}"/>`);
   } else if (command.bullet === 'none') {
     fragmentParts.push(`<a:buNone xmlns:a="${NS.drawing}"/>`);
   }

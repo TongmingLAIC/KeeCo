@@ -39,6 +39,7 @@ export interface Paragraph {
   indentLevel?: number | undefined;
   bullet?: 'none' | 'char' | 'number' | undefined;
   bulletChar?: string | undefined;
+  bulletNumberType?: string | undefined;
 }
 
 export interface ElementModel {
@@ -245,9 +246,13 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
  * style-ops applySetParagraphProps: buNone / buAutoNum / buChar. */
 function paragraphBullet(
   pPr: XmlElement
-): { kind: 'none' | 'char' | 'number'; char?: string } | undefined {
+): { kind: 'none' | 'char' | 'number'; char?: string; numberType?: string } | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
-  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0]) return { kind: 'number' };
+  const auto = directChildren(pPr, NS.drawing, 'buAutoNum')[0];
+  if (auto) {
+    const numberType = attr(auto, 'type');
+    return numberType ? { kind: 'number', numberType } : { kind: 'number' };
+  }
   const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
   if (buChar) {
     const char = attr(buChar, 'char');
@@ -367,7 +372,10 @@ function paragraphsFrom(
         ? { indentLevel: Number(attr(pPr, 'lvl')) }
         : {}),
       ...(bullet ? { bullet: bullet.kind } : {}),
-      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {})
+      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {}),
+      ...(bullet?.kind === 'number' && bullet.numberType
+        ? { bulletNumberType: bullet.numberType }
+        : {})
     });
   });
   return paragraphs;

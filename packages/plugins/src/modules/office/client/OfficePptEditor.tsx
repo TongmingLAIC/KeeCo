@@ -164,6 +164,7 @@ type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
+  bulletNumberType?: string;
   indentLevel?: number;
   /** Percent of a single line, 100 = single spacing; matches the kernel command. */
   lineSpacingPercent?: number;
@@ -1555,6 +1556,37 @@ export function OfficePptEditor({
   const currentLineSpacing = [...lineSpacingValues][0] ?? 1;
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
+  // Number style only applies to numbered bullets; read the current type from
+  // the selected paragraphs (default arabicPeriod).
+  const numberBulletTargets = paragraphFormatTargets.filter(
+    (paragraph) => paragraph.bullet === 'number'
+  );
+  const numberBulletTypes = new Set(
+    numberBulletTargets.map((paragraph) => paragraph.bulletNumberType ?? 'arabicPeriod')
+  );
+  const currentNumberBulletType = [...numberBulletTypes][0] ?? 'arabicPeriod';
+  const bulletNumberAction =
+    textStyleEnabled && numberBulletTargets.length ? (
+      <AntSelect
+        size="small"
+        aria-label={interfaceCopy('编号样式')}
+        disabled={paragraphDisabled}
+        value={currentNumberBulletType}
+        onChange={(bulletNumberType: string) =>
+          styleParagraphs({
+            bullet: 'number',
+            bulletNumberType: bulletNumberType as PptParagraphPatch['bulletNumberType']
+          })
+        }
+        options={[
+          { value: 'arabicPeriod', label: <>{interfaceCopy('1, 2, 3')}</> },
+          { value: 'alphaLcPeriod', label: <>{interfaceCopy('a, b, c')}</> },
+          { value: 'alphaUcPeriod', label: <>{interfaceCopy('A, B, C')}</> },
+          { value: 'romanLcPeriod', label: <>{interfaceCopy('i, ii, iii')}</> },
+          { value: 'romanUcPeriod', label: <>{interfaceCopy('I, II, III')}</> }
+        ]}
+      />
+    ) : undefined;
   // Justify is a paragraph property, not a shape one: setElementStyle's align
   // only accepts left/center/right, so 两端对齐 goes through styleParagraphs.
   const alignmentTargets = paragraphFormatTargets.map(
@@ -2096,6 +2128,7 @@ export function OfficePptEditor({
       >
         <ListOrdered size={14} />
       </TextButton>
+      {bulletNumberAction}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
