@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -145,6 +146,7 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  lineTransparency?: number;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -909,7 +911,8 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.lineTransparency === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2169,6 +2172,17 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  // Line transparency attenuates a visible outline; a lineless shape has no
+  // line to fade.
+  const lineTransparencyAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineTransparency
+        key={element.elementId}
+        value={element.lineTransparency}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(lineTransparency) => style({ lineTransparency })}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2195,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        lineTransparencyAction={lineTransparencyAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

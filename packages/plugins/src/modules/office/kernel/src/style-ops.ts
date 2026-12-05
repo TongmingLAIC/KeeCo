@@ -47,15 +47,21 @@ const escape = (text: string) =>
     .replaceAll('"', '&quot;');
 const drawing = (name: string, body: string) =>
   `<a:${name} xmlns:a="${NS.drawing}">${body}</a:${name}>`;
-const fill = (color: string) =>
+/** OOXML alpha runs 0..100000 (100% opaque); transparency percent inverts it. */
+const fillAlpha = (transparency: number) =>
+  transparency <= 0 ? '' : `<a:alpha val="${Math.round((100 - transparency) * 1000)}"/>`;
+const fill = (color: string, transparency = 0) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
-    : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
+    : drawing(
+        'solidFill',
+        `<a:srgbClr val="${color.slice(1).toUpperCase()}">${fillAlpha(transparency)}</a:srgbClr>`
+      );
 /** An spPr/ln outline element; 'none' writes noFill (no visible line). */
-const outline = (color: string, widthPt?: number) =>
+const outline = (color: string, widthPt?: number, transparency = 0) =>
   color === 'none'
     ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
-    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
+    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color, transparency).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
  * scheme colours return undefined (not round-trippable without the theme). */
@@ -248,7 +254,11 @@ export function applySetElementStyle(
       })
     );
   }
-  if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
+  if (
+    command.lineColor !== undefined ||
+    command.lineWidthPt !== undefined ||
+    command.lineTransparency !== undefined
+  ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
     const existing = directChildren(properties, NS.drawing, 'ln')[0];
@@ -262,8 +272,16 @@ export function applySetElementStyle(
         : undefined;
     const color = command.lineColor ?? existingColor;
     if (color) {
+      // A transparency-only change keeps the existing alpha unless overridden.
+      const solid = existing && directChildren(existing, NS.drawing, 'solidFill')[0];
+      const srgb = solid && directChildren(solid, NS.drawing, 'srgbClr')[0];
+      const existingAlpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+      const alphaValue = existingAlpha && Number(attr(existingAlpha, 'val'));
+      const existingTransparency =
+        alphaValue && alphaValue < 100000 ? Math.round((100 - alphaValue / 1000) * 100) / 100 : 0;
+      const transparency = command.lineTransparency ?? existingTransparency;
       mutate((bytes) =>
-        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt))
+        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt, transparency))
       );
     }
   }
