@@ -233,6 +233,16 @@ export interface SetTableCellCommand {
   text: string;
 }
 
+export interface SetTableCellAnchorCommand {
+  type: 'setTableCellAnchor';
+  elementId: string;
+  /** Zero-based cell coordinates. */
+  row: number;
+  column: number;
+  /** Vertical alignment of the cell text: top, center or bottom. */
+  anchor: 'top' | 'center' | 'bottom';
+}
+
 export interface SetTableColumnWidthCommand {
   type: 'setTableColumnWidth';
   elementId: string;
@@ -465,6 +475,7 @@ export type DocumentCommand =
   | DuplicateElementCommand
   | TableRowCommand
   | SetTableCellCommand
+  | SetTableCellAnchorCommand
   | SetTableColumnWidthCommand
   | SetTableRowHeightCommand
   | SetElementStyleCommand
@@ -559,6 +570,11 @@ export const COMMAND_REGISTRY: Record<
     description: 'Delete zero-based row from a native table that has at least two rows.'
   },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
+  setTableCellAnchor: {
+    edit: true,
+    description:
+      'Vertically align one native table cell’s text: fields elementId, row, column (zero-based), anchor (top/center/bottom).'
+  },
   setTableColumnWidth: {
     edit: true,
     description:

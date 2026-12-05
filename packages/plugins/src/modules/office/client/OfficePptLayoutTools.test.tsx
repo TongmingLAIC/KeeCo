@@ -86,6 +86,42 @@ it('resizes a table row from the table editor in centimetres', () => {
   ]);
 });
 
+it('vertically aligns a table cell from the table editor', () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 1_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+    tableGeometry: { headerRows: 0, rowHeights: [1_000_000], columnWidths: [1_800_000] }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '演示表格 1 行 1 列垂直对齐' }));
+  fireEvent.click(screen.getByText('垂直居中'));
+  expect(apply).toHaveBeenCalledWith('table-cell-anchor:table-1:0:0', [
+    { type: 'setTableCellAnchor', elementId: 'table-1', row: 0, column: 0, anchor: 'center' }
+  ]);
+});
+
 it('explains the page actions on hover and changes the current slide layout', async () => {
   const apply = vi.fn();
   render(

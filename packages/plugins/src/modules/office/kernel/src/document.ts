@@ -61,6 +61,7 @@ import {
   applySetTableCell,
   applySetTableColumnWidth,
   applySetTableRowHeight,
+  applySetTableCellAnchor,
   applySetTransform,
   tableCell,
   nativeText,
@@ -198,6 +199,7 @@ export interface InspectView {
             text: string;
             editable: boolean;
             fontSizePt?: number | undefined;
+            anchor?: 'top' | 'center' | 'bottom' | undefined;
           }>
         | undefined;
       chart?:
@@ -634,6 +636,17 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
         Number(
           elementsByNs(cell, NS.drawing, 'rPr')[0]?.attrs.find((a) => a.rawName === 'sz')?.value
         ) / 100 || undefined,
+      ...(() => {
+        const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+        const anchor = props && attr(props, 'anchor');
+        return anchor === 'ctr'
+          ? { anchor: 'center' as const }
+          : anchor === 'b'
+            ? { anchor: 'bottom' as const }
+            : anchor === 't'
+              ? { anchor: 'top' as const }
+              : {};
+      })(),
       editable:
         !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
@@ -1437,6 +1450,8 @@ export function applyCommands(
       applySetTableColumnWidth(parts, model, command);
     } else if (command.type === 'setTableRowHeight') {
       applySetTableRowHeight(parts, model, command);
+    } else if (command.type === 'setTableCellAnchor') {
+      applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
@@ -1860,6 +1875,18 @@ function assertF2(
       ) !== command.text
     )
       return 'fail';
+    if (command.type === 'setTableCellAnchor') {
+      const cell = tableCell(
+        parts,
+        findElement(model, command.elementId).element,
+        command.row,
+        command.column
+      );
+      const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+      const value = props && attr(props, 'anchor');
+      const expected = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
+      if (value !== expected) return 'fail';
+    }
     if (command.type === 'setTableColumnWidth') {
       const table = elementsByNs(
         nativeElement(parts, findElement(model, command.elementId).element),
