@@ -85,6 +85,10 @@ export function wordDraftBlock(
   let text = block.text ?? '';
   let runs: Run[] = block.runs?.length ? block.runs : [{ text, format: {} }];
   let checkbox = block.checkbox;
+  // Removing a todo must drop the checkbox the inspected block still carries, and
+  // `exactOptionalPropertyTypes` rejects a literal `checkbox: undefined` for that,
+  // so the draft is rebuilt from the block without the key.
+  const { checkbox: _checkbox, ...blockWithoutCheckbox } = block;
   const segments = block.textSegments ? [...block.textSegments] : undefined;
   const format = { ...(block.textBaseFormat ?? block.format) };
   // Paragraph layout is independent of inherited character defaults. Never
@@ -205,12 +209,12 @@ export function wordDraftBlock(
     }
   }
   return {
-    ...block,
+    ...blockWithoutCheckbox,
     text,
     runs,
     format,
     ...(segments ? { textSegments: segments } : {}),
-    ...(checkbox ? { checkbox } : { checkbox: undefined })
+    ...(checkbox ? { checkbox } : {})
   };
 }
 
