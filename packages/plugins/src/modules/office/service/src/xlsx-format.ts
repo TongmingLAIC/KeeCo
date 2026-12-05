@@ -6116,6 +6116,31 @@ function pivotDefinitionSummary(definition: XmlElement, cacheRoot?: XmlElement):
   };
 }
 
+function relatedPivotParts(
+  archive: OoxmlPackage,
+  relationshipsPart: string,
+  kind: 'pivotTable' | 'pivotCacheDefinition'
+): string[] {
+  if (!archive.has(relationshipsPart)) return [];
+  const owner = relationshipOwnerPart(relationshipsPart);
+  const directory = owner.slice(0, owner.lastIndexOf('/'));
+  const root = parseXml(archive.part(relationshipsPart));
+  const parts: string[] = [];
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const target = attr(relationship, 'Target');
+    if (
+      !target ||
+      attr(relationship, 'TargetMode') === 'External' ||
+      !attr(relationship, 'Type')?.endsWith(`/${kind}`)
+    )
+      continue;
+    parts.push(
+      target.startsWith('/') ? posix.normalize(target).slice(1) : posix.join(directory, target)
+    );
+  }
+  return parts;
+}
+
 function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
@@ -6173,19 +6198,17 @@ function linkedSheetParts(
     part: string;
     summary?: PivotSummary;
   }> = [];
-  for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
-    const part = resolve('xl/worksheets', match[1] ?? '');
+  for (const part of relatedPivotParts(archive, relPart, 'pivotTable')) {
     if (!archive.has(part)) continue;
     const root = parseXml(archive.part(part));
     const definition = root.localName === 'pivotTableDefinition' ? root : undefined;
     const location = definition ? child(definition, 'location') : undefined;
-    const pivotRels = posix.join('xl/pivotTables/_rels', `${posix.basename(part)}.rels`);
-    let cacheId = '';
-    if (archive.has(pivotRels)) {
-      const inner = new TextDecoder().decode(archive.part(pivotRels));
-      const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
-      if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
-    }
+    const pivotRels = posix.join(
+      part.slice(0, part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(part)}.rels`
+    );
+    const cacheId = relatedPivotParts(archive, pivotRels, 'pivotCacheDefinition')[0] ?? '';
     const cacheRoot = cacheId && archive.has(cacheId) ? parseXml(archive.part(cacheId)) : undefined;
     const summary =
       definition && cacheRoot ? pivotDefinitionSummary(definition, cacheRoot) : undefined;
