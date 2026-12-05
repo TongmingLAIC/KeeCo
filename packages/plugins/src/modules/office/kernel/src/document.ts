@@ -505,6 +505,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fillColor: element.fillColor,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
+          shadow: element.shadow,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -1921,6 +1922,7 @@ function assertF2(
         Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
       )
         return 'fail';
+      if (command.shadow !== undefined && Boolean(element.shadow) !== command.shadow) return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
         if (
           command.textColor !== undefined &&

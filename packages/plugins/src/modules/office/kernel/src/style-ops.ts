@@ -267,6 +267,50 @@ export function applySetElementStyle(
       );
     }
   }
+  // A shadow is one child of spPr/effectLst. Toggling it only touches the
+  // outerShdw node so a co-existing glow or soft edge survives.
+  if (command.shadow !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    const shadowXml = `<a:outerShdw xmlns:a="${NS.drawing}" blurRad="63500" dist="38100" dir="2700000" algn="tl"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw>`;
+    if (command.shadow) {
+      const existing = effects && directChildren(effects, NS.drawing, 'outerShdw')[0];
+      if (existing) {
+        mutate((bytes) => replaceChild(bytes, effects, ['outerShdw'], shadowXml));
+      } else if (effects) {
+        mutate((bytes) =>
+          insertBeforeChild(bytes, effects, ['prstShdw', 'reflection', 'softEdge'], shadowXml)
+        );
+      } else {
+        mutate((bytes) =>
+          insertBeforeChild(
+            bytes,
+            properties,
+            ['scene3d', 'sp3d', 'extLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${shadowXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const existing = directChildren(effects, NS.drawing, 'outerShdw')[0];
+      if (existing) {
+        const remaining = effects.children.some(
+          (node) =>
+            node.kind === 'element' &&
+            node.ns === NS.drawing &&
+            !['outerShdw'].includes(node.localName)
+        );
+        mutate((bytes) =>
+          applyBytePatches(bytes, [
+            remaining
+              ? { start: existing.start, end: existing.end, bytes: utf8Encode('') }
+              : { start: effects.start, end: effects.end, bytes: utf8Encode('') }
+          ])
+        );
+      }
+    }
+  }
   const hasTextStyle = [
     command.textColor,
     command.highlightColor,

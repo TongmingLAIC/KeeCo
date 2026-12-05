@@ -1653,6 +1653,39 @@ it('sets the shape outline colour from the 边框设置 picker', async () => {
   );
 });
 
+it('toggles a shape shadow from the 绘图 tools', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const shadow = await screen.findByRole('button', { name: '阴影' });
+  expect(shadow.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(shadow);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        shadow: true
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [elements[0]!, { ...elements[1]!, shadow: true }]
+      }
+    })
+  );
+  expect(
+    within(screen.getByRole('group', { name: '幻灯片绘图工具' }))
+      .getByRole('button', { name: '阴影' })
+      .getAttribute('aria-pressed')
+  ).toBe('true');
+});
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));

@@ -61,6 +61,8 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** True when spPr/effectLst carries an outer shadow. */
+  shadow?: boolean | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -194,6 +196,14 @@ function lineStyle(
     lineWidthPt:
       Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
   };
+}
+
+/** Read the presence of an outer shadow from spPr/effectLst. The renderer reads
+ * the shadow's geometry; the model only needs whether one is present. */
+function shadowStyle(shapeProperties: XmlElement | undefined): { shadow?: boolean | undefined } {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  if (effects && directChildren(effects, NS.drawing, 'outerShdw').length) return { shadow: true };
+  return {};
 }
 
 function highlightColor(
@@ -509,6 +519,7 @@ export function projectSlide(
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
       ...lineStyle(shapeProperties, scheme),
+      ...shadowStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,

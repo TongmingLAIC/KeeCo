@@ -25,6 +25,7 @@ import {
   IndentIncrease,
   Italic,
   Link2,
+  Layers2,
   List,
   ListOrdered,
   MessageSquareText,
@@ -159,6 +160,7 @@ type PptTextStylePatch = {
   fontLatin?: string;
   fontEa?: string;
   textAnchor?: 'top' | 'center' | 'bottom';
+  shadow?: boolean;
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -901,15 +903,16 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    // textAnchor, fillColor and the outline are shape-level properties; they
-    // bypass the text-range path and go through setElementStyle.
+    // textAnchor, fillColor, the outline and the shadow are shape-level
+    // properties; they bypass the text-range path and go through setElementStyle.
     if (
       textSelection &&
       selectedTextTarget() &&
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.shadow === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2169,6 +2172,21 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     ) : undefined;
+  const effectAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('阴影')}
+        aria-pressed={Boolean(element.shadow)}
+        disabled={styleDisabled}
+        onClick={() => style({ shadow: !element.shadow })}
+        type="text"
+      >
+        <Layers2 size={14} />
+        <span>{interfaceCopy('阴影')}</span>
+      </TextButton>
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2181,6 +2199,7 @@ export function OfficePptEditor({
     >
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
+        effectAction={effectAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
