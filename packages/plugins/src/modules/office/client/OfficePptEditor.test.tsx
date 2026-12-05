@@ -1008,6 +1008,62 @@ it('sets paragraph line spacing and reflects the stored value', async () => {
   ).toBe(1);
 });
 
+it('sets paragraph before/after spacing and reflects the stored value', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  const choices = await screen.findByRole('radiogroup', { name: '段前段后间距选项' });
+  expect(screen.getByText('当前段前段后：0 磅')).toBeTruthy();
+  fireEvent.click(within(choices).getByRole('radio', { name: '12 磅' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        spaceBeforePt: 12,
+        spaceAfterPt: 12
+      })
+    ],
+    undefined
+  );
+
+  const spaced = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', spaceBeforePt: 12, spaceAfterPt: 12 }]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, spaced] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  expect(await screen.findByText('当前段前段后：12 磅')).toBeTruthy();
+  expect(
+    (await screen.findByRole('radiogroup', { name: '段前段后间距选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
+it('reports mixed paragraph spacing when before and after disagree', async () => {
+  const uneven = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', spaceBeforePt: 6, spaceAfterPt: 18 }]
+  };
+  render(
+    workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [elements[0]!, uneven] } })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  expect(await screen.findByText('当前段前段后：混合格式')).toBeTruthy();
+});
+
 it('reports mixed line spacing across paragraphs and keeps non-preset values unchecked', async () => {
   const mixed = {
     ...elements[1]!,

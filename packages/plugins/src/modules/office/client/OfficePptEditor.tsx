@@ -84,6 +84,7 @@ import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
+import { OfficePptParagraphSpacing } from './OfficePptParagraphSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
@@ -167,6 +168,8 @@ type PptParagraphPatch = {
   indentLevel?: number;
   /** Percent of a single line, 100 = single spacing; matches the kernel command. */
   lineSpacingPercent?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
 };
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
@@ -1553,6 +1556,16 @@ export function OfficePptEditor({
   );
   const lineSpacingMixed = lineSpacingValues.size > 1;
   const currentLineSpacing = [...lineSpacingValues][0] ?? 1;
+  // Paragraph spacing defaults to 0; before and after share one preset, so a
+  // target whose two sides disagree (or a mix across paragraphs) reads mixed.
+  const paragraphSpacingValues = new Set(
+    paragraphFormatTargets.flatMap((paragraph) => [
+      paragraph.spaceBeforePt ?? 0,
+      paragraph.spaceAfterPt ?? 0
+    ])
+  );
+  const paragraphSpacingMixed = paragraphSpacingValues.size > 1;
+  const currentParagraphSpacing = [...paragraphSpacingValues][0] ?? 0;
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
   // Justify is a paragraph property, not a shape one: setElementStyle's align
@@ -2135,6 +2148,17 @@ export function OfficePptEditor({
       onChange={(value) => styleParagraphs({ lineSpacingPercent: Math.round(value * 100) })}
     />
   ) : null;
+  const paragraphSpacingAction = textStyleEnabled ? (
+    <OfficePptParagraphSpacing
+      key={element?.elementId}
+      value={currentParagraphSpacing}
+      mixed={paragraphSpacingMixed}
+      disabled={paragraphDisabled}
+      onChange={(spacingPt) =>
+        styleParagraphs({ spaceBeforePt: spacingPt, spaceAfterPt: spacingPt })
+      }
+    />
+  ) : null;
   // Vertical anchor is a body-level property: it applies to the whole text body
   // regardless of a run selection, so it goes through setElementStyle.
   const verticalAlignAction = textStyleEnabled ? (
@@ -2203,7 +2227,14 @@ export function OfficePptEditor({
         }
         fontTools={fontTools}
         paragraphActions={paragraphActions}
-        lineSpacingAction={lineSpacingAction}
+        lineSpacingAction={
+          lineSpacingAction || paragraphSpacingAction ? (
+            <>
+              {lineSpacingAction}
+              {paragraphSpacingAction}
+            </>
+          ) : undefined
+        }
         verticalAlignAction={verticalAlignAction}
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
