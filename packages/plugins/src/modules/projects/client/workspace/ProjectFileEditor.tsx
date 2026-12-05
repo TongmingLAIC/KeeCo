@@ -529,7 +529,7 @@ function EditableProjectFile({
               title={interfaceCopy('重新读取文件')}
               disabled={busy || (!hasContent && !readError)}
               onClick={() => {
-                if (hasContent) void reloadFile();
+                if (file) void reloadFile();
                 else setAttempt((value) => value + 1);
               }}
             >
