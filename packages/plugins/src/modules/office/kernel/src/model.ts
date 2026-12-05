@@ -74,6 +74,7 @@ export interface ElementModel {
   fontEa?: string | undefined;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
   textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
   transformEditable: boolean;
 }
 
@@ -541,6 +542,15 @@ export function projectSlide(
               attr(bodyProperties, 'anchor') as 't'
             ]
           : undefined,
+      autoFit: bodyProperties
+        ? directChildren(bodyProperties, NS.drawing, 'normAutofit')[0]
+          ? 'shrinkText'
+          : directChildren(bodyProperties, NS.drawing, 'spAutoFit')[0]
+            ? 'resizeShape'
+            : directChildren(bodyProperties, NS.drawing, 'noAutofit')[0]
+              ? 'none'
+              : undefined
+        : undefined,
       transformEditable: Boolean(
         xfrm &&
         off &&

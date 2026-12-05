@@ -56,6 +56,9 @@ export interface OfficeElement {
   fontEa?: string;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
   textAnchor?: 'top' | 'center' | 'bottom';
+  /** How the text body fits its frame: none overflows, shrinkText scales down,
+   *  resizeShape grows the shape. Absent when the shape sets no fit node. */
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
   cells?: { row: number; column: number; text: string; editable: boolean }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
   chart?: {
