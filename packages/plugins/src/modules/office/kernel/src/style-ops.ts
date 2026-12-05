@@ -52,10 +52,14 @@ const fill = (color: string) =>
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
     : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
 /** An spPr/ln outline element; 'none' writes noFill (no visible line). */
-const outline = (color: string, widthPt?: number) =>
+const outline = (color: string, widthPt?: number, dash?: string) =>
   color === 'none'
     ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
-    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
+    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${
+        // prstDash follows the fill in CT_LineProperties; "solid" is the default
+        // and needs no node.
+        dash && dash !== 'solid' ? `<a:prstDash val="${dash}"/>` : ''
+      }</a:ln>`;
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
  * scheme colours return undefined (not round-trippable without the theme). */
@@ -248,23 +252,31 @@ export function applySetElementStyle(
       })
     );
   }
-  if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
+  if (
+    command.lineColor !== undefined ||
+    command.lineWidthPt !== undefined ||
+    command.lineDash !== undefined
+  ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
     const existing = directChildren(properties, NS.drawing, 'ln')[0];
-    // A width change against an existing line keeps its colour; a line that is
-    // absent or noFill has no colour to keep, so a bare width is ignored.
-    const existingColor =
+    const existingVisible =
       existing &&
       !directChildren(existing, NS.drawing, 'noFill').length &&
-      directChildren(existing, NS.drawing, 'solidFill').length
-        ? solidFillHex(existing)
-        : undefined;
-    const color = command.lineColor ?? existingColor;
+      directChildren(existing, NS.drawing, 'solidFill').length;
+    // Each of colour/width/dash keeps the other two when not supplied, so a
+    // bare dash or width change never silently drops the current outline. A
+    // line that is absent or noFill has no colour to keep, so width/dash alone
+    // is ignored (there is no visible line to restyle).
+    const color = command.lineColor ?? (existingVisible ? solidFillHex(existing!) : undefined);
     if (color) {
-      mutate((bytes) =>
-        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt))
-      );
+      const existingWidth = existing && Number(attr(existing, 'w'));
+      const widthPt =
+        command.lineWidthPt ??
+        (Number.isFinite(existingWidth) && existingWidth! > 0 ? existingWidth! / 12700 : undefined);
+      const existingDash = existing && directChildren(existing, NS.drawing, 'prstDash')[0];
+      const dash = command.lineDash ?? (existingDash ? attr(existingDash, 'val') : undefined);
+      mutate((bytes) => replaceChild(bytes, properties, ['ln'], outline(color, widthPt, dash)));
     }
   }
   const hasTextStyle = [

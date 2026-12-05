@@ -30,6 +30,7 @@ import {
   List,
   ListOrdered,
   ListStart,
+  Minus,
   PaintBucket,
   PenTool,
   RectangleHorizontal,
@@ -77,6 +78,75 @@ function Flyout({
         ) : (
           <ChevronDown className="office-ppt-command-arrow" size={10} aria-hidden />
         )}
+      </Button>
+    </Popover>
+  );
+}
+
+/** Outline dash picker for a selected shape. Each preset writes a:prstDash via
+ *  setElementStyle; the active value shows a check. */
+export function OfficePptLineDashMenu({
+  value,
+  disabled = false,
+  onChange
+}: {
+  value?: string;
+  disabled?: boolean;
+  onChange: (dash: string) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const options = [
+    ['solid', '实线'],
+    ['dash', '虚线'],
+    ['dot', '点线'],
+    ['sysDash', '短划线'],
+    ['sysDot', '短点线'],
+    ['lgDash', '长虚线'],
+    ['lgDashDot', '长划线点'],
+    ['sysDashDot', '划线点']
+  ] as const;
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomLeft"
+      open={open}
+      onOpenChange={setOpen}
+      content={
+        <div
+          className="office-ppt-settings-menu"
+          role="group"
+          aria-label={interfaceCopy('线型选项')}
+        >
+          {options.map(([dash, label]) => (
+            <Button
+              key={dash}
+              type="text"
+              disabled={disabled}
+              aria-pressed={(value ?? 'solid') === dash}
+              aria-label={interfaceCopy(label)}
+              onClick={() => {
+                onChange(dash);
+                setOpen(false);
+              }}
+            >
+              <span>{interfaceCopy(label)}</span>
+              {(value ?? 'solid') === dash ? <Check size={14} aria-hidden /> : null}
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      <Button
+        type="text"
+        disabled={disabled}
+        aria-label={interfaceCopy('线型')}
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <Minus size={14} aria-hidden />
+        <span>{interfaceCopy('线型')}</span>
+        <ChevronDown size={10} aria-hidden />
       </Button>
     </Popover>
   );
@@ -192,6 +262,7 @@ export function OfficePptDrawingTools({
   orderDisabled = false,
   layersAction,
   outlineAction,
+  dashAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -206,6 +277,8 @@ export function OfficePptDrawingTools({
   layersAction?: ReactNode;
   /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
   outlineAction?: ReactNode;
+  /** Shape outline dash control; absent keeps 线型 as a roadmap item. */
+  dashAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -297,6 +370,7 @@ export function OfficePptDrawingTools({
         )}
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
+        {dashAction ?? <OfficePendingCommand label={interfaceCopy('线型')} icon={Minus} />}
       </div>
     </div>
   );

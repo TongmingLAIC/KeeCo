@@ -61,6 +61,8 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** Outline dash preset (a:prstDash); undefined for a solid line. */
+  lineDash?: string | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -183,16 +185,23 @@ function solidColor(
 function lineStyle(
   shapeProperties: XmlElement | undefined,
   scheme?: Record<string, string>
-): { lineColor?: string | undefined; lineWidthPt?: number | undefined } {
+): {
+  lineColor?: string | undefined;
+  lineWidthPt?: number | undefined;
+  lineDash?: string | undefined;
+} {
   const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
   const color = solidColor(ln, scheme);
   if (!color) return {};
   const width = Number(attr(ln, 'w'));
+  const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
+  const dashValue = dash ? attr(dash, 'val') : undefined;
   return {
     lineColor: color,
     lineWidthPt:
-      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
+      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined,
+    lineDash: dashValue && dashValue !== 'solid' ? dashValue : undefined
   };
 }
 
