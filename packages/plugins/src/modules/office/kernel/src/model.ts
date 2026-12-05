@@ -61,6 +61,8 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
+  softEdgePt?: number | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -194,6 +196,19 @@ function lineStyle(
     lineWidthPt:
       Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
   };
+}
+
+/** Read the soft-edge blur radius in points from spPr/effectLst/softEdge. */
+function softEdgeStyle(shapeProperties: XmlElement | undefined): {
+  softEdgePt?: number | undefined;
+} {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  const softEdge = effects && directChildren(effects, NS.drawing, 'softEdge')[0];
+  if (!softEdge) return {};
+  const rad = Number(attr(softEdge, 'rad'));
+  return Number.isFinite(rad) && rad > 0
+    ? { softEdgePt: Math.round((rad / 12700) * 100) / 100 }
+    : {};
 }
 
 function highlightColor(
@@ -509,6 +524,7 @@ export function projectSlide(
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
       ...lineStyle(shapeProperties, scheme),
+      ...softEdgeStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,

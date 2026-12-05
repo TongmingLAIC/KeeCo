@@ -1653,6 +1653,25 @@ it('sets the shape outline colour from the 边框设置 picker', async () => {
   );
 });
 
+it('sets a shape soft edge from the 柔化边缘 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '柔化边缘' }));
+  fireEvent.click(await screen.findByRole('button', { name: '5 磅' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        softEdgePt: 5
+      })
+    ],
+    undefined
+  );
+});
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));
