@@ -394,6 +394,14 @@ export interface SetSlideSizeCommand {
   size: 'standard' | 'widescreen';
 }
 
+export interface SetSlideBackgroundCommand {
+  type: 'setSlideBackground';
+  slideId: string;
+  /** "#rrggbb", "transparent", or "inherit" to drop this slide's override and
+   * follow the layout/master background again. */
+  color: string;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -476,6 +484,7 @@ export type DocumentCommand =
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
   | SetSlideSizeCommand
+  | SetSlideBackgroundCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -613,6 +622,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
+  },
+  setSlideBackground: {
+    edit: true,
+    description:
+      "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
   },
   setBrandMark: {
     edit: true,

@@ -72,6 +72,8 @@ export interface OfficeSlide {
   notes?: string;
   /** Layout name stored on this slide. */
   layout?: string;
+  /** Effective background (#rrggbb) from this slide's override, layout or master. */
+  backgroundColor?: string;
 }
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
