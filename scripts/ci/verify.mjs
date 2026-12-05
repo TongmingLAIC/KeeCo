@@ -62,7 +62,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const macos = process.env.ENABLE_MACOS_SCANNER === 'true';
   const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos);
   if (scope === 'plugins') {
-    const message = 'Plugin-only changes. System verification jobs were intentionally skipped.';
+    const message =
+      'Plugin-only changes. Unrelated system jobs were skipped; prepare and source-checks ran.';
     console.log(message);
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');

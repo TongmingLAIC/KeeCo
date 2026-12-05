@@ -288,8 +288,8 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: none \(scope gate only\)\./);
-      assert.doesNotMatch(summaryText, /source manifest/);
+      assert.match(summaryText, /Required jobs: prepare, source-checks\./);
+      assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
 });
@@ -341,11 +341,21 @@ test('documentation plans cannot disguise missing code suites or schedule unveri
   );
 });
 
-test('plugin-only verification requires a successful scope decision and every heavy job skipped', () => {
+test('plugin-client changes still run the guards that scan plugin client source', () => {
+  const pluginClient = 'packages/plugins/src/modules/office/client/OfficeShapeGallery.tsx';
+  assert.equal(classifyPaths([pluginClient]), 'plugins');
+  const policy = scopePolicy('plugins');
+  assert.equal(policy.prepare, true, 'source-checks needs the prepared build');
+  assert.equal(policy['source-checks'], true, 'the client guards live in source-checks');
+});
+
+test('plugin-only verification runs prepare and source-checks but skips unrelated heavy jobs', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos'].map((name) => [name, { result: 'skipped' }])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
+  jobs.prepare = { result: 'success' };
+  jobs['source-checks'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true), 'plugins');
   for (const scope of [
     undefined,
