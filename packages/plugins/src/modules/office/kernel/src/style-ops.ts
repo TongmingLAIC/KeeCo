@@ -248,6 +248,23 @@ export function applySetElementStyle(
       })
     );
   }
+  // Auto-fit is a body-level child of bodyPr (noAutofit/normAutofit/spAutoFit);
+  // setting it replaces whichever fit node exists, like textAnchor above.
+  if (command.autoFit !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    const fitNode =
+      command.autoFit === 'shrinkText'
+        ? '<a:normAutofit xmlns:a="' + NS.drawing + '"/>'
+        : command.autoFit === 'resizeShape'
+          ? '<a:spAutoFit xmlns:a="' + NS.drawing + '"/>'
+          : '<a:noAutofit xmlns:a="' + NS.drawing + '"/>';
+    mutate((bytes) =>
+      replaceChild(bytes, bodyPr, ['noAutofit', 'normAutofit', 'spAutoFit'], fitNode)
+    );
+  }
   if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');

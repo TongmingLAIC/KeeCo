@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -159,6 +160,7 @@ type PptTextStylePatch = {
   fontLatin?: string;
   fontEa?: string;
   textAnchor?: 'top' | 'center' | 'bottom';
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -901,13 +903,14 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    // textAnchor, fillColor and the outline are shape-level properties; they
-    // bypass the text-range path and go through setElementStyle.
+    // textAnchor, autoFit, fillColor and the outline are shape-level properties;
+    // they bypass the text-range path and go through setElementStyle.
     if (
       textSelection &&
       selectedTextTarget() &&
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
+      patch.autoFit === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined
     ) {
@@ -2145,6 +2148,15 @@ export function OfficePptEditor({
       onChange={(textAnchor) => style({ textAnchor })}
     />
   ) : null;
+  // Auto-fit is likewise a body-level property applied to the whole text body.
+  const autoFitAction = textStyleEnabled ? (
+    <OfficePptTextAutoFit
+      key={`auto-fit-${element?.elementId ?? ''}`}
+      value={element?.autoFit}
+      disabled={styleDisabled}
+      onChange={(autoFit) => style({ autoFit })}
+    />
+  ) : null;
   // Outline is a shape-level property, so it targets the selected shape itself
   // regardless of any run selection. 'none' removes the line.
   const outlineAction =
@@ -2204,7 +2216,14 @@ export function OfficePptEditor({
         fontTools={fontTools}
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
-        verticalAlignAction={verticalAlignAction}
+        verticalAlignAction={
+          verticalAlignAction || autoFitAction ? (
+            <>
+              {verticalAlignAction}
+              {autoFitAction}
+            </>
+          ) : undefined
+        }
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
         layersAction={layersAction}

@@ -155,6 +155,7 @@ export interface InspectView {
       fontEa?: string | undefined;
       textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
       textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+      autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
       text: string;
       paragraphs: Array<{
         paragraphId: string;
@@ -525,6 +526,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fontEa: element.fontEa,
           textInsetsEmu: element.textInsetsEmu,
           textAnchor: element.textAnchor,
+          autoFit: element.autoFit,
           text: element.text,
           paragraphs: element.paragraphs.map((paragraph) => ({
             paragraphId: paragraph.paragraphId,
@@ -1908,6 +1910,7 @@ function assertF2(
       // textAnchor is a body-level property, verified independently of runs.
       if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
         return 'fail';
+      if (command.autoFit !== undefined && element.autoFit !== command.autoFit) return 'fail';
       if (
         command.lineColor !== undefined &&
         (command.lineColor === 'none'

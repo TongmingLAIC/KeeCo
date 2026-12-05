@@ -106,7 +106,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'align',
     'fontLatin',
     'fontEa',
-    'textAnchor'
+    'textAnchor',
+    'autoFit'
   ],
   setParagraphProps: [
     'elementId',
@@ -161,7 +162,8 @@ const styleFields = [
   'align',
   'fontLatin',
   'fontEa',
-  'textAnchor'
+  'textAnchor',
+  'autoFit'
 ];
 const paragraphFields = [
   'align',
@@ -519,6 +521,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (
         command.textAnchor !== undefined &&
         !['top', 'center', 'bottom'].includes(command.textAnchor)
+      )
+        invalid();
+      if (
+        command.autoFit !== undefined &&
+        !['none', 'shrinkText', 'resizeShape'].includes(command.autoFit)
       )
         invalid();
       for (const key of ['fontLatin', 'fontEa']) {

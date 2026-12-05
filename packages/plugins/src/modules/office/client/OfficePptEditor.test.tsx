@@ -1063,6 +1063,40 @@ it('sets the shape text body vertical anchor and reflects the stored value', asy
   ).toBe(1);
 });
 
+it('sets the shape text body auto-fit and reflects the stored mode', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '自动调整' }));
+  const choices = await screen.findByRole('radiogroup', { name: '自动调整选项' });
+  fireEvent.click(within(choices).getByRole('radio', { name: '溢出时缩小文字' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        autoFit: 'shrinkText'
+      })
+    ],
+    undefined
+  );
+
+  const fitted = { ...elements[1]!, autoFit: 'shrinkText' as const };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, fitted] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '自动调整' }));
+  expect(
+    (await screen.findByRole('radiogroup', { name: '自动调整选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
 it('displays imported exact-point line spacing without checking a preset', async () => {
   const spaced = {
     ...elements[1]!,
