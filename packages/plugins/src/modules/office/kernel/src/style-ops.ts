@@ -51,11 +51,15 @@ const fill = (color: string) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
     : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
-/** An spPr/ln outline element; 'none' writes noFill (no visible line). */
-const outline = (color: string, widthPt?: number) =>
-  color === 'none'
-    ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
-    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
+/** An spPr/ln outline element; 'none' writes noFill (no visible line).
+ * Arrowheads render as medium triangular `headEnd`/`tailEnd` markers. */
+const outline = (color: string, widthPt?: number, startArrow = false, endArrow = false) => {
+  if (color === 'none') return `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`;
+  const arrows =
+    (startArrow ? '<a:headEnd type="triangle" w="med" len="med"/>' : '') +
+    (endArrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '');
+  return `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${arrows}</a:ln>`;
+};
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
  * scheme colours return undefined (not round-trippable without the theme). */
@@ -248,7 +252,12 @@ export function applySetElementStyle(
       })
     );
   }
-  if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
+  if (
+    command.lineColor !== undefined ||
+    command.lineWidthPt !== undefined ||
+    command.lineStartArrow !== undefined ||
+    command.lineEndArrow !== undefined
+  ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
     const existing = directChildren(properties, NS.drawing, 'ln')[0];
@@ -262,8 +271,19 @@ export function applySetElementStyle(
         : undefined;
     const color = command.lineColor ?? existingColor;
     if (color) {
+      const existingWidth = existing && Number(attr(existing, 'w'));
+      const widthPt =
+        command.lineWidthPt ??
+        (Number.isFinite(existingWidth) && existingWidth! > 0 ? existingWidth! / 12700 : undefined);
+      // Arrow changes keep whichever end this command does not address.
+      const startArrow =
+        command.lineStartArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'headEnd').length);
+      const endArrow =
+        command.lineEndArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'tailEnd').length);
       mutate((bytes) =>
-        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt))
+        replaceChild(bytes, properties, ['ln'], outline(color, widthPt, startArrow, endArrow))
       );
     }
   }

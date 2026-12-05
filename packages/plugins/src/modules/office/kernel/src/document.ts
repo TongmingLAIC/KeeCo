@@ -140,6 +140,8 @@ export interface InspectView {
       transformEditable: boolean;
       fillColor?: string | undefined;
       textColor?: string | undefined;
+      lineStartArrow?: boolean | undefined;
+      lineEndArrow?: boolean | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -505,6 +507,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fillColor: element.fillColor,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
+          lineStartArrow: element.lineStartArrow,
+          lineEndArrow: element.lineEndArrow,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -1919,6 +1923,15 @@ function assertF2(
         command.lineWidthPt !== undefined &&
         element.lineColor !== undefined &&
         Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
+      )
+        return 'fail';
+      // Arrowheads only attach to a visible line; a lineless shape ignores them.
+      if (
+        element.lineColor !== undefined &&
+        ((command.lineStartArrow !== undefined &&
+          Boolean(element.lineStartArrow) !== command.lineStartArrow) ||
+          (command.lineEndArrow !== undefined &&
+            Boolean(element.lineEndArrow) !== command.lineEndArrow))
       )
         return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {

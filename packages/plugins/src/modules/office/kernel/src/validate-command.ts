@@ -94,6 +94,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'fillColor',
     'lineColor',
     'lineWidthPt',
+    'lineStartArrow',
+    'lineEndArrow',
     'highlightColor',
     'textColor',
     'fontSizePt',
@@ -152,6 +154,8 @@ const styleFields = [
   'fillColor',
   'lineColor',
   'lineWidthPt',
+  'lineStartArrow',
+  'lineEndArrow',
   'textColor',
   'fontSizePt',
   'bold',
@@ -509,7 +513,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (
-        ['bold', 'italic', 'underline', 'strike'].some(
+        ['bold', 'italic', 'underline', 'strike', 'lineStartArrow', 'lineEndArrow'].some(
           (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
         )
       )
