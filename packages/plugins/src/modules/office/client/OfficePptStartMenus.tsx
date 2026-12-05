@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
+  Frame,
   Group,
   IndentDecrease,
   IndentIncrease,
@@ -192,6 +193,7 @@ export function OfficePptDrawingTools({
   orderDisabled = false,
   layersAction,
   outlineAction,
+  textInsetAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -206,6 +208,8 @@ export function OfficePptDrawingTools({
   layersAction?: ReactNode;
   /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
   outlineAction?: ReactNode;
+  /** Text-body inner margins control; absent keeps 文本边距 as a roadmap item. */
+  textInsetAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -297,6 +301,13 @@ export function OfficePptDrawingTools({
         )}
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
+        {textInsetAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('文本边距')}
+            icon={Frame}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
       </div>
     </div>
   );

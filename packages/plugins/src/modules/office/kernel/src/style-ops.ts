@@ -248,6 +248,19 @@ export function applySetElementStyle(
       })
     );
   }
+  // Text inner margins are bodyPr lIns/tIns/rIns/bIns, each an EMU attribute.
+  if (command.textInsets !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    const values: Record<string, string> = {};
+    if (command.textInsets.left !== undefined) values.lIns = String(command.textInsets.left);
+    if (command.textInsets.top !== undefined) values.tIns = String(command.textInsets.top);
+    if (command.textInsets.right !== undefined) values.rIns = String(command.textInsets.right);
+    if (command.textInsets.bottom !== undefined) values.bIns = String(command.textInsets.bottom);
+    if (Object.keys(values).length) mutate((bytes) => patchAttributes(bytes, bodyPr, values));
+  }
   if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
