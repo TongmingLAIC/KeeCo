@@ -38,6 +38,12 @@ export interface OfficeElement {
   cyEmu?: number;
   parentId?: string;
   transformEditable?: boolean;
+  /** Clockwise rotation in degrees; undefined when unrotated. */
+  rotationDeg?: number;
+  /** Mirrored horizontally. */
+  flipH?: boolean;
+  /** Mirrored vertically. */
+  flipV?: boolean;
   fillColor?: string;
   /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
   lineColor?: string;

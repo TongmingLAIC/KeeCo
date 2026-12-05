@@ -138,6 +138,9 @@ export interface InspectView {
       cyEmu: number;
       parentId?: string | undefined;
       transformEditable: boolean;
+      rotationDeg?: number | undefined;
+      flipH?: boolean | undefined;
+      flipV?: boolean | undefined;
       fillColor?: string | undefined;
       textColor?: string | undefined;
       fontSizePt?: number | undefined;
@@ -502,6 +505,9 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           cyEmu: element.cyEmu,
           parentId: element.parentId,
           transformEditable: element.transformEditable,
+          rotationDeg: element.rotationDeg,
+          flipH: element.flipH,
+          flipV: element.flipV,
           fillColor: element.fillColor,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
@@ -1897,6 +1903,13 @@ function assertF2(
         )
       )
         return 'fail';
+      if (
+        command.rotationDeg !== undefined &&
+        Math.abs((element.rotationDeg ?? 0) - command.rotationDeg) > 0.01
+      )
+        return 'fail';
+      if (command.flipH !== undefined && Boolean(element.flipH) !== command.flipH) return 'fail';
+      if (command.flipV !== undefined && Boolean(element.flipV) !== command.flipV) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;

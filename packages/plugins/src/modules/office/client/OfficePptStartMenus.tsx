@@ -33,6 +33,7 @@ import {
   PaintBucket,
   PenTool,
   RectangleHorizontal,
+  RotateCw,
   Scaling,
   Square,
   WandSparkles,
@@ -192,6 +193,7 @@ export function OfficePptDrawingTools({
   orderDisabled = false,
   layersAction,
   outlineAction,
+  rotateAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -206,6 +208,8 @@ export function OfficePptDrawingTools({
   layersAction?: ReactNode;
   /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
   outlineAction?: ReactNode;
+  /** Rotation / mirror control; absent keeps 旋转 as a roadmap item. */
+  rotateAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -297,6 +301,13 @@ export function OfficePptDrawingTools({
         )}
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
+        {rotateAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('旋转')}
+            icon={RotateCw}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
       </div>
     </div>
   );

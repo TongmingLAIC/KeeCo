@@ -1047,22 +1047,54 @@ export function applySetTransform(
   ];
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
   if (table) pairs.push(...tableSizeAttributes(table, command.cxEmu, command.cyEmu));
-  parts.set(
-    element.partName,
-    applyBytePatches(
-      requirePart(parts, element.partName),
-      pairs.map(([node, name, value]) => {
-        const attribute = node.attrs.find((item) => item.localName === name);
-        if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
-        return {
-          start: attribute.valueStart,
-          end: attribute.valueEnd,
-          bytes: utf8Encode(String(value))
-        };
-      })
-    )
+  let bytes = applyBytePatches(
+    requirePart(parts, element.partName),
+    pairs.map(([node, name, value]) => {
+      const attribute = node.attrs.find((item) => item.localName === name);
+      if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
+      return {
+        start: attribute.valueStart,
+        end: attribute.valueEnd,
+        bytes: utf8Encode(String(value))
+      };
+    })
   );
+  // Rotation and flips live on xfrm@rot/@flipH/@flipV; only the requested
+  // orientation attribute is written so the others stay as stored. rot="0" and
+  // flip="0" are the OOXML no-op values, used to clear.
+  const orientation = new Map<string, string>();
+  if (command.rotationDeg !== undefined)
+    orientation.set('rot', String(Math.round(command.rotationDeg * 60000)));
+  if (command.flipH !== undefined) orientation.set('flipH', command.flipH ? '1' : '0');
+  if (command.flipV !== undefined) orientation.set('flipV', command.flipV ? '1' : '0');
+  if (orientation.size) bytes = patchXfrmOrientation(bytes, xfrm!, orientation);
+  parts.set(element.partName, bytes);
   return parts;
+}
+
+/** Add or replace xfrm orientation attributes (rot/flipH/flipV) while leaving
+ * the element's other attributes untouched. */
+function patchXfrmOrientation(
+  bytes: Uint8Array,
+  xfrm: XmlElement,
+  values: Map<string, string>
+): Uint8Array {
+  const opening = utf8Decode(bytes.slice(xfrm.start, xfrm.openEnd));
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [name, value] of values) {
+    const attribute = xfrm.attrs.find((item) => item.localName === name);
+    if (attribute)
+      patches.push({
+        start: attribute.valueStart,
+        end: attribute.valueEnd,
+        bytes: utf8Encode(value)
+      });
+    else {
+      const at = xfrm.openEnd - (opening.endsWith('/>') ? 2 : 1);
+      patches.push({ start: at, end: at, bytes: utf8Encode(` ${name}="${value}"`) });
+    }
+  }
+  return applyBytePatches(bytes, patches);
 }
 export function tableCell(
   parts: PartMap,
