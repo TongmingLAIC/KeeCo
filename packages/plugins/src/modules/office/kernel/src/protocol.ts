@@ -206,6 +206,12 @@ export interface SetTransformCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
+  /** Clockwise rotation in degrees; 0 clears the rotation. */
+  rotationDeg?: number;
+  /** Mirror the element horizontally. */
+  flipH?: boolean;
+  /** Mirror the element vertically. */
+  flipV?: boolean;
 }
 
 export interface DuplicateElementCommand {
@@ -543,7 +549,11 @@ export const COMMAND_REGISTRY: Record<
     description:
       'Update the selected native chart type, title, categories and series while preserving its slide geometry.'
   },
-  setTransform: { edit: true, description: 'Set element geometry in EMU.' },
+  setTransform: {
+    edit: true,
+    description:
+      'Set element geometry in EMU. Optional rotationDeg (clockwise degrees; 0 clears), flipH and flipV mirror the element; omitted flags keep the current orientation.'
+  },
   duplicateElement: {
     edit: true,
     description:

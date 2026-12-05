@@ -82,7 +82,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cyEmu'
   ],
   setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
-  setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -197,6 +197,9 @@ const optional = new Set([
   'minorEa',
   'stylePolicy',
   'allowOverflow',
+  'rotationDeg',
+  'flipH',
+  'flipV',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -312,6 +315,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (styleFields.includes(field)) continue;
       if (paragraphFields.includes(field)) continue;
+      // setTransform orientation fields are typed and range-checked below.
+      if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
       if (
@@ -576,6 +581,19 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
       const present = geometry.some((value) => value !== undefined);
       if (present && (!geometry.every(integer) || command.cxEmu! <= 0 || command.cyEmu! <= 0))
+        invalid();
+    }
+    if (command.type === 'setTransform') {
+      if (
+        command.rotationDeg !== undefined &&
+        (!finite(command.rotationDeg) || command.rotationDeg < -360 || command.rotationDeg > 360)
+      )
+        invalid();
+      if (
+        ['flipH', 'flipV'].some(
+          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
+        )
+      )
         invalid();
     }
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
