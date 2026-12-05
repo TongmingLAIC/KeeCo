@@ -210,7 +210,7 @@ export function wordDraftBlock(
     runs,
     format,
     ...(segments ? { textSegments: segments } : {}),
-    ...(checkbox ? { checkbox } : { checkbox: undefined })
+    ...(checkbox ? { checkbox } : {})
   };
 }
 
