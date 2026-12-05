@@ -1949,6 +1949,14 @@ function EditableOfficeDocument({
                   ]
                 });
               },
+              onToggleHidden: (position, hidden) => {
+                if (locked) return;
+                const slideId = slides[position]?.slideId;
+                if (!slideId) return;
+                void session.run('transact', {
+                  commands: [{ type: 'setSlideHidden', slideId, hidden }]
+                });
+              },
               onDelete: (position) => {
                 if (locked || slides.length <= 1) return;
                 const slideId = slides[position]!.slideId;

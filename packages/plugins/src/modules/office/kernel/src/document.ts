@@ -57,6 +57,7 @@ import {
   applyInsertTable,
   applyMoveSlide,
   applySetNotes,
+  applySetSlideHidden,
   applySetChartData,
   applySetTableCell,
   applySetTableColumnWidth,
@@ -584,6 +585,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         slideId: slide.slideId,
         partName: slide.partName,
         orderKey: slide.orderKey,
+        ...(slide.hidden ? { hidden: true } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
@@ -1455,6 +1457,8 @@ export function applyCommands(
       applyMasterBackground(parts, command);
     } else if (command.type === 'setSlideSize') {
       applySlideSize(parts, command);
+    } else if (command.type === 'setSlideHidden') {
+      applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -2042,6 +2046,10 @@ function assertF2(
         command.size
       ];
       if (model.pageWidthEmu !== expected[0] || model.pageHeightEmu !== expected[1]) return 'fail';
+    }
+    if (command.type === 'setSlideHidden') {
+      const target = model.slides.find((slide) => slide.slideId === command.slideId);
+      if (!target || target.hidden !== command.hidden) return 'fail';
     }
     if (
       command.type === 'deleteElement' &&

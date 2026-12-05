@@ -394,6 +394,13 @@ export interface SetSlideSizeCommand {
   size: 'standard' | 'widescreen';
 }
 
+export interface SetSlideHiddenCommand {
+  type: 'setSlideHidden';
+  slideId: string;
+  /** true marks the slide hidden in a show but keeps it in the deck; false shows it. */
+  hidden: boolean;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -476,6 +483,7 @@ export type DocumentCommand =
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
   | SetSlideSizeCommand
+  | SetSlideHiddenCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -613,6 +621,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
+  },
+  setSlideHidden: {
+    edit: true,
+    description:
+      'Hide or show one slide during a slide show (p:sld@show). A hidden slide stays in the deck and keeps its order; fields: slideId, hidden (boolean).'
   },
   setBrandMark: {
     edit: true,

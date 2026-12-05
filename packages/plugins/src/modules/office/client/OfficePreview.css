@@ -494,6 +494,18 @@
   color: var(--app-primary, #3264d6);
   font-weight: 600;
 }
+/* A hidden slide stays selectable and editable; dim its preview so the state
+   is visible at a glance without removing the page from the deck. */
+.office-slide-thumbnail.is-hidden-slide .office-slide-thumbnail-image {
+  opacity: 0.45;
+}
+.office-slide-thumbnail-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
 /* Arrow-key navigation moves focus and selection together, so the current-page
    ring below is the focus indicator; a second outline would draw a doubled
    frame around the selected thumbnail. */
