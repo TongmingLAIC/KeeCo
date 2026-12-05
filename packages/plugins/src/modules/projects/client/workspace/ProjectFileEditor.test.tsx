@@ -79,6 +79,21 @@ it('requests the saved revision again when the read-only preview is retried', as
   ]);
 });
 
+it('formats a project JSON preview when the stored text has a UTF-8 BOM', async () => {
+  const text = '\uFEFF{"id":9223372036854775807}';
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file: { ...file, path: 'ids.json', sizeBytes: new TextEncoder().encode(text).length },
+    formatClass: 'text',
+    text,
+    offset: 0,
+    totalCharacters: text.length,
+    nextOffset: null
+  });
+  render(<ProjectFileReader projectId="p" path="ids.json" />);
+  const preview = await screen.findByRole('region', { name: 'ids.json 源码' });
+  expect(preview.querySelector('code')?.textContent).toBe('{\n  "id": 9223372036854775807\n}');
+});
+
 it.each([true, false])(
   'cancels a file read when the user switches to another file (readOnly=%s)',
   async (readOnly) => {

@@ -320,9 +320,10 @@ export function FileTextPreview({
   useInterfaceLanguage();
   let shown = text;
   if (mode !== 'source' && /\.json$/i.test(name) && text.length <= 20_000) {
+    const json = text.startsWith('\uFEFF') ? text.slice(1) : text;
     try {
-      JSON.parse(text);
-      shown = applyEdits(text, formatJson(text, undefined, { tabSize: 2, insertSpaces: true }));
+      JSON.parse(json);
+      shown = applyEdits(json, formatJson(json, undefined, { tabSize: 2, insertSpaces: true }));
     } catch {
       /* Preserve invalid source verbatim. */
     }
