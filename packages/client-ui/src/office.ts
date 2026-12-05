@@ -9,7 +9,7 @@ export interface OfficeElement {
   paragraphs: {
     paragraphId: string;
     text: string;
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     lineSpacing?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;

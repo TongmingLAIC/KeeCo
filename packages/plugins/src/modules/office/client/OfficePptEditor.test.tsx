@@ -1121,6 +1121,46 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('sets distributed paragraph alignment through the paragraph command', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  const distribute = within(panel).getByRole('button', { name: '分散对齐' });
+  expect(distribute.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(distribute);
+  // dist is a paragraph property; it travels on setParagraphProps, not style.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        align: 'distribute'
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [
+          elements[0]!,
+          {
+            ...elements[1]!,
+            paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', align: 'distribute' }]
+          }
+        ]
+      }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '分散对齐' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+});
+
 it('clears explicit text formatting from the 开始 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(object('标题'));

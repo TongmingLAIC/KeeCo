@@ -537,7 +537,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (!paragraphFields.some((key) => command[key] !== undefined)) invalid();
       if (
         command.align !== undefined &&
-        !['left', 'center', 'right', 'justify'].includes(command.align)
+        !['left', 'center', 'right', 'justify', 'distribute'].includes(command.align)
       )
         invalid();
       for (const key of ['lineSpacingPercent']) {

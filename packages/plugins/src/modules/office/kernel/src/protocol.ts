@@ -309,7 +309,8 @@ export interface SetParagraphPropsCommand {
   type: 'setParagraphProps';
   elementId: string;
   paragraphId?: string | undefined;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  /** justify stretches all but the last line; distribute stretches every line. */
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   /** 10–1000 percent of a normal line. */
   lineSpacingPercent?: number;
   spaceBeforePt?: number;
@@ -582,7 +583,7 @@ export const COMMAND_REGISTRY: Record<
   setParagraphProps: {
     edit: true,
     description:
-      'Format one paragraph: align, lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets). Text content is unchanged.'
+      'Format one paragraph: align (left/center/right/justify/distribute; justify stretches all but the last line, distribute every line), lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets). Text content is unchanged.'
   },
   insertTable: {
     edit: true,

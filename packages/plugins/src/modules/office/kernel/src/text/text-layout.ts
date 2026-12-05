@@ -1,7 +1,7 @@
 import { graphemeSegments } from 'unicode-segmenter/grapheme';
 import { advanceWithFonts, type EmbeddedFontMetrics } from './render-font.js';
 
-export type DisplayAlign = 'left' | 'center' | 'right' | 'justify';
+export type DisplayAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
 
 // With no a:lnSpc, OOXML derives line spacing from the largest text size on
 // the line. SVG does not expose the source font's line metrics, so use a

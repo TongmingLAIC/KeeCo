@@ -12,6 +12,7 @@ import {
   AArrowDown,
   AArrowUp,
   AlignCenter,
+  AlignHorizontalDistributeCenter,
   AlignJustify,
   AlignLeft,
   AlignRight,
@@ -161,7 +162,7 @@ type PptTextStylePatch = {
   textAnchor?: 'top' | 'center' | 'bottom';
 };
 type PptParagraphPatch = {
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
   indentLevel?: number;
@@ -1561,7 +1562,9 @@ export function OfficePptEditor({
     (paragraph) => paragraph.align ?? element?.align ?? 'left'
   );
   const alignmentKinds = new Set(alignmentTargets);
-  const alignmentState = (align: 'left' | 'center' | 'right' | 'justify'): boolean | 'mixed' =>
+  const alignmentState = (
+    align: 'left' | 'center' | 'right' | 'justify' | 'distribute'
+  ): boolean | 'mixed' =>
     alignmentKinds.size > 1
       ? 'mixed'
       : alignmentTargets.length > 0 && alignmentTargets[0] === align;
@@ -2253,6 +2256,17 @@ export function OfficePptEditor({
                 type="text"
               >
                 <AlignJustify size={14} />
+              </TextButton>
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label={interfaceCopy('分散对齐')}
+                aria-pressed={alignmentState('distribute')}
+                disabled={paragraphDisabled}
+                onClick={() => styleParagraphs({ align: 'distribute' })}
+                type="text"
+              >
+                <AlignHorizontalDistributeCenter size={14} />
               </TextButton>
             </>
           ) : null

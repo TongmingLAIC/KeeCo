@@ -719,7 +719,7 @@ const ALIGNMENTS: Record<string, DisplayAlign> = {
   ctr: 'center',
   r: 'right',
   just: 'justify',
-  dist: 'justify'
+  dist: 'distribute'
 };
 
 function paragraphOf(

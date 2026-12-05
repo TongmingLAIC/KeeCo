@@ -292,15 +292,17 @@ export function layoutText(
       // The browser has the actual fallback-font metrics. Resetting every
       // mixed-script span to an estimated x can paint it over the prior glyph.
       // Position each wrapped line once and let its styled spans flow together.
-      // Justified paragraphs stretch every line except the last (and except a
-      // line ended by an explicit break) to the full text width, matching
-      // PowerPoint's two-end alignment. textLength on the <text> lets the
-      // renderer distribute the extra advance across the line's spaces.
+      // Justify (两端对齐) stretches every wrapped line except the last, matching
+      // PowerPoint's two-end alignment; distribute (分散对齐) stretches every
+      // line, including the last and lines ended by an explicit break, so even a
+      // short closing line reaches the full width. textLength on the <text> lets
+      // the renderer distribute the extra advance across the line's spaces.
+      const distribute = paragraph.align === 'distribute';
       const justified =
-        paragraph.align === 'justify' &&
+        (distribute || paragraph.align === 'justify') &&
         textAnchor === 'start' &&
-        lineIndex < wrapped.length - 1 &&
-        !block.breakEnded.has(lineIndex) &&
+        (distribute || lineIndex < wrapped.length - 1) &&
+        (distribute || !block.breakEnded.has(lineIndex)) &&
         spans.length > 0;
       lines.push({
         x: startX,

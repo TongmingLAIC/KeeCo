@@ -763,7 +763,13 @@ export function applySetParagraphProps(
   const pPr = () => directChildren(paragraph(), NS.drawing, 'pPr')[0]!;
   const attrValues: Record<string, string> = {};
   if (command.align !== undefined)
-    attrValues.algn = { left: 'l', center: 'ctr', right: 'r', justify: 'just' }[command.align];
+    attrValues.algn = {
+      left: 'l',
+      center: 'ctr',
+      right: 'r',
+      justify: 'just',
+      distribute: 'dist'
+    }[command.align];
   if (command.indentLevel !== undefined) attrValues.lvl = String(command.indentLevel);
   if (Object.keys(attrValues).length)
     mutate((current) => patchAttributes(current, pPr(), attrValues));

@@ -174,7 +174,7 @@ export interface InspectView {
           latin?: string | undefined;
           ea?: string | undefined;
         }>;
-        align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+        align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | undefined;
         lineSpacing?: number | undefined;
         spaceBeforePt?: number | undefined;
         spaceAfterPt?: number | undefined;
@@ -2089,7 +2089,8 @@ function assertF2(
         left: 'l',
         center: 'ctr',
         right: 'r',
-        justify: 'just'
+        justify: 'just',
+        distribute: 'dist'
       } as const;
       if (command.align !== undefined && attr(pPr, 'algn') !== aligns[command.align]) return 'fail';
       if (command.indentLevel !== undefined && attr(pPr, 'lvl') !== String(command.indentLevel))

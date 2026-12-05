@@ -32,7 +32,7 @@ export interface Paragraph {
   paragraphId: string;
   runs: TextRun[];
   text: string;
-  align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | undefined;
   lineSpacing?: number | undefined;
   spaceBeforePt?: number | undefined;
   spaceAfterPt?: number | undefined;
@@ -352,7 +352,7 @@ function paragraphsFrom(
       ...(pPr && attr(pPr, 'algn')
         ? {
             align: (
-              { l: 'left', ctr: 'center', r: 'right', just: 'justify', dist: 'justify' } as const
+              { l: 'left', ctr: 'center', r: 'right', just: 'justify', dist: 'distribute' } as const
             )[attr(pPr, 'algn') as 'l']
           }
         : {}),
