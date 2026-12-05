@@ -82,6 +82,8 @@ function fillConnection() {
   fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
 }
 const load = () => fireEvent.click(screen.getByRole('button', { name: '加载模型' }));
+const discoveryHint =
+  'model discovery failed: endpoint_missing (404). Check the base URL does not include extra path segments such as /chat/completions.';
 
 it('validates connection fields before saving or discovering', async () => {
   mount('custom');
@@ -218,7 +220,7 @@ it('preserves manual input and the saved provider after discovery fails, then re
   const input = screen.getByLabelText('默认模型（选填）') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'manual-model' } });
   load();
-  await screen.findByRole('alert');
+  expect((await screen.findByRole('alert')).textContent).toContain('模型列表加载失败');
   expect(input.value).toBe('manual-model');
   expect(screen.getByRole('button', { name: '更换密钥' })).toBeTruthy();
   expect(screen.queryByDisplayValue('not-a-real-key')).toBeNull();
@@ -226,6 +228,20 @@ it('preserves manual input and the saved provider after discovery fails, then re
   await waitFor(() => expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
+});
+
+it('shows the gateway hint when loading models from an invalid base URL', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(
+    new ApiError(502, discoveryHint, { code: 'modelhub_unavailable' })
+  );
+  mount('custom');
+  fillConnection();
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://example.test/v9' }
+  });
+  load();
+  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
+  expect(screen.getByLabelText<HTMLInputElement>('API 地址').value).toBe('https://example.test/v9');
 });
 
 it('uses the visible protocol choice for discovery and verification without losing the draft', async () => {
@@ -610,12 +626,14 @@ it('updates switch state on a saved connection without creating another provider
 });
 
 it('refreshes the model list from the provider and leaves new rows switched off', async () => {
-  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
-    data: [
-      { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },
-      { id: 'kimi-refresh', contextLength: 1000000, providerCapabilities: ['reasoning'] }
-    ]
-  });
+  vi.mocked(selfMaasProvidersApi.discoverModels)
+    .mockRejectedValueOnce(new ApiError(502, discoveryHint, { code: 'modelhub_unavailable' }))
+    .mockResolvedValue({
+      data: [
+        { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },
+        { id: 'kimi-refresh', contextLength: 1000000, providerCapabilities: ['reasoning'] }
+      ]
+    });
   const saved = {
     ...provider,
     id: 'moonshot-provider',
@@ -649,14 +667,19 @@ it('refreshes the model list from the provider and leaves new rows switched off'
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await screen.findByText('已加入 1 个模型');
+  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
   expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledWith(
     'moonshot-provider',
     'openai.chat'
   );
-  const refresh = screen.getByRole('button', { name: '刷新模型列表' });
-  await waitFor(() => expect(refresh.hasAttribute('disabled')).toBe(false));
-  fireEvent.click(refresh);
+  const refresh = await screen.findByRole('button', { name: '刷新模型列表', busy: false });
+  await act(async () => {
+    fireEvent.click(refresh);
+  });
+  await screen.findByText('已加入 1 个模型');
+  await act(async () => {
+    fireEvent.click(refresh);
+  });
   await screen.findByText('模型列表已刷新');
   expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
   expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();

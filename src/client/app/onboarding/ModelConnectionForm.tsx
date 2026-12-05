@@ -150,9 +150,13 @@ export function ModelSetupWizard({
   const [busy, setBusy] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredProviderModel[]>([]);
-  const [discoveryNotice, setDiscoveryNotice] = useState('');
+  const [discoveryNotice, setDiscoveryNotice] = useState<string | ApiError>('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
+  const discoveryMessage =
+    typeof discoveryNotice === 'string'
+      ? interfaceCopy(discoveryNotice, { count: refreshedCount })
+      : discoveryNotice.message;
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -233,11 +237,13 @@ export function ModelSetupWizard({
       if (models.length) {
         setModelOptionsOpen(true);
       }
-    } catch {
+    } catch (cause) {
       if (mounted.current) {
         setDiscoveryFailed(true);
         setDiscoveryNotice(
-          '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
+          cause instanceof ApiError && cause.message.trim()
+            ? cause
+            : '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
         );
       }
     } finally {
@@ -293,10 +299,14 @@ export function ModelSetupWizard({
             ? '已加入 {{count}} 个模型'
             : '模型列表已刷新'
       );
-    } catch {
+    } catch (cause) {
       if (mounted.current) {
         setDiscoveryFailed(true);
-        setDiscoveryNotice('模型列表刷新失败，请检查地址、密钥与接口格式后重试。');
+        setDiscoveryNotice(
+          cause instanceof ApiError && cause.message.trim()
+            ? cause
+            : '模型列表刷新失败，请检查地址、密钥与接口格式后重试。'
+        );
       }
     } finally {
       saving.current = false;
@@ -693,14 +703,14 @@ export function ModelSetupWizard({
                   </Button>
                 </div>
               </div>
-              {discoveryNotice && (
+              {discoveryMessage && (
                 <StatusNotice
                   as="p"
                   tone={discoveryFailed ? 'error' : 'info'}
                   className="provider-model-list-notice"
                   role={discoveryFailed ? 'alert' : 'status'}
                 >
-                  {interfaceCopy(discoveryNotice, { count: refreshedCount })}
+                  {discoveryMessage}
                 </StatusNotice>
               )}
               <ul className="provider-model-list">
@@ -799,14 +809,14 @@ export function ModelSetupWizard({
               extra={
                 <>
                   <span>{interfaceCopy('可直接输入模型名称。加载列表时会保存连接。')}</span>
-                  {discoveryNotice && (
+                  {discoveryMessage && (
                     <StatusNotice
                       as="p"
                       tone={discoveryFailed ? 'error' : 'info'}
                       className="model-setup-discovery-notice"
                       role={discoveryFailed ? 'alert' : 'status'}
                     >
-                      {interfaceCopy(discoveryNotice)}
+                      {discoveryMessage}
                     </StatusNotice>
                   )}
                 </>
