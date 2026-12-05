@@ -353,7 +353,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       if (upload.key.endsWith('.part')) yield upload.key.slice(8, -5);
   }
   private async *iterateKeys(logicalPrefix: string): AsyncGenerator<string> {
-    const strip = this.config.prefix.replace(/\/$/, '') + '/';
+    const storePrefix = this.normalizedPrefix();
+    const strip = storePrefix ? `${storePrefix}/` : '';
     let continuationToken: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = {
@@ -366,7 +367,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       if (!response.ok) throw await this.error('list', logicalPrefix, response);
       const text = await response.text();
       for (const match of text.matchAll(/<Key>([^<]+)<\/Key>/g)) {
-        yield decodeXmlEntities(match[1]!).slice(strip.length);
+        const key = decodeXmlEntities(match[1]!);
+        yield strip && key.startsWith(strip) ? key.slice(strip.length) : key;
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
@@ -384,7 +386,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     return out;
   }
   private async *iterateMultipartUploads(logicalPrefix: string): AsyncGenerator<PendingUpload> {
-    const strip = this.config.prefix.replace(/\/$/, '') + '/';
+    const storePrefix = this.normalizedPrefix();
+    const strip = storePrefix ? `${storePrefix}/` : '';
     let keyMarker: string | undefined;
     let uploadIdMarker: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
@@ -402,19 +405,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
         const key = /<Key>([^<]+)<\/Key>/.exec(match[1]!)?.[1];
         const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(match[1]!)?.[1];
         if (key && uploadId) {
+          const decodedKey = decodeXmlEntities(key);
           yield {
-            key: decodeXmlEntities(key).slice(strip.length),
+            key:
+              strip && decodedKey.startsWith(strip) ? decodedKey.slice(strip.length) : decodedKey,
             uploadId: decodeXmlEntities(uploadId)
           };
         }
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       if (!truncated) return;
-      keyMarker = /<NextKeyMarker>([^<]+)<\/NextKeyMarker>/.exec(text)?.[1];
-      uploadIdMarker = /<NextUploadIdMarker>([^<]+)<\/NextUploadIdMarker>/.exec(text)?.[1];
-      if (!keyMarker || !uploadIdMarker) {
+      const nextKeyMarker = /<NextKeyMarker>([^<]+)<\/NextKeyMarker>/.exec(text)?.[1];
+      const nextUploadIdMarker = /<NextUploadIdMarker>([^<]+)<\/NextUploadIdMarker>/.exec(
+        text
+      )?.[1];
+      if (!nextKeyMarker || !nextUploadIdMarker) {
         throw new Error('S3 multipart-upload list truncated without markers');
       }
+      keyMarker = decodeXmlEntities(nextKeyMarker);
+      uploadIdMarker = decodeXmlEntities(nextUploadIdMarker);
     }
     throw new Error(`S3 multipart-upload list exceeded ${MAX_LIST_PAGES} pages`);
   }
@@ -424,7 +433,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   private objectUrl(key: string): string {
     const encoded = encodeKeyPath(key);
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}/${encoded}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}/${encoded}`;
     }
     const host = this.endpointUrl.host;
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${host}/${encoded}`;
@@ -432,7 +441,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   private bucketUrl(): string {
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}`;
     }
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${this.endpointUrl.host}`;
   }
@@ -446,9 +455,13 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     };
   }
 
+  private normalizedPrefix(): string {
+    return this.config.prefix.replace(/^\/+|\/+$/g, '');
+  }
+
   private fullKey(key: string): string {
-    const prefix = this.config.prefix.replace(/\/$/, '');
-    return `${prefix}/${key}`;
+    const prefix = this.normalizedPrefix();
+    return prefix ? `${prefix}/${key}` : key;
   }
 
   /**

@@ -32,6 +32,7 @@ class FakeS3 {
   copyCount = 0;
   copyResponse?: (res: ServerResponse, copy: () => void) => void;
   completionResponse?: (res: ServerResponse) => void;
+  listUploadsResponse?: (query: URLSearchParams, res: ServerResponse) => boolean;
   failPartNumber: number | null = null;
   private uploadCounter = 0;
   private server: Server;
@@ -145,6 +146,7 @@ class FakeS3 {
       return;
     }
     if (key === '' && method === 'GET' && query.has('uploads')) {
+      if (this.listUploadsResponse?.(query, res)) return;
       const prefix = query.get('prefix') ?? '';
       const entries = [...this.uploads.entries()].filter(([, u]) => u.key.startsWith(prefix));
       this.xml(
@@ -226,10 +228,11 @@ const sha256Hex = (data: Buffer) => createHash('sha256').update(data).digest('he
 
 describe('S3ArtifactBlobStore', () => {
   const fake = new FakeS3('blob-bucket');
+  let endpoint = '';
   let store: S3ArtifactBlobStore;
 
   beforeAll(async () => {
-    const endpoint = await fake.start();
+    endpoint = await fake.start();
     const config: S3BlobStoreConfig = {
       endpoint,
       region: 'us-east-1',
@@ -553,6 +556,99 @@ describe('S3ArtifactBlobStore', () => {
     await service.remove('local', record.id);
     await expect(service.open('local', record.id)).rejects.toThrow(/deleted/);
     expect(fake.objects.has(`pfx/${record.blobKey}`)).toBe(false);
+  });
+
+  it('normalizes trailing-slash path-style endpoints and redundant prefix slashes', async () => {
+    const normalizedStore = new S3ArtifactBlobStore({
+      endpoint: `${endpoint}/`,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx-norm//',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 16
+    });
+    const content = Buffer.from('trailing-slash-endpoint-payload');
+    const staged = await normalizedStore.putStaging('st-norm', chunksOf(content));
+    expect(await normalizedStore.listStaging()).toContain('st-norm');
+    const blobKey = await normalizedStore.commit('st-norm', staged.digestHex);
+    expect(fake.objects.has(`pfx-norm/${blobKey}`)).toBe(true);
+    expect(await normalizedStore.listBlobs()).toContain(blobKey);
+    expect((await collect(await normalizedStore.openRead(blobKey))).equals(content)).toBe(true);
+    await normalizedStore.deleteBlob(blobKey);
+    expect(fake.objects.has(`pfx-norm/${blobKey}`)).toBe(false);
+  });
+
+  it('supports an empty prefix without inserting a leading slash', async () => {
+    const rootStore = new S3ArtifactBlobStore({
+      endpoint,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: '',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 16
+    });
+    const content = Buffer.from('bucket-root-payload');
+    const staged = await rootStore.putStaging('st-root', chunksOf(content));
+    expect(fake.objects.has('staging/st-root.part')).toBe(true);
+    expect(await rootStore.listStaging()).toContain('st-root');
+    const blobKey = await rootStore.commit('st-root', staged.digestHex);
+    expect(fake.objects.has(blobKey)).toBe(true);
+    expect(await rootStore.listBlobs()).toContain(blobKey);
+    await rootStore.deleteBlob(blobKey);
+  });
+
+  it('XML-decodes multipart upload pagination markers across pages', async () => {
+    const seenMarkers: { keyMarker: string | null; uploadIdMarker: string | null }[] = [];
+    fake.listUploadsResponse = (query, res) => {
+      const keyMarker = query.get('key-marker');
+      const uploadIdMarker = query.get('upload-id-marker');
+      seenMarkers.push({ keyMarker, uploadIdMarker });
+      if (!keyMarker) {
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListMultipartUploadsResult>' +
+              '<Upload><Key>pfx/staging/st-page1&amp;a.part</Key><UploadId>up&amp;1</UploadId></Upload>' +
+              '<IsTruncated>true</IsTruncated>' +
+              '<NextKeyMarker>pfx/staging/st-page1&amp;a.part</NextKeyMarker>' +
+              '<NextUploadIdMarker>up&amp;1</NextUploadIdMarker>' +
+              '</ListMultipartUploadsResult>'
+          );
+        return true;
+      }
+      if (keyMarker === 'pfx/staging/st-page1&a.part' && uploadIdMarker === 'up&1') {
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListMultipartUploadsResult>' +
+              '<Upload><Key>pfx/staging/st-page2.part</Key><UploadId>up-2</UploadId></Upload>' +
+              '<IsTruncated>false</IsTruncated>' +
+              '</ListMultipartUploadsResult>'
+          );
+        return true;
+      }
+      res
+        .writeHead(400, { 'content-type': 'application/xml' })
+        .end('<Error><Code>InvalidArgument</Code></Error>');
+      return true;
+    };
+    try {
+      const listed = await store.listStaging();
+      expect(listed).toContain('st-page1&a');
+      expect(listed).toContain('st-page2');
+      expect(seenMarkers[1]).toEqual({
+        keyMarker: 'pfx/staging/st-page1&a.part',
+        uploadIdMarker: 'up&1'
+      });
+    } finally {
+      fake.listUploadsResponse = undefined;
+    }
   });
 });
 
