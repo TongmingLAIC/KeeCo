@@ -645,13 +645,13 @@ export default function OfficePdfEditor({
   }, [findTerm, currentPage, findIndex, inspectPageText]);
   const findLabel = findLoading
     ? interfaceCopy('正在查找…')
-    : findError
+    : findError || !findTerm
       ? ''
-      : findTerm
-        ? findTotal
+      : !findTotal
+        ? interfaceCopy('无匹配')
+        : currentMatch
           ? interfaceCopy('第 {{v0}}/{{v1}} 处', { v0: findBefore + 1, v1: findTotal })
-          : interfaceCopy('无匹配')
-        : '';
+          : interfaceCopy('{{v0}} 个匹配{{v1}}', { v0: findTotal, v1: '' });
   const stepFind = (direction: 1 | -1) => {
     if (!findTerm || findLoading || findError) return;
     const next = findIndex + direction;

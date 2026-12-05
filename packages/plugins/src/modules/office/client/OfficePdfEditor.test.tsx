@@ -299,6 +299,28 @@ it('finds text on the current page and steps to the next page without editing th
   );
 });
 
+it('shows a match total when the current PDF page has no result', async () => {
+  await import('./OfficePdfEditor');
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: 'PDF 最后一页' }));
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+
+  fireEvent.click(screen.getByRole('button', { name: '查找' }));
+  const search = await screen.findByRole('search', { name: '在 PDF 中查找' });
+  const field = within(search).getByRole('textbox', { name: '查找内容' });
+  fireEvent.change(field, { target: { value: '1' } });
+  await waitFor(() => expect(within(search).getByRole('status').textContent).toBe('1 个匹配'));
+  fireEvent.click(within(search).getByRole('button', { name: '上一处' }));
+  await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
+  await within(search).findByText('第 1/1 处');
+
+  fireEvent.change(field, { target: { value: '2' } });
+  await within(search).findByText('1 个匹配');
+  fireEvent.click(within(search).getByRole('button', { name: '下一处' }));
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  await within(search).findByText('第 1/1 处');
+});
+
 it('zooms the PDF reading view without modifying the file', async () => {
   await openPDF();
   const footer = screen.getByRole('toolbar', { name: 'PDF 阅读导航' });
