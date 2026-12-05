@@ -889,6 +889,28 @@ it('keeps paragraph actions bound to selection and dismisses their flyout when c
   await waitFor(() => expect(screen.queryByRole('group', { name: '幻灯片段落工具' })).toBeNull());
 });
 
+it('sets a bullet colour from the paragraph tools', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '项目符号颜色' }));
+  const palette = await screen.findByRole('listbox', { name: '项目符号颜色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bulletColor: '#FADB14'
+      })
+    ],
+    undefined
+  );
+});
+
 it('toggles paragraph bullets and steps indent for the selected object', async () => {
   const view = render(workspace());
   fireEvent.click(object('说明'));
