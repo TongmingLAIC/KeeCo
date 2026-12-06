@@ -434,6 +434,8 @@ export interface XlsxSheet {
   showFormulas?: boolean;
   /** Whether the row/column headers show on screen; absent shows them. */
   showRowColHeaders?: boolean;
+  /** Whether cells that evaluate to zero are shown; absent shows them. */
+  showZeros?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

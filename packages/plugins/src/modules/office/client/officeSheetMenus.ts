@@ -623,6 +623,11 @@ export function officeSheetViewItems(
     show?: boolean;
     onSet?: (show: boolean) => void;
     disabled?: boolean;
+  },
+  showZeros?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -925,6 +930,14 @@ export function officeSheetViewItems(
           onClick: () => sheetHeaders.onSet!(!(sheetHeaders.show ?? true))
         }
       : pending('view-sheet-headers', interfaceCopy('行列标题')),
+    showZeros?.onSet
+      ? {
+          key: 'view-show-zeros',
+          label: interfaceCopy((showZeros.show ?? true) ? '隐藏零值' : '显示零值'),
+          disabled: showZeros.disabled,
+          onClick: () => showZeros.onSet!(!(showZeros.show ?? true))
+        }
+      : pending('view-show-zeros', interfaceCopy('零值显示')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

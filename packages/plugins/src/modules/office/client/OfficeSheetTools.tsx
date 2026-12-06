@@ -1145,6 +1145,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setSheetHeaders', sheetId: sheet.sheetId, show }]
                           })
                       }
+,
+                  commands.includes('setShowZeros')
+                    ? {
+                        show: sheet.showZeros,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowZeros', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }

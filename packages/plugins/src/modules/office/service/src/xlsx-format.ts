@@ -140,6 +140,8 @@ interface ParsedSheet {
   /** Whether the row/column headers show on screen (sheetView@showRowColHeaders);
    *  absent shows them. */
   showRowColHeaders?: boolean;
+  /** True to display cells that evaluate to zero; absent shows them (default). */
+  showZeros?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -216,6 +218,7 @@ type CellEdit =
   | { type: 'setSheetRightToLeft'; sheetId: string; rightToLeft: boolean }
   | { type: 'setShowFormulas'; sheetId: string; show: boolean }
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
+  | { type: 'setShowZeros'; sheetId: string; show: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -310,6 +313,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
+        'setShowZeros',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -834,6 +838,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet header visibility is invalid.');
       return command as CellEdit;
+    if (command['type'] === 'setShowZeros') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet zero display is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1553,6 +1565,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const headersFlag = view ? attr(view, 'showRowColHeaders') : undefined;
   const showRowColHeaders =
     headersFlag === undefined ? undefined : !['0', 'false'].includes(headersFlag);
+  const zerosFlag = view ? attr(view, 'showZeros') : undefined;
+  const showZeros = zerosFlag === undefined ? undefined : !['0', 'false'].includes(zerosFlag);
   return {
     cells,
     rowCount,
@@ -1581,6 +1595,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(rightToLeft !== undefined ? { rightToLeft } : {}),
     ...(showFormulas !== undefined ? { showFormulas } : {}),
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
+    ...(showZeros !== undefined ? { showZeros } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3172,6 +3187,48 @@ function patchSheetHeaders(source: Uint8Array, show: boolean): Uint8Array {
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
+/** Set `<sheetView showZeros="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchShowZeros(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showZeros: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showZeros: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: new TextEncoder().encode(markup) }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8410,6 +8467,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       show: { type: 'boolean' }
     }
+  setShowZeros: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show or hide cells whose value is zero by writing sheetView@showZeros. show=false blanks zero cells on screen; the underlying values stay intact.',
+    properties: {
+      type: { const: 'setShowZeros' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8623,6 +8692,7 @@ export class XlsxFormatEngine {
         'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
+        'setShowZeros',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8849,6 +8919,7 @@ export class XlsxFormatEngine {
           if (parsed.showFormulas !== undefined) view['showFormulas'] = parsed.showFormulas;
           if (parsed.showRowColHeaders !== undefined)
             view['showRowColHeaders'] = parsed.showRowColHeaders;
+          if (parsed.showZeros !== undefined) view['showZeros'] = parsed.showZeros;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9663,6 +9734,8 @@ export class XlsxFormatEngine {
         replacement = patchShowFormulas(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetHeaders') {
         replacement = patchSheetHeaders(archive.part(entry.part), command.show);
+      } else if (command.type === 'setShowZeros') {
+        replacement = patchShowZeros(archive.part(entry.part), command.show);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),
