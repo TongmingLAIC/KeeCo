@@ -598,6 +598,11 @@ export function officeSheetViewItems(
     hide?: boolean;
     onSet?: (hide: boolean) => void;
     disabled?: boolean;
+  },
+  viewMode?: {
+    current?: 'normal' | 'pageLayout' | 'pageBreakPreview';
+    onSet?: (mode: 'normal' | 'pageLayout' | 'pageBreakPreview') => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -847,6 +852,25 @@ export function officeSheetViewItems(
           onClick: () => whitespace.onSet!(!whitespace.hide)
         }
       : pending('view-whitespace', interfaceCopy('页边空白')),
+    viewMode?.onSet
+      ? {
+          key: 'view-mode',
+          label: interfaceCopy('视图模式'),
+          disabled: viewMode.disabled,
+          children: (
+            [
+              ['normal', '普通'],
+              ['pageLayout', '页面布局'],
+              ['pageBreakPreview', '分页预览']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-mode:${value}`,
+            label: ((viewMode.current ?? 'normal') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: viewMode.disabled,
+            onClick: () => viewMode.onSet!(value)
+          }))
+        }
+      : pending('view-mode', interfaceCopy('视图模式')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

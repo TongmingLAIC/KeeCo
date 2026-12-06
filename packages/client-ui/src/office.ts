@@ -420,6 +420,8 @@ export interface XlsxSheet {
   zoomToFit?: boolean;
   /** Whether page whitespace is hidden in page-break preview; absent shows it. */
   hideWhitespace?: boolean;
+  /** On-screen view mode; absent keeps the normal grid view. */
+  viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
