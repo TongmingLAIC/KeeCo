@@ -153,6 +153,9 @@ interface ParsedSheet {
   /** Print page order from pageSetup@pageOrder; absent keeps Excel's default of
    *  down-then-over. */
   pageOrder?: 'downThenOver' | 'overThenDown';
+  /** Fit-to-page dimensions from pageSetup@fitToWidth/@fitToHeight with
+   *  pageSetUpPr@fitToPage. width/height are page counts, 0 meaning automatic. */
+  pageFit?: { width: number; height: number };
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -234,6 +237,7 @@ type CellEdit =
   | { type: 'setSheetGridlines'; sheetId: string; show: boolean }
   | { type: 'setFirstPageNumber'; sheetId: string; firstPageNumber?: number }
   | { type: 'setPageOrder'; sheetId: string; order: 'downThenOver' | 'overThenDown' }
+  | { type: 'setPageFit'; sheetId: string; width: number; height: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -333,6 +337,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetGridlines',
         'setFirstPageNumber',
         'setPageOrder',
+        'setPageFit',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -902,6 +907,25 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setPageFit') {
+      const width = command['width'];
+      const height = command['height'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'width', 'height'].includes(key)
+        ) ||
+        typeof width !== 'number' ||
+        !Number.isInteger(width) ||
+        width < 0 ||
+        width > 99 ||
+        typeof height !== 'number' ||
+        !Number.isInteger(height) ||
+        height < 0 ||
+        height > 99 ||
+        (width === 0 && height === 0)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet fit-to-page values are invalid.');
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1641,6 +1665,18 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const order = attr(child(root, 'pageSetup') ?? root, 'pageOrder');
   const pageOrder =
     order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
+  const setupProperties = sheetPr ? child(sheetPr, 'pageSetUpPr') : undefined;
+  const fitToPage = setupProperties ? attr(setupProperties, 'fitToPage') : undefined;
+  const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
+  const fitHeight = Number(attr(child(root, 'pageSetup') ?? root, 'fitToHeight'));
+  const pageFit =
+    ['1', 'true'].includes(fitToPage ?? '') &&
+    Number.isInteger(fitWidth) &&
+    fitWidth >= 0 &&
+    Number.isInteger(fitHeight) &&
+    fitHeight >= 0
+      ? { width: fitWidth, height: fitHeight }
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1674,6 +1710,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(showGridLines !== undefined ? { showGridLines } : {}),
     ...(firstPageNumber ? { firstPageNumber } : {}),
     ...(pageOrder ? { pageOrder } : {}),
+    ...(pageFit ? { pageFit } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3463,6 +3500,73 @@ function patchPageOrder(
     childMarkup(root.prefix, 'pageSetup', { pageOrder: order })
   );
 }
+/** Enable fit-to-page by writing `<pageSetup fitToWidth fitToHeight>` and
+ * `<sheetPr><pageSetUpPr fitToPage="1"/>`, creating either in its worksheet-child
+ * position when absent. Excel ignores the manual scale while fit-to-page is on,
+ * so `scale` is dropped from pageSetup. */
+function patchPageFit(source: Uint8Array, width: number, height: number): Uint8Array {
+  let updated = source;
+  const root = parseXml(updated);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const fitAttributes = { fitToWidth: String(width), fitToHeight: String(height) };
+  if (existing) {
+    const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
+    attributes.delete('scale');
+    attributes.set('fitToWidth', String(width));
+    attributes.set('fitToHeight', String(height));
+    const rendered = [...attributes]
+      .map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`)
+      .join('');
+    const opening = `<${existing.rawName}${rendered}${existing.end === existing.openEnd ? '/>' : '>'}`;
+    updated = applyBytePatches(updated, [
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(opening) }
+    ]);
+  } else {
+    updated = insertWorksheetChild(
+      updated,
+      root,
+      'pageSetup',
+      childMarkup(root.prefix, 'pageSetup', fitAttributes)
+    );
+  }
+
+  const fitRoot = parseXml(updated);
+  const sheetProperties = child(fitRoot, 'sheetPr');
+  const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
+  if (setupProperties) {
+    return applyBytePatches(updated, [
+      {
+        start: setupProperties.start,
+        end: setupProperties.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '1' }))
+      }
+    ]);
+  }
+  const markup = childMarkup(fitRoot.prefix, 'pageSetUpPr', { fitToPage: '1' });
+  if (sheetProperties) {
+    if (sheetProperties.end === sheetProperties.openEnd)
+      return applyBytePatches(updated, [
+        {
+          start: sheetProperties.start,
+          end: sheetProperties.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(sheetProperties, {}).slice(0, -2)}>${markup}</${sheetProperties.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(updated, [
+      { start: sheetProperties.openEnd, end: sheetProperties.openEnd, bytes: new TextEncoder().encode(markup) }
+    ]);
+  }
+  const name = fitRoot.prefix ? `${fitRoot.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
+
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8759,6 +8863,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       order: { type: 'string', enum: ['downThenOver', 'overThenDown'] }
     }
   },
+  setPageFit: {
+    type: 'object',
+    required: ['type', 'sheetId', 'width', 'height'],
+    additionalProperties: false,
+    description:
+      'Scale the sheet to fit a number of pages: width pages wide and height pages tall, 0 meaning automatic. Writes pageSetup@fitToWidth/fitToHeight and turns on pageSetUpPr@fitToPage, replacing any manual print scale. At least one of width or height must be positive.',
+    properties: {
+      type: { const: 'setPageFit' },
+      sheetId: { type: 'string' },
+      width: { type: 'integer', minimum: 0, maximum: 99 },
+      height: { type: 'integer', minimum: 0, maximum: 99 }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8977,6 +9093,7 @@ export class XlsxFormatEngine {
         'setSheetGridlines',
         'setFirstPageNumber',
         'setPageOrder',
+        'setPageFit',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -9208,6 +9325,7 @@ export class XlsxFormatEngine {
           if (parsed.showGridLines !== undefined) view['showGridLines'] = parsed.showGridLines;
           if (parsed.firstPageNumber) view['firstPageNumber'] = parsed.firstPageNumber;
           if (parsed.pageOrder) view['pageOrder'] = parsed.pageOrder;
+          if (parsed.pageFit) view['pageFit'] = parsed.pageFit;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -10032,6 +10150,8 @@ export class XlsxFormatEngine {
         replacement = patchFirstPageNumber(archive.part(entry.part), command.firstPageNumber);
       } else if (command.type === 'setPageOrder') {
         replacement = patchPageOrder(archive.part(entry.part), command.order);
+      } else if (command.type === 'setPageFit') {
+        replacement = patchPageFit(archive.part(entry.part), command.width, command.height);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

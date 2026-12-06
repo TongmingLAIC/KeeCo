@@ -1197,6 +1197,23 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageOrder', sheetId: sheet.sheetId, order }]
                           })
                       }
+,
+                  commands.includes('setPageFit')
+                    ? {
+                        current: sheet.pageFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageFit',
+                                sheetId: sheet.sheetId,
+                                width: fit.width,
+                                height: fit.height
+                              }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

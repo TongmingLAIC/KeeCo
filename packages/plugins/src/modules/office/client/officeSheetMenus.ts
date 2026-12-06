@@ -648,6 +648,11 @@ export function officeSheetViewItems(
     current?: 'downThenOver' | 'overThenDown';
     onSet?: (order: 'downThenOver' | 'overThenDown') => void;
     disabled?: boolean;
+  },
+  fit?: {
+    current?: { width: number; height: number };
+    onSet?: (fit: { width: number; height: number }) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -1011,6 +1016,31 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-page-order', interfaceCopy('打印顺序')),
+    fit?.onSet
+      ? {
+          key: 'view-fit',
+          label: interfaceCopy('缩放至页面'),
+          disabled: fit.disabled,
+          children: (
+            [
+              [{ width: 1, height: 0 }, '1 页宽'],
+              [{ width: 1, height: 1 }, '1 页'],
+              [{ width: 0, height: 1 }, '1 页高'],
+              [{ width: 2, height: 0 }, '2 页宽']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-fit:${value.width}x${value.height}`,
+            label:
+              (fit.current &&
+              fit.current.width === value.width &&
+              fit.current.height === value.height
+                ? '✓ '
+                : '') + interfaceCopy(label),
+            disabled: fit.disabled,
+            onClick: () => fit.onSet!(value)
+          }))
+        }
+      : pending('view-fit', interfaceCopy('缩放至页面')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
