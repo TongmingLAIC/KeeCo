@@ -150,6 +150,7 @@ export function resolvePricingAt(
       if (!record(raw) || !record(raw.prices) || Object.keys(raw.prices).length === 0)
         return invalid();
       let applies = true;
+      let dayTypes: readonly string[] = ['*'];
       if (schedule.version === 2) {
         if (
           !Array.isArray(raw.dayTypes) ||
@@ -157,7 +158,8 @@ export function resolvePricingAt(
           raw.dayTypes.some((type) => typeof type !== 'string' || !pricingDayTypes.has(type))
         )
           return invalid();
-        applies = raw.dayTypes.includes(dayType);
+        dayTypes = [...new Set(raw.dayTypes as string[])];
+        applies = dayTypes.includes(dayType!);
       } else if (raw.dayTypes !== undefined) return invalid();
       const start = boundary(raw.start, false),
         end = boundary(raw.end, true);
@@ -165,10 +167,16 @@ export function resolvePricingAt(
       for (const [field, value] of Object.entries(raw.prices)) {
         if (!scheduledPriceFields.has(field) || parsePriceToPicos(value) === null) return invalid();
       }
-      return { start, end, applies, prices: raw.prices };
+      return { start, end, applies, dayTypes, prices: raw.prices };
     })
     .sort((a, b) => a.start - b.start);
-  if (bands.some((band, i) => i > 0 && band.start < bands[i - 1]!.end)) return invalid();
+  const lastEndByDayType = new Map<string, number>();
+  for (const band of bands) {
+    for (const type of band.dayTypes) {
+      if (band.start < (lastEndByDayType.get(type) ?? -1)) return invalid();
+      lastEndByDayType.set(type, band.end);
+    }
+  }
   const { timeOfDayPricing: _schedule, ...base } = pricing;
   return {
     ...base,
