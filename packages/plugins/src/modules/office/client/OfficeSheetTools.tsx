@@ -1175,6 +1175,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setSheetGridlines', sheetId: sheet.sheetId, show }]
                           })
                       }
+,
+                  commands.includes('setFirstPageNumber')
+                    ? {
+                        current: sheet.firstPageNumber,
+                        disabled: locked,
+                        onSet: (firstPageNumber) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setFirstPageNumber', sheetId: sheet.sheetId, firstPageNumber }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

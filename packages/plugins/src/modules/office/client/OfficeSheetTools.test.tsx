@@ -1249,6 +1249,45 @@ it('saves hidden gridlines from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('sets the first printed page number from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setFirstPageNumber'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '起始页码' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '5' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 5 }]
+  });
+  vi.unstubAllGlobals();
+});
 it('inserts a chart over the selection from the insert menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',
