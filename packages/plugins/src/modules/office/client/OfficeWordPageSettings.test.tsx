@@ -378,6 +378,62 @@ it('keeps preset on precision blur normalization, avoids mislabeling near-preset
   expect(wideEditPageLayout.marginTopPt).toBeCloseTo(2 / (2.54 / 72), 2);
 });
 
+it('sets and clears the document page background from the page menu', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  const session = {
+    document: {
+      documentId: 'word',
+      result: { inspect: { blocks: [], pageLayout: layout, documentBackground: '#E2EFDA' } }
+    },
+    values: {},
+    staged: {},
+    run,
+    stage: vi.fn()
+  } as unknown as OfficeSession;
+  const view = (background?: string) => (
+    <OfficeViewActive.Provider value={true}>
+      <OfficeWordTools
+        session={
+          {
+            ...session,
+            document: {
+              documentId: 'word',
+              result: {
+                inspect: { blocks: [], pageLayout: layout, documentBackground: background }
+              }
+            }
+          } as unknown as OfficeSession
+        }
+        expanded={false}
+        onFocusBlock={() => {}}
+      />
+    </OfficeViewActive.Provider>
+  );
+  const { unmount } = render(view('#E2EFDA'));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /页面颜色/ }));
+  expect(await screen.findByRole('menuitem', { name: '✓ 浅绿' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('menuitem', { name: '浅蓝' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  const [, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(payload.commands[0]).toMatchObject({ type: 'setDocumentBackground', color: '#DDEBF7' });
+  unmount();
+
+  run.mockClear();
+  render(view());
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /页面颜色/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /无颜色/ }));
+  expect(run).toHaveBeenCalledTimes(1);
+  const [, clearPayload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(clearPayload.commands[0]).toMatchObject({
+    type: 'setDocumentBackground',
+    color: 'none'
+  });
+});
+
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {
   const run = vi.fn(),
     stage = vi.fn();

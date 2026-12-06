@@ -466,6 +466,38 @@ describe('Word format computation', () => {
     expect(result.metadata).toMatchObject({ pageLayout: { pageSize: 'Letter', widthPt: 612 } });
   });
 
+  test('sets, updates and clears the document page background', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(engine.inspect(source).metadata['documentBackground']).toBeUndefined();
+    const set = engine.apply(source, [{ type: 'setDocumentBackground', color: '#E2EFDA' }]);
+    expect(set.metadata).toMatchObject({ documentBackground: '#E2EFDA' });
+    const xml = new TextDecoder().decode(new OoxmlPackage(set.document).part('word/document.xml'));
+    expect(xml).toContain('<w:background w:color="E2EFDA"/>');
+    const updated = engine.apply(set.document, [
+      { type: 'setDocumentBackground', color: '#DDEBF7' }
+    ]);
+    expect(updated.metadata).toMatchObject({ documentBackground: '#DDEBF7' });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(updated.document).part('word/document.xml'))
+    ).toContain('w:color="DDEBF7"');
+    const cleared = engine.apply(updated.document, [
+      { type: 'setDocumentBackground', color: 'none' }
+    ]);
+    expect(cleared.metadata['documentBackground']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:background');
+  });
+
+  test('rejects an invalid document background colour', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(() => engine.apply(source, [{ type: 'setDocumentBackground', color: 'red' }])).toThrow(
+      /background/
+    );
+  });
+
   test('reports paragraph spacing and alignment alongside inherited style properties', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

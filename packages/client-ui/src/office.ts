@@ -507,6 +507,8 @@ export interface OfficeInspectResult {
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;

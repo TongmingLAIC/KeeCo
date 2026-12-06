@@ -13,6 +13,7 @@ import {
   RectangleHorizontal,
   Hash,
   PanelTop,
+  Palette,
   SeparatorHorizontal,
   Bookmark,
   Ruler,
@@ -371,6 +372,29 @@ export function OfficeWordTools({
             ]
           },
           {
+            key: 'background',
+            label: interfaceCopy('页面颜色'),
+            icon: Palette,
+            disabled: locked,
+            children: [
+              {
+                key: 'background:none',
+                label: (inspect?.documentBackground ? '' : '✓ ') + interfaceCopy('无颜色')
+              },
+              ...[
+                ['FDF6E3', '米色'],
+                ['FFF2CC', '浅黄'],
+                ['E2EFDA', '浅绿'],
+                ['DDEBF7', '浅蓝'],
+                ['FCE4EC', '浅粉']
+              ].map(([hex, label]) => ({
+                key: 'background:' + hex,
+                label:
+                  (inspect?.documentBackground === '#' + hex ? '✓ ' : '') + interfaceCopy(label!)
+              }))
+            ]
+          },
+          {
             key: 'page-number',
             label: interfaceCopy('页码'),
             icon: Hash,
@@ -644,6 +668,17 @@ export function OfficeWordTools({
         return;
       }
       const [kind, value] = key.split(':');
+      if (kind === 'background') {
+        void session.run('transact', {
+          commands: [
+            {
+              type: 'setDocumentBackground',
+              color: value === 'none' ? 'none' : `#${value}`
+            }
+          ]
+        });
+        return;
+      }
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
@@ -706,6 +741,28 @@ export function OfficeWordTools({
           label: interfaceCopy('页面设置'),
           icon: Settings2,
           groupStart: true
+        },
+        {
+          key: 'background',
+          label: interfaceCopy('页面颜色'),
+          icon: Palette,
+          disabled: locked,
+          children: [
+            {
+              key: 'background:none',
+              label: (inspect?.documentBackground ? '' : '✓ ') + interfaceCopy('无颜色')
+            },
+            ...[
+              ['FDF6E3', '米色'],
+              ['FFF2CC', '浅黄'],
+              ['E2EFDA', '浅绿'],
+              ['DDEBF7', '浅蓝'],
+              ['FCE4EC', '浅粉']
+            ].map(([hex, label]) => ({
+              key: 'background:' + hex,
+              label: (inspect?.documentBackground === '#' + hex ? '✓ ' : '') + interfaceCopy(label!)
+            }))
+          ]
         },
         {
           key: 'columns',

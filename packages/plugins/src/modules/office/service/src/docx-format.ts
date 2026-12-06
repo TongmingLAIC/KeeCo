@@ -950,6 +950,14 @@ function paragraphView(
   };
 }
 
+/** The document background fill from `w:background/@w:color`, as #RRGGBB; absent
+ *  when the document has no page background or it is `auto`. */
+function documentBackground(root: XmlElement): string | undefined {
+  const background = directChildren(root, WORD, 'background')[0];
+  const color = background ? attribute(background, 'color').toLowerCase() : '';
+  return /^[0-9a-f]{6}$/.test(color) ? `#${color.toUpperCase()}` : undefined;
+}
+
 function pageLayout(body: XmlElement): Record<string, unknown> {
   const view: Record<string, unknown> = {
     pageSize: 'A4',
@@ -1801,6 +1809,13 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
 }
 
+/** Set the whole document's page background fill (`w:background`). */
+interface SetDocumentBackgroundCommand {
+  type: 'setDocumentBackground';
+  /** Background fill as #RRGGBB, or 'none' to remove the background. */
+  color: string;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1811,6 +1826,7 @@ type WordCommand =
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
   | SetTodoCommand
+  | SetDocumentBackgroundCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -2114,6 +2130,20 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
         );
       parsed.push(command as unknown as SetTodoCommand);
+      continue;
+    }
+    if (command['type'] === 'setDocumentBackground') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'color'].includes(key)) ||
+        typeof color !== 'string' ||
+        !/^(#[0-9a-fA-F]{6}|none)$/.test(color)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word document background needs color as #RRGGBB or none.'
+        );
+      parsed.push(command as unknown as SetDocumentBackgroundCommand);
       continue;
     }
     if (command['type'] === 'setTableCellStyle') {
@@ -5766,6 +5796,52 @@ const TCPR_PROPERTY_ORDER = [
   'tcPrChange'
 ];
 
+/** Set or remove the document page background. `w:background` is the first
+ *  child of `w:document`, before `w:body`; the fill is `@w:color`. */
+function applyDocumentBackground(
+  documentPart: Uint8Array,
+  command: SetDocumentBackgroundCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  if (root.ns !== WORD || root.localName !== 'document')
+    throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+  const existing = directChildren(root, WORD, 'background');
+  if (existing.length > 1)
+    throw new OfficeError('packageInvalid', 'Word document has multiple backgrounds.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const current = existing[0];
+  if (command.color === 'none') {
+    if (!current) return documentPart;
+    return applyBytePatches(documentPart, [
+      { start: current.start, end: current.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const color = command.color.slice(1).toUpperCase();
+  if (current) {
+    const colorAttr = current.attrs.find((item) => item.ns === WORD && item.localName === 'color');
+    if (colorAttr)
+      return applyBytePatches(documentPart, [
+        { start: colorAttr.valueStart, end: colorAttr.valueEnd, bytes: encode(color) }
+      ]);
+    const offset = insertionOffset(documentPart, current);
+    const prefix = current.prefix || root.prefix || 'w';
+    return applyBytePatches(documentPart, [
+      { start: offset, end: offset, bytes: encode(` ${prefix}:color="${color}"`) }
+    ]);
+  }
+  // `w:background` is the first child of `w:document`, before `w:body`.
+  const prefix =
+    root.prefix ||
+    root.attrs
+      .find((item) => item.rawName.startsWith('xmlns:') && item.value === WORD)
+      ?.rawName.slice(6);
+  if (!prefix) throw new OfficeError('packageInvalid', 'Word namespace prefix is missing.');
+  const body = child(root, 'body');
+  const offset = body ? body.start : root.openEnd;
+  const markup = `<${prefix}:background ${prefix}:color="${color}"/>`;
+  return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+}
+
 function applyTableCellStyle(
   documentPart: Uint8Array,
   command: SetTableCellStyleCommand
@@ -6576,6 +6652,7 @@ export class DocxFormatEngine {
         'insertParagraph',
         'insertColumnBreak',
         'setTodo',
+        'setDocumentBackground',
         'insertShape',
         'insertTextBox',
         'splitParagraph',
@@ -6630,6 +6707,17 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             present: { type: 'boolean' },
             checked: { type: 'boolean' }
+          }
+        },
+        setDocumentBackground: {
+          type: 'object',
+          required: ['type', 'color'],
+          additionalProperties: false,
+          description:
+            'Set the whole document page background fill (w:background@color). color is #RRGGBB, or none to remove the background.',
+          properties: {
+            type: { const: 'setDocumentBackground' },
+            color: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
         insertShape: {
@@ -7482,6 +7570,10 @@ export class DocxFormatEngine {
         documentPart = applyTodo(documentPart, command);
         continue;
       }
+      if (command.type === 'setDocumentBackground') {
+        documentPart = applyDocumentBackground(documentPart, command);
+        continue;
+      }
       if (command.type === 'insertShape') {
         documentPart = applyShape(documentPart, command);
         continue;
@@ -7868,6 +7960,7 @@ export class DocxFormatEngine {
           notes: wordNotes(archive),
           styles,
           pageLayout: pageLayout(body),
+          ...(documentBackground(root) ? { documentBackground: documentBackground(root) } : {}),
           statistics: { paragraphs, tables, characters },
           issues: wordIssues(body, scopes),
           styleParts: archive.styleDigests(),
