@@ -455,6 +455,33 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('centres the section body vertically and restores top', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const centered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'center' } }
+    ]);
+    expect(centered.metadata).toMatchObject({ pageLayout: { pageVerticalAlign: 'center' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(centered.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vAlign w:val="center"/>');
+    const top = engine.apply(centered.document, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'top' } }
+    ]);
+    expect(
+      (top.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageVerticalAlign']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(top.document).part('word/document.xml'))
+    ).not.toContain('<w:vAlign');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'middle' as 'center' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

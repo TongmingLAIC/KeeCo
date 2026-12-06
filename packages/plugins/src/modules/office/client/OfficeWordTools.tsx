@@ -17,6 +17,7 @@ import {
   Bookmark,
   Ruler,
   Columns3,
+  AlignVerticalJustifyCenter,
   Settings2,
   List,
   Minus,
@@ -427,6 +428,24 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'vertical-align',
+            label: interfaceCopy('垂直对齐'),
+            icon: AlignVerticalJustifyCenter,
+            disabled: locked,
+            children: (
+              [
+                ['top', '顶端对齐'],
+                ['center', '居中对齐'],
+                ['both', '两端对齐'],
+                ['bottom', '底端对齐']
+              ] as const
+            ).map(([value, label]) => ({
+              key: 'vertical-align:' + value,
+              label:
+                ((layout?.pageVerticalAlign ?? 'top') === value ? '✓ ' : '') + interfaceCopy(label)
+            }))
+          },
+          {
             key: 'page-settings',
             label: interfaceCopy('页面设置'),
             icon: Settings2,
@@ -647,18 +666,20 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'size'
-            ? { pageSize: value }
-            : kind === 'orientation'
-              ? { orientation: value }
-              : kind === 'margin'
-                ? {
-                    marginTopPt: Number(value),
-                    marginBottomPt: Number(value),
-                    marginLeftPt: value === '72' ? 90 : Number(value),
-                    marginRightPt: value === '72' ? 90 : Number(value)
-                  }
-                : undefined;
+          : kind === 'vertical-align'
+            ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
+            : kind === 'size'
+              ? { pageSize: value }
+              : kind === 'orientation'
+                ? { orientation: value }
+                : kind === 'margin'
+                  ? {
+                      marginTopPt: Number(value),
+                      marginBottomPt: Number(value),
+                      marginLeftPt: value === '72' ? 90 : Number(value),
+                      marginRightPt: value === '72' ? 90 : Number(value)
+                    }
+                  : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -719,6 +740,24 @@ export function OfficeWordTools({
               (value === 1
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
+          }))
+        },
+        {
+          key: 'vertical-align',
+          label: interfaceCopy('垂直对齐'),
+          icon: AlignVerticalJustifyCenter,
+          disabled: locked,
+          children: (
+            [
+              ['top', '顶端对齐'],
+              ['center', '居中对齐'],
+              ['both', '两端对齐'],
+              ['bottom', '底端对齐']
+            ] as const
+          ).map(([value, label]) => ({
+            key: 'vertical-align:' + value,
+            label:
+              ((layout?.pageVerticalAlign ?? 'top') === value ? '✓ ' : '') + interfaceCopy(label)
           }))
         },
         {

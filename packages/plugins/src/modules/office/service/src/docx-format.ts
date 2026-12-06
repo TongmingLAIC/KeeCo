@@ -993,6 +993,11 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  // `w:vAlign` centres the section's body text vertically on the page.
+  const sectionVAlign = child(section, 'vAlign');
+  const vAlignValue = sectionVAlign ? attribute(sectionVAlign, 'val') : '';
+  if (['top', 'center', 'both', 'bottom'].includes(vAlignValue))
+    view['pageVerticalAlign'] = vAlignValue;
   return view;
 }
 
@@ -1581,6 +1586,8 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
 }
 
@@ -2420,7 +2427,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'columns',
+              'pageVerticalAlign'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2453,7 +2461,9 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['pageVerticalAlign'] !== undefined &&
+          !['top', 'center', 'both', 'bottom'].includes(fields['pageVerticalAlign'] as string))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4038,13 +4048,17 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const vAlignXml =
+    layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+      ? `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`
+      : '';
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4057,7 +4071,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4091,6 +4105,22 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  if (layout.pageVerticalAlign !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const existing = directChildren(section, WORD, 'vAlign');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple vertical alignments.');
+    const current = existing[0];
+    if (layout.pageVerticalAlign === 'top') {
+      // `top` is the default; drop the element so the section stays clean.
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else {
+      const markup = `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`;
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode(markup) });
+      // CT_SectPr: vAlign is the last property, before the closing tag.
+      else
+        patches.push({ start: section.closeStart, end: section.closeStart, bytes: encode(markup) });
     }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -6769,7 +6799,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+            'Update section page size, orientation, margins (points), columns and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6803,7 +6833,11 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                pageVerticalAlign: {
+                  type: 'string',
+                  enum: ['top', 'center', 'both', 'bottom']
+                }
               }
             }
           }
