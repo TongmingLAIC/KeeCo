@@ -153,6 +153,8 @@ export interface DocxBlock {
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
     cellMarginPt?: number;
+    /** The cell's end-of-cell mark is hidden (hideMark). */
+    hideMark?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

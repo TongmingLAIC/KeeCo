@@ -857,6 +857,11 @@ export function OfficeTextEditor({
   const selectedCellStyle:
     | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; cellMarginPt?: number }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        hideMark?: boolean;
+      }
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1872,6 +1877,7 @@ export function OfficeTextEditor({
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
     cellMarginPt?: number;
+    hideMark?: boolean;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3425,6 +3431,17 @@ export function OfficeTextEditor({
                 { value: '10', label: <>{interfaceCopy('10 磅')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('隐藏单元格末尾标记')}
+              aria-pressed={selectedCellStyle?.hideMark === true}
+              title={interfaceCopy('隐藏单元格末尾标记')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ hideMark: !selectedCellStyle?.hideMark })}
+            >
+              <Pilcrow size={14} />
+            </TextButton>
           </div>
         </section>
       ) : null}

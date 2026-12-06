@@ -1858,6 +1858,8 @@ interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
   /** Background fill as #RRGGBB, or 'none' to remove the background. */
   color: string;
+  /** Hide the cell's end-of-cell mark (hideMark), e.g. for a merged banner row. */
+  hideMark?: boolean;
 }
 
 type WordCommand =
@@ -2194,9 +2196,11 @@ function textCommands(raw: unknown): WordCommand[] {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
       const cellMarginPt = command['cellMarginPt'];
+      const hideMark = command['hideMark'];
       if (
         Object.keys(command).some(
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'cellMarginPt'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'hideMark'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2209,10 +2213,13 @@ function textCommands(raw: unknown): WordCommand[] {
             cellMarginPt < 0 ||
             cellMarginPt > 288)) ||
         (background === undefined && verticalAlign === undefined && cellMarginPt === undefined)
+        (hideMark !== undefined && typeof hideMark !== 'boolean') ||
+        (background === undefined && verticalAlign === undefined && hideMark === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288).'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or hideMark.'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5966,6 +5973,12 @@ function applyTableCellStyle(
       }))
     });
   }
+  if (command.hideMark !== undefined)
+    properties.push(
+      command.hideMark
+        ? { localName: 'hideMark', values: { val: '1' } }
+        : { localName: 'hideMark', remove: true }
+    );
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -7136,12 +7149,14 @@ export class DocxFormatEngine {
           additionalProperties: false,
           description:
             'Fill, vertically align or pad the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align or hide the end mark of the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 }
+            hideMark: { type: 'boolean' }
           }
         },
         setParagraphStyle: {

@@ -16,6 +16,7 @@ export interface WordCellView {
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   cellMarginPt?: number;
+  hideMark?: boolean;
 }
 export interface WordTableView {
   blockId: string;
@@ -98,6 +99,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const topMargin = margins ? child(margins, 'top') : undefined;
       const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
       if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
+      const hideMark = props && child(props, 'hideMark');
+      if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
+        cell.hideMark = true;
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

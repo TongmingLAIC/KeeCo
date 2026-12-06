@@ -403,6 +403,25 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('hides a Word table cell end mark, and shows it again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const hidden = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', hideMark: true }
+    ]);
+    expect(cellOf(hidden.metadata)['hideMark']).toBe(true);
+    expect(new TextDecoder().decode(hidden.document)).toContain('<w:hideMark w:val="1"/>');
+    const shown = engine.apply(hidden.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', hideMark: false }
+    ]);
+    expect(cellOf(shown.metadata)['hideMark']).toBeUndefined();
+    expect(new TextDecoder().decode(shown.document)).not.toContain('hideMark');
+  });
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.
