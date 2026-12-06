@@ -63,6 +63,7 @@ beforeAll(async () => {
   const css = (
     await Promise.all(
       [
+        'src/client/components/basic/foundations.css',
         'packages/plugins/src/modules/office/client/OfficePreview.css',
         'packages/plugins/src/modules/office/client/OfficeEditor.css',
         'packages/plugins/src/modules/office/client/OfficeSuite.css',
@@ -75,10 +76,15 @@ beforeAll(async () => {
       ].map(styles)
     )
   ).join('\n');
-  server = createServer((_request, response) => {
+  const font = await readFile('public/fonts/noto-sans-sc/NotoSansSC.woff2');
+  server = createServer((request, response) => {
+    if (request.url === '/fonts/noto-sans-sc/NotoSansSC.woff2') {
+      response.writeHead(200, { 'content-type': 'font/woff2' }).end(font);
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(
-      `<style>${css}\nhtml,body,#root,.ant-app {height:100%;margin:0} *{box-sizing:border-box}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`
+      `<style>@font-face{font-family:"Noto Sans SC";src:url("/fonts/noto-sans-sc/NotoSansSC.woff2") format("woff2");font-weight:100 900}${css}\nhtml,body,#root,.ant-app {height:100%;margin:0} *{box-sizing:border-box}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`
     );
   });
   server.listen(0, '127.0.0.1');

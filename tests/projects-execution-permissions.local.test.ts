@@ -131,23 +131,28 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         await setEnabled(false);
         return result;
       });
+      const dispatch = vi.spyOn(host.runtime.context.codingSandbox, 'run');
       const command = input("console.log('must not run')");
       const result = await workspaceExecution.run(command);
       expect(result).toMatchObject({
-        status: 'failed',
         result: null,
         error: '项目暂不可用，请重试。'
       });
+      // Revocation can be observed by the dispatch check or the in-flight poll.
+      expect(['failed', 'interrupted']).toContain(result.status);
+      expect(dispatch).not.toHaveBeenCalled();
       expect(await containers(result.id)).toBe('');
       await setEnabled(true);
       expect((await workspaceExecution.run(command)).id).toBe(result.id);
-      expect((await recordFor(command.runId))?.status).toBe('failed');
+      expect((await recordFor(command.runId))?.status).toBe(result.status);
+      expect(dispatch).not.toHaveBeenCalled();
       const fresh = await workspaceExecution.run(input("console.log('restored')"));
       expect(fresh).toMatchObject({
         status: 'completed',
         result: { exitCode: 0, canceled: false }
       });
       expect(fresh.result!.stdout.text).toContain('restored');
+      expect(dispatch).toHaveBeenCalledTimes(1);
       expect(await containers(fresh.id)).toBe('');
     });
     it('stops a running container after the project plugin stops and preserves its receipt without replay', async () => {

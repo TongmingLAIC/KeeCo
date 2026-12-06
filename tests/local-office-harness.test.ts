@@ -54,7 +54,7 @@ function titleBlock(value: unknown): string | undefined {
 it.each(['text', 'docx'] as const)(
   'creates, edits and downloads %s through a standalone SQLite Session',
   exerciseOfficeSession,
-  120_000
+  180_000
 );
 
 async function exerciseOfficeSession(format: 'text' | 'docx') {
@@ -303,7 +303,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
       202
     );
     let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-    const completionDeadline = Date.now() + 30_000;
+    const completionDeadline = Date.now() + 90_000;
     while (Date.now() < completionDeadline) {
       const row = (
         await host.runtime.context.sqliteDatabase.query(

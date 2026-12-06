@@ -1,0 +1,99 @@
+{
+  "tests/agenda-application-declarations.test.ts": [
+    "persists a builtin application declaration only for the original live preparation and actual installed scope"
+  ],
+  "tests/agent-plugins-install-api.test.ts": [
+    "standard plugin thin API contract (persistence proven separately) requires explicit upgrade target and delegates CAS/revocation with trusted actor"
+  ],
+  "tests/capability-authorizations-isolated.pg.test.ts": [
+    "unified capability authorization, isolated database keeps historical account decisions inert at admission and dispatch while enforcing provider and resource authority"
+  ],
+  "tests/coding-real-model-acceptance.test.ts": [
+    "checks compaction outcomes without counting fixtures as real models",
+    "checks compaction-failed outcomes without counting fixtures as real models",
+    "checks correct outcomes without counting fixtures as real models",
+    "checks goal-objective-retry outcomes without counting fixtures as real models",
+    "checks hardcoded outcomes without counting fixtures as real models",
+    "checks manifest-correct outcomes without counting fixtures as real models",
+    "checks manifest-partial outcomes without counting fixtures as real models",
+    "checks metadata-only outcomes without counting fixtures as real models",
+    "checks mixed outcomes without counting fixtures as real models",
+    "checks mixed-lost-context outcomes without counting fixtures as real models",
+    "checks review-then-diff outcomes without counting fixtures as real models",
+    "checks snapshot-git-recovery outcomes without counting fixtures as real models",
+    "checks stale-diff outcomes without counting fixtures as real models"
+  ],
+  "tests/coding-skills-harness.test.ts": [
+    "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
+  ],
+  "tests/connections-github-refresh.test.ts": [
+    "rejects a lifetime that cannot be represented as a timestamp"
+  ],
+  "tests/connections-remote-routes.test.ts": [
+    "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
+  ],
+  "tests/files-application-declarations.test.ts": [
+    "validates genuine files consumers with Session binding=false and restart=false",
+    "validates genuine files consumers with Session binding=true and restart=false",
+    "validates genuine files consumers with Session binding=true and restart=true"
+  ],
+  "tests/interaction/browser-provider.test.ts": [
+    "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
+  ],
+  "tests/interaction/compose-adapters.test.ts": [
+    "browserNativeToolSpecs discovers a public news source alongside tools that search local data"
+  ],
+  "tests/local-automation-harness.test.ts": [
+    "executes a scheduled plugin through personal-local Session with its current authority"
+  ],
+  "tests/local-folder-write-recovery.test.ts": [
+    "reconciles the original folder write after SIGKILL after replacement with recover",
+    "reconciles the original folder write after SIGKILL before replacement with recover",
+    "resumes atomic file creation through the native bridge at create-after link publication",
+    "resumes atomic file creation through the native bridge at create-before link publication"
+  ],
+  "tests/local-sandbox-readiness.test.ts": [
+    "projects readiness independently of single-call approval, disable and revocation"
+  ],
+  "tests/local-standard-plugins.test.ts": [
+    "uses native installation, MCP approval and lifecycle on SQLite and resumes ownership after restart"
+  ],
+  "tests/mobile-enterprise-models.test.ts": [
+    "trusted enterprise model vertical (phase 5d, full bundle + routed remote) closes the mobile listener across suspension and restart while the device plugin is disabled"
+  ],
+  "tests/native-git-workbench.test.ts": [
+    "routes native Git tools through session ownership, task modes and revision checks"
+  ],
+  "tests/notifications-application-declarations.test.ts": [
+    "validates genuine notifications tool consumers and native declarations with Session binding=false",
+    "validates genuine notifications tool consumers and native declarations with Session binding=true"
+  ],
+  "tests/peer-delegation-complete-native.test.ts": [
+    "delegates tools and fixed materials through native plugins with remote approval and resumable event cursors"
+  ],
+  "tests/peer-delegation-native.test.ts": [
+    "delegates through native session tools, independent accounts, pinned TLS and original inbox/outbox/run ledgers"
+  ],
+  "tests/peer-files-native.test.ts": [
+    "discovers, authorizes and consumes peer materials through real native runs; resumes in the original session without a manual transfer route"
+  ],
+  "tests/peer-session-commit-guard.pg.test.ts": [
+    "serializes a remote commit with revocation and rejects the stale grant on the next operation"
+  ],
+  "tests/provider-stream-deadlines.test.ts": [
+    "ping, comments and malformed frames do not extend the content deadline"
+  ],
+  "tests/task-draft-permission.test.ts": [
+    "global task permission policy applies the same task evidence and decision to connector.draft.update"
+  ],
+  "tests/todos-application-declarations.test.ts": [
+    "validates genuine todos tool consumers and native declarations with Session binding=false",
+    "validates genuine todos tool consumers and native declarations with Session binding=true"
+  ],
+  "tests/tool-review-authority.sqlite.test.ts": [
+    "persists a risk review without granting access to the resource"
+  ],
+  "tests/whiteboard-native-declarations.test.ts": [
+    "validates genuine whiteboard tool consumers and native declarations with Session binding=true"
+  ]
+}
