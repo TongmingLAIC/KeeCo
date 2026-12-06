@@ -205,3 +205,59 @@ if (existsSync(databaseConfig)) {
     return { ledger: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) };
   });
 }
+
+describe('UsageOutboxFlusher error isolation and shutdown', () => {
+  it('continues delivering remaining claimed entries when markFailed fails for one entry', async () => {
+    const ledger = new InMemoryUsageStore();
+    const baseOutbox = new InMemoryUsageOutboxStore();
+    await baseOutbox.enqueue(event({ requestId: 'bad-1' }), '2026-01-01T00:00:00.000Z');
+    await baseOutbox.enqueue(event({ requestId: 'good-2' }), '2026-01-01T00:00:00.000Z');
+    const errors: string[] = [];
+    const flakyLedger: UsageStore = {
+      async record(input) {
+        if (input.requestId === 'bad-1') throw new Error('ledger rejected bad-1');
+        return ledger.record(input);
+      },
+      list: (t, r) => ledger.list(t, r),
+      totals: (t, r) => ledger.totals(t, r)
+    };
+    const flakyOutbox: UsageOutboxStore = {
+      enqueue: (e, now) => baseOutbox.enqueue(e, now),
+      claimDue: (limit, now, leaseMs) => baseOutbox.claimDue(limit, now, leaseMs),
+      markDelivered: (id, lease) => baseOutbox.markDelivered(id, lease),
+      async markFailed() {
+        throw new Error('outbox markFailed transient db error');
+      },
+      pendingCount: () => baseOutbox.pendingCount()
+    };
+    const flusher = new UsageOutboxFlusher(
+      flakyOutbox,
+      flakyLedger,
+      { baseDelayMs: 1, maxDelayMs: 1, onError: (m) => errors.push(m) },
+      () => new Date('2026-01-01T00:01:00.000Z')
+    );
+    expect(await flusher.flushOnce()).toBe(1);
+    expect((await ledger.list('t1')).map((r) => r.requestId)).toEqual(['good-2']);
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it('settles close() cleanly even when an in-flight flush fails', async () => {
+    let rejectClaim!: (error: Error) => void;
+    const outbox: UsageOutboxStore = {
+      enqueue: async () => {},
+      claimDue: () =>
+        new Promise((_, reject) => {
+          rejectClaim = reject;
+        }),
+      markDelivered: async () => {},
+      markFailed: async () => {},
+      pendingCount: async () => 0
+    };
+    const flusher = new UsageOutboxFlusher(outbox, new InMemoryUsageStore());
+    const pending = flusher.flushOnce();
+    const closing = flusher.close();
+    rejectClaim(new Error('pool shutting down'));
+    await expect(pending).rejects.toThrow('pool shutting down');
+    await expect(closing).resolves.toBeUndefined();
+  });
+});
