@@ -142,6 +142,8 @@ interface ParsedSheet {
   showRowColHeaders?: boolean;
   /** True to display cells that evaluate to zero; absent shows them (default). */
   showZeros?: boolean;
+  /** On-screen zoom percent from sheetView@zoomScale (10–400); absent keeps 100%. */
+  zoomScale?: number;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -219,6 +221,7 @@ type CellEdit =
   | { type: 'setShowFormulas'; sheetId: string; show: boolean }
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
   | { type: 'setShowZeros'; sheetId: string; show: boolean }
+  | { type: 'setSheetZoom'; sheetId: string; zoomScale: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -314,6 +317,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
+        'setSheetZoom',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -846,6 +850,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet zero display is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setSheetZoom') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'zoomScale'].includes(key)) ||
+        typeof command['zoomScale'] !== 'number' ||
+        !Number.isInteger(command['zoomScale']) ||
+        command['zoomScale'] < 10 ||
+        command['zoomScale'] > 400
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet zoom scale is invalid.');
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1567,6 +1581,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     headersFlag === undefined ? undefined : !['0', 'false'].includes(headersFlag);
   const zerosFlag = view ? attr(view, 'showZeros') : undefined;
   const showZeros = zerosFlag === undefined ? undefined : !['0', 'false'].includes(zerosFlag);
+  const zoom = Number(view ? attr(view, 'zoomScale') : NaN);
+  const zoomScale = Number.isInteger(zoom) && zoom >= 10 && zoom <= 400 ? zoom : undefined;
   return {
     cells,
     rowCount,
@@ -1596,6 +1612,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(showFormulas !== undefined ? { showFormulas } : {}),
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
     ...(showZeros !== undefined ? { showZeros } : {}),
+    ...(zoomScale ? { zoomScale } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3229,6 +3246,51 @@ function patchShowZeros(source: Uint8Array, show: boolean): Uint8Array {
     ]);
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
+/** Set `<sheetView zoomScale="N">` (10–400 percent), creating the sheetViews
+ * group and a minimal sheetView when absent. Existing panes/selections stay. */
+function patchSheetZoom(source: Uint8Array, zoomScale: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { zoomScale: String(zoomScale) }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    zoomScale: String(zoomScale)
+  });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: new TextEncoder().encode(markup) }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
+
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8479,6 +8541,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       show: { type: 'boolean' }
     }
   },
+  setSheetZoom: {
+    type: 'object',
+    required: ['type', 'sheetId', 'zoomScale'],
+    additionalProperties: false,
+    description:
+      'Set the sheet on-screen zoom as an integer percent 10–400, writing sheetView@zoomScale. This is the view zoom, distinct from the print scale.',
+    properties: {
+      type: { const: 'setSheetZoom' },
+      sheetId: { type: 'string' },
+      zoomScale: { type: 'integer', minimum: 10, maximum: 400 }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8693,6 +8766,7 @@ export class XlsxFormatEngine {
         'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
+        'setSheetZoom',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8920,6 +8994,7 @@ export class XlsxFormatEngine {
           if (parsed.showRowColHeaders !== undefined)
             view['showRowColHeaders'] = parsed.showRowColHeaders;
           if (parsed.showZeros !== undefined) view['showZeros'] = parsed.showZeros;
+          if (parsed.zoomScale) view['zoomScale'] = parsed.zoomScale;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9736,6 +9811,8 @@ export class XlsxFormatEngine {
         replacement = patchSheetHeaders(archive.part(entry.part), command.show);
       } else if (command.type === 'setShowZeros') {
         replacement = patchShowZeros(archive.part(entry.part), command.show);
+      } else if (command.type === 'setSheetZoom') {
+        replacement = patchSheetZoom(archive.part(entry.part), command.zoomScale);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

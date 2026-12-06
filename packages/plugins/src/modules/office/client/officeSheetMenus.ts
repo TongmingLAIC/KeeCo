@@ -628,6 +628,11 @@ export function officeSheetViewItems(
     show?: boolean;
     onSet?: (show: boolean) => void;
     disabled?: boolean;
+  },
+  sheetZoom?: {
+    current?: number;
+    onSet?: (zoomScale: number) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -938,6 +943,19 @@ export function officeSheetViewItems(
           onClick: () => showZeros.onSet!(!(showZeros.show ?? true))
         }
       : pending('view-show-zeros', interfaceCopy('零值显示')),
+    sheetZoom?.onSet
+      ? {
+          key: 'view-sheet-zoom',
+          label: interfaceCopy('保存显示比例'),
+          disabled: sheetZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-sheet-zoom:${value}`,
+            label: ((sheetZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: sheetZoom.disabled,
+            onClick: () => sheetZoom.onSet!(value)
+          }))
+        }
+      : pending('view-sheet-zoom', interfaceCopy('保存显示比例')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
