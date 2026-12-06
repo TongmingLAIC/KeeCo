@@ -305,8 +305,12 @@ export class TagsService {
 }
 
 export function normalizeListQuery(query: ListQuery): ListQuery {
-  const page = query.page < 1 ? 1 : query.page;
-  let pageSize = query.pageSize < 1 ? DEFAULT_PAGE_SIZE : query.pageSize;
+  const rawPage = Number.isFinite(query.page) ? Math.trunc(query.page) : 1;
+  const page = rawPage < 1 ? 1 : rawPage;
+  const rawPageSize = Number.isFinite(query.pageSize)
+    ? Math.trunc(query.pageSize)
+    : DEFAULT_PAGE_SIZE;
+  let pageSize = rawPageSize < 1 ? DEFAULT_PAGE_SIZE : rawPageSize;
   if (pageSize > MAXIMUM_PAGE_SIZE) pageSize = MAXIMUM_PAGE_SIZE;
   const search = query.search.trim();
   const type = query.type.trim();
@@ -334,6 +338,12 @@ export function normalizeListQuery(query: ListQuery): ListQuery {
 const invalidTag = (): TagsError =>
   new TagsError('invalid', 'invalid_tag_input', 'Tag input is invalid.');
 
+function parseTagI18n(value: unknown) {
+  const parsed = assetI18nSchema.safeParse(value);
+  if (!parsed.success) throw invalidTag();
+  return parsed.data;
+}
+
 function tagText(value: unknown, max = 8000) {
   try {
     if (typeof value !== 'string' || value.length > max) throw invalidTag();
@@ -358,7 +368,7 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
   if (!validStatus(status)) throw invalidTag();
   return {
     label,
-    ...(command.i18n ? { i18n: assetI18nSchema.parse(command.i18n) } : {}),
+    ...(command.i18n ? { i18n: parseTagI18n(command.i18n) } : {}),
     iconKey: command.iconKey.trim(),
     avatarUrl: command.avatarUrl.trim(),
     badge: command.badge.trim(),
@@ -373,7 +383,7 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
 
 export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
   const clean: UpdateCommand = {};
-  if (command.i18n !== undefined) clean.i18n = assetI18nSchema.parse(command.i18n);
+  if (command.i18n !== undefined) clean.i18n = parseTagI18n(command.i18n);
   if (command.label !== undefined) {
     const label = tagText(command.label, 200);
     if (localizedText(label).trim() === '') throw invalidTag();
