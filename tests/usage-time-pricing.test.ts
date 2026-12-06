@@ -192,4 +192,68 @@ describe('calendar-aware admission pricing', () => {
       )
     ).toThrow();
   });
+
+  it('allows same-hour bands for disjoint dayTypes while still rejecting overlaps on a shared dayType', () => {
+    const multiDayTypePricing = {
+      ...calendarPricing,
+      timeOfDayPricing: {
+        ...calendarPricing.timeOfDayPricing,
+        bands: [
+          {
+            dayTypes: ['WEEKDAY', 'MAKEUP_WORKDAY'],
+            start: '09:00',
+            end: '12:00',
+            prices: { inputPer1k: '0.002', outputPer1k: '0.008' }
+          },
+          {
+            dayTypes: ['WEEKEND', 'HOLIDAY'],
+            start: '09:00',
+            end: '12:00',
+            prices: { inputPer1k: '0.0005', outputPer1k: '0.002' }
+          }
+        ]
+      }
+    };
+    const weekday = resolvePricingAt(multiDayTypePricing, new Date('2026-11-05T10:00:00+08:00'))!;
+    expect(weekday.pricingDayType).toBe('WEEKDAY');
+    expect(weekday.inputPer1k).toBe('0.002');
+
+    const weekend = resolvePricingAt(multiDayTypePricing, new Date('2026-11-07T10:00:00+08:00'))!;
+    expect(weekend.pricingDayType).toBe('WEEKEND');
+    expect(weekend.inputPer1k).toBe('0.0005');
+
+    const holiday = resolvePricingAt(multiDayTypePricing, new Date('2026-10-01T10:00:00+08:00'))!;
+    expect(holiday.pricingDayType).toBe('HOLIDAY');
+    expect(holiday.inputPer1k).toBe('0.0005');
+
+    const overlappingSharedDayType = {
+      ...calendarPricing,
+      timeOfDayPricing: {
+        ...calendarPricing.timeOfDayPricing,
+        bands: [
+          {
+            dayTypes: ['WEEKDAY'],
+            start: '09:00',
+            end: '12:00',
+            prices: { inputPer1k: '0.002' }
+          },
+          {
+            dayTypes: ['WEEKEND'],
+            start: '10:00',
+            end: '10:30',
+            prices: { inputPer1k: '0.0005' }
+          },
+          {
+            dayTypes: ['WEEKDAY'],
+            start: '11:00',
+            end: '13:00',
+            prices: { inputPer1k: '0.003' }
+          }
+        ]
+      }
+    };
+    expect(() =>
+      resolvePricingAt(overlappingSharedDayType, new Date('2026-11-07T10:00:00+08:00'))
+    ).toThrow('Invalid time-of-day pricing');
+  });
 });
