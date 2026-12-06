@@ -383,6 +383,8 @@ export interface XlsxSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

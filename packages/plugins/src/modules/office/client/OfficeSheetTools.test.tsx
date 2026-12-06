@@ -498,6 +498,45 @@ it('sets the print margins preset from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('adds a manual row page break above the selected row from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRowPageBreak'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 20, cells: [] }}
+      activeCell="A8"
+      range="A8"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '在选中行上方分页' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setRowPageBreak', sheetId: 's1', rows: [8], enabled: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it('toggles grid-line printing from the view menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',

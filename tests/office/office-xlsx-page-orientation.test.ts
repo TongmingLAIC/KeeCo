@@ -62,6 +62,40 @@ test('declares setPageOrientation in capabilities', () => {
   expect(engine.capabilities()['commands']).toContain('setPageOrientation');
 });
 
+function rowBreaksOf(document: Uint8Array) {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+    rowPageBreaks?: number[];
+  }>;
+  return sheets[0]!.rowPageBreaks;
+}
+
+test('adds and removes manual row page breaks', () => {
+  const engine = new XlsxFormatEngine();
+  const added = engine.apply(fixture(), [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10, 5], enabled: true }
+  ]);
+  expect(rowBreaksOf(added.document)).toEqual([5, 10]);
+  const part = parseZip(added.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toContain('<rowBreaks>');
+  expect(xml).toContain('id="5"');
+  expect(xml).toContain('id="10"');
+  const removedOne = engine.apply(added.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [5], enabled: false }
+  ]);
+  expect(rowBreaksOf(removedOne.document)).toEqual([10]);
+  const cleared = engine.apply(removedOne.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10], enabled: false }
+  ]);
+  expect(rowBreaksOf(cleared.document)).toBeUndefined();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setRowPageBreak', sheetId: 's1', rows: [], enabled: true }])
+  ).toThrow();
+});
+
 test('rejects an unknown orientation', () => {
   const engine = new XlsxFormatEngine();
   expect(() =>

@@ -393,15 +393,33 @@ export function officeSheetSizeItems(
 
 /** Map stored margins back to the preset the menu shows as active, or
  *  undefined when they match none of the three (a custom set). */
-export function sheetPageMarginPreset(
-  margins: { left: number; right: number; top: number; bottom: number }
-): 'normal' | 'narrow' | 'wide' | undefined {
+export function sheetPageMarginPreset(margins: {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}): 'normal' | 'narrow' | 'wide' | undefined {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
-  if (near(margins.left, 0.7) && near(margins.right, 0.7) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.7) &&
+    near(margins.right, 0.7) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'normal';
-  if (near(margins.left, 0.25) && near(margins.right, 0.25) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.25) &&
+    near(margins.right, 0.25) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'narrow';
-  if (near(margins.left, 1) && near(margins.right, 1) && near(margins.top, 1) && near(margins.bottom, 1))
+  if (
+    near(margins.left, 1) &&
+    near(margins.right, 1) &&
+    near(margins.top, 1) &&
+    near(margins.bottom, 1)
+  )
     return 'wide';
   return undefined;
 }
@@ -532,6 +550,11 @@ export function officeSheetViewItems(
   scale?: {
     current?: number;
     onSet?: (scale: number) => void;
+    disabled?: boolean;
+  },
+  rowBreak?: {
+    active: boolean;
+    onToggle?: () => void;
     disabled?: boolean;
   }
 ): Items {
@@ -677,6 +700,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    rowBreak?.onToggle
+      ? {
+          key: 'view-row-break',
+          label: (rowBreak.active ? '✓ ' : '') + interfaceCopy('在选中行上方分页'),
+          disabled: rowBreak.disabled,
+          onClick: rowBreak.onToggle
+        }
+      : pending('view-row-break', interfaceCopy('在选中行上方分页')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
