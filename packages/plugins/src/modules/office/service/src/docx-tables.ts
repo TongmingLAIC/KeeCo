@@ -35,6 +35,8 @@ export interface WordTableView {
   layoutWarnings?: string[];
   /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
   background?: string;
+  /** True when columns size to their content (tblLayout=autofit). */
+  autofit?: boolean;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -76,6 +78,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const tableFill = props && child(props, 'shd');
   const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
   if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
+  const layout = props && child(props, 'tblLayout');
+  if (layout) view.autofit = attr(layout, 'type', WORD) === 'autofit';
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();

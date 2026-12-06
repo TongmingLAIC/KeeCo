@@ -1901,6 +1901,11 @@ export function OfficeTextEditor({
       { type: 'setTableShading', blockId: selectedBlock.blockId, background }
     ]);
   };
+  const setTableAutofit = (autofit: boolean) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-autofit:${selectedBlock.blockId}`, [
+      { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
+    ]);
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -3511,6 +3516,16 @@ export function OfficeTextEditor({
               disabled={formatLocked}
               onChange={(color) => setTableShading(color)}
             />
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('自动调整表格')}
+              title={interfaceCopy('按内容自动调整列宽；再次点击固定列宽')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedTable?.autofit)}
+              onClick={() => setTableAutofit(!selectedTable?.autofit)}
+            >
+              {interfaceCopy('自动调整')}
+            </TextButton>
           </div>
         </section>
       ) : null}

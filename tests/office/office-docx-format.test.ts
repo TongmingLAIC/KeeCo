@@ -468,6 +468,33 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/table shading needs/);
   });
+  test('toggles Word table autofit between content sizing and a fixed grid', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const auto = engine.apply(documentFixture(), [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: true }
+    ]);
+    expect(tableOf(auto.metadata)).toMatchObject({ autofit: true });
+    const fixed = engine.apply(auto.document, [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: false }
+    ]);
+    expect(tableOf(fixed.metadata)).toMatchObject({ autofit: false });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableAutofit', blockId: 'p10', autofit: true }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean autofit is rejected at runtime
+        { type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }
+      ])
+    ).toThrow(/table autofit needs/);
+  });
+
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

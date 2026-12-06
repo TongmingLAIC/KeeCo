@@ -144,6 +144,7 @@ export interface DocxBlock {
   widthPt?: number;
   layoutWarnings?: string[];
   background?: string;
+  autofit?: boolean;
   cells?: {
     row: number;
     column: number;
