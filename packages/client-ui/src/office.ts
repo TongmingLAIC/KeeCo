@@ -159,6 +159,8 @@ export interface DocxBlock {
     fitText?: boolean;
     /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */
     widthPt?: number;
+    /** True when the cell keeps its text on one line. */
+    noWrap?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

@@ -869,6 +869,8 @@ export function OfficeTextEditor({
       }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
     | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; widthPt?: number }
+    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; noWrap?: boolean }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1887,6 +1889,7 @@ export function OfficeTextEditor({
     hideMark?: boolean;
     fitText?: boolean;
     widthPt?: number;
+    noWrap?: boolean;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3483,6 +3486,20 @@ export function OfficeTextEditor({
                 }))
               ]}
             />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label={interfaceCopy('单元格不换行')}
+              title={interfaceCopy('单元格不换行 · {{v0}}', { v0: formatScope })}
+              aria-pressed={Boolean(selectedCellStyle?.noWrap)}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ noWrap: !selectedCellStyle?.noWrap })}
+              type="text"
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                单
+              </span>
+            </TextButton>
           </div>
         </section>
       ) : null}

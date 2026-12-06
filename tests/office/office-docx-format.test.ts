@@ -520,6 +520,31 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/cell style needs/);
   });
+  test('turns a Word table cell no-wrap on and off', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const wrapped = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: true }
+    ]);
+    expect(cellOf(wrapped.metadata)['noWrap']).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(wrapped.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:noWrap w:val="1"/>');
+    const unwrapped = engine.apply(wrapped.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: false }
+    ]);
+    expect(cellOf(unwrapped.metadata)['noWrap']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(unwrapped.document).part('word/document.xml'))
+    ).not.toContain('w:noWrap');
+  });
+
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();

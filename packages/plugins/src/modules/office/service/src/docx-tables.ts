@@ -20,6 +20,8 @@ export interface WordCellView {
   fitText?: boolean;
   /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
   widthPt?: number;
+  /** True when the cell keeps its text on one line (tcPr noWrap). */
+  noWrap?: boolean;
 }
 export interface WordTableView {
   blockId: string;
@@ -112,6 +114,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
         const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
         if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
       }
+      const noWrap = props && child(props, 'noWrap');
+      if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');
