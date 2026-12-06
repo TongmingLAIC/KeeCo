@@ -521,6 +521,8 @@ export interface OfficeInspectResult {
     /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
     lineGridPt?: number;
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;
