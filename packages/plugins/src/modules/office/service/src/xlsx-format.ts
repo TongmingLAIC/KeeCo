@@ -107,6 +107,8 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Printed odd-page header/footer text from headerFooter; absent when unset. */
+  printHeaderFooter?: { header?: string; footer?: string };
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +160,14 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | {
+      type: 'setPrintHeaderFooter';
+      sheetId: string;
+      /** Odd-page header text; empty clears it. */
+      header?: string;
+      /** Odd-page footer text; empty clears it. */
+      footer?: string;
+    }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +249,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -607,9 +618,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
     }
     if (command['type'] === 'setPageOrientation') {
       if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'orientation'].includes(key)
-        ) ||
+        Object.keys(command).some((key) => !['type', 'sheetId', 'orientation'].includes(key)) ||
         (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
@@ -644,6 +653,20 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPrintHeaderFooter') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'header', 'footer'].includes(key)
+        ) ||
+        (command['header'] === undefined && command['footer'] === undefined) ||
+        (command['header'] !== undefined &&
+          (typeof command['header'] !== 'string' || command['header'].length > 255)) ||
+        (command['footer'] !== undefined &&
+          (typeof command['footer'] !== 'string' || command['footer'].length > 255))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print header/footer is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1335,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const headerFooterNode = child(root, 'headerFooter');
+  const headerText = headerFooterNode ? child(headerFooterNode, 'oddHeader') : undefined;
+  const footerText = headerFooterNode ? child(headerFooterNode, 'oddFooter') : undefined;
+  const printHeaderFooter =
+    headerText || footerText
+      ? {
+          ...(headerText ? { header: text(headerText) } : {}),
+          ...(footerText ? { footer: text(footerText) } : {})
+        }
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1327,6 +1360,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(printHeaderFooter ? { printHeaderFooter } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2032,8 +2066,7 @@ function patchDefaultRowHeight(source: Uint8Array, height: number): Uint8Array {
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data)
-    throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -2057,8 +2090,7 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data)
-    throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -2207,7 +2239,12 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
         bytes: new TextEncoder().encode(openMarkup(existing, values))
       }
     ]);
-  return insertWorksheetChild(source, root, 'pageMargins', childMarkup(root.prefix, 'pageMargins', values));
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageMargins',
+    childMarkup(root.prefix, 'pageMargins', values)
+  );
 }
 
 /** Toggle `<printOptions gridLines/headings>`, creating the element in its
@@ -2234,7 +2271,12 @@ function patchPrintOptions(
         bytes: new TextEncoder().encode(openMarkup(existing, values))
       }
     ]);
-  return insertWorksheetChild(source, root, 'printOptions', childMarkup(root.prefix, 'printOptions', values));
+  return insertWorksheetChild(
+    source,
+    root,
+    'printOptions',
+    childMarkup(root.prefix, 'printOptions', values)
+  );
 }
 
 /** Set `<pageSetup scale="N">` (10–400 percent), creating the element in its
@@ -2281,6 +2323,78 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set the worksheet's odd-page print header/footer, creating `<headerFooter>`
+ * in its worksheet-child position when absent. Empty text removes that edge. */
+function patchPrintHeaderFooter(
+  source: Uint8Array,
+  change: { header?: string; footer?: string }
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const element = (prefix: string, local: string, value: string): string => {
+    const name = prefix ? `${prefix}:${local}` : local;
+    return `<${name}>${escapeXmlText(value)}</${name}>`;
+  };
+  const existing = nodes[0];
+  if (existing) {
+    const headerNode = child(existing, 'oddHeader');
+    const footerNode = child(existing, 'oddFooter');
+    // A self-closing `<headerFooter/>` cannot hold children; rebuild it whole.
+    if (existing.end === existing.openEnd) {
+      const header = change.header ?? '';
+      const footer = change.footer ?? '';
+      const body =
+        (header !== '' || change.header !== undefined
+          ? element(root.prefix, 'oddHeader', header)
+          : '') + (footer !== '' ? element(root.prefix, 'oddFooter', footer) : '');
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.openEnd,
+          bytes: new TextEncoder().encode(`<${existing.rawName}>${body}</${existing.rawName}>`)
+        }
+      ]);
+    }
+    const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+    const replaceChild = (
+      node: XmlElement | undefined,
+      local: string,
+      value: string | undefined
+    ) => {
+      if (value === undefined) return;
+      if (node)
+        patches.push(
+          value === ''
+            ? { start: node.start, end: node.end, bytes: new Uint8Array() }
+            : {
+                start: node.start,
+                end: node.end,
+                bytes: new TextEncoder().encode(element(root.prefix, local, value))
+              }
+        );
+      else if (value !== '')
+        patches.push({
+          start: existing.closeStart,
+          end: existing.closeStart,
+          bytes: new TextEncoder().encode(element(root.prefix, local, value))
+        });
+    };
+    replaceChild(headerNode, 'oddHeader', change.header);
+    replaceChild(footerNode, 'oddFooter', change.footer);
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const inner =
+    (change.header !== undefined ? element(root.prefix, 'oddHeader', change.header) : '') +
+    (change.footer !== undefined ? element(root.prefix, 'oddFooter', change.footer) : '');
+  if (!inner) return source;
+  const name = root.prefix ? `${root.prefix}:headerFooter` : 'headerFooter';
+  return insertWorksheetChild(source, root, 'headerFooter', `<${name}>${inner}</${name}>`);
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7384,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPrintHeaderFooter: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Set the sheet odd-page print header and/or footer text (each ≤255 chars). It writes headerFooter/oddHeader and headerFooter/oddFooter; an empty string clears that edge. Pass at least one of header or footer.',
+    properties: {
+      type: { const: 'setPrintHeaderFooter' },
+      sheetId: { type: 'string' },
+      header: { type: 'string', maxLength: 255 },
+      footer: { type: 'string', maxLength: 255 }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7597,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7809,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.printHeaderFooter) view['printHeaderFooter'] = parsed.printHeaderFooter;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8255,6 +8384,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setPrintHeaderFooter' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8453,6 +8583,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPrintHeaderFooter') {
+        replacement = patchPrintHeaderFooter(archive.part(entry.part), command);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

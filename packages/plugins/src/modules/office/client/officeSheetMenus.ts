@@ -393,15 +393,33 @@ export function officeSheetSizeItems(
 
 /** Map stored margins back to the preset the menu shows as active, or
  *  undefined when they match none of the three (a custom set). */
-export function sheetPageMarginPreset(
-  margins: { left: number; right: number; top: number; bottom: number }
-): 'normal' | 'narrow' | 'wide' | undefined {
+export function sheetPageMarginPreset(margins: {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}): 'normal' | 'narrow' | 'wide' | undefined {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
-  if (near(margins.left, 0.7) && near(margins.right, 0.7) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.7) &&
+    near(margins.right, 0.7) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'normal';
-  if (near(margins.left, 0.25) && near(margins.right, 0.25) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.25) &&
+    near(margins.right, 0.25) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'narrow';
-  if (near(margins.left, 1) && near(margins.right, 1) && near(margins.top, 1) && near(margins.bottom, 1))
+  if (
+    near(margins.left, 1) &&
+    near(margins.right, 1) &&
+    near(margins.top, 1) &&
+    near(margins.bottom, 1)
+  )
     return 'wide';
   return undefined;
 }
@@ -532,6 +550,11 @@ export function officeSheetViewItems(
   scale?: {
     current?: number;
     onSet?: (scale: number) => void;
+    disabled?: boolean;
+  },
+  headerFooter?: {
+    current?: { header?: string; footer?: string };
+    onSet?: (change: { header?: string; footer?: string }) => void;
     disabled?: boolean;
   }
 ): Items {
@@ -677,6 +700,36 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    headerFooter?.onSet
+      ? {
+          key: 'view-header-footer',
+          label: interfaceCopy('页眉页脚'),
+          disabled: headerFooter.disabled,
+          children: [
+            {
+              key: 'view-header-footer:page-number',
+              label: interfaceCopy('页脚加页码'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ footer: '&C第 &P 页，共 &N 页' })
+            },
+            {
+              key: 'view-header-footer:sheet-name',
+              label: interfaceCopy('页眉加工作表名'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ header: '&C&A' })
+            },
+            {
+              key: 'view-header-footer:clear',
+              label: interfaceCopy('清除页眉页脚'),
+              disabled:
+                headerFooter.disabled ||
+                (headerFooter.current?.header === undefined &&
+                  headerFooter.current?.footer === undefined),
+              onClick: () => headerFooter.onSet!({ header: '', footer: '' })
+            }
+          ]
+        }
+      : pending('view-header-footer', interfaceCopy('页眉页脚')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

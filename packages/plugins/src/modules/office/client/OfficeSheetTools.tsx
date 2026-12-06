@@ -957,7 +957,9 @@ export function OfficeSheetTools({
                     : undefined,
                   commands.includes('setPageMargins')
                     ? {
-                        current: sheet.pageMargins ? sheetPageMarginPreset(sheet.pageMargins) : undefined,
+                        current: sheet.pageMargins
+                          ? sheetPageMarginPreset(sheet.pageMargins)
+                          : undefined,
                         disabled: locked,
                         onSet: (preset) =>
                           void session.run('transact', {
@@ -985,6 +987,18 @@ export function OfficeSheetTools({
                         onSet: (scale) =>
                           void session.run('transact', {
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintHeaderFooter')
+                    ? {
+                        current: sheet.printHeaderFooter,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintHeaderFooter', sheetId: sheet.sheetId, ...change }
+                            ]
                           })
                       }
                     : undefined
