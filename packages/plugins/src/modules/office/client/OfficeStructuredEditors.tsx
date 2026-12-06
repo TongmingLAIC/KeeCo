@@ -862,6 +862,12 @@ export function OfficeTextEditor({
         verticalAlign?: 'top' | 'middle' | 'bottom';
         hideMark?: boolean;
       }
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        fitText?: boolean;
+      }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1878,6 +1884,7 @@ export function OfficeTextEditor({
     verticalAlign?: 'top' | 'center' | 'bottom';
     cellMarginPt?: number;
     hideMark?: boolean;
+    fitText?: boolean;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3442,6 +3449,16 @@ export function OfficeTextEditor({
             >
               <Pilcrow size={14} />
             </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('适应文本')}
+              aria-pressed={selectedCellStyle?.fitText === true}
+              title={interfaceCopy('收缩单元格文本以适合列宽')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
+            >
+              <Minimize2 size={14} />
           </div>
         </section>
       ) : null}

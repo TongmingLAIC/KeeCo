@@ -1860,6 +1860,8 @@ interface SetDocumentBackgroundCommand {
   color: string;
   /** Hide the cell's end-of-cell mark (hideMark), e.g. for a merged banner row. */
   hideMark?: boolean;
+  /** Shrink the cell text to fit its column width (tcFitText). */
+  fitText?: boolean;
 }
 
 type WordCommand =
@@ -2197,10 +2199,12 @@ function textCommands(raw: unknown): WordCommand[] {
       const verticalAlign = command['verticalAlign'];
       const cellMarginPt = command['cellMarginPt'];
       const hideMark = command['hideMark'];
+      const fitText = command['fitText'];
       if (
         Object.keys(command).some(
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'cellMarginPt'].includes(key)
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'hideMark'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'fitText'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2215,11 +2219,14 @@ function textCommands(raw: unknown): WordCommand[] {
         (background === undefined && verticalAlign === undefined && cellMarginPt === undefined)
         (hideMark !== undefined && typeof hideMark !== 'boolean') ||
         (background === undefined && verticalAlign === undefined && hideMark === undefined)
+        (fitText !== undefined && typeof fitText !== 'boolean') ||
+        (background === undefined && verticalAlign === undefined && fitText === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288).'
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or hideMark.'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or fitText.'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5979,6 +5986,11 @@ function applyTableCellStyle(
         ? { localName: 'hideMark', values: { val: '1' } }
         : { localName: 'hideMark', remove: true }
     );
+  if (command.fitText !== undefined)
+    properties.push(
+      command.fitText
+        ? { localName: 'tcFitText', values: { val: '1' } }
+        : { localName: 'tcFitText', remove: true }
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -7150,6 +7162,7 @@ export class DocxFormatEngine {
           description:
             'Fill, vertically align or pad the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
             'Fill, vertically align or hide the end mark of the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align or shrink-to-fit the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; fitText true shrinks the cell text to fit the column width, false clears it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
@@ -7157,6 +7170,7 @@ export class DocxFormatEngine {
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 }
             hideMark: { type: 'boolean' }
+            fitText: { type: 'boolean' }
           }
         },
         setParagraphStyle: {

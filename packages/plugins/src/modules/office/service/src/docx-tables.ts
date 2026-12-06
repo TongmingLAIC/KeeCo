@@ -17,6 +17,7 @@ export interface WordCellView {
   verticalAlign?: 'top' | 'middle' | 'bottom';
   cellMarginPt?: number;
   hideMark?: boolean;
+  fitText?: boolean;
 }
 export interface WordTableView {
   blockId: string;
@@ -102,6 +103,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const hideMark = props && child(props, 'hideMark');
       if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
         cell.hideMark = true;
+      const fitText = props && child(props, 'tcFitText');
+      if (fitText && !['0', 'false', 'off', 'none'].includes(value(fitText))) cell.fitText = true;
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

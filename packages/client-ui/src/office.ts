@@ -155,6 +155,8 @@ export interface DocxBlock {
     cellMarginPt?: number;
     /** The cell's end-of-cell mark is hidden (hideMark). */
     hideMark?: boolean;
+    /** Shrink the cell text to fit the column width (tcFitText). */
+    fitText?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

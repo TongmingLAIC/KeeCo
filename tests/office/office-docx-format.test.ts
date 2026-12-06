@@ -422,6 +422,27 @@ describe('Word format computation', () => {
     expect(cellOf(shown.metadata)['hideMark']).toBeUndefined();
     expect(new TextDecoder().decode(shown.document)).not.toContain('hideMark');
   });
+  test('shrinks a Word table cell text to fit, and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const fitted = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: true }
+    ]);
+    expect(cellOf(fitted.metadata)['fitText']).toBe(true);
+    const xml = new TextDecoder().decode(fitted.document);
+    expect(xml).toContain('<w:tcFitText w:val="1"/>');
+    const cleared = engine.apply(fitted.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: false }
+    ]);
+    expect(cellOf(cleared.metadata)['fitText']).toBeUndefined();
+    expect(new TextDecoder().decode(cleared.document)).not.toContain('tcFitText');
+  });
+
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.
