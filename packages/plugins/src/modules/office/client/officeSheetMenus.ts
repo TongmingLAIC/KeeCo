@@ -544,7 +544,14 @@ export function officeSheetViewItems(
   print?: {
     gridLines?: boolean;
     headings?: boolean;
-    onToggle?: (patch: { gridLines?: boolean; headings?: boolean }) => void;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+    onToggle?: (patch: {
+      gridLines?: boolean;
+      headings?: boolean;
+      horizontalCentered?: boolean;
+      verticalCentered?: boolean;
+    }) => void;
     disabled?: boolean;
   },
   scale?: {
@@ -683,6 +690,19 @@ export function officeSheetViewItems(
               label: (print.headings ? '✓ ' : '') + interfaceCopy('打印行号和列标'),
               disabled: print.disabled,
               onClick: () => print.onToggle!({ headings: !print.headings })
+            },
+            {
+              key: 'view-print:hcenter',
+              label: (print.horizontalCentered ? '✓ ' : '') + interfaceCopy('水平居中'),
+              disabled: print.disabled,
+              onClick: () =>
+                print.onToggle!({ horizontalCentered: !print.horizontalCentered })
+            },
+            {
+              key: 'view-print:vcenter',
+              label: (print.verticalCentered ? '✓ ' : '') + interfaceCopy('垂直居中'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ verticalCentered: !print.verticalCentered })
             }
           ]
         }
