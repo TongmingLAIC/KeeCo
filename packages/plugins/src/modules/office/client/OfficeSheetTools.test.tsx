@@ -458,6 +458,46 @@ it('sets the print orientation from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('sets the paper size from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setPaperSize'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '纸张大小' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'A3' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPaperSize', sheetId: 's1', paperSize: 'A3' }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it('sets the print margins preset from the view menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',

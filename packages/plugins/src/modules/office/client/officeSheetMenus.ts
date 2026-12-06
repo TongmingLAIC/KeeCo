@@ -393,15 +393,33 @@ export function officeSheetSizeItems(
 
 /** Map stored margins back to the preset the menu shows as active, or
  *  undefined when they match none of the three (a custom set). */
-export function sheetPageMarginPreset(
-  margins: { left: number; right: number; top: number; bottom: number }
-): 'normal' | 'narrow' | 'wide' | undefined {
+export function sheetPageMarginPreset(margins: {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}): 'normal' | 'narrow' | 'wide' | undefined {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
-  if (near(margins.left, 0.7) && near(margins.right, 0.7) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.7) &&
+    near(margins.right, 0.7) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'normal';
-  if (near(margins.left, 0.25) && near(margins.right, 0.25) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.25) &&
+    near(margins.right, 0.25) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'narrow';
-  if (near(margins.left, 1) && near(margins.right, 1) && near(margins.top, 1) && near(margins.bottom, 1))
+  if (
+    near(margins.left, 1) &&
+    near(margins.right, 1) &&
+    near(margins.top, 1) &&
+    near(margins.bottom, 1)
+  )
     return 'wide';
   return undefined;
 }
@@ -518,6 +536,11 @@ export function officeSheetViewItems(
     onSet?: (orientation: 'portrait' | 'landscape') => void;
     disabled?: boolean;
   },
+  paper?: {
+    current?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+    onSet?: (paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal') => void;
+    disabled?: boolean;
+  },
   margins?: {
     current?: 'normal' | 'narrow' | 'wide';
     onSet?: (preset: 'normal' | 'narrow' | 'wide') => void;
@@ -624,6 +647,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-orientation', interfaceCopy('打印方向')),
+    paper?.onSet
+      ? {
+          key: 'view-paper',
+          label: interfaceCopy('纸张大小'),
+          disabled: paper.disabled,
+          children: (
+            [
+              ['A4', 'A4'],
+              ['A3', 'A3'],
+              ['A5', 'A5'],
+              ['Letter', 'Letter'],
+              ['Legal', 'Legal']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-paper:${value}`,
+            label: (paper.current === value ? '✓ ' : '') + label,
+            disabled: paper.disabled,
+            onClick: () => paper.onSet!(value)
+          }))
+        }
+      : pending('view-paper', interfaceCopy('纸张大小')),
     margins?.onSet
       ? {
           key: 'view-margins',

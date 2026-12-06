@@ -62,6 +62,38 @@ test('declares setPageOrientation in capabilities', () => {
   expect(engine.capabilities()['commands']).toContain('setPageOrientation');
 });
 
+function paperSizeOf(document: Uint8Array): string | undefined {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{ paperSize?: string }>;
+  return sheets[0]!.paperSize;
+}
+
+test('sets the paper size, creating pageSetup when absent and keeping orientation', () => {
+  const engine = new XlsxFormatEngine();
+  const a3 = engine.apply(fixture('<pageSetup orientation="landscape"/>'), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'A3' }
+  ]);
+  expect(paperSizeOf(a3.document)).toBe('A3');
+  expect(orientationOf(a3.document)).toBe('landscape');
+  const part = parseZip(a3.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  expect(new TextDecoder().decode(readPartBytes(part, createNodeHost()))).toContain(
+    'paperSize="8"'
+  );
+  const legal = engine.apply(fixture(), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'Legal' }
+  ]);
+  expect(paperSizeOf(legal.document)).toBe('Legal');
+});
+
+test('rejects an unknown paper size', () => {
+  const engine = new XlsxFormatEngine();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setPaperSize', sheetId: 's1', paperSize: 'A2' as never }])
+  ).toThrow();
+});
+
 test('rejects an unknown orientation', () => {
   const engine = new XlsxFormatEngine();
   expect(() =>
