@@ -506,6 +506,8 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** 'box' when the section frames every page edge; absent otherwise. */
+    pageBorder?: 'box';
   };
 
   kind?: DocumentFormat;

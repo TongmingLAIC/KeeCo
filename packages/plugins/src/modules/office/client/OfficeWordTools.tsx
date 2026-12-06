@@ -13,6 +13,7 @@ import {
   RectangleHorizontal,
   Hash,
   PanelTop,
+  Square,
   SeparatorHorizontal,
   Bookmark,
   Ruler,
@@ -427,6 +428,22 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'page-border',
+            label: interfaceCopy('页面边框'),
+            icon: Square,
+            disabled: locked,
+            children: [
+              {
+                key: 'page-border:none',
+                label: (layout?.pageBorder ? '' : '✓ ') + interfaceCopy('无边框')
+              },
+              {
+                key: 'page-border:box',
+                label: (layout?.pageBorder === 'box' ? '✓ ' : '') + interfaceCopy('方框')
+              }
+            ]
+          },
+          {
             key: 'page-settings',
             label: interfaceCopy('页面设置'),
             icon: Settings2,
@@ -647,18 +664,20 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'size'
-            ? { pageSize: value }
-            : kind === 'orientation'
-              ? { orientation: value }
-              : kind === 'margin'
-                ? {
-                    marginTopPt: Number(value),
-                    marginBottomPt: Number(value),
-                    marginLeftPt: value === '72' ? 90 : Number(value),
-                    marginRightPt: value === '72' ? 90 : Number(value)
-                  }
-                : undefined;
+          : kind === 'page-border'
+            ? { pageBorder: value as 'box' | 'none' }
+            : kind === 'size'
+              ? { pageSize: value }
+              : kind === 'orientation'
+                ? { orientation: value }
+                : kind === 'margin'
+                  ? {
+                      marginTopPt: Number(value),
+                      marginBottomPt: Number(value),
+                      marginLeftPt: value === '72' ? 90 : Number(value),
+                      marginRightPt: value === '72' ? 90 : Number(value)
+                    }
+                  : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -720,6 +739,22 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'page-border',
+          label: interfaceCopy('页面边框'),
+          icon: Square,
+          disabled: locked,
+          children: [
+            {
+              key: 'page-border:none',
+              label: (layout?.pageBorder ? '' : '✓ ') + interfaceCopy('无边框')
+            },
+            {
+              key: 'page-border:box',
+              label: (layout?.pageBorder === 'box' ? '✓ ' : '') + interfaceCopy('方框')
+            }
+          ]
         },
         {
           key: 'page-number',

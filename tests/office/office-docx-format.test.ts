@@ -455,6 +455,33 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('frames the page with a box border and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const framed = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'box' } }
+    ]);
+    expect(framed.metadata).toMatchObject({ pageLayout: { pageBorder: 'box' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(framed.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgBorders w:offsetFrom="page">');
+    expect(xml).toContain('<w:top w:val="single"');
+    expect(xml).toContain('<w:right w:val="single"');
+    const cleared = engine.apply(framed.document, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'none' } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageBorder']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:pgBorders');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageBorder: 'dashed' } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
