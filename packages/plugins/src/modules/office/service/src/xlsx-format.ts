@@ -127,6 +127,8 @@ interface ParsedSheet {
   showRuler?: boolean;
   /** True to size the sheet to the window when opened (sheetView@zoomToFit). */
   zoomToFit?: boolean;
+  /** True to hide page whitespace in page-break preview; absent shows it. */
+  hideWhitespace?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -194,6 +196,7 @@ type CellEdit =
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetRuler'; sheetId: string; show: boolean }
   | { type: 'setSheetZoomToFit'; sheetId: string; fit: boolean }
+  | { type: 'setSheetWhitespace'; sheetId: string; hide: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -282,6 +285,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetNormalZoom',
         'setSheetRuler',
         'setSheetZoomToFit',
+        'setSheetWhitespace',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -759,6 +763,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet zoom-to-fit is invalid.');
       return command as CellEdit;
+    if (command['type'] === 'setSheetWhitespace') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'hide'].includes(key)) ||
+        typeof command['hide'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page whitespace is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1457,6 +1469,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const showRuler = rulerFlag === undefined ? undefined : ['1', 'true'].includes(rulerFlag);
   const zoomToFitFlag = view ? attr(view, 'zoomToFit') : undefined;
   const zoomToFit = zoomToFitFlag === undefined ? undefined : ['1', 'true'].includes(zoomToFitFlag);
+  const whitespaceFlag = view ? attr(view, 'showWhiteSpace') : undefined;
+  const hideWhitespace =
+    whitespaceFlag === undefined ? undefined : ['0', 'false'].includes(whitespaceFlag);
   return {
     cells,
     rowCount,
@@ -1479,6 +1494,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
     ...(showRuler !== undefined ? { showRuler } : {}),
     ...(zoomToFit !== undefined ? { zoomToFit } : {}),
+    ...(hideWhitespace !== undefined ? { hideWhitespace } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2785,6 +2801,53 @@ function patchSheetZoomToFit(source: Uint8Array, fit: boolean): Uint8Array {
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
+/** Set `<sheetView showWhiteSpace="0|1">` (hidden when `hide`), creating the
+ * sheetViews group and a minimal sheetView when absent. Existing
+ * panes/selections are preserved. */
+function patchSheetWhitespace(source: Uint8Array, hide: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = hide ? '0' : '1';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showWhiteSpace: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showWhiteSpace: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -7954,6 +8017,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       fit: { type: 'boolean' }
     }
+  setSheetWhitespace: {
+    type: 'object',
+    required: ['type', 'sheetId', 'hide'],
+    additionalProperties: false,
+    description:
+      'Hide or show page whitespace in page-break preview (sheetView@showWhiteSpace; hide=true writes "0"). The cells and print settings are unchanged.',
+    properties: {
+      type: { const: 'setSheetWhitespace' },
+      sheetId: { type: 'string' },
+      hide: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8161,6 +8236,7 @@ export class XlsxFormatEngine {
         'setSheetNormalZoom',
         'setSheetRuler',
         'setSheetZoomToFit',
+        'setSheetWhitespace',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8380,6 +8456,7 @@ export class XlsxFormatEngine {
           if (parsed.zoomScaleNormalView) view['zoomScaleNormalView'] = parsed.zoomScaleNormalView;
           if (parsed.showRuler !== undefined) view['showRuler'] = parsed.showRuler;
           if (parsed.zoomToFit !== undefined) view['zoomToFit'] = parsed.zoomToFit;
+          if (parsed.hideWhitespace !== undefined) view['hideWhitespace'] = parsed.hideWhitespace;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8961,6 +9038,7 @@ export class XlsxFormatEngine {
         command.type === 'setSheetNormalZoom' ||
         command.type === 'setSheetRuler' ||
         command.type === 'setSheetZoomToFit' ||
+        command.type === 'setSheetWhitespace' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -9177,6 +9255,8 @@ export class XlsxFormatEngine {
         replacement = patchSheetRuler(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetZoomToFit') {
         replacement = patchSheetZoomToFit(archive.part(entry.part), command.fit);
+      } else if (command.type === 'setSheetWhitespace') {
+        replacement = patchSheetWhitespace(archive.part(entry.part), command.hide);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

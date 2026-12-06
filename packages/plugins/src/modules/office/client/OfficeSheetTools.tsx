@@ -1079,6 +1079,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setSheetZoomToFit', sheetId: sheet.sheetId, fit }]
                           })
                       }
+,
+                  commands.includes('setSheetWhitespace')
+                    ? {
+                        hide: sheet.hideWhitespace,
+                        disabled: locked,
+                        onSet: (hide) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetWhitespace', sheetId: sheet.sheetId, hide }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

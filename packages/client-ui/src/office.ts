@@ -418,6 +418,8 @@ export interface XlsxSheet {
   showRuler?: boolean;
   /** Whether the sheet sizes itself to the window on open; absent keeps saved zoom. */
   zoomToFit?: boolean;
+  /** Whether page whitespace is hidden in page-break preview; absent shows it. */
+  hideWhitespace?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
