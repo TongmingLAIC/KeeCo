@@ -443,6 +443,31 @@ describe('Word format computation', () => {
     expect(new TextDecoder().decode(cleared.document)).not.toContain('tcFitText');
   });
 
+  test('fills a whole Word table and clears the fill', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const filled = engine.apply(documentFixture(), [
+      { type: 'setTableShading', blockId: 'p11', background: '#DDEEFF' }
+    ]);
+    expect(tableOf(filled.metadata)).toMatchObject({ background: 'DDEEFF' });
+    const cleared = engine.apply(filled.document, [
+      { type: 'setTableShading', blockId: 'p11', background: 'none' }
+    ]);
+    expect(tableOf(cleared.metadata)['background']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableShading', blockId: 'p10', background: '#FFFFFF' }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableShading', blockId: 'p11', background: 'blue' }
+      ])
+    ).toThrow(/table shading needs/);
+  });
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

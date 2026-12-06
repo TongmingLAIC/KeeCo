@@ -843,17 +843,16 @@ export function OfficeTextEditor({
   // The Word table cell that directly contains the selected paragraph, if any.
   // Its native fill and vertical anchor are read back from the owning table's
   // cells[] view, keyed by the paragraph's table/row/column.
-  const selectedCell =
+  const selectedTable =
     selectedBlock?.type === 'cell' && selectedBlock.table
-      ? blocks
-          .find((block) => block.blockId === selectedBlock.table && block.type === 'table')
-          ?.cells?.find(
-            (cell) =>
-              cell.row === selectedBlock.row &&
-              cell.column === selectedBlock.column &&
-              !cell.mergedInto
-          )
+      ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
+  const selectedCell = selectedTable?.cells?.find(
+    (cell) =>
+      cell.row === selectedBlock?.row &&
+      cell.column === selectedBlock?.column &&
+      !cell.mergedInto
+  );
   const selectedCellStyle:
     | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; cellMarginPt?: number }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
@@ -1894,6 +1893,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setTableShading = (background: string) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-shading:${selectedBlock.blockId}`, [
+      { type: 'setTableShading', blockId: selectedBlock.blockId, background }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -3500,6 +3505,12 @@ export function OfficeTextEditor({
                 单
               </span>
             </TextButton>
+            <OfficeWordColorTool
+              kind="table"
+              value={selectedTable?.background ? `#${selectedTable.background}` : undefined}
+              disabled={formatLocked}
+              onChange={(color) => setTableShading(color)}
+            />
           </div>
         </section>
       ) : null}

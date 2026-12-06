@@ -111,6 +111,7 @@ export function OfficeWordColorTool({
   onChange
 }: {
   kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'border';
+  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'table';
   value?: string;
   recent?: string[];
   disabled?: boolean;
@@ -139,7 +140,7 @@ export function OfficeWordColorTool({
     if (open) focusPanel(panelRef.current);
     else keyboardOpenRef.current = false;
   }, [open, focusPanel]);
-  const shading = kind === 'shading' || kind === 'paragraph';
+  const shading = kind === 'shading' || kind === 'paragraph' || kind === 'table';
   const underline = kind === 'underline';
   const label =
     kind === 'paragraph'
@@ -151,6 +152,12 @@ export function OfficeWordColorTool({
           : underline
             ? interfaceCopy('下划线颜色')
             : interfaceCopy('文字颜色');
+      : kind === 'table'
+        ? interfaceCopy('表格底纹')
+        : shading
+          ? interfaceCopy('底纹颜色')
+          : underline
+            ? interfaceCopy('下划线颜色')
   const unavailable = disabled || !onChange;
   // `none` is a reset, not a swatch, so it never becomes the current color.
   const explicit = value && value !== 'none' ? value : undefined;
@@ -256,6 +263,12 @@ export function OfficeWordColorTool({
                     : underline
                       ? interfaceCopy('自动 · 恢复默认下划线颜色')
                       : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
+                : kind === 'table'
+                  ? interfaceCopy('无底纹颜色 · 清除表格底纹')
+                  : shading
+                    ? interfaceCopy('无底纹颜色 · 清除字符底纹')
+                    : underline
+                      ? interfaceCopy('自动 · 恢复默认下划线颜色')
             }
           >
             <span className="office-word-color-reset" tabIndex={unavailable ? 0 : undefined}>

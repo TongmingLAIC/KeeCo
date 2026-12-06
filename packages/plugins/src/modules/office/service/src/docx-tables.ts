@@ -33,6 +33,8 @@ export interface WordTableView {
   widthPt?: number;
   parentTable?: string;
   layoutWarnings?: string[];
+  /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
+  background?: string;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -71,6 +73,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
   if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
     view.widthPt = widthPt;
+  const tableFill = props && child(props, 'shd');
+  const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
+  if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();
