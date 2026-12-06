@@ -551,6 +551,29 @@ describe('Word format computation', () => {
     ).toThrow(/row style needs/);
   });
 
+  test('rotates a Word table cell text direction', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const rotated = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'tbRl' }
+    ]);
+    expect(cellOf(rotated.metadata)).toMatchObject({ textDirection: 'tbRl' });
+    const restored = engine.apply(rotated.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'lrTb' }
+    ]);
+    expect(cellOf(restored.metadata)).toMatchObject({ textDirection: 'lrTb' });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unsupported direction is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

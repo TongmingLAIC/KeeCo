@@ -1680,6 +1680,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   await selectOption(await wordFormatControl('combobox', '单元格宽度'), '72 磅');
   fireEvent.click(await wordFormatControl('button', '单元格不换行'));
   await selectOption(await wordFormatControl('combobox', '表格对齐'), '居中');
+  await selectOption(await wordFormatControl('combobox', '单元格文字方向'), '顺时针旋转');
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '隐藏单元格末尾标记' }));
@@ -1702,6 +1703,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
           { type: 'setTableCellStyle', blockId: 'p1', widthPt: 72 },
           { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
           { type: 'setTableLayout', blockId: 'p1', align: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', textDirection: 'tbRl' },
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
           { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' }

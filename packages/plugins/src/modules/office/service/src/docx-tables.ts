@@ -22,6 +22,7 @@ export interface WordCellView {
   widthPt?: number;
   /** True when the cell keeps its text on one line (tcPr noWrap). */
   noWrap?: boolean;
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
 }
 export interface WordTableView {
   blockId: string;
@@ -153,6 +154,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       }
       const noWrap = props && child(props, 'noWrap');
       if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
+      const direction = value(props && child(props, 'textDirection'));
+      if (['lrTb', 'tbRl', 'btLr'].includes(direction))
+        cell.textDirection = direction as 'lrTb' | 'tbRl' | 'btLr';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

@@ -864,7 +864,12 @@ export function OfficeTextEditor({
       : undefined;
   const selectedRowStyle = selectedTable?.rowStyles?.find((row) => row.row === selectedBlock?.row);
   const selectedCellStyle:
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; cellMarginPt?: number }
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        cellMarginPt?: number;
+        textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+      }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
     | {
         background?: string;
@@ -1899,6 +1904,7 @@ export function OfficeTextEditor({
     fitText?: boolean;
     widthPt?: number;
     noWrap?: boolean;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3602,6 +3608,21 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('禁止跨页断行')}
             </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格文字方向')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.textDirection ?? 'lrTb'}
+              onChange={(selectedValue) =>
+                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
+              }
+              options={[
+                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
+                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
+                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
+              ]}
+            />
           </div>
         </section>
       ) : null}

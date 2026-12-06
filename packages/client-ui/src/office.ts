@@ -166,6 +166,7 @@ export interface DocxBlock {
     widthPt?: number;
     /** True when the cell keeps its text on one line. */
     noWrap?: boolean;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   }[];
   truncated?: boolean;
   editable?: boolean;
