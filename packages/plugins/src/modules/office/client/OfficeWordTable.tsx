@@ -121,6 +121,7 @@ export function OfficeWordTable({
                     background: cell.background ? `#${cell.background}` : undefined,
                     verticalAlign: cell.verticalAlign,
                     padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined
+                    width: cell.widthPt ? `${cell.widthPt}pt` : undefined
                   }}
                 >
                   {(grouped.get(cell) ?? []).map((item) => {

@@ -157,6 +157,8 @@ export interface DocxBlock {
     hideMark?: boolean;
     /** Shrink the cell text to fit the column width (tcFitText). */
     fitText?: boolean;
+    /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */
+    widthPt?: number;
   }[];
   truncated?: boolean;
   editable?: boolean;

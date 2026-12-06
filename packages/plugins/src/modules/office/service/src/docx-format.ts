@@ -1862,6 +1862,8 @@ interface SetDocumentBackgroundCommand {
   hideMark?: boolean;
   /** Shrink the cell text to fit its column width (tcFitText). */
   fitText?: boolean;
+  /** Preferred cell width in points, written as tcPr/tcW (dxa). */
+  widthPt?: number;
 }
 
 type WordCommand =
@@ -2200,11 +2202,13 @@ function textCommands(raw: unknown): WordCommand[] {
       const cellMarginPt = command['cellMarginPt'];
       const hideMark = command['hideMark'];
       const fitText = command['fitText'];
+      const widthPt = command['widthPt'];
       if (
         Object.keys(command).some(
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'cellMarginPt'].includes(key)
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'hideMark'].includes(key)
           (key) => !['type', 'blockId', 'background', 'verticalAlign', 'fitText'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'widthPt'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2221,12 +2225,19 @@ function textCommands(raw: unknown): WordCommand[] {
         (background === undefined && verticalAlign === undefined && hideMark === undefined)
         (fitText !== undefined && typeof fitText !== 'boolean') ||
         (background === undefined && verticalAlign === undefined && fitText === undefined)
+        (widthPt !== undefined &&
+          (typeof widthPt !== 'number' ||
+            !Number.isFinite(widthPt) ||
+            widthPt < 1 ||
+            widthPt > 1584)) ||
+        (background === undefined && verticalAlign === undefined && widthPt === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288).'
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or hideMark.'
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or fitText.'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom) and/or widthPt (1–1584 points).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5991,6 +6002,11 @@ function applyTableCellStyle(
       command.fitText
         ? { localName: 'tcFitText', values: { val: '1' } }
         : { localName: 'tcFitText', remove: true }
+  if (command.widthPt !== undefined)
+    properties.push({
+      localName: 'tcW',
+      values: { w: String(Math.round(command.widthPt * 20)), type: 'dxa' }
+    });
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -7163,6 +7179,7 @@ export class DocxFormatEngine {
             'Fill, vertically align or pad the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
             'Fill, vertically align or hide the end mark of the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
             'Fill, vertically align or shrink-to-fit the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; fitText true shrinks the cell text to fit the column width, false clears it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align or size the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; widthPt is the preferred cell width in points (1–1584). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
@@ -7171,6 +7188,7 @@ export class DocxFormatEngine {
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 }
             hideMark: { type: 'boolean' }
             fitText: { type: 'boolean' }
+            widthPt: { type: 'number', minimum: 1, maximum: 1584 }
           }
         },
         setParagraphStyle: {

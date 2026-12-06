@@ -498,6 +498,28 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('sets a Word table cell width in points', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const sized = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', widthPt: 90 }
+    ]);
+    expect(cellOf(sized.metadata)['widthPt']).toBe(90);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(sized.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }
+      ])
+    ).toThrow(/cell style needs/);
+  });
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();

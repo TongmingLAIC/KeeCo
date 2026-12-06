@@ -18,6 +18,8 @@ export interface WordCellView {
   cellMarginPt?: number;
   hideMark?: boolean;
   fitText?: boolean;
+  /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
+  widthPt?: number;
 }
 export interface WordTableView {
   blockId: string;
@@ -105,6 +107,11 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
         cell.hideMark = true;
       const fitText = props && child(props, 'tcFitText');
       if (fitText && !['0', 'false', 'off', 'none'].includes(value(fitText))) cell.fitText = true;
+      const cellWidth = props && child(props, 'tcW');
+      if (cellWidth && attr(cellWidth, 'type', WORD) === 'dxa') {
+        const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
+        if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
+      }
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

@@ -868,6 +868,7 @@ export function OfficeTextEditor({
         fitText?: boolean;
       }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; widthPt?: number }
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1885,6 +1886,7 @@ export function OfficeTextEditor({
     cellMarginPt?: number;
     hideMark?: boolean;
     fitText?: boolean;
+    widthPt?: number;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3459,6 +3461,28 @@ export function OfficeTextEditor({
               onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
             >
               <Minimize2 size={14} />
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格宽度')}
+              disabled={formatLocked}
+              value={
+                selectedCellStyle?.widthPt === undefined
+                  ? ''
+                  : String(Math.round(selectedCellStyle.widthPt))
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({
+                  widthPt: selectedValue === '' ? undefined : Number(selectedValue)
+                })
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[36, 72, 108, 144, 216].map((width) => ({
+                  value: String(width),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+                }))
+              ]}
+            />
           </div>
         </section>
       ) : null}
