@@ -1688,6 +1688,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '表格底纹' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '自动调整表格' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '重复标题行' }));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -1706,6 +1707,8 @@ it('fills and vertically aligns the selected Word table cell', async () => {
           { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' }
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
           { type: 'setTableAutofit', blockId: 'p1', autofit: true }
+          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableRowStyle', blockId: 'p1', repeatHeader: true }
         ]
       }),
       expect.any(String)

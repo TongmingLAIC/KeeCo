@@ -523,6 +523,34 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/table layout needs/);
   });
+  test('repeats a Word table row as a header and keeps it from splitting', () => {
+    const engine = new DocxFormatEngine();
+    const rowOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!['rowStyles'] as Array<Record<string, unknown>> | undefined;
+    const styled = engine.apply(documentFixture(), [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: true, cantSplit: true }
+    ]);
+    expect(rowOf(styled.metadata)).toEqual([{ row: 0, repeatHeader: true, cantSplit: true }]);
+    const cleared = engine.apply(styled.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: false, cantSplit: false }
+    ]);
+    expect(rowOf(cleared.metadata)).toEqual([{ row: 0, repeatHeader: false, cantSplit: false }]);
+    // A body paragraph has no row to style.
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableRowStyle', blockId: 'p10', repeatHeader: true }
+      ])
+    ).toThrow(/inside a Word table cell/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean repeatHeader is rejected at runtime
+        { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
+      ])
+    ).toThrow(/row style needs/);
+  });
+
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

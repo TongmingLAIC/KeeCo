@@ -1901,6 +1901,15 @@ interface SetTableLayoutCommand {
   indentPt?: number;
 }
 
+interface SetTableRowStyleCommand {
+  type: 'setTableRowStyle';
+  blockId: string;
+  /** Repeat this row as a header at the top of every page the table spans. */
+  repeatHeader?: boolean;
+  /** Keep the whole row on one page instead of letting it break. */
+  cantSplit?: boolean;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1913,6 +1922,7 @@ type WordCommand =
   | SetTableShadingCommand
   | SetTableAutofitCommand
   | SetTableLayoutCommand
+  | SetTableRowStyleCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2334,6 +2344,22 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as SetTableLayoutCommand);
       continue;
     }
+    if (command['type'] === 'setTableRowStyle') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'repeatHeader', 'cantSplit'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (command['repeatHeader'] !== undefined && typeof command['repeatHeader'] !== 'boolean') ||
+        (command['cantSplit'] !== undefined && typeof command['cantSplit'] !== 'boolean') ||
+        (command['repeatHeader'] === undefined && command['cantSplit'] === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
+        );
+      parsed.push(command as unknown as SetTableRowStyleCommand);
+      continue;
     if (command['type'] === 'insertShape') {
       if (
         Object.keys(command).some(
@@ -5248,6 +5274,7 @@ function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
   containerName: 'pPr' | 'rPr' | 'tcPr' | 'tblPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr' | 'trPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -6299,6 +6326,61 @@ function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutComma
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
+const TRPR_PROPERTY_ORDER = [
+  'cnfStyle',
+  'divId',
+  'gridBefore',
+  'gridAfter',
+  'cantSplit',
+  'trHeight',
+  'tblHeader',
+  'tblCellSpacing',
+  'jc',
+  'hidden',
+  'ins',
+  'del',
+  'trPrChange'
+];
+
+function applyTableRowStyle(
+  documentPart: Uint8Array,
+  command: SetTableRowStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const cell = parentOf(root, paragraph);
+  const row = cell && parentOf(root, cell);
+  if (
+    !cell ||
+    cell.ns !== WORD ||
+    cell.localName !== 'tc' ||
+    !row ||
+    row.ns !== WORD ||
+    row.localName !== 'tr'
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table row style requires a paragraph directly inside a Word table cell.'
+    );
+  const properties: WordProperty[] = [];
+  for (const [key, name] of [
+    ['repeatHeader', 'tblHeader'],
+    ['cantSplit', 'cantSplit']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    row,
+    'trPr',
+    properties,
+    TRPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -7087,6 +7169,7 @@ export class DocxFormatEngine {
         'setTableShading',
         'setTableAutofit',
         'setTableLayout',
+        'setTableRowStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -7514,6 +7597,19 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             align: { type: 'string', enum: ['left', 'center', 'right'] },
             indentPt: { type: 'number', minimum: 0, maximum: 3168 }
+          }
+        },
+        setTableRowStyle: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set page behaviour on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). Supply at least one boolean. The block must be a paragraph directly inside a table cell.',
+          properties: {
+            type: { const: 'setTableRowStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            repeatHeader: { type: 'boolean' },
+            cantSplit: { type: 'boolean' }
           }
         },
         setParagraphStyle: {
@@ -8106,6 +8202,9 @@ export class DocxFormatEngine {
         documentPart = applyTableLayout(documentPart, command);
         continue;
       }
+      if (command.type === 'setTableRowStyle') {
+        documentPart = applyTableRowStyle(documentPart, command);
+        continue;
       if (command.type === 'setParagraphList') {
         const listed = applyParagraphList(archive, documentPart, command);
         documentPart = listed.document;

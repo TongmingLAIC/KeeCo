@@ -41,6 +41,8 @@ export interface WordTableView {
   align?: 'left' | 'center' | 'right';
   /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
   indentPt?: number;
+  /** Per-row page behaviour, only for rows that set one. */
+  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -95,6 +97,22 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const warnings = new Set<string>();
   for (const [rowIndex, row] of rows.entries()) {
     const rowProps = child(row, 'trPr');
+    if (rowProps) {
+      const header = child(rowProps, 'tblHeader');
+      const split = child(rowProps, 'cantSplit');
+      const repeatHeader = header
+        ? !['0', 'false', 'off'].includes(attr(header, 'val', WORD) ?? '')
+        : undefined;
+      const cantSplit = split
+        ? !['0', 'false', 'off'].includes(attr(split, 'val', WORD) ?? '')
+        : undefined;
+      if (repeatHeader !== undefined || cantSplit !== undefined)
+        (view.rowStyles ??= []).push({
+          row: rowIndex,
+          ...(repeatHeader !== undefined ? { repeatHeader } : {}),
+          ...(cantSplit !== undefined ? { cantSplit } : {})
+        });
+    }
     let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);
     const groups: Array<{ cell: WordCellView; vertical: string | undefined }> = [];
     let horizontal: WordCellView | undefined;
