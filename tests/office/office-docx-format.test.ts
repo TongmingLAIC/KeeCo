@@ -430,6 +430,34 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('aligns a Word table cell horizontally through its paragraph', () => {
+    const engine = new DocxFormatEngine();
+    const centered = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'center' }
+    ]);
+    const cell = (centered.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect((cell['format'] as Record<string, unknown>)['align']).toBe('center');
+    expect(cell['editable']).toBe(true);
+    const right = engine.apply(centered.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'right' }
+    ]);
+    expect(
+      (
+        (right.metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 'p11'
+        )!['format'] as Record<string, unknown>
+      )['align']
+    ).toBe('right');
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error invalid horizontal alignment is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'justify' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
