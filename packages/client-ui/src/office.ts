@@ -424,6 +424,8 @@ export interface XlsxSheet {
   viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** Whether outline (grouping) level symbols are shown; absent shows them. */
   outlineSymbols?: boolean;
+  /** Whether the sheet lays out right-to-left; absent keeps left-to-right. */
+  rightToLeft?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

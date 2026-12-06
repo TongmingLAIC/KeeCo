@@ -133,6 +133,8 @@ interface ParsedSheet {
   viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** True to show outline (grouping) level symbols; absent shows them (default). */
   outlineSymbols?: boolean;
+  /** True to lay the sheet out right-to-left; absent keeps left-to-right. */
+  rightToLeft?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -206,6 +208,7 @@ type CellEdit =
       mode: 'normal' | 'pageLayout' | 'pageBreakPreview';
     }
   | { type: 'setSheetOutlineSymbols'; sheetId: string; show: boolean }
+  | { type: 'setSheetRightToLeft'; sheetId: string; rightToLeft: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -297,6 +300,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
+        'setSheetRightToLeft',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -797,6 +801,15 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet outline symbols are invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setSheetRightToLeft') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'rightToLeft'].includes(key)
+        ) ||
+        typeof command['rightToLeft'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet right-to-left layout is invalid.');
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1508,6 +1521,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const outlineFlag = view ? attr(view, 'showOutlineSymbols') : undefined;
   const outlineSymbols =
     outlineFlag === undefined ? undefined : !['0', 'false'].includes(outlineFlag);
+  const rtlFlag = view ? attr(view, 'rightToLeft') : undefined;
+  const rightToLeft = rtlFlag === undefined ? undefined : ['1', 'true'].includes(rtlFlag);
   return {
     cells,
     rowCount,
@@ -1533,6 +1548,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(hideWhitespace !== undefined ? { hideWhitespace } : {}),
     ...(viewMode ? { viewMode } : {}),
     ...(outlineSymbols !== undefined ? { outlineSymbols } : {}),
+    ...(rightToLeft !== undefined ? { rightToLeft } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2985,6 +3001,53 @@ function patchSheetOutlineSymbols(source: Uint8Array, show: boolean): Uint8Array
     ]);
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
+/** Set `<sheetView rightToLeft="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchSheetRightToLeft(source: Uint8Array, rightToLeft: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = rightToLeft ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { rightToLeft: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', rightToLeft: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
+
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8189,6 +8252,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       show: { type: 'boolean' }
     }
   },
+  setSheetRightToLeft: {
+    type: 'object',
+    required: ['type', 'sheetId', 'rightToLeft'],
+    additionalProperties: false,
+    description:
+      'Lay a sheet out right-to-left (sheetView@rightToLeft), so column A sits at the right. rightToLeft=false restores the left-to-right default.',
+    properties: {
+      type: { const: 'setSheetRightToLeft' },
+      sheetId: { type: 'string' },
+      rightToLeft: { type: 'boolean' }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8399,6 +8473,7 @@ export class XlsxFormatEngine {
         'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
+        'setSheetRightToLeft',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8621,6 +8696,7 @@ export class XlsxFormatEngine {
           if (parsed.hideWhitespace !== undefined) view['hideWhitespace'] = parsed.hideWhitespace;
           if (parsed.viewMode) view['viewMode'] = parsed.viewMode;
           if (parsed.outlineSymbols !== undefined) view['outlineSymbols'] = parsed.outlineSymbols;
+          if (parsed.rightToLeft !== undefined) view['rightToLeft'] = parsed.rightToLeft;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9205,6 +9281,7 @@ export class XlsxFormatEngine {
         command.type === 'setSheetWhitespace' ||
         command.type === 'setSheetViewMode' ||
         command.type === 'setSheetOutlineSymbols' ||
+        command.type === 'setSheetRightToLeft' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -9427,6 +9504,8 @@ export class XlsxFormatEngine {
         replacement = patchSheetViewMode(archive.part(entry.part), command.mode);
       } else if (command.type === 'setSheetOutlineSymbols') {
         replacement = patchSheetOutlineSymbols(archive.part(entry.part), command.show);
+      } else if (command.type === 'setSheetRightToLeft') {
+        replacement = patchSheetRightToLeft(archive.part(entry.part), command.rightToLeft);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

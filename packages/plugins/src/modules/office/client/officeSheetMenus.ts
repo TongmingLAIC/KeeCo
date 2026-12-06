@@ -608,6 +608,11 @@ export function officeSheetViewItems(
     show?: boolean;
     onSet?: (show: boolean) => void;
     disabled?: boolean;
+  },
+  rightToLeft?: {
+    value?: boolean;
+    onSet?: (rightToLeft: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -886,6 +891,14 @@ export function officeSheetViewItems(
           onClick: () => outlineSymbols.onSet!(!(outlineSymbols.show ?? true))
         }
       : pending('view-outline-symbols', interfaceCopy('分级显示符号')),
+    rightToLeft?.onSet
+      ? {
+          key: 'view-right-to-left',
+          label: interfaceCopy(rightToLeft.value ? '从左到右' : '从右到左'),
+          disabled: rightToLeft.disabled,
+          onClick: () => rightToLeft.onSet!(!rightToLeft.value)
+        }
+      : pending('view-right-to-left', interfaceCopy('从右到左')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
