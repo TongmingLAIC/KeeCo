@@ -495,6 +495,34 @@ describe('Word format computation', () => {
     ).toThrow(/table autofit needs/);
   });
 
+  test('aligns and indents a Word table, and clears the indent', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const aligned = engine.apply(documentFixture(), [
+      { type: 'setTableLayout', blockId: 'p11', align: 'center', indentPt: 18 }
+    ]);
+    expect(tableOf(aligned.metadata)).toMatchObject({ align: 'center', indentPt: 18 });
+    const cleared = engine.apply(aligned.document, [
+      { type: 'setTableLayout', blockId: 'p11', indentPt: 0 }
+    ]);
+    const clearedTable = tableOf(cleared.metadata);
+    expect(clearedTable['align']).toBe('center');
+    expect(clearedTable['indentPt']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableLayout', blockId: 'p10', align: 'center' }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an out-of-range indent is rejected at runtime
+        { type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }
+      ])
+    ).toThrow(/table layout needs/);
+  });
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

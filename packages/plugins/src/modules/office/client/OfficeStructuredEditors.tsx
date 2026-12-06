@@ -1906,6 +1906,12 @@ export function OfficeTextEditor({
     session.stage(`table-autofit:${selectedBlock.blockId}`, [
       { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
     ]);
+  const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -3526,6 +3532,35 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('自动调整')}
             </TextButton>
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格对齐')}
+              disabled={formatLocked}
+              value={selectedTable?.align ?? 'left'}
+              onChange={(selectedValue) =>
+                setTableLayout({ align: selectedValue as 'left' | 'center' | 'right' })
+              }
+              options={[
+                { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('居中')}</> },
+                { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格缩进')}
+              disabled={formatLocked}
+              value={String(selectedTable?.indentPt ?? '')}
+              onChange={(selectedValue) => setTableLayout({ indentPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('无缩进')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无缩进')}</> },
+                { value: '18', label: <>{interfaceCopy('缩进 18 磅')}</> },
+                { value: '36', label: <>{interfaceCopy('缩进 36 磅')}</> },
+                { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
+              ]}
+            />
           </div>
         </section>
       ) : null}

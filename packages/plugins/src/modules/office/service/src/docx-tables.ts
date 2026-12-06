@@ -37,6 +37,10 @@ export interface WordTableView {
   background?: string;
   /** True when columns size to their content (tblLayout=autofit). */
   autofit?: boolean;
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
+  indentPt?: number;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -80,6 +84,12 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
   const layout = props && child(props, 'tblLayout');
   if (layout) view.autofit = attr(layout, 'type', WORD) === 'autofit';
+  const align = value(props && child(props, 'jc'));
+  if (['left', 'center', 'right'].includes(align))
+    view.align = align as 'left' | 'center' | 'right';
+  const indent = props && child(props, 'tblInd');
+  const indentTwips = indent ? Number(attr(indent, 'w', WORD)) : NaN;
+  if (Number.isFinite(indentTwips) && indentTwips > 0) view.indentPt = indentTwips / 20;
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();

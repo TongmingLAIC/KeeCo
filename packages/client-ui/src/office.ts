@@ -145,6 +145,8 @@ export interface DocxBlock {
   layoutWarnings?: string[];
   background?: string;
   autofit?: boolean;
+  align?: 'left' | 'center' | 'right';
+  indentPt?: number;
   cells?: {
     row: number;
     column: number;
