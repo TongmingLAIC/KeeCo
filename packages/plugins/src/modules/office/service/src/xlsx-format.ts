@@ -5884,6 +5884,13 @@ const SHEET_OWNED_TYPES = new Set([
  * the same cache. */
 const PIVOT_TABLE_OWNED_TYPES = new Set(['pivotCacheDefinition']);
 
+/** Relationship types a worksheet reaches but never owns. Excel hangs the
+ * workbook's shared author list off every worksheet that carries a modern
+ * comment, yet `xl/persons/person.xml` describes authors for the whole
+ * workbook and belongs to none of them: the sheet that goes must leave it
+ * behind for the comments still naming those authors. */
+const WORKBOOK_SHARED_TYPES = new Set(['person']);
+
 /** Relationship types a drawing or a chart can own below a worksheet: the
  * drawing's charts and images, and a chart's colors, style and fills. */
 const DRAWING_OWNED_TYPES = new Set(['chart', 'chartEx', 'image', 'chartColorStyle', 'chartStyle']);
@@ -5928,6 +5935,9 @@ function sheetOwnedParts(
       // not this sheet's to remove.
       if (!archive.has(part)) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
+      // A workbook-shared part is not this sheet's to remove: the relationship
+      // leaves with the worksheet `.rels`, the part stays for its other users.
+      if (ownerType === 'worksheet' && WORKBOOK_SHARED_TYPES.has(suffix)) continue;
       if (ownerType === 'worksheet') {
         if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
       } else if (ownerType === 'table') {

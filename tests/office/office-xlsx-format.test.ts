@@ -4138,6 +4138,41 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageConsistent(archive);
   });
 
+  test('deletes a worksheet with modern comments without recycling the shared author list', () => {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const authors = bytes(
+      `<personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><person displayName="作者" id="{1}" userId="a" providerId="None"/></personList>`
+    );
+    // Excel hangs both relationships off the worksheet: the comment part is
+    // this sheet's, the author list is the workbook's.
+    const source = base.replaceParts({
+      'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rIdTC" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/>` +
+          `<Relationship Id="rIdP" Type="http://schemas.microsoft.com/office/2017/10/relationships/person" Target="../persons/person.xml"/>` +
+          '</Relationships>'
+      ),
+      'xl/threadedComments/threadedComment1.xml': bytes(
+        `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A1" personId="{1}" id="{2}"><text>hi</text></threadedComment></ThreadedComments>`
+      ),
+      'xl/persons/person.xml': authors
+    });
+    const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.has('xl/threadedComments/threadedComment1.xml')).toBe(false);
+    // The author list belongs to the workbook: the surviving sheet's comments
+    // still name these authors, so the part stays byte for byte.
+    expect(archive.has('xl/persons/person.xml')).toBe(true);
+    expect(archive.part('xl/persons/person.xml')).toEqual(authors);
+    expectPackageConsistent(archive);
+  });
+
   test('keeps shared drawing and chart relationships when deleting their original sheet', () => {
     const original = new OoxmlPackage(ownedObjectsWorkbook());
     const source = original.replaceParts({
