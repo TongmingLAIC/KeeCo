@@ -455,6 +455,31 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('sets and clears the space between text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { columns: 2, columnSpacePt: 36 } }
+    ]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 36 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    expect(xml).toContain('w:space="720"');
+    // Space-only edits keep the existing column count.
+    const spaced = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columnSpacePt: 18 } }
+    ]);
+    expect(spaced.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 18 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(spaced.document).part('word/document.xml'))
+    ).toContain('w:space="360"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columnSpacePt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

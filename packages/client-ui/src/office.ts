@@ -506,6 +506,8 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** Gap between text columns in points (w:cols/@w:space). */
+    columnSpacePt?: number;
   };
 
   kind?: DocumentFormat;
