@@ -426,6 +426,8 @@ export interface XlsxSheet {
   outlineSymbols?: boolean;
   /** Whether the sheet lays out right-to-left; absent keeps left-to-right. */
   rightToLeft?: boolean;
+  /** Whether the sheet shows formulas instead of their results; absent shows results. */
+  showFormulas?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

@@ -1125,6 +1125,16 @@ export function OfficeSheetTools({
                             ]
                           })
                       }
+,
+                  commands.includes('setShowFormulas')
+                    ? {
+                        show: sheet.showFormulas,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowFormulas', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }
