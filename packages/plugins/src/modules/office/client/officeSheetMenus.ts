@@ -533,6 +533,13 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  printArea?: {
+    current?: string;
+    onSet?: (range: string) => void;
+    onClear?: () => void;
+    selection?: string;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +684,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    printArea?.onSet
+      ? {
+          key: 'view-print-area',
+          label: interfaceCopy('打印区域'),
+          disabled: printArea.disabled,
+          children: [
+            {
+              key: 'view-print-area:selection',
+              label: interfaceCopy('将所选单元格设为打印区域'),
+              disabled: printArea.disabled || !printArea.selection,
+              onClick: () => printArea.selection && printArea.onSet!(printArea.selection)
+            },
+            {
+              key: 'view-print-area:clear',
+              label: interfaceCopy('取消打印区域'),
+              disabled: printArea.disabled || !printArea.current,
+              onClick: () => printArea.onClear?.()
+            }
+          ]
+        }
+      : pending('view-print-area', interfaceCopy('打印区域')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
