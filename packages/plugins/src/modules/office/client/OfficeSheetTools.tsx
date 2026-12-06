@@ -987,6 +987,23 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setPrintTitles')
+                    ? {
+                        rows: sheet.printTitles?.rows,
+                        columns: sheet.printTitles?.columns,
+                        disabled: locked,
+                        onSet: (titles) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintTitles',
+                                sheetId: sheet.sheetId,
+                                ...titles
+                              }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }
