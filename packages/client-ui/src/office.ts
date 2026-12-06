@@ -504,6 +504,8 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Binding allowance added to the inner margin in points; absent when none. */
+    gutterPt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
   };

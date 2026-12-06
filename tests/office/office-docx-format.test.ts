@@ -455,6 +455,35 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('adds a binding gutter to the page margins and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const guttered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 36 } }
+    ]);
+    expect(guttered.metadata).toMatchObject({ pageLayout: { gutterPt: 36 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(guttered.document).part('word/document.xml'))
+    ).toContain('w:gutter="720"');
+    // A later margin-only edit keeps the gutter the file already stores.
+    const margins = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { marginLeftPt: 108 } }
+    ]);
+    expect(margins.metadata).toMatchObject({ pageLayout: { gutterPt: 36, marginLeftPt: 108 } });
+    const cleared = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 0 } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['gutterPt']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).toContain('w:gutter="0"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { gutterPt: 500 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

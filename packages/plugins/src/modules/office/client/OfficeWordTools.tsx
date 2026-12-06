@@ -351,6 +351,21 @@ export function OfficeWordTools({
             ]
           },
           {
+            key: 'gutter',
+            label: interfaceCopy('装订线'),
+            icon: Bookmark,
+            disabled: locked,
+            children: [
+              { key: 'gutter:0', label: (layout?.gutterPt ? '' : '✓ ') + interfaceCopy('无') },
+              ...[36, 72, 108].map((value) => ({
+                key: 'gutter:' + value,
+                label:
+                  (layout?.gutterPt === value ? '✓ ' : '') +
+                  interfaceCopy('{{v0}} 磅', { v0: value })
+              }))
+            ]
+          },
+          {
             key: 'size',
             label: interfaceCopy('页面大小'),
             icon: File,
@@ -647,18 +662,20 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'size'
-            ? { pageSize: value }
-            : kind === 'orientation'
-              ? { orientation: value }
-              : kind === 'margin'
-                ? {
-                    marginTopPt: Number(value),
-                    marginBottomPt: Number(value),
-                    marginLeftPt: value === '72' ? 90 : Number(value),
-                    marginRightPt: value === '72' ? 90 : Number(value)
-                  }
-                : undefined;
+          : kind === 'gutter'
+            ? { gutterPt: Number(value) }
+            : kind === 'size'
+              ? { pageSize: value }
+              : kind === 'orientation'
+                ? { orientation: value }
+                : kind === 'margin'
+                  ? {
+                      marginTopPt: Number(value),
+                      marginBottomPt: Number(value),
+                      marginLeftPt: value === '72' ? 90 : Number(value),
+                      marginRightPt: value === '72' ? 90 : Number(value)
+                    }
+                  : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -720,6 +737,20 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'gutter',
+          label: interfaceCopy('装订线'),
+          icon: Bookmark,
+          disabled: locked,
+          children: [
+            { key: 'gutter:0', label: (layout?.gutterPt ? '' : '✓ ') + interfaceCopy('无') },
+            ...[36, 72, 108].map((value) => ({
+              key: 'gutter:' + value,
+              label:
+                (layout?.gutterPt === value ? '✓ ' : '') + interfaceCopy('{{v0}} 磅', { v0: value })
+            }))
+          ]
         },
         {
           key: 'page-number',

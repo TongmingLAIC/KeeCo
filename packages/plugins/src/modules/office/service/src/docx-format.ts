@@ -989,6 +989,10 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
       const value = Number(attribute(margins, name));
       if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
     }
+    // `w:gutter` is the binding allowance added to the inner margin.
+    const gutter = Number(attribute(margins, 'gutter'));
+    if (Number.isFinite(gutter) && gutter > 0 && attribute(margins, 'gutter') !== '')
+      view['gutterPt'] = gutter / 20;
   }
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
@@ -1579,6 +1583,8 @@ interface PageLayoutCommand {
     marginBottomPt?: number;
     marginLeftPt?: number;
     marginRightPt?: number;
+    /** Binding allowance added to the inner margin in points; 0 clears it. */
+    gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
   };
@@ -2420,6 +2426,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
+              'gutterPt',
               'columns'
             ].includes(key)
         ) ||
@@ -2453,7 +2460,12 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['gutterPt'] !== undefined &&
+          (typeof fields['gutterPt'] !== 'number' ||
+            !Number.isFinite(fields['gutterPt']) ||
+            (fields['gutterPt'] as number) < 0 ||
+            (fields['gutterPt'] as number) > 288))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4030,14 +4042,20 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     h: String(hTwips),
     orient: orientation
   };
-  const marginValues = Object.fromEntries(
+  const marginValues: Record<string, string> = Object.fromEntries(
     Object.entries(mTwips).map(([name, value]) => [name, String(value)])
   );
+  // A gutter is the binding allowance; only rewrite it when the command sets it
+  // so a plain margin edit keeps whatever the file already stores.
+  if (layout.gutterPt !== undefined)
+    marginValues['gutter'] = String(Math.round(layout.gutterPt * 20));
   const section = child(body, 'sectPr');
   const prefix = section?.prefix ?? body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const gutterXml =
+    marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}/>`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!section)
     return insertAt(
@@ -6769,7 +6787,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+            'Update section page size, orientation, margins (points), gutter and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6803,6 +6821,7 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
+                gutterPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 }
               }
             }
