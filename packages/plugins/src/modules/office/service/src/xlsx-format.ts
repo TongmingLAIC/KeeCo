@@ -131,6 +131,8 @@ interface ParsedSheet {
   hideWhitespace?: boolean;
   /** On-screen view mode; absent keeps the normal grid view. */
   viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
+  /** True to show outline (grouping) level symbols; absent shows them (default). */
+  outlineSymbols?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -203,6 +205,7 @@ type CellEdit =
       sheetId: string;
       mode: 'normal' | 'pageLayout' | 'pageBreakPreview';
     }
+  | { type: 'setSheetOutlineSymbols'; sheetId: string; show: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -293,6 +296,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetZoomToFit',
         'setSheetWhitespace',
         'setSheetViewMode',
+        'setSheetOutlineSymbols',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -785,6 +789,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet view mode is invalid.');
       return command as CellEdit;
+    if (command['type'] === 'setSheetOutlineSymbols') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet outline symbols are invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1493,6 +1505,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : viewModeFlag === 'normal'
         ? 'normal'
         : undefined;
+  const outlineFlag = view ? attr(view, 'showOutlineSymbols') : undefined;
+  const outlineSymbols =
+    outlineFlag === undefined ? undefined : !['0', 'false'].includes(outlineFlag);
   return {
     cells,
     rowCount,
@@ -1517,6 +1532,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(zoomToFit !== undefined ? { zoomToFit } : {}),
     ...(hideWhitespace !== undefined ? { hideWhitespace } : {}),
     ...(viewMode ? { viewMode } : {}),
+    ...(outlineSymbols !== undefined ? { outlineSymbols } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2920,6 +2936,55 @@ function patchSheetViewMode(
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
+/** Set `<sheetView showOutlineSymbols="0|1">`, creating the sheetViews group and
+ * a minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchSheetOutlineSymbols(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showOutlineSymbols: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    showOutlineSymbols: value
+  });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8112,6 +8177,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       mode: { enum: ['normal', 'pageLayout', 'pageBreakPreview'] }
     }
+  setSheetOutlineSymbols: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show or hide the outline (grouping) level symbols in a sheet view (sheetView@showOutlineSymbols). The grouped rows and columns themselves are unchanged.',
+    properties: {
+      type: { const: 'setSheetOutlineSymbols' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8321,6 +8398,7 @@ export class XlsxFormatEngine {
         'setSheetZoomToFit',
         'setSheetWhitespace',
         'setSheetViewMode',
+        'setSheetOutlineSymbols',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8542,6 +8620,7 @@ export class XlsxFormatEngine {
           if (parsed.zoomToFit !== undefined) view['zoomToFit'] = parsed.zoomToFit;
           if (parsed.hideWhitespace !== undefined) view['hideWhitespace'] = parsed.hideWhitespace;
           if (parsed.viewMode) view['viewMode'] = parsed.viewMode;
+          if (parsed.outlineSymbols !== undefined) view['outlineSymbols'] = parsed.outlineSymbols;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9125,6 +9204,7 @@ export class XlsxFormatEngine {
         command.type === 'setSheetZoomToFit' ||
         command.type === 'setSheetWhitespace' ||
         command.type === 'setSheetViewMode' ||
+        command.type === 'setSheetOutlineSymbols' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -9345,6 +9425,8 @@ export class XlsxFormatEngine {
         replacement = patchSheetWhitespace(archive.part(entry.part), command.hide);
       } else if (command.type === 'setSheetViewMode') {
         replacement = patchSheetViewMode(archive.part(entry.part), command.mode);
+      } else if (command.type === 'setSheetOutlineSymbols') {
+        replacement = patchSheetOutlineSymbols(archive.part(entry.part), command.show);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

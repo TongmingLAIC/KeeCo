@@ -603,6 +603,11 @@ export function officeSheetViewItems(
     current?: 'normal' | 'pageLayout' | 'pageBreakPreview';
     onSet?: (mode: 'normal' | 'pageLayout' | 'pageBreakPreview') => void;
     disabled?: boolean;
+  },
+  outlineSymbols?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -871,6 +876,16 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-mode', interfaceCopy('视图模式')),
+    outlineSymbols?.onSet
+      ? {
+          key: 'view-outline-symbols',
+          label: interfaceCopy(
+            (outlineSymbols.show ?? true) ? '隐藏分级显示符号' : '显示分级显示符号'
+          ),
+          disabled: outlineSymbols.disabled,
+          onClick: () => outlineSymbols.onSet!(!(outlineSymbols.show ?? true))
+        }
+      : pending('view-outline-symbols', interfaceCopy('分级显示符号')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
