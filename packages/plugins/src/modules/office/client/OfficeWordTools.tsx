@@ -427,6 +427,24 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'line-grid',
+            label: interfaceCopy('行网格'),
+            icon: List,
+            disabled: locked,
+            children: [
+              {
+                key: 'line-grid:0',
+                label: (layout?.lineGridPt === undefined ? '✓ ' : '') + interfaceCopy('无网格')
+              },
+              ...[18, 24, 28.35].map((value) => ({
+                key: 'line-grid:' + value,
+                label:
+                  (layout?.lineGridPt === value ? '✓ ' : '') +
+                  interfaceCopy('{{v0}} 磅', { v0: value })
+              }))
+            ]
+          },
+          {
             key: 'page-settings',
             label: interfaceCopy('页面设置'),
             icon: Settings2,
@@ -647,18 +665,20 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'size'
-            ? { pageSize: value }
-            : kind === 'orientation'
-              ? { orientation: value }
-              : kind === 'margin'
-                ? {
-                    marginTopPt: Number(value),
-                    marginBottomPt: Number(value),
-                    marginLeftPt: value === '72' ? 90 : Number(value),
-                    marginRightPt: value === '72' ? 90 : Number(value)
-                  }
-                : undefined;
+          : kind === 'line-grid'
+            ? { lineGridPt: Number(value) }
+            : kind === 'size'
+              ? { pageSize: value }
+              : kind === 'orientation'
+                ? { orientation: value }
+                : kind === 'margin'
+                  ? {
+                      marginTopPt: Number(value),
+                      marginBottomPt: Number(value),
+                      marginLeftPt: value === '72' ? 90 : Number(value),
+                      marginRightPt: value === '72' ? 90 : Number(value)
+                    }
+                  : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -720,6 +740,24 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'line-grid',
+          label: interfaceCopy('行网格'),
+          icon: List,
+          disabled: locked,
+          children: [
+            {
+              key: 'line-grid:0',
+              label: (layout?.lineGridPt === undefined ? '✓ ' : '') + interfaceCopy('无网格')
+            },
+            ...[18, 24, 28.35].map((value) => ({
+              key: 'line-grid:' + value,
+              label:
+                (layout?.lineGridPt === value ? '✓ ' : '') +
+                interfaceCopy('{{v0}} 磅', { v0: value })
+            }))
+          ]
         },
         {
           key: 'page-number',

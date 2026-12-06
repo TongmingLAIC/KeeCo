@@ -511,6 +511,8 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
+    lineGridPt?: number;
   };
 
   kind?: DocumentFormat;

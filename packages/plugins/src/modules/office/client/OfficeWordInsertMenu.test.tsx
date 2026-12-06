@@ -191,11 +191,29 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '查看全部书签',
     '页面设置',
     '分栏',
+    '行网格',
     '页码',
     '页眉页脚'
   ]);
   fireEvent.click(outline);
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+});
+
+it('dispatches the line grid choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /行网格/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '24 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }]
+  });
 });
 
 it('enables the caption entry only when a handler is wired and dispatches on click', async () => {

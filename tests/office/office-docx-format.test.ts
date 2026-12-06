@@ -511,6 +511,35 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('sets and clears the document line grid', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(result.metadata).toMatchObject({ pageLayout: { lineGridPt: 24 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+    const updated = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 18 } }
+    ]);
+    expect(updated.metadata).toMatchObject({ pageLayout: { lineGridPt: 18 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(updated.document).part('word/document.xml'))
+    ).toContain('w:linePitch="360"');
+    const cleared = engine.apply(updated.document, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 0 } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: { lineGridPt?: number } }).pageLayout.lineGridPt
+    ).toBeUndefined();
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { lineGridPt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

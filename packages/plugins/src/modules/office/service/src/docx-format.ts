@@ -999,6 +999,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  const gridNode = child(section, 'docGrid');
+  const linePitch = Number(attribute(gridNode ?? section, 'linePitch'));
+  if (gridNode && Number.isFinite(linePitch) && linePitch > 0) view['lineGridPt'] = linePitch / 20;
   return view;
 }
 
@@ -1587,6 +1590,8 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Line grid pitch in points (docGrid@linePitch); 0 removes the grid. */
+    lineGridPt?: number;
   };
 }
 
@@ -2436,7 +2441,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'columns',
+              'lineGridPt'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2469,7 +2475,12 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['lineGridPt'] !== undefined &&
+          (typeof fields['lineGridPt'] !== 'number' ||
+            !Number.isFinite(fields['lineGridPt']) ||
+            (fields['lineGridPt'] as number) < 0 ||
+            (fields['lineGridPt'] as number) > 1584))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4113,6 +4124,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  // docGrid follows cols in CT_SectPr. lineGridPt 0 removes the grid; a
+  // positive pitch writes a line grid of that spacing.
+  if (layout.lineGridPt !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const grid = child(section, 'docGrid');
+    if (layout.lineGridPt === 0) {
+      if (grid) patches.push({ start: grid.start, end: grid.end, bytes: encode('') });
+    } else {
+      const pitch = String(Math.round(layout.lineGridPt * 20));
+      if (grid) patches.push(...pageAttributePatches(documentPart, grid, { linePitch: pitch }));
+      else
+        patches.push({
+          start: section.closeStart,
+          end: section.closeStart,
+          bytes: encode(`<${name('docGrid')} w:type="lines" w:linePitch="${pitch}"/>`)
+        });
     }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -6812,7 +6840,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+            'Update section page size, orientation, margins (points), columns and the line grid. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. lineGridPt sets the document line grid pitch in points (0 removes the grid). Dimensions are swapped when needed to match orientation.',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6846,7 +6874,8 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                lineGridPt: { type: 'number', minimum: 0, maximum: 1584 }
               }
             }
           }
