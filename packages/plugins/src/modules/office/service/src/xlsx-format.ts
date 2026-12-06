@@ -101,6 +101,8 @@ interface ParsedSheet {
   frozenColumns: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
+  /** Paper size name from pageSetup@paperSize; absent keeps the default. */
+  paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** printOptions flags; each is absent when the file does not set it. */
@@ -153,6 +155,7 @@ type CellEdit =
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setDefaultColumnWidth'; sheetId: string; width: number }
   | { type: 'setPageOrientation'; sheetId: string; orientation: 'portrait' | 'landscape' }
+  | { type: 'setPaperSize'; sheetId: string; paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' }
   | {
       type: 'setPageMargins';
       sheetId: string;
@@ -253,6 +256,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPaperSize',
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
@@ -631,6 +635,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPaperSize') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'paperSize'].includes(key)) ||
+        !['A4', 'A3', 'A5', 'Letter', 'Legal'].includes(command['paperSize'] as string)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet paper size is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageMargins') {
@@ -1325,6 +1337,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const orientation = attr(child(root, 'pageSetup') ?? root, 'orientation');
   const pageOrientation =
     orientation === 'landscape' || orientation === 'portrait' ? orientation : undefined;
+  const paperCode = attr(child(root, 'pageSetup') ?? root, 'paperSize');
+  const paperSize = paperCode ? PAPER_SIZE_CODES[paperCode] : undefined;
   const marginNode = child(root, 'pageMargins');
   const margin = (key: string) => Number(attr(marginNode ?? root, key));
   const margins = ['left', 'right', 'top', 'bottom'].map(margin);
@@ -1370,6 +1384,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(pageOrientation ? { pageOrientation } : {}),
+    ...(paperSize ? { paperSize } : {}),
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
@@ -2251,6 +2266,52 @@ function patchPageOrientation(
     ]);
   const name = root.prefix ? `${root.prefix}:pageSetup` : 'pageSetup';
   return insertWorksheetChild(source, root, 'pageSetup', `<${name} orientation="${orientation}"/>`);
+}
+
+/** OOXML pageSetup@paperSize codes for the named sizes KeeCo offers. */
+const PAPER_SIZE_CODES: Record<string, 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'> = {
+  '9': 'A4',
+  '8': 'A3',
+  '11': 'A5',
+  '1': 'Letter',
+  '5': 'Legal'
+};
+const PAPER_SIZE_TO_CODE: Record<'A4' | 'A3' | 'A5' | 'Letter' | 'Legal', string> = {
+  A4: '9',
+  A3: '8',
+  A5: '11',
+  Letter: '1',
+  Legal: '5'
+};
+
+/** Set `<pageSetup paperSize="N">`, creating the element in its worksheet-child
+ * position when absent. Orientation, scale, margins and print options stay. */
+function patchPaperSize(
+  source: Uint8Array,
+  paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const value = PAPER_SIZE_TO_CODE[paperSize];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { paperSize: value }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { paperSize: value })
+  );
 }
 
 /** Excel's three page margin presets, in inches. */
@@ -7438,6 +7499,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       orientation: { type: 'string', enum: ['portrait', 'landscape'] }
     }
   },
+  setPaperSize: {
+    type: 'object',
+    required: ['type', 'sheetId', 'paperSize'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print paper size to A4, A3, A5, Letter or Legal. It writes pageSetup@paperSize (the OOXML paper code) and keeps orientation, scale, margins and print options.',
+    properties: {
+      type: { const: 'setPaperSize' },
+      sheetId: { type: 'string' },
+      paperSize: { type: 'string', enum: ['A4', 'A3', 'A5', 'Letter', 'Legal'] }
+    }
+  },
   setPageMargins: {
     type: 'object',
     required: ['type', 'sheetId', 'preset'],
@@ -7691,6 +7764,7 @@ export class XlsxFormatEngine {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPaperSize',
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
@@ -7903,6 +7977,7 @@ export class XlsxFormatEngine {
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
+          if (parsed.paperSize) view['paperSize'] = parsed.paperSize;
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
@@ -8478,6 +8553,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnWidth' ||
         command.type === 'setDefaultColumnWidth' ||
         command.type === 'setPageOrientation' ||
+        command.type === 'setPaperSize' ||
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
@@ -8674,6 +8750,8 @@ export class XlsxFormatEngine {
         replacement = patchDefaultColumnWidth(archive.part(entry.part), command.width);
       } else if (command.type === 'setPageOrientation') {
         replacement = patchPageOrientation(archive.part(entry.part), command.orientation);
+      } else if (command.type === 'setPaperSize') {
+        replacement = patchPaperSize(archive.part(entry.part), command.paperSize);
       } else if (command.type === 'setPageMargins') {
         replacement = patchPageMargins(archive.part(entry.part), command.preset);
       } else if (command.type === 'setPrintOptions') {
