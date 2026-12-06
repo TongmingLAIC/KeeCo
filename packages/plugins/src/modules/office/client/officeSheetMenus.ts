@@ -633,6 +633,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (zoomScale: number) => void;
     disabled?: boolean;
+  },
+  sheetGridlines?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -976,6 +981,14 @@ export function officeSheetViewItems(
         ? { onClick: onToggleGridlines }
         : { disabled: true, title: interfaceCopy('此功能暂未接入') })
     },
+    sheetGridlines?.onSet
+      ? {
+          key: 'view-sheet-grid',
+          label: interfaceCopy((sheetGridlines.show ?? true) ? '保存隐藏网格线' : '保存显示网格线'),
+          disabled: sheetGridlines.disabled,
+          onClick: () => sheetGridlines.onSet!(!(sheetGridlines.show ?? true))
+        }
+      : pending('view-sheet-grid', interfaceCopy('保存网格线设置')),
     { type: 'divider' },
     filter
       ? {

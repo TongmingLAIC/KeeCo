@@ -144,6 +144,9 @@ interface ParsedSheet {
   showZeros?: boolean;
   /** On-screen zoom percent from sheetView@zoomScale (10–400); absent keeps 100%. */
   zoomScale?: number;
+  /** On-screen gridline visibility from sheetView@showGridLines; absent means
+   *  the sheet shows gridlines. */
+  showGridLines?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -222,6 +225,7 @@ type CellEdit =
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
   | { type: 'setShowZeros'; sheetId: string; show: boolean }
   | { type: 'setSheetZoom'; sheetId: string; zoomScale: number }
+  | { type: 'setSheetGridlines'; sheetId: string; show: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -318,6 +322,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetHeaders',
         'setShowZeros',
         'setSheetZoom',
+        'setSheetGridlines',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -860,6 +865,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet zoom scale is invalid.');
       return command as CellEdit;
+    if (command['type'] === 'setSheetGridlines') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet gridline visibility is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1583,6 +1596,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const showZeros = zerosFlag === undefined ? undefined : !['0', 'false'].includes(zerosFlag);
   const zoom = Number(view ? attr(view, 'zoomScale') : NaN);
   const zoomScale = Number.isInteger(zoom) && zoom >= 10 && zoom <= 400 ? zoom : undefined;
+  const gridFlag = view ? attr(view, 'showGridLines') : undefined;
+  const showGridLines =
+    gridFlag === undefined ? undefined : !['0', 'false'].includes(gridFlag);
   return {
     cells,
     rowCount,
@@ -1613,6 +1629,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
     ...(showZeros !== undefined ? { showZeros } : {}),
     ...(zoomScale ? { zoomScale } : {}),
+    ...(showGridLines !== undefined ? { showGridLines } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3291,6 +3308,48 @@ function patchSheetZoom(source: Uint8Array, zoomScale: number): Uint8Array {
   return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
+/** Set `<sheetView showGridLines="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes and selections are preserved. */
+function patchSheetGridlines(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showGridLines: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showGridLines: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: new TextEncoder().encode(markup) }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8552,6 +8611,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       zoomScale: { type: 'integer', minimum: 10, maximum: 400 }
     }
+  setSheetGridlines: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show or hide the sheet gridlines on screen by writing sheetView@showGridLines. This is the view setting, distinct from printOptions@gridLines which controls printing.',
+    properties: {
+      type: { const: 'setSheetGridlines' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8767,6 +8838,7 @@ export class XlsxFormatEngine {
         'setSheetHeaders',
         'setShowZeros',
         'setSheetZoom',
+        'setSheetGridlines',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -8995,6 +9067,7 @@ export class XlsxFormatEngine {
             view['showRowColHeaders'] = parsed.showRowColHeaders;
           if (parsed.showZeros !== undefined) view['showZeros'] = parsed.showZeros;
           if (parsed.zoomScale) view['zoomScale'] = parsed.zoomScale;
+          if (parsed.showGridLines !== undefined) view['showGridLines'] = parsed.showGridLines;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9813,6 +9886,8 @@ export class XlsxFormatEngine {
         replacement = patchShowZeros(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetZoom') {
         replacement = patchSheetZoom(archive.part(entry.part), command.zoomScale);
+      } else if (command.type === 'setSheetGridlines') {
+        replacement = patchSheetGridlines(archive.part(entry.part), command.show);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),
