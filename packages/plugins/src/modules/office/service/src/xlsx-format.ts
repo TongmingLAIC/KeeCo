@@ -150,6 +150,9 @@ interface ParsedSheet {
   /** First printed page number from pageSetup@firstPageNumber when
    *  useFirstPageNumber is set; absent keeps page numbering from 1. */
   firstPageNumber?: number;
+  /** Print page order from pageSetup@pageOrder; absent keeps Excel's default of
+   *  down-then-over. */
+  pageOrder?: 'downThenOver' | 'overThenDown';
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -230,6 +233,7 @@ type CellEdit =
   | { type: 'setSheetZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetGridlines'; sheetId: string; show: boolean }
   | { type: 'setFirstPageNumber'; sheetId: string; firstPageNumber?: number }
+  | { type: 'setPageOrder'; sheetId: string; order: 'downThenOver' | 'overThenDown' }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -328,6 +332,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetZoom',
         'setSheetGridlines',
         'setFirstPageNumber',
+        'setPageOrder',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -889,6 +894,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet first page number is invalid.');
       return command as CellEdit;
+    if (command['type'] === 'setPageOrder') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'order'].includes(key)) ||
+        (command['order'] !== 'downThenOver' && command['order'] !== 'overThenDown')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1625,6 +1638,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     firstNumber >= 1
       ? firstNumber
       : undefined;
+  const order = attr(child(root, 'pageSetup') ?? root, 'pageOrder');
+  const pageOrder =
+    order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
   return {
     cells,
     rowCount,
@@ -1657,6 +1673,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(zoomScale ? { zoomScale } : {}),
     ...(showGridLines !== undefined ? { showGridLines } : {}),
     ...(firstPageNumber ? { firstPageNumber } : {}),
+    ...(pageOrder ? { pageOrder } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3417,6 +3434,35 @@ function patchFirstPageNumber(source: Uint8Array, value: number | undefined): Ui
   );
 }
 
+/** Set `<pageSetup pageOrder="downThenOver|overThenDown">`, creating the element
+ * in its worksheet-child position when absent. Paper size, orientation, scale
+ * and margins stay. */
+function patchPageOrder(
+  source: Uint8Array,
+  order: 'downThenOver' | 'overThenDown'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { pageOrder: order }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { pageOrder: order })
+  );
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -8701,6 +8747,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       firstPageNumber: { type: 'integer', minimum: 1, maximum: 9999 }
     }
+  setPageOrder: {
+    type: 'object',
+    required: ['type', 'sheetId', 'order'],
+    additionalProperties: false,
+    description:
+      'Choose how multi-page output is ordered: downThenOver prints down each column of pages then across, overThenDown prints across each row then down. Writes pageSetup@pageOrder.',
+    properties: {
+      type: { const: 'setPageOrder' },
+      sheetId: { type: 'string' },
+      order: { type: 'string', enum: ['downThenOver', 'overThenDown'] }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -8918,6 +8976,7 @@ export class XlsxFormatEngine {
         'setSheetZoom',
         'setSheetGridlines',
         'setFirstPageNumber',
+        'setPageOrder',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -9148,6 +9207,7 @@ export class XlsxFormatEngine {
           if (parsed.zoomScale) view['zoomScale'] = parsed.zoomScale;
           if (parsed.showGridLines !== undefined) view['showGridLines'] = parsed.showGridLines;
           if (parsed.firstPageNumber) view['firstPageNumber'] = parsed.firstPageNumber;
+          if (parsed.pageOrder) view['pageOrder'] = parsed.pageOrder;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -9970,6 +10030,8 @@ export class XlsxFormatEngine {
         replacement = patchSheetGridlines(archive.part(entry.part), command.show);
       } else if (command.type === 'setFirstPageNumber') {
         replacement = patchFirstPageNumber(archive.part(entry.part), command.firstPageNumber);
+      } else if (command.type === 'setPageOrder') {
+        replacement = patchPageOrder(archive.part(entry.part), command.order);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

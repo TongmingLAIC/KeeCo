@@ -1187,6 +1187,16 @@ export function OfficeSheetTools({
                             ]
                           })
                       }
+,
+                  commands.includes('setPageOrder')
+                    ? {
+                        current: sheet.pageOrder,
+                        disabled: locked,
+                        onSet: (order) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageOrder', sheetId: sheet.sheetId, order }]
+                          })
+                      }
                     : undefined
                 )
               }
