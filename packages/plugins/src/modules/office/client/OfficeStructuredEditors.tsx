@@ -850,8 +850,8 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
-    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; border?: 'box' }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1866,6 +1866,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    border?: 'box' | 'none';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3386,6 +3387,19 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格边框')}
+              title={interfaceCopy('为单元格四周加边框')}
+              aria-pressed={selectedCellStyle?.border === 'box'}
+              disabled={formatLocked}
+              onClick={() =>
+                setCellStyle({ border: selectedCellStyle?.border === 'box' ? 'none' : 'box' })
+              }
+            >
+              <Square size={14} />
+            </TextButton>
           </div>
         </section>
       ) : null}

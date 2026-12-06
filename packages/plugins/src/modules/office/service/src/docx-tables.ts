@@ -15,6 +15,8 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  /** True when the cell has its own direct borders on every edge. */
+  border?: 'box';
 }
 export interface WordTableView {
   blockId: string;
@@ -93,6 +95,15 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const borders = props && child(props, 'tcBorders');
+      if (
+        borders &&
+        ['top', 'left', 'bottom', 'right'].every((edge) => {
+          const node = child(borders, edge);
+          return node && !['nil', 'none'].includes(value(node));
+        })
+      )
+        cell.border = 'box';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

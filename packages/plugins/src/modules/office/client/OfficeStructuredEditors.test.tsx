@@ -1675,6 +1675,50 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   );
 });
 
+it('boxes the selected Word table cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="单元格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '单元格边框' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableCellStyle', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};

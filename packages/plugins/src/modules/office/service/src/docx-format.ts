@@ -1799,6 +1799,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Cell border: 'box' frames all four edges, 'none' clears them. */
+  border?: 'box' | 'none';
 }
 
 type WordCommand =
@@ -2119,20 +2121,22 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const border = command['border'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'border'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (border !== undefined && !['box', 'none'].includes(border as string)) ||
+        (background === undefined && verticalAlign === undefined && border === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom) and/or border (box/none).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5790,6 +5794,18 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  if (command.border !== undefined) {
+    if (command.border === 'none') properties.push({ localName: 'tcBorders', remove: true });
+    else
+      properties.push({
+        localName: 'tcBorders',
+        values: {},
+        children: ['top', 'left', 'bottom', 'right'].map((edge) => ({
+          localName: edge,
+          values: { val: 'single', sz: '4', space: '0', color: 'auto' }
+        }))
+      });
+  }
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -6946,12 +6962,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; border is box (single line on all four edges) or none to clear them. Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            border: { type: 'string', enum: ['box', 'none'] }
           }
         },
         setParagraphStyle: {

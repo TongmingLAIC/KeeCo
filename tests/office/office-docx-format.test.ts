@@ -402,6 +402,30 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('boxes a Word table cell and clears the border again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const boxed = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'box' }
+    ]);
+    expect(cellOf(boxed.metadata)['border']).toBe('box');
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'none' }
+    ]);
+    expect(cellOf(cleared.metadata)['border']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown border value is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
