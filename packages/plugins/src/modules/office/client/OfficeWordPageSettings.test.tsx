@@ -378,6 +378,60 @@ it('keeps preset on precision blur normalization, avoids mislabeling near-preset
   expect(wideEditPageLayout.marginTopPt).toBeCloseTo(2 / (2.54 / 72), 2);
 });
 
+it('turns section line numbering on and off from the page menu', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  const view = (lineNumbers?: boolean, lineNumberRestart?: 'newPage' | 'continuous') => (
+    <OfficeViewActive.Provider value={true}>
+      <OfficeWordTools
+        session={
+          {
+            document: {
+              documentId: 'word',
+              result: {
+                inspect: {
+                  blocks: [],
+                  pageLayout: { ...layout, lineNumbers, lineNumberRestart }
+                }
+              }
+            },
+            values: {},
+            staged: {},
+            run,
+            stage: vi.fn()
+          } as unknown as OfficeSession
+        }
+        expanded={false}
+        onFocusBlock={() => {}}
+      />
+    </OfficeViewActive.Provider>
+  );
+  const { unmount } = render(view());
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /行号/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '连续编号' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  const [, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(payload.commands[0]).toMatchObject({
+    type: 'setPageLayout',
+    pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' }
+  });
+  unmount();
+
+  run.mockClear();
+  render(view(true, 'continuous'));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /行号/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '无行号' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  const [, clearPayload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(clearPayload.commands[0]).toMatchObject({
+    type: 'setPageLayout',
+    pageLayout: { lineNumbers: false }
+  });
+});
+
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {
   const run = vi.fn(),
     stage = vi.fn();

@@ -455,6 +455,33 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('turns section line numbering on with a restart rule and off again', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' } }
+    ]);
+    expect(on.metadata).toMatchObject({
+      pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' }
+    });
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    expect(xml).toContain('<w:lnNumType w:countBy="1" w:restart="continuous"');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: false } }
+    ]);
+    expect(
+      (off.metadata as { pageLayout: Record<string, unknown> }).pageLayout['lineNumbers']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:lnNumType');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { lineNumberRestart: 'weekly' as 'continuous' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
