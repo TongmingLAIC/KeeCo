@@ -1069,6 +1069,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setSheetRuler', sheetId: sheet.sheetId, show }]
                           })
                       }
+,
+                  commands.includes('setSheetZoomToFit')
+                    ? {
+                        fit: sheet.zoomToFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoomToFit', sheetId: sheet.sheetId, fit }]
+                          })
+                      }
                     : undefined
                 )
               }

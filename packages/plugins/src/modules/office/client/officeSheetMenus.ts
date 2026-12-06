@@ -588,6 +588,11 @@ export function officeSheetViewItems(
     show?: boolean;
     onSet?: (show: boolean) => void;
     disabled?: boolean;
+  },
+  zoomToFit?: {
+    fit?: boolean;
+    onSet?: (fit: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -821,6 +826,14 @@ export function officeSheetViewItems(
           onClick: () => ruler.onSet!(!ruler.show)
         }
       : pending('view-ruler', interfaceCopy('标尺')),
+    zoomToFit?.onSet
+      ? {
+          key: 'view-zoom-to-fit',
+          label: (zoomToFit.fit ? '✓ ' : '') + interfaceCopy('适应窗口'),
+          disabled: zoomToFit.disabled,
+          onClick: () => zoomToFit.onSet!(!zoomToFit.fit)
+        }
+      : pending('view-zoom-to-fit', interfaceCopy('适应窗口')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
