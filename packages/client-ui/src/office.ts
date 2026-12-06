@@ -576,6 +576,8 @@ export interface OfficeInspectResult {
     lineGridPt?: number;
     /** True when facing pages swap the left and right margins (mirror margins). */
     mirrorMargins?: boolean;
+    /** True when the first page uses a different header and footer (titlePg). */
+    differentFirstPage?: boolean;
   };
   /** Whole-document page background fill as #RRGGBB; absent when none. */
   documentBackground?: string;

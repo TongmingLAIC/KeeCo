@@ -827,6 +827,16 @@ it('toggles mirror margins from the Page menu', async () => {
   });
 });
 
+it('toggles a different first-page header from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const item = await screen.findByRole('menuitem', { name: /首页不同/ });
+  fireEvent.click(item);
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { differentFirstPage: true } }]
+  });
+});
 it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', async () => {
   const footer = vi.fn();
   const bookmark = vi.fn();

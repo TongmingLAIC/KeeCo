@@ -1041,6 +1041,7 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   if (gridNode && Number.isFinite(linePitch) && linePitch > 0) view['lineGridPt'] = linePitch / 20;
   if (margins && ['1', 'true'].includes(attribute(margins, 'mirrorMargins')))
     view['mirrorMargins'] = true;
+  view['differentFirstPage'] = child(section, 'titlePg') !== undefined;
   return view;
 }
 
@@ -1633,6 +1634,8 @@ interface PageLayoutCommand {
     lineGridPt?: number;
     /** Swap the left and right margins on facing pages (pgMar mirrorMargins). */
     mirrorMargins?: boolean;
+    /** Use a different header and footer on the first page (titlePg). */
+    differentFirstPage?: boolean;
   };
 }
 
@@ -2539,6 +2542,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'columns',
               'lineGridPt'
               'mirrorMargins'
+              'differentFirstPage'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2578,6 +2582,8 @@ function textCommands(raw: unknown): WordCommand[] {
             (fields['lineGridPt'] as number) < 0 ||
             (fields['lineGridPt'] as number) > 1584))
         (fields['mirrorMargins'] !== undefined && typeof fields['mirrorMargins'] !== 'boolean')
+        (fields['differentFirstPage'] !== undefined &&
+          typeof fields['differentFirstPage'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4175,7 +4181,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4199,6 +4205,16 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (layout.differentFirstPage !== undefined) {
+    const titlePg = child(section, 'titlePg');
+    if (layout.differentFirstPage && !titlePg) {
+      // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
+      const offset = size?.start ?? margin?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(`<${name('titlePg')}/>`) });
+    } else if (!layout.differentFirstPage && titlePg) {
+      patches.push({ start: titlePg.start, end: titlePg.end, bytes: encode('') });
     }
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -7068,6 +7084,7 @@ export class DocxFormatEngine {
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
                 lineGridPt: { type: 'number', minimum: 0, maximum: 1584 }
                 mirrorMargins: { type: 'boolean' }
+                differentFirstPage: { type: 'boolean' }
               }
             }
           }

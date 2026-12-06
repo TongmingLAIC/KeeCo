@@ -683,6 +683,31 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/page layout/);
   });
+  test('uses a different first-page header and footer', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
+    ]);
+    expect(on.metadata).toMatchObject({ pageLayout: { differentFirstPage: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'))
+    ).toContain('<w:titlePg/>');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: false } }
+    ]);
+    expect(off.metadata).toMatchObject({ pageLayout: { differentFirstPage: false } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:titlePg/>');
+    expect(() =>
+      engine.apply(source, [
+        // @ts-expect-error a non-boolean value is rejected at runtime
+        { type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
