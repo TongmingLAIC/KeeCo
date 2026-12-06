@@ -583,6 +583,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (zoom: number) => void;
     disabled?: boolean;
+  },
+  ruler?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -808,6 +813,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-normal-zoom', interfaceCopy('普通视图缩放')),
+    ruler?.onSet
+      ? {
+          key: 'view-ruler',
+          label: (ruler.show ? '✓ ' : '') + interfaceCopy('标尺'),
+          disabled: ruler.disabled,
+          onClick: () => ruler.onSet!(!ruler.show)
+        }
+      : pending('view-ruler', interfaceCopy('标尺')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

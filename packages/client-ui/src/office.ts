@@ -410,6 +410,8 @@ export interface XlsxSheet {
   zoomScalePageLayoutView?: number;
   /** Normal-view on-screen zoom percent (sheetView@zoomScaleNormalView, 10–400). */
   zoomScaleNormalView?: number;
+  /** Whether the ruler is shown in page-layout view; absent hides it. */
+  showRuler?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
