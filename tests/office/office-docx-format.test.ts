@@ -375,6 +375,34 @@ describe('Word format computation', () => {
     expect(cellParagraph['editable']).toBe(true);
   });
 
+  test('pads a Word table cell with an inner margin on every edge', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const padded = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 5 }
+    ]);
+    expect(cellOf(padded.metadata)).toMatchObject({ cellMarginPt: 5 });
+    // Re-applying the margin alone keeps the paragraph editable and the text intact.
+    const paragraph = (padded.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect(paragraph['editable']).toBe(true);
+    const cleared = engine.apply(padded.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 0 }
+    ]);
+    expect(cellOf(cleared.metadata)).toMatchObject({ cellMarginPt: 0 });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.

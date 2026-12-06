@@ -853,8 +853,8 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
-    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; cellMarginPt?: number }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1869,6 +1869,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    cellMarginPt?: number;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3379,6 +3380,21 @@ export function OfficeTextEditor({
                 { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
                 { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格边距')}
+              disabled={formatLocked}
+              value={String(selectedCellStyle?.cellMarginPt ?? '')}
+              onChange={(selectedValue) => setCellStyle({ cellMarginPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
               ]}
             />
           </div>

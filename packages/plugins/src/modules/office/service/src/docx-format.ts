@@ -1799,6 +1799,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Cell text inset in points, applied to all four edges (tcMar). */
+  cellMarginPt?: number;
 }
 
 type WordCommand =
@@ -2119,20 +2121,26 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const cellMarginPt = command['cellMarginPt'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'cellMarginPt'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (cellMarginPt !== undefined &&
+          (typeof cellMarginPt !== 'number' ||
+            !Number.isFinite(cellMarginPt) ||
+            cellMarginPt < 0 ||
+            cellMarginPt > 288)) ||
+        (background === undefined && verticalAlign === undefined && cellMarginPt === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5790,6 +5798,18 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  if (command.cellMarginPt !== undefined) {
+    const twips = String(Math.round(command.cellMarginPt * 20));
+    const edge = { w: twips, type: 'dxa' };
+    properties.push({
+      localName: 'tcMar',
+      values: {},
+      children: (['top', 'left', 'bottom', 'right'] as const).map((name) => ({
+        localName: name,
+        values: edge
+      }))
+    });
+  }
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -6946,12 +6966,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align or pad the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            cellMarginPt: { type: 'number', minimum: 0, maximum: 288 }
           }
         },
         setParagraphStyle: {
