@@ -259,6 +259,8 @@ export interface DocxBlock {
     /** A paragraph border: 'horizontal' is the Word "horizontal line" (bottom
      *  only), 'box' frames all four edges. */
     border?: 'horizontal' | 'box';
+    /** Paragraph border colour as #RRGGBB; absent when it uses the auto colour. */
+    borderColor?: string;
     /** Word character effects: hollow, shadowed, raised and engraved. */
     outline?: boolean;
     shadow?: boolean;

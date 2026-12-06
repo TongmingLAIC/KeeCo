@@ -2850,13 +2850,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('减少缩进')}
-        title={
-          isList
-            ? interfaceCopy('减少缩进 · 降低列表级别')
-            : interfaceCopy('减少缩进')
-        }
+        title={isList ? interfaceCopy('减少缩进 · 降低列表级别') : interfaceCopy('减少缩进')}
         disabled={formatLocked || (isList ? listLevel <= 0 : (format.leftChars ?? 0) <= 0)}
-        onClick={() => (isList ? stepListLevel(-1) : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) }))}
+        onClick={() =>
+          isList
+            ? stepListLevel(-1)
+            : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })
+        }
         type="text"
       >
         <IndentDecrease size={14} />
@@ -2865,13 +2865,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('增加缩进')}
-        title={
-          isList
-            ? interfaceCopy('增加缩进 · 提高列表级别')
-            : interfaceCopy('增加缩进')
-        }
+        title={isList ? interfaceCopy('增加缩进 · 提高列表级别') : interfaceCopy('增加缩进')}
         disabled={formatLocked || (isList ? listLevel >= 8 : (format.leftChars ?? 0) >= 20)}
-        onClick={() => (isList ? stepListLevel(1) : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) }))}
+        onClick={() =>
+          isList
+            ? stepListLevel(1)
+            : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })
+        }
         type="text"
       >
         <IndentIncrease size={14} />
@@ -3018,7 +3018,8 @@ export function OfficeTextEditor({
                   lineSpacingRule: rule,
                   lineSpacingPercent: undefined
                 });
-              else setFormat({ lineSpacingPercent: Number(selectedValue), lineSpacingPt: undefined });
+              else
+                setFormat({ lineSpacingPercent: Number(selectedValue), lineSpacingPt: undefined });
             }}
             options={[
               { value: '', label: <>{interfaceCopy('混合行距')}</>, disabled: true },
@@ -3183,6 +3184,17 @@ export function OfficeTextEditor({
           >
             <Square size={14} />
           </TextButton>
+          <OfficeWordColorTool
+            kind="border"
+            value={format.borderColor}
+            disabled={formatLocked || !format.border}
+            onChange={(color) =>
+              setFormat({
+                border: format.border === 'box' ? 'box' : 'horizontal',
+                borderColor: color === 'none' ? undefined : color
+              })
+            }
+          />
           <TextButton
             type="text"
             aria-label={interfaceCopy('相同样式间不增加间距')}
@@ -6327,9 +6339,7 @@ export function OfficeSheetEditor({
             aria-label={interfaceCopy('增加小数位数')}
             title={interfaceCopy('增加小数位数')}
             disabled={cellLocked || styleLocked}
-            onClick={() =>
-              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })
-            }
+            onClick={() => setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })}
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               .0<sup>0</sup>
@@ -6343,9 +6353,7 @@ export function OfficeSheetEditor({
             aria-label={interfaceCopy('减少小数位数')}
             title={interfaceCopy('减少小数位数')}
             disabled={cellLocked || styleLocked}
-            onClick={() =>
-              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })
-            }
+            onClick={() => setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })}
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               .0

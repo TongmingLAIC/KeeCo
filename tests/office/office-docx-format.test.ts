@@ -660,6 +660,31 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph formatting/);
   });
 
+  test('colours a paragraph border and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = documentFixture();
+    const ruled = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p10', border: 'box', borderColor: '#C00000' }
+    ]);
+    expect(ruled.metadata).toMatchObject({
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          blockId: 'p10',
+          format: { border: 'box', borderColor: '#C00000' }
+        })
+      ])
+    });
+    const xml = documentXml(ruled.document);
+    expect(xml).toContain('w:color="C00000"');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setParagraphStyle', blockId: 'p10', border: 'box', borderColor: 'red' }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test.each([false, true])(
     'preserves other borders and extensions with an existing bottom: %s',
     (hasBottom) => {
