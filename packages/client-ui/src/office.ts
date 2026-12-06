@@ -506,6 +506,10 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section. */
+    pageNumberStart?: number;
   };
 
   kind?: DocumentFormat;

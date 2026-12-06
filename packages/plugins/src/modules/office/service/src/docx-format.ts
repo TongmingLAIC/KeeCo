@@ -993,6 +993,16 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  // `w:pgNumType` sets the page-number format and the first number for the
+  // section's PAGE fields.
+  const pageNumberType = child(section, 'pgNumType');
+  if (pageNumberType) {
+    const format = attribute(pageNumberType, 'fmt');
+    if (['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(format))
+      view['pageNumberFormat'] = format;
+    const start = Number(attribute(pageNumberType, 'start'));
+    if (Number.isInteger(start) && start >= 1 && start <= 32767) view['pageNumberStart'] = start;
+  }
   return view;
 }
 
@@ -1581,6 +1591,10 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section (1–32767). */
+    pageNumberStart?: number;
   };
 }
 
@@ -2420,7 +2434,9 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'columns',
+              'pageNumberFormat',
+              'pageNumberStart'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2453,7 +2469,16 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['pageNumberFormat'] !== undefined &&
+          !['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(
+            fields['pageNumberFormat'] as string
+          )) ||
+        (fields['pageNumberStart'] !== undefined &&
+          (typeof fields['pageNumberStart'] !== 'number' ||
+            !Number.isInteger(fields['pageNumberStart']) ||
+            (fields['pageNumberStart'] as number) < 1 ||
+            (fields['pageNumberStart'] as number) > 32767))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4038,13 +4063,19 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const numTypeXml =
+    layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
+      ? `<${name('pgNumType')}${
+          layout.pageNumberFormat !== undefined ? ` w:fmt="${layout.pageNumberFormat}"` : ''
+        }${layout.pageNumberStart !== undefined ? ` w:start="${layout.pageNumberStart}"` : ''}/>`
+      : '';
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4057,7 +4088,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
       )
     });
   } else {
@@ -4068,6 +4099,28 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (
+    (layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined) &&
+    documentPart[section.openEnd - 2] !== 47
+  ) {
+    const existing = directChildren(section, WORD, 'pgNumType');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple page number types.');
+    const current = existing[0];
+    if (current) {
+      // Preserve the attribute the command did not set (format or start).
+      const fmt = layout.pageNumberFormat ?? attribute(current, 'fmt') ?? '';
+      const start = layout.pageNumberStart ?? Number(attribute(current, 'start'));
+      const merged = `<${current.rawName}${fmt ? ` w:fmt="${fmt}"` : ''}${
+        Number.isInteger(start) && start >= 1 ? ` w:start="${start}"` : ''
+      }/>`;
+      patches.push({ start: current.start, end: current.end, bytes: encode(merged) });
+    } else {
+      // CT_SectPr order: pgNumType follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(numTypeXml) });
     }
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -6769,7 +6822,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+            'Update section page size, orientation, margins (points), columns and page numbering. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6803,7 +6856,12 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                pageNumberFormat: {
+                  type: 'string',
+                  enum: ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter']
+                },
+                pageNumberStart: { type: 'integer', minimum: 1, maximum: 32767 }
               }
             }
           }

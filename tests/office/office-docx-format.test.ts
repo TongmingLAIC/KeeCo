@@ -455,6 +455,33 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('sets the section page-number format and start', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      {
+        type: 'setPageLayout',
+        pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+      }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgNumType w:fmt="upperRoman" w:start="5"/>');
+    const updated = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { pageNumberFormat: 'decimal' } }
+    ]);
+    expect(updated.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'decimal', pageNumberStart: 5 }
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageNumberStart: 0 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

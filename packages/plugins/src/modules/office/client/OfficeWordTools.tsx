@@ -12,6 +12,7 @@ import {
   File,
   RectangleHorizontal,
   Hash,
+  ListOrdered,
   PanelTop,
   SeparatorHorizontal,
   Bookmark,
@@ -382,6 +383,24 @@ export function OfficeWordTools({
             })
           },
           {
+            key: 'page-number-format',
+            label: interfaceCopy('页码格式'),
+            icon: ListOrdered,
+            disabled: locked,
+            children: (
+              [
+                ['decimal', '1, 2, 3'],
+                ['upperRoman', 'I, II, III'],
+                ['lowerRoman', 'i, ii, iii'],
+                ['upperLetter', 'A, B, C'],
+                ['lowerLetter', 'a, b, c']
+              ] as const
+            ).map(([value, label]) => ({
+              key: 'page-number-format:' + value,
+              label: (layout?.pageNumberFormat === value ? '✓ ' : '') + interfaceCopy(label)
+            }))
+          },
+          {
             key: 'header-footer',
             label: interfaceCopy('页眉页脚'),
             icon: PanelTop,
@@ -647,18 +666,20 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'size'
-            ? { pageSize: value }
-            : kind === 'orientation'
-              ? { orientation: value }
-              : kind === 'margin'
-                ? {
-                    marginTopPt: Number(value),
-                    marginBottomPt: Number(value),
-                    marginLeftPt: value === '72' ? 90 : Number(value),
-                    marginRightPt: value === '72' ? 90 : Number(value)
-                  }
-                : undefined;
+          : kind === 'page-number-format'
+            ? { pageNumberFormat: value }
+            : kind === 'size'
+              ? { pageSize: value }
+              : kind === 'orientation'
+                ? { orientation: value }
+                : kind === 'margin'
+                  ? {
+                      marginTopPt: Number(value),
+                      marginBottomPt: Number(value),
+                      marginLeftPt: value === '72' ? 90 : Number(value),
+                      marginRightPt: value === '72' ? 90 : Number(value)
+                    }
+                  : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -730,6 +751,24 @@ export function OfficeWordTools({
             header: pageNumberHeaderTool,
             footer: pageNumberTool
           })
+        },
+        {
+          key: 'page-number-format',
+          label: interfaceCopy('页码格式'),
+          icon: ListOrdered,
+          disabled: locked,
+          children: (
+            [
+              ['decimal', '1, 2, 3'],
+              ['upperRoman', 'I, II, III'],
+              ['lowerRoman', 'i, ii, iii'],
+              ['upperLetter', 'A, B, C'],
+              ['lowerLetter', 'a, b, c']
+            ] as const
+          ).map(([value, label]) => ({
+            key: 'page-number-format:' + value,
+            label: (layout?.pageNumberFormat === value ? '✓ ' : '') + interfaceCopy(label)
+          }))
         },
         {
           key: 'header-footer',
