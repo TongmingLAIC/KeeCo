@@ -430,6 +430,8 @@ export interface XlsxSheet {
   rightToLeft?: boolean;
   /** Whether the sheet shows formulas instead of their results; absent shows results. */
   showFormulas?: boolean;
+  /** Whether the row/column headers show on screen; absent shows them. */
+  showRowColHeaders?: boolean;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

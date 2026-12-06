@@ -618,6 +618,11 @@ export function officeSheetViewItems(
     show?: boolean;
     onSet?: (show: boolean) => void;
     disabled?: boolean;
+  },
+  sheetHeaders?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -912,6 +917,14 @@ export function officeSheetViewItems(
           onClick: () => showFormulas.onSet!(!showFormulas.show)
         }
       : pending('view-show-formulas', interfaceCopy('显示公式')),
+    sheetHeaders?.onSet
+      ? {
+          key: 'view-sheet-headers',
+          label: interfaceCopy((sheetHeaders.show ?? true) ? '隐藏行列标题' : '显示行列标题'),
+          disabled: sheetHeaders.disabled,
+          onClick: () => sheetHeaders.onSet!(!(sheetHeaders.show ?? true))
+        }
+      : pending('view-sheet-headers', interfaceCopy('行列标题')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

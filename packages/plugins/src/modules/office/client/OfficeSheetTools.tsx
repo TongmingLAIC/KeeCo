@@ -1135,6 +1135,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setShowFormulas', sheetId: sheet.sheetId, show }]
                           })
                       }
+,
+                  commands.includes('setSheetHeaders')
+                    ? {
+                        show: sheet.showRowColHeaders,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetHeaders', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }
