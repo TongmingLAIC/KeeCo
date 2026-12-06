@@ -408,6 +408,8 @@ export interface XlsxSheet {
   pageBreakZoom?: number;
   /** Page-layout-view on-screen zoom percent (sheetView@zoomScalePageLayoutView, 10–400). */
   zoomScalePageLayoutView?: number;
+  /** Normal-view on-screen zoom percent (sheetView@zoomScaleNormalView, 10–400). */
+  zoomScaleNormalView?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

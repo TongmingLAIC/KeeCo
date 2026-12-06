@@ -573,7 +573,13 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (zoom: number) => void;
     disabled?: boolean;
+  },
   pageLayoutZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
+  },
+  normalZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
     disabled?: boolean;
@@ -789,6 +795,19 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-page-layout-zoom', interfaceCopy('页面布局视图缩放')),
+    normalZoom?.onSet
+      ? {
+          key: 'view-normal-zoom',
+          label: interfaceCopy('普通视图缩放'),
+          disabled: normalZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-normal-zoom:${value}`,
+            label: ((normalZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: normalZoom.disabled,
+            onClick: () => normalZoom.onSet!(value)
+          }))
+        }
+      : pending('view-normal-zoom', interfaceCopy('普通视图缩放')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
