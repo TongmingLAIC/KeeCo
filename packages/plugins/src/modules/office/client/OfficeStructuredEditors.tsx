@@ -173,6 +173,7 @@ import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWo
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordTabStopsDialog } from './OfficeWordTabStopsDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -411,6 +412,7 @@ export function OfficeTextEditor({
   // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
@@ -3347,6 +3349,20 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
+        <div className="office-word-alignment-buttons" role="group" aria-label={interfaceCopy('制表位')}>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('制表位')}
+            title={interfaceCopy('设置段落制表位')}
+            aria-pressed={Boolean(format.tabStops?.length)}
+            disabled={formatLocked}
+            onClick={() => setTabStopsOpen(true)}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇥
+            </span>
+          </TextButton>
+        </div>
       </section>
       {selectedBlock?.type === 'cell' ? (
         <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
@@ -4573,6 +4589,15 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {tabStopsOpen && active && selectedBlock ? (
+        <OfficeWordTabStopsDialog
+          session={session}
+          blockId={selectedBlock.blockId}
+          current={format.tabStops ?? []}
+          locked={Boolean(formatLocked)}
+          onClose={() => setTabStopsOpen(false)}
         />
       ) : null}
       {textBoxDialog && active ? (

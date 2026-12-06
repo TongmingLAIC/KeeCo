@@ -301,6 +301,12 @@ export interface DocxBlock {
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
     mirrorIndents?: boolean;
+    /** Paragraph tab stops, in document order. */
+    tabStops?: Array<{
+      posPt: number;
+      align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+      leader?: 'dot' | 'hyphen' | 'underscore';
+    }>;
     /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
      *  no direct numbering. */
     listLevel?: number;

@@ -580,6 +580,27 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
   else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
     format['paragraphShading'] = 'none';
+  // Paragraph tab stops: w:tabs/w:tab, each with a val, position (twips) and
+  // optional leader. Read them in document order so the editor can show them.
+  const tabsNode = child(properties, 'tabs');
+  if (tabsNode) {
+    const stops = directChildren(tabsNode, WORD, 'tab')
+      .map((tab) => {
+        const val = attribute(tab, 'val').toLowerCase();
+        const pos = Number(attribute(tab, 'pos'));
+        if (!['left', 'right', 'center', 'decimal', 'bar'].includes(val)) return undefined;
+        if (!Number.isFinite(pos) || pos < 0) return undefined;
+        const leader = attribute(tab, 'leader').toLowerCase();
+        return {
+          posPt: pos / 20,
+          align: val as 'left' | 'right' | 'center' | 'decimal' | 'bar',
+          ...(['dot', 'hyphen', 'underscore'].includes(leader) ? { leader } : {})
+        };
+      })
+      .filter((stop): stop is { posPt: number; align: string; leader?: string } => stop !== undefined)
+      .slice(0, 64);
+    if (stops.length) format['tabStops'] = stops;
+  }
   const suppressLineNumbers = child(properties, 'suppressLineNumbers');
   if (
     suppressLineNumbers &&
@@ -1741,6 +1762,13 @@ interface ParagraphStyleCommand extends RunStyleFields {
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
   mirrorIndents?: boolean;
+  /** Paragraph tab stops in points; replaces the paragraph's existing stops. An
+   *  empty array clears them. */
+  tabStops?: Array<{
+    posPt: number;
+    align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+    leader?: 'dot' | 'hyphen' | 'underscore';
+  }>;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1831,6 +1859,26 @@ type WordCommand =
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
+}
+
+/** Tab stops: a bounded array (0–64) of stops with a non-negative position in
+ *  points, a known alignment and an optional known leader. */
+function validTabStops(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > 64) return false;
+  return value.every((stop) => {
+    if (typeof stop !== 'object' || stop === null || Array.isArray(stop)) return false;
+    const item = stop as Record<string, unknown>;
+    return (
+      typeof item['posPt'] === 'number' &&
+      Number.isFinite(item['posPt']) &&
+      item['posPt'] >= 0 &&
+      item['posPt'] <= 22 * 72 &&
+      ['left', 'right', 'center', 'decimal', 'bar'].includes(item['align'] as string) &&
+      (item['leader'] === undefined ||
+        ['dot', 'hyphen', 'underscore'].includes(item['leader'] as string)) &&
+      Object.keys(item).every((key) => ['posPt', 'align', 'leader'].includes(key))
+    );
+  });
 }
 
 /** Deepest table-of-contents level; 1 is the top heading, 9 the deepest. */
@@ -2560,7 +2608,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
-            'border'
+            'border',
+            'tabStops'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2679,6 +2728,7 @@ function textCommands(raw: unknown): WordCommand[] {
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
           (command['mirrorIndents'] !== undefined &&
             typeof command['mirrorIndents'] !== 'boolean') ||
+          (command['tabStops'] !== undefined && !validTabStops(command['tabStops'])) ||
           ![
             'style',
             'align',
@@ -2714,6 +2764,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'hangingChars',
             'mirrorIndents',
             'border',
+            'tabStops',
             'fontSizePt',
             'bold',
             'italic',
@@ -4737,6 +4788,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'overflowPunct',
   'bidi',
   'shd',
+  'tabs',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -5251,6 +5303,22 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       localName: 'shd',
       values: { val: 'clear', color: 'auto', fill }
     });
+  }
+  if (command.tabStops !== undefined) {
+    if (command.tabStops.length === 0) properties.push({ localName: 'tabs', remove: true });
+    else
+      properties.push({
+        localName: 'tabs',
+        values: {},
+        children: command.tabStops.map((stop) => ({
+          localName: 'tab',
+          values: {
+            val: stop.align,
+            pos: String(Math.round(stop.posPt * 20)),
+            ...(stop.leader ? { leader: stop.leader } : {})
+          }
+        }))
+      });
   }
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPt !== undefined && command.lineSpacingRule !== undefined) {
@@ -7008,6 +7076,22 @@ export class DocxFormatEngine {
               enum: ['horizontal', 'box', 'none'],
               description:
                 'Paragraph border: horizontal draws a Word horizontal line (bottom only), box frames all four edges, none clears the bottom border.'
+            },
+            tabStops: {
+              type: 'array',
+              maxItems: 64,
+              description:
+                'Tab stops in points; replaces the paragraph stops. Each is {posPt, align (left/right/center/decimal/bar), leader? (dot/hyphen/underscore)}. An empty array clears them.',
+              items: {
+                type: 'object',
+                required: ['posPt', 'align'],
+                additionalProperties: false,
+                properties: {
+                  posPt: { type: 'number', minimum: 0, maximum: 1584 },
+                  align: { type: 'string', enum: ['left', 'right', 'center', 'decimal', 'bar'] },
+                  leader: { type: 'string', enum: ['dot', 'hyphen', 'underscore'] }
+                }
+              }
             },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },

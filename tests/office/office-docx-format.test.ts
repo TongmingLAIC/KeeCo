@@ -434,6 +434,38 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and clears paragraph tab stops', () => {
+    const engine = new DocxFormatEngine();
+    const formatOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 'p10'
+      )!['format'] as Record<string, unknown>;
+    const set = engine.apply(documentFixture(), [
+      {
+        type: 'setParagraphStyle',
+        blockId: 'p10',
+        tabStops: [
+          { posPt: 36, align: 'left' },
+          { posPt: 144, align: 'decimal', leader: 'dot' }
+        ]
+      }
+    ]);
+    expect(formatOf(set.metadata)['tabStops']).toEqual([
+      { posPt: 36, align: 'left' },
+      { posPt: 144, align: 'decimal', leader: 'dot' }
+    ]);
+    const cleared = engine.apply(set.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', tabStops: [] }
+    ]);
+    expect(formatOf(cleared.metadata)['tabStops']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown tab alignment is rejected at runtime
+        { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test('sets and restores the section text columns', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
