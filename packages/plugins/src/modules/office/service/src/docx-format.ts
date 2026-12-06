@@ -1799,6 +1799,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
 }
 
 type WordCommand =
@@ -2119,20 +2121,24 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) =>
+            !['type', 'blockId', 'background', 'verticalAlign', 'horizontalAlign'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined && verticalAlign === undefined && horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5798,6 +5804,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6946,12 +6967,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {
