@@ -469,6 +469,10 @@ export function OfficeWordTools({
             ]
           },
           {
+            key: 'mirror-margins',
+            label: (layout?.mirrorMargins ? '✓ ' : '') + interfaceCopy('镜像页边距'),
+            disabled: locked
+          },
             key: 'page-settings',
             label: interfaceCopy('页面设置'),
             icon: Settings2,
@@ -685,6 +689,14 @@ export function OfficeWordTools({
         onInsertEndnote?.();
         return;
       }
+      if (key === 'mirror-margins') {
+        void session.run('transact', {
+          commands: [
+            { type: 'setPageLayout', pageLayout: { mirrorMargins: !layout?.mirrorMargins } }
+          ]
+        });
+        return;
+      }
       const [kind, value] = key.split(':');
       if (kind === 'background') {
         void session.run('transact', {
@@ -817,6 +829,10 @@ export function OfficeWordTools({
           ]
         },
         {
+          key: 'mirror-margins',
+          label: (layout?.mirrorMargins ? '✓ ' : '') + interfaceCopy('镜像页边距'),
+          disabled: locked
+        },
           key: 'page-number',
           label: interfaceCopy('页码'),
           icon: Hash,

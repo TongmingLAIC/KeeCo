@@ -659,6 +659,30 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('turns mirror margins on and off', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const mirrored = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: true } }
+    ]);
+    expect(mirrored.metadata).toMatchObject({ pageLayout: { mirrorMargins: true } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(mirrored.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:mirrorMargins="1"');
+    const restored = engine.apply(mirrored.document, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: false } }
+    ]);
+    expect(restored.metadata).not.toMatchObject({ pageLayout: { mirrorMargins: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).not.toContain('w:mirrorMargins');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { mirrorMargins: 'yes' as unknown as boolean } }
+      ])
+    ).toThrow(/page layout/);
+  });
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

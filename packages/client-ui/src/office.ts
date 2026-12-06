@@ -565,6 +565,8 @@ export interface OfficeInspectResult {
     columns?: number;
     /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
     lineGridPt?: number;
+    /** True when facing pages swap the left and right margins (mirror margins). */
+    mirrorMargins?: boolean;
   };
   /** Whole-document page background fill as #RRGGBB; absent when none. */
   documentBackground?: string;

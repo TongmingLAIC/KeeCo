@@ -192,6 +192,7 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '页面设置',
     '分栏',
     '行网格',
+    '镜像页边距',
     '页码',
     '页眉页脚'
   ]);
@@ -813,6 +814,16 @@ it('applies a column count from the Page menu', async () => {
   fireEvent.click(two);
   expect(session.run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]
+  });
+});
+
+it('toggles mirror margins from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /镜像页边距/ }));
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { mirrorMargins: true } }]
   });
 });
 
