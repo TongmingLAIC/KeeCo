@@ -104,7 +104,12 @@ interface ParsedSheet {
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** printOptions flags; each is absent when the file does not set it. */
-  printOptions?: { gridLines?: boolean; headings?: boolean };
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
   autoFilter?: string;
@@ -156,6 +161,8 @@ type CellEdit =
       sheetId: string;
       gridLines?: boolean;
       headings?: boolean;
+      horizontalCentered?: boolean;
+      verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
@@ -624,13 +631,13 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintOptions') {
+      const flags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
       if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'gridLines', 'headings'].includes(key)
-        ) ||
-        (command['gridLines'] === undefined && command['headings'] === undefined) ||
-        (command['gridLines'] !== undefined && typeof command['gridLines'] !== 'boolean') ||
-        (command['headings'] !== undefined && typeof command['headings'] !== 'boolean')
+        Object.keys(command).some((key) => !['type', 'sheetId', ...flags].includes(key)) ||
+        flags.every((flag) => command[flag] === undefined) ||
+        flags.some(
+          (flag) => command[flag] !== undefined && typeof command[flag] !== 'boolean'
+        )
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
       return command as CellEdit;
@@ -1303,12 +1310,14 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     const value = printNode ? attr(printNode, key) : undefined;
     return value === undefined ? undefined : ['1', 'true'].includes(value);
   };
+  const printFlags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
   const printOptions =
-    printNode && (flag('gridLines') !== undefined || flag('headings') !== undefined)
-      ? {
-          ...(flag('gridLines') !== undefined ? { gridLines: flag('gridLines')! } : {}),
-          ...(flag('headings') !== undefined ? { headings: flag('headings')! } : {})
-        }
+    printNode && printFlags.some((key) => flag(key) !== undefined)
+      ? Object.fromEntries(
+          printFlags
+            .filter((key) => flag(key) !== undefined)
+            .map((key) => [key, flag(key)!])
+        )
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
@@ -2210,11 +2219,17 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
   return insertWorksheetChild(source, root, 'pageMargins', childMarkup(root.prefix, 'pageMargins', values));
 }
 
-/** Toggle `<printOptions gridLines/headings>`, creating the element in its
- * worksheet-child position when absent. Each flag is an explicit 0/1. */
+/** Toggle `<printOptions>` flags (gridLines, headings, horizontalCentered,
+ *  verticalCentered), creating the element in its worksheet-child position when
+ *  absent. Each flag is an explicit 0/1. */
 function patchPrintOptions(
   source: Uint8Array,
-  options: { gridLines?: boolean; headings?: boolean }
+  options: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  }
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
@@ -2225,6 +2240,10 @@ function patchPrintOptions(
   const values: Record<string, string> = {};
   if (options.gridLines !== undefined) values['gridLines'] = options.gridLines ? '1' : '0';
   if (options.headings !== undefined) values['headings'] = options.headings ? '1' : '0';
+  if (options.horizontalCentered !== undefined)
+    values['horizontalCentered'] = options.horizontalCentered ? '1' : '0';
+  if (options.verticalCentered !== undefined)
+    values['verticalCentered'] = options.verticalCentered ? '1' : '0';
   const existing = nodes[0];
   if (existing)
     return applyBytePatches(source, [
@@ -7250,12 +7269,14 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId'],
     additionalProperties: false,
     description:
-      'Toggle whether the sheet prints its grid lines (gridLines) and row/column headings (headings). Pass at least one boolean; each writes printOptions@gridLines/headings.',
+      'Toggle printOptions flags: grid lines (gridLines), row/column headings (headings), and centering the printed area horizontally (horizontalCentered) or vertically (verticalCentered). Pass at least one boolean; each writes its printOptions attribute.',
     properties: {
       type: { const: 'setPrintOptions' },
       sheetId: { type: 'string' },
       gridLines: { type: 'boolean' },
-      headings: { type: 'boolean' }
+      headings: { type: 'boolean' },
+      horizontalCentered: { type: 'boolean' },
+      verticalCentered: { type: 'boolean' }
     }
   },
   setPageScale: {

@@ -969,6 +969,8 @@ export function OfficeSheetTools({
                     ? {
                         gridLines: sheet.printOptions?.gridLines,
                         headings: sheet.printOptions?.headings,
+                        horizontalCentered: sheet.printOptions?.horizontalCentered,
+                        verticalCentered: sheet.printOptions?.verticalCentered,
                         disabled: locked,
                         onToggle: (patch) =>
                           void session.run('transact', {
