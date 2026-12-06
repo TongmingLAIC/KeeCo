@@ -62,6 +62,42 @@ test('declares setPageOrientation in capabilities', () => {
   expect(engine.capabilities()['commands']).toContain('setPageOrientation');
 });
 
+function columnBreaksOf(document: Uint8Array) {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+    columnPageBreaks?: number[];
+  }>;
+  return sheets[0]!.columnPageBreaks;
+}
+
+test('adds and removes manual column page breaks', () => {
+  const engine = new XlsxFormatEngine();
+  const added = engine.apply(fixture(), [
+    { type: 'setColumnPageBreak', sheetId: 's1', columns: [7, 3], enabled: true }
+  ]);
+  expect(columnBreaksOf(added.document)).toEqual([3, 7]);
+  const part = parseZip(added.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toContain('<colBreaks>');
+  expect(xml).toContain('id="3"');
+  expect(xml).toContain('id="7"');
+  const removedOne = engine.apply(added.document, [
+    { type: 'setColumnPageBreak', sheetId: 's1', columns: [3], enabled: false }
+  ]);
+  expect(columnBreaksOf(removedOne.document)).toEqual([7]);
+  const cleared = engine.apply(removedOne.document, [
+    { type: 'setColumnPageBreak', sheetId: 's1', columns: [7], enabled: false }
+  ]);
+  expect(columnBreaksOf(cleared.document)).toBeUndefined();
+  expect(() =>
+    engine.apply(fixture(), [
+      { type: 'setColumnPageBreak', sheetId: 's1', columns: [], enabled: true }
+    ])
+  ).toThrow();
+});
+
 test('rejects an unknown orientation', () => {
   const engine = new XlsxFormatEngine();
   expect(() =>

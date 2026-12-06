@@ -957,7 +957,9 @@ export function OfficeSheetTools({
                     : undefined,
                   commands.includes('setPageMargins')
                     ? {
-                        current: sheet.pageMargins ? sheetPageMarginPreset(sheet.pageMargins) : undefined,
+                        current: sheet.pageMargins
+                          ? sheetPageMarginPreset(sheet.pageMargins)
+                          : undefined,
                         disabled: locked,
                         onSet: (preset) =>
                           void session.run('transact', {
@@ -987,6 +989,29 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setColumnPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const column = area?.left;
+                        if (column === undefined) return undefined;
+                        const active = (sheet.columnPageBreaks ?? []).includes(column);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setColumnPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  columns: [column],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
                     : undefined
                 )
               }
