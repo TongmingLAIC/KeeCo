@@ -504,6 +504,9 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Distance from the page edge to the header/footer in points. */
+    headerDistancePt?: number;
+    footerDistancePt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
   };

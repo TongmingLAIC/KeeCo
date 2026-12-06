@@ -455,6 +455,32 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('sets header and footer distances without touching the margins', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { headerDistancePt: 36, footerDistancePt: 54 } }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:header="720"');
+    expect(xml).toContain('w:footer="1080"');
+    // A later margin-only edit keeps the distances in place.
+    const marginEdit = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { marginTopPt: 60 } }
+    ]);
+    expect(marginEdit.metadata).toMatchObject({
+      pageLayout: { marginTopPt: 60, headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { headerDistancePt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
