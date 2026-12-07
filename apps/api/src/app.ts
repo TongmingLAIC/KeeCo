@@ -138,7 +138,6 @@ import {
 import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
 import {
   ModelDescriptorRevisionService,
-  PgVideoJobStore,
   modelCheckRequest,
   startVideoGatewayPump
 } from '@keeco/model-gateway';
@@ -185,7 +184,6 @@ import {
   membershipVisibleTenants,
   officeManagement,
   officeProjection,
-  officeTemplateBytesRetained,
   pgOfficeTemplateCatalog,
   verifySessionDocumentReferences,
   type OfficeHost,
@@ -433,12 +431,6 @@ import {
   type RunSessionContext,
   type SkillUseRecorder
 } from '@keeco/agent-runtime';
-import {
-  ArtifactService,
-  FsBlobStore,
-  PgArtifactMetaStore,
-  S3ArtifactBlobStore
-} from '@keeco/artifacts';
 import { AsrError, AsrService, PgAsrStore } from '@keeco/asr';
 import {
   ChannelError,
@@ -752,7 +744,6 @@ import {
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
 
-import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
 import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
@@ -900,6 +891,10 @@ import {
 } from './composition/web/request-identity.js';
 import { assembleIdentity } from './composition/web/identity-assembly.js';
 import {
+  artifactBackendDescription,
+  assembleArtifactStorage
+} from './composition/web/artifact-assembly.js';
+import {
   assembleGatewayKeys,
   assembleModelCatalogCore,
   assembleModelCatalogService
@@ -1029,15 +1024,6 @@ import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
 import { registerWebDeviceAccess } from './web-device-access.js';
-
-/** Status-surface label for the configured artifact byte backend. */
-function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
-  if (artifacts === null) return 'unconfigured';
-  if (artifacts.s3 !== null) {
-    return `s3 ${artifacts.s3.bucket}/${artifacts.s3.prefix} (${artifacts.s3.endpoint})`;
-  }
-  return artifacts.directory ?? 'unconfigured';
-}
 
 type BuildAppOptions = {
   repositoryHosting?: Partial<
@@ -2015,36 +2001,11 @@ async function buildAppCore(
   // Built-in executors belong to this API composition. A second app instance
   // may prepare its replacement while the previous one still serves Runs.
   const localTrustedExecutors: PluginOperationExecutor[] = [];
-  // Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
-  // blobs behind the BlobStore port — a confined filesystem directory or
-  // S3-compatible object storage per config.artifacts; disabled without the
-  // database — same honesty rule as the catalog and plugin surfaces.
-  const videoJobs = pool ? new PgVideoJobStore(pool) : null;
-  const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
-  // Hoisted (E01 round-5): the blob plane is shared by the artifact routes and
-  // the execution-binding skill authority, which reads v2 entry bytes through
-  // the SAME authorized content-addressed store.
-  const blobStore =
-    config.artifacts === null
-      ? null
-      : config.artifacts.s3 !== null
-        ? new S3ArtifactBlobStore(config.artifacts.s3)
-        : config.artifacts.directory !== null
-          ? new FsBlobStore(config.artifacts.directory)
-          : null;
-  const artifacts =
-    pool && artifactMeta !== null && blobStore !== null
-      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
-          retained: async (fact) =>
-            (await videoJobs!.retained(fact)) ||
-            (await pgPluginArtifactRetainer(pool).retained(fact)) ||
-            (await externalArtifactRetainer?.retained(fact)) === true ||
-            officeTemplateBytesRetained(
-              async (sql, params) => (await pool.query(sql, params as never[])).rows,
-              fact
-            )
-        })
-      : null;
+  const { videoJobs, artifactMeta, blobStore, artifacts } = assembleArtifactStorage({
+    pool,
+    config,
+    externalArtifactRetainer: () => runtime.context.get('pluginResources')?.externalStore
+  });
   const skills = pool
     ? new SkillService(
         new PgSkillStore(pool),
@@ -2115,7 +2076,6 @@ async function buildAppCore(
       })
     );
   }
-  const externalArtifactRetainer = runtime.context.get('pluginResources')?.externalStore;
   // Private plugin resources use live account ownership. Shared resources
   // still require directory permission and the independent management ceiling.
   const standardAuthority: StandardAuthority | null = resourceAuthorization

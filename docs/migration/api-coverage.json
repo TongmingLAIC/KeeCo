@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-06T08:14:21.000Z",
+  "updatedAt": "2026-12-07T01:14:52.753Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10650,7 +10650,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11774",
+        "locator": "apps/api/src/app.ts:11734",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [

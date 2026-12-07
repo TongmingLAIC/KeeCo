@@ -1,0 +1,78 @@
+import {
+  ArtifactService,
+  FsBlobStore,
+  PgArtifactMetaStore,
+  S3ArtifactBlobStore,
+  type ArtifactReferenceRetainer
+} from '@keeco/artifacts';
+import type { AppConfig } from '@keeco/config';
+import { PgVideoJobStore } from '@keeco/model-gateway';
+import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
+import { officeTemplateBytesRetained } from '@keeco/plugins/documents';
+import type { createPool } from '@keeco/storage';
+
+type Pool = ReturnType<typeof createPool>;
+
+export interface ArtifactAssemblyDeps {
+  readonly pool: Pool | null;
+  readonly config: AppConfig;
+  /**
+   * Late-bound: the external-publication retainer is mounted by the plugin
+   * resource plane after artifact storage is assembled, so it resolves per
+   * call rather than at assembly time.
+   */
+  readonly externalArtifactRetainer: () => ArtifactReferenceRetainer | null | undefined;
+}
+
+export interface ArtifactAssembly {
+  readonly videoJobs: PgVideoJobStore | null;
+  readonly artifactMeta: PgArtifactMetaStore | null;
+  readonly blobStore: FsBlobStore | S3ArtifactBlobStore | null;
+  readonly artifacts: ArtifactService | null;
+}
+
+/**
+ * Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
+ * blobs behind the BlobStore port — a confined filesystem directory or
+ * S3-compatible object storage per config.artifacts; disabled without the
+ * database — same honesty rule as the catalog and plugin surfaces. The blob
+ * plane is shared by the artifact routes and the execution-binding skill
+ * authority, which reads v2 entry bytes through the SAME authorized
+ * content-addressed store.
+ */
+export function assembleArtifactStorage(deps: ArtifactAssemblyDeps): ArtifactAssembly {
+  const { pool, config } = deps;
+  const videoJobs = pool ? new PgVideoJobStore(pool) : null;
+  const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
+  const blobStore =
+    config.artifacts === null
+      ? null
+      : config.artifacts.s3 !== null
+        ? new S3ArtifactBlobStore(config.artifacts.s3)
+        : config.artifacts.directory !== null
+          ? new FsBlobStore(config.artifacts.directory)
+          : null;
+  const artifacts =
+    pool && artifactMeta !== null && blobStore !== null
+      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
+          retained: async (fact) =>
+            (await videoJobs!.retained(fact)) ||
+            (await pgPluginArtifactRetainer(pool).retained(fact)) ||
+            (await deps.externalArtifactRetainer()?.retained(fact)) === true ||
+            officeTemplateBytesRetained(
+              async (sql, params) => (await pool.query(sql, params as never[])).rows,
+              fact
+            )
+        })
+      : null;
+  return { videoJobs, artifactMeta, blobStore, artifacts };
+}
+
+/** Status-surface label for the configured artifact byte backend. */
+export function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
+  if (artifacts === null) return 'unconfigured';
+  if (artifacts.s3 !== null) {
+    return `s3 ${artifacts.s3.bucket}/${artifacts.s3.prefix} (${artifacts.s3.endpoint})`;
+  }
+  return artifacts.directory ?? 'unconfigured';
+}
