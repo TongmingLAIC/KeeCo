@@ -132,6 +132,8 @@ interface ParsedSheet {
   /** True when headerFooter@differentOddEven gives odd and even pages separate
    * headers/footers; absent prints the same on every page. */
   printDifferentOddEven?: boolean;
+  /** How error values print (pageSetup@errors); absent uses displayed. */
+  printErrors?: 'displayed' | 'blank' | 'dash';
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -284,6 +286,7 @@ type CellEdit =
   | { type: 'setHeaderFooterScaleWithDoc'; sheetId: string; scaleWithDoc: boolean }
   | { type: 'setHeaderFooterFirstPage'; sheetId: string; differentFirst: boolean }
   | { type: 'setHeaderFooterOddEven'; sheetId: string; differentOddEven: boolean }
+  | { type: 'setPageErrors'; sheetId: string; errors: 'displayed' | 'blank' | 'dash' }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -397,6 +400,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setHeaderFooterScaleWithDoc',
         'setHeaderFooterFirstPage',
         'setHeaderFooterOddEven',
+        'setPageErrors',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -876,6 +880,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           'operationInvalid',
           'Spreadsheet odd/even header setting is invalid.'
         );
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageErrors') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'errors'].includes(key)) ||
+        !['displayed', 'blank', 'dash'].includes(String(command['errors']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet error printing is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageBreakZoom') {
@@ -1839,6 +1851,14 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
         )
       ].sort((a, b) => a - b)
     : [];
+  const blackFlag = attr(child(root, 'pageSetup') ?? root, 'blackAndWhite');
+  const printBlackAndWhite =
+    blackFlag === undefined ? undefined : ['1', 'true'].includes(blackFlag);
+  const errorsFlag = attr(child(root, 'pageSetup') ?? root, 'errors');
+  const printErrors =
+    errorsFlag === 'blank' || errorsFlag === 'dash' || errorsFlag === 'displayed'
+      ? errorsFlag
+      : undefined;
   const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
   const pageBreakZoom =
     Number.isInteger(pageBreakZoomValue) && pageBreakZoomValue >= 10 && pageBreakZoomValue <= 400
@@ -1979,6 +1999,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
     ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
     ...(printDifferentOddEven !== undefined ? { printDifferentOddEven } : {}),
+    ...(printErrors ? { printErrors } : {}),
     ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
@@ -3264,6 +3285,31 @@ function patchHeaderFooterOddEven(source: Uint8Array, differentOddEven: boolean)
   );
 }
 
+/** Set `<pageSetup errors="displayed|blank|dash">`, creating the element in its
+ * worksheet-child position when absent. Other pageSetup attributes stay. */
+function patchPageErrors(source: Uint8Array, errors: 'displayed' | 'blank' | 'dash'): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { errors }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { errors })
+  );
+}
 /** Set `<sheetView zoomScalePageLayoutView="N">` (10–400 percent), creating the
  * sheetViews group and a minimal sheetView when absent. Existing
  * panes/selections are preserved. */
@@ -10100,6 +10146,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       differentOddEven: { type: 'boolean' }
     }
   },
+  setPageErrors: {
+    type: 'object',
+    required: ['type', 'sheetId', 'errors'],
+    additionalProperties: false,
+    description:
+      'Choose how error values print (pageSetup@errors): displayed, blank, or dash. It keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPageErrors' },
+      sheetId: { type: 'string' },
+      errors: { enum: ['displayed', 'blank', 'dash'] }
+    }
+  },
   setSheetPageBreakZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoom'],
@@ -10624,6 +10682,7 @@ export class XlsxFormatEngine {
         'setHeaderFooterScaleWithDoc',
         'setHeaderFooterFirstPage',
         'setHeaderFooterOddEven',
+        'setPageErrors',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10859,6 +10918,7 @@ export class XlsxFormatEngine {
             view['printBlackAndWhite'] = parsed.printBlackAndWhite;
           if (parsed.printDifferentOddEven !== undefined)
             view['printDifferentOddEven'] = parsed.printDifferentOddEven;
+          if (parsed.printErrors) view['printErrors'] = parsed.printErrors;
           if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
             view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
@@ -11475,6 +11535,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnPageBreak' ||
         command.type === 'setPageBlackAndWhite' ||
         command.type === 'setHeaderFooterOddEven' ||
+        command.type === 'setPageErrors' ||
         command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
@@ -11711,6 +11772,8 @@ export class XlsxFormatEngine {
         replacement = patchPageBlackAndWhite(archive.part(entry.part), command.blackAndWhite);
       } else if (command.type === 'setHeaderFooterOddEven') {
         replacement = patchHeaderFooterOddEven(archive.part(entry.part), command.differentOddEven);
+      } else if (command.type === 'setPageErrors') {
+        replacement = patchPageErrors(archive.part(entry.part), command.errors);
       } else if (command.type === 'setSheetPageBreakZoom') {
         replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setSheetPageLayoutZoom') {
