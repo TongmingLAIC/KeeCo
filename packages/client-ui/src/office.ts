@@ -481,6 +481,9 @@ export interface XlsxSheet {
   /** True when headerFooter@alignWithMargins aligns the header/footer with the
    *  page margins; absent follows Excel's default of aligning. */
   printHeaderAlignWithMargins?: boolean;
+  /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
+   *  absent follows Excel's default of scaling. */
+  printHeaderScalesWithDoc?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };

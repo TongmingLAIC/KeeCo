@@ -1368,6 +1368,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setHeaderFooterScaleWithDoc')
+                    ? {
+                        scaleWithDoc: sheet.printHeaderScalesWithDoc,
+                        disabled: locked,
+                        onToggle: (scaleWithDoc) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterScaleWithDoc',
+                                sheetId: sheet.sheetId,
+                                scaleWithDoc
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,
