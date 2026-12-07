@@ -539,3 +539,57 @@ it('says whether a removed voice was the one in use', async () => {
   expect(inUse).toMatchObject({ wasInUse: true, currentVoice: '', voices: [] });
   expect(inUse.message).toContain('需要从剩下的音色里重新选择');
 });
+
+// A deleted catalog model's id is never reused, so its saved voices can never
+// be matched again. Forgetting the model drops them all and the choice with it.
+it('forgets every saved voice of a deleted speech model, and the choice of it', async () => {
+  const plans = plansWith();
+  await plans.initialize();
+  await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
+  await plans.saveSpeechPrefs(actor, {
+    provider: 'gateway-tts',
+    modelId: modelA,
+    voice: 'Spare',
+    activate: false
+  });
+  await plans.verifySpeechPrefs(actor, { modelId: modelA, voice: 'Cherry' }, signal());
+  // Another model of the same person stays untouched.
+  await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelB, voice: 'Nova' });
+
+  await plans.forgetSpeechModel(actor, modelA);
+
+  expect((await plans.voiceReport(actor, modelA)).voices).toEqual([]);
+  expect(await plans.speechPrefs(actor)).toMatchObject({ modelId: modelB, voice: 'Nova' });
+  const { rows } = await database.query(
+    'SELECT model_id, voice FROM knowledge_subscription_speech_voice_options WHERE owner_id=? ORDER BY model_id',
+    [actor.ownerId]
+  );
+  expect(rows).toEqual([{ model_id: modelB, voice: 'Nova' }]);
+  // Only Cherry was ever proven, and it belonged to the deleted model.
+  const { rows: verified } = await database.query(
+    'SELECT model_id FROM knowledge_subscription_speech_verified WHERE owner_id=?',
+    [actor.ownerId]
+  );
+  expect(verified).toEqual([]);
+});
+
+it('forgetting a speech model that was the one in use leaves no narration chosen', async () => {
+  const plans = plansWith();
+  await plans.initialize();
+  await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
+
+  await plans.forgetSpeechModel(actor, modelA);
+
+  expect(await plans.speechPrefs(actor)).toBeNull();
+});
+
+it('forgets only the owner whose model was deleted', async () => {
+  const plans = plansWith();
+  await plans.initialize();
+  await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
+  await plans.saveSpeechPrefs(other, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
+
+  await plans.forgetSpeechModel(actor, modelA);
+
+  expect(await plans.speechPrefs(other)).toMatchObject({ modelId: modelA, voice: 'Cherry' });
+});

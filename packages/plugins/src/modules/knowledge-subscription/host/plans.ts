@@ -958,6 +958,30 @@ export class KnowledgeSubscriptionPlans {
       };
     });
   }
+
+  /**
+   * Forgets every saved voice of a speech model the person removed from the
+   * catalog. Voices are keyed by the catalog model id, which is never reused, so
+   * the records could not match a model added later; leaving them would only
+   * keep a dangling narration choice. Runs without the voice lock: the model is
+   * already gone, so there is no choice left to protect.
+   */
+  async forgetSpeechModel(actor: LocalActor, modelId: string): Promise<void> {
+    await this.db.transaction([
+      {
+        sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
+        params: [actor.ownerId, modelId]
+      },
+      {
+        sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
+        params: [actor.ownerId, modelId]
+      },
+      {
+        sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
+        params: [actor.ownerId, modelId]
+      }
+    ]);
+  }
 }
 
 export function knowledgeAutomationResources(

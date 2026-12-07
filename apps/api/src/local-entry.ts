@@ -10806,6 +10806,12 @@ export async function startPersonalLocal(
         });
       },
       revisions: localAgents?.models ?? null,
+      // Saved narration voices are keyed by the catalog model id; a deleted
+      // speech model's voices can never be matched again, so they are forgotten.
+      onSpeechModelRemoved: async (request, modelId) => {
+        const owner = request.localActor;
+        if (owner) await knowledgePlans?.forgetSpeechModel(owner, modelId);
+      },
       connected: {
         list: (actor, operation) =>
           connectedModels.views({ tenantId: actor.tenantId, userId: actor.userId! }, operation),
