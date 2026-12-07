@@ -573,6 +573,10 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (zoom: number) => void;
     disabled?: boolean;
+  pageLayoutZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -772,6 +776,19 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-page-break-zoom', interfaceCopy('分页预览缩放')),
+    pageLayoutZoom?.onSet
+      ? {
+          key: 'view-page-layout-zoom',
+          label: interfaceCopy('页面布局视图缩放'),
+          disabled: pageLayoutZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-page-layout-zoom:${value}`,
+            label: ((pageLayoutZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: pageLayoutZoom.disabled,
+            onClick: () => pageLayoutZoom.onSet!(value)
+          }))
+        }
+      : pending('view-page-layout-zoom', interfaceCopy('页面布局视图缩放')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

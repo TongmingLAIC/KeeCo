@@ -1035,6 +1035,17 @@ export function OfficeSheetTools({
                             ]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetPageLayoutZoom')
+                    ? {
+                        current: sheet.zoomScalePageLayoutView,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetPageLayoutZoom', sheetId: sheet.sheetId, zoomScale }
+                            ]
+                          })
                     : undefined
                 )
               }
