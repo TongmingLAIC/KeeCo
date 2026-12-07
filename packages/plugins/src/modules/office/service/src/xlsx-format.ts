@@ -6568,6 +6568,15 @@ function replaceSheetReferenceTokens(
 const sameSheetName = (left: string, right: string): boolean =>
   left.toLocaleLowerCase('en-US') === right.toLocaleLowerCase('en-US');
 
+/** The address half of an A1 reference: `A1`, `$A$1:$B$3`, whole columns
+ * `A:B`, whole rows `1:3`, and the `#` of a spilled range. Excel drops this
+ * when the sheet name in front of it dies, and so must we: `Data!A1` becomes
+ * `#REF!`, not `#REF!A1`. Kept in step with the suffix the calculation layer
+ * still tolerates in `xlsx-calculation.ts` so files written by older versions
+ * keep reading. */
+const DEAD_REFERENCE_SUFFIX =
+  /^(?:\$?[A-Za-z]{1,3}\$?[1-9]\d*(?::\$?[A-Za-z]{1,3}\$?[1-9]\d*)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[1-9]\d*:\$?[1-9]\d*)#?/;
+
 /** Build the delete resolver for a sheet at `deletedIndex` of the workbook's
  * tab `order`. A one-sheet reference dies to `#REF!`. A 3D reference loses one
  * end and shrinks to the sheet that sat next to the deleted tab, the way Excel
@@ -6723,6 +6732,12 @@ function rewriteFormulaSheetReferences(formula: string, resolve: SheetReferenceR
       if (replaced !== undefined) {
         output += replaced;
         index = cursor + 1;
+        // A dead reference loses its address too: Excel writes `#REF!`, never
+        // `#REF!A1`, so the cells/rows/columns behind the `!` go with it.
+        if (replaced === '#REF!') {
+          const suffix = DEAD_REFERENCE_SUFFIX.exec(formula.slice(index));
+          if (suffix) index += suffix[0].length;
+        }
         continue;
       }
     }
