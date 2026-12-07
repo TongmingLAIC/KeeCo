@@ -168,6 +168,22 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     }
   }
 
+  /** A stop ends the questions its runs asked: they stay unanswered records but hold nothing. */
+  private endStoppedQuestions(
+    input: { sessionId: string; tenantId: string; scope: 'session' | 'run' },
+    runIds: readonly string[]
+  ): void {
+    for (const question of this.core.questions.values()) {
+      if (
+        question.sessionId === input.sessionId &&
+        question.tenantId === input.tenantId &&
+        question.status === 'asked' &&
+        (input.scope === 'session' || (question.askedByRun && runIds.includes(question.askedByRun)))
+      )
+        question.blocking = 'none';
+    }
+  }
+
   async applyControl(input: SessionControlIntent): Promise<SessionControlReceipt> {
     return this.core.lock(input.sessionId, async () => {
       const rejected: SessionControlReceipt = {
@@ -359,6 +375,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
             receipt.runIds = [...included];
           }
           this.dropAnswerEffects(input, receipt.runIds);
+          this.endStoppedQuestions(input, receipt.runIds);
           receipt.outcome = receipt.runIds.length
             ? 'stopping'
             : this.core.runs.mainlineOf(input.sessionId)

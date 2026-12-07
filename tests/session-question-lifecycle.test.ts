@@ -359,6 +359,12 @@ for (const pg of [false, true]) {
       ).toMatchObject({ ok: true });
       const stopped = await h.store.getSession(scope, h.sessionId);
       expect(stopped?.dispatchPaused).toBe(true);
+      // The stop ends the question its run asked: the record stays unanswered but
+      // no longer reports the session as waiting for that answer.
+      expect(await h.store.getQuestion(scope, h.sessionId, 'q')).toMatchObject({
+        status: 'asked',
+        blocking: 'none'
+      });
       expect(await h.send('继续新的任务')).toMatchObject({ ok: true, disposition: 'scheduled' });
       const resumed = await h.store.getSession(scope, h.sessionId);
       expect(resumed?.dispatchPaused).toBe(false);
