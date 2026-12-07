@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  paper?: {
+    current?: number;
+    onSet?: (paperSize: number) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    paper?.onSet
+      ? {
+          key: 'view-paper',
+          label: interfaceCopy('纸张大小'),
+          disabled: paper.disabled,
+          children: (
+            [
+              [1, 'Letter'],
+              [5, 'Legal'],
+              [8, 'A3'],
+              [9, 'A4'],
+              [11, 'A5']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-paper:${value}`,
+            label: (paper.current === value ? '✓ ' : '') + label,
+            disabled: paper.disabled,
+            onClick: () => paper.onSet!(value)
+          }))
+        }
+      : pending('view-paper', interfaceCopy('纸张大小')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

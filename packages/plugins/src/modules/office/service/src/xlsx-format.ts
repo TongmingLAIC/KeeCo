@@ -107,6 +107,9 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Print paper size from pageSetup@paperSize (OOXML code 1–118); absent keeps
+   * the printer default. */
+  pagePaperSize?: number;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +161,7 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setPagePaperSize'; sheetId: string; paperSize: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +243,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPagePaperSize',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -644,6 +649,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPagePaperSize') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'paperSize'].includes(key)) ||
+        typeof command['paperSize'] !== 'number' ||
+        !Number.isInteger(command['paperSize']) ||
+        command['paperSize'] < 1 ||
+        command['paperSize'] > 118
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet paper size is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1328,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const paperSize = Number(attr(child(root, 'pageSetup') ?? root, 'paperSize'));
+  const pagePaperSize =
+    Number.isInteger(paperSize) && paperSize >= 1 && paperSize <= 118 ? paperSize : undefined;
   return {
     cells,
     rowCount,
@@ -1327,6 +1346,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(pagePaperSize ? { pagePaperSize } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2281,6 +2301,33 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<pageSetup paperSize="N">` (OOXML paper code 1–118), creating the
+ * element in its worksheet-child position when absent. Orientation, scale and
+ * margins stay as they are. */
+function patchPagePaperSize(source: Uint8Array, paperSize: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { paperSize: String(paperSize) }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { paperSize: String(paperSize) })
+  );
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7317,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPagePaperSize: {
+    type: 'object',
+    required: ['type', 'sheetId', 'paperSize'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print paper size using the OOXML paper code 1–118 (e.g. 1 Letter, 9 A4, 8 A3). It writes pageSetup@paperSize and keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPagePaperSize' },
+      sheetId: { type: 'string' },
+      paperSize: { type: 'integer', minimum: 1, maximum: 118 }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7529,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPagePaperSize',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7741,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.pagePaperSize) view['pagePaperSize'] = parsed.pagePaperSize;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8255,6 +8316,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setPagePaperSize' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8453,6 +8515,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPagePaperSize') {
+        replacement = patchPagePaperSize(archive.part(entry.part), command.paperSize);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),
