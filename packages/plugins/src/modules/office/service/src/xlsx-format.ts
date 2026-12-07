@@ -184,6 +184,9 @@ interface ParsedSheet {
   /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
    *  absent follows Excel's default of automatic breaks. */
   autoPageBreaks?: boolean;
+  /** True when headerFooter@alignWithMargins aligns the header/footer with the
+   *  page margins; absent follows Excel's default of aligning. */
+  printHeaderAlignWithMargins?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -265,6 +268,7 @@ type CellEdit =
   | { type: 'setOutlineSummaryRight'; sheetId: string; summaryRight: boolean }
   | { type: 'setOutlineSummaryBelow'; sheetId: string; summaryBelow: boolean }
   | { type: 'setSheetAutoPageBreaks'; sheetId: string; autoPageBreaks: boolean }
+  | { type: 'setHeaderFooterAlignWithMargins'; sheetId: string; alignWithMargins: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -374,6 +378,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setOutlineSummaryRight',
         'setOutlineSummaryBelow',
         'setSheetAutoPageBreaks',
+        'setHeaderFooterAlignWithMargins',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1066,6 +1071,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet automatic page breaks are invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setHeaderFooterAlignWithMargins') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'alignWithMargins'].includes(key)
+        ) ||
+        typeof command['alignWithMargins'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet header/footer alignment is invalid.'
+        );
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1854,6 +1871,37 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     fitHeight >= 0
       ? { width: fitWidth, height: fitHeight }
       : undefined;
+  const colBreaksNode = child(root, 'colBreaks');
+  const columnPageBreaks = colBreaksNode
+    ? [
+        ...new Set(
+          directChildren(colBreaksNode, SHEET, 'brk')
+            .map((brk) => Number(attr(brk, 'id')))
+            .filter((id) => Number.isInteger(id) && id > 0 && id <= 16_384)
+        )
+      ].sort((a, b) => a - b)
+    : [];
+  const rowBreaksNode = child(root, 'rowBreaks');
+  const rowPageBreaks = rowBreaksNode
+    ? directChildren(rowBreaksNode, SHEET, 'brk')
+        .map((brk) => Number(attr(brk, 'id')))
+        .filter((id) => Number.isInteger(id) && id > 0 && id <= 1_048_576)
+        .sort((a, b) => a - b)
+    : [];
+  const uniqueRowBreaks = [...new Set(rowPageBreaks)];
+  const headerFooterNode = child(root, 'headerFooter');
+  const headerText = headerFooterNode ? child(headerFooterNode, 'oddHeader') : undefined;
+  const footerText = headerFooterNode ? child(headerFooterNode, 'oddFooter') : undefined;
+  const printHeaderFooter =
+    headerText || footerText
+      ? {
+          ...(headerText ? { header: text(headerText) } : {}),
+          ...(footerText ? { footer: text(footerText) } : {})
+        }
+      : undefined;
+  const alignFlag = headerFooterNode ? attr(headerFooterNode, 'alignWithMargins') : undefined;
+  const printHeaderAlignWithMargins =
+    alignFlag === undefined ? undefined : ['1', 'true'].includes(alignFlag);
   return {
     cells,
     rowCount,
@@ -1894,6 +1942,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(outlineSummaryRight !== undefined ? { outlineSummaryRight } : {}),
     ...(outlineSummaryBelow !== undefined ? { outlineSummaryBelow } : {}),
     ...(autoPageBreaks !== undefined ? { autoPageBreaks } : {}),
+    ...(printHeaderAlignWithMargins !== undefined ? { printHeaderAlignWithMargins } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -4729,6 +4778,35 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
   return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
 }
 
+/** Set `<headerFooter alignWithMargins="1|0">`, creating `<headerFooter>` in its
+ * worksheet-child position when absent. */
+function patchHeaderFooterAlignWithMargins(
+  source: Uint8Array,
+  alignWithMargins: boolean
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const existing = nodes[0];
+  const flag = alignWithMargins ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { alignWithMargins: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'headerFooter',
+    childMarkup(root.prefix, 'headerFooter', { alignWithMargins: flag })
+  );
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -10146,6 +10224,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       autoPageBreaks: { type: 'boolean' }
     }
   },
+  setHeaderFooterAlignWithMargins: {
+    type: 'object',
+    required: ['type', 'sheetId', 'alignWithMargins'],
+    additionalProperties: false,
+    description:
+      'Align the header/footer with the page margins (headerFooter@alignWithMargins). true aligns the header/footer to the margins; false centers it across the page.',
+    properties: {
+      type: { const: 'setHeaderFooterAlignWithMargins' },
+      sheetId: { type: 'string' },
+      alignWithMargins: { type: 'boolean' }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -10353,6 +10442,7 @@ export class XlsxFormatEngine {
         'setOutlineSummaryRight',
         'setOutlineSummaryBelow',
         'setSheetAutoPageBreaks',
+        'setHeaderFooterAlignWithMargins',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10611,6 +10701,8 @@ export class XlsxFormatEngine {
           if (parsed.outlineSummaryBelow !== undefined)
             view['outlineSummaryBelow'] = parsed.outlineSummaryBelow;
           if (parsed.autoPageBreaks !== undefined) view['autoPageBreaks'] = parsed.autoPageBreaks;
+          if (parsed.printHeaderAlignWithMargins !== undefined)
+            view['printHeaderAlignWithMargins'] = parsed.printHeaderAlignWithMargins;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -11208,6 +11300,7 @@ export class XlsxFormatEngine {
         command.type === 'setOutlineSummaryRight' ||
         command.type === 'setOutlineSummaryBelow' ||
         command.type === 'setSheetAutoPageBreaks' ||
+        command.type === 'setHeaderFooterAlignWithMargins' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -11471,6 +11564,11 @@ export class XlsxFormatEngine {
         replacement = patchOutlineSummaryBelow(archive.part(entry.part), command.summaryBelow);
       } else if (command.type === 'setSheetAutoPageBreaks') {
         replacement = patchSheetAutoPageBreaks(archive.part(entry.part), command.autoPageBreaks);
+      } else if (command.type === 'setHeaderFooterAlignWithMargins') {
+        replacement = patchHeaderFooterAlignWithMargins(
+          archive.part(entry.part),
+          command.alignWithMargins
+        );
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

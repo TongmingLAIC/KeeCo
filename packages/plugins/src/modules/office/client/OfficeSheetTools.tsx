@@ -1352,6 +1352,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setHeaderFooterAlignWithMargins')
+                    ? {
+                        alignWithMargins: sheet.printHeaderAlignWithMargins,
+                        disabled: locked,
+                        onToggle: (alignWithMargins) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterAlignWithMargins',
+                                sheetId: sheet.sheetId,
+                                alignWithMargins
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,
