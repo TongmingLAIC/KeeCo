@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  screenGrid?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,16 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    screenGrid?.onSet
+      ? {
+          key: 'view-screen-grid',
+          label: interfaceCopy(
+            (screenGrid.show ?? true) ? '隐藏屏幕网格线' : '显示屏幕网格线'
+          ),
+          disabled: screenGrid.disabled,
+          onClick: () => screenGrid.onSet!(!(screenGrid.show ?? true))
+        }
+      : pending('view-screen-grid', interfaceCopy('屏幕网格线')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

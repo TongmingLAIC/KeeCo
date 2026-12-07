@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetGridLines')
+                    ? {
+                        show: sheet.showGridLines,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetGridLines', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }
