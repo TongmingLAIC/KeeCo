@@ -105,6 +105,7 @@ export function OfficeWordTools({
   pageBreakTool,
   columnBreakTool,
   sectionBreakTool,
+  breakUnavailableReason,
   dividerTool,
   tocTool,
   updateTocTool,
@@ -163,6 +164,8 @@ export function OfficeWordTools({
   pageBreakTool?: ReactNode;
   columnBreakTool?: ReactNode;
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
+  /** Why the caret cannot host a break; shown on the disabled 分页符/分栏符/分节符 entries. */
+  breakUnavailableReason?: string;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   updateTocTool?: ReactNode;
@@ -320,6 +323,7 @@ export function OfficeWordTools({
           pageBreakTool,
           columnBreakTool,
           sectionBreakTool,
+          breakUnavailableReason,
           dividerTool,
           tocTool,
           captionTool,
@@ -345,6 +349,7 @@ export function OfficeWordTools({
             label: interfaceCopy('页边距'),
             icon: ScanLine,
             disabled: locked,
+            ...(locked ? { disabledReason: interfaceCopy('文档正在保存或不可编辑') } : {}),
             children: [
               { key: 'margin:72', label: interfaceCopy('常规 · 上下 2.54 / 左右 3.18 cm') },
               { key: 'margin:36', label: interfaceCopy('窄 · 1.27 cm') },
@@ -356,6 +361,7 @@ export function OfficeWordTools({
             label: interfaceCopy('页面大小'),
             icon: File,
             disabled: locked,
+            ...(locked ? { disabledReason: interfaceCopy('文档正在保存或不可编辑') } : {}),
             children: ['A4', 'Letter'].map((value) => ({
               key: 'size:' + value,
               label: (layout?.pageSize === value ? '✓ ' : '') + value
@@ -366,6 +372,7 @@ export function OfficeWordTools({
             label: interfaceCopy('页面方向'),
             icon: RectangleHorizontal,
             disabled: locked,
+            ...(locked ? { disabledReason: interfaceCopy('文档正在保存或不可编辑') } : {}),
             children: [
               { key: 'orientation:portrait', label: interfaceCopy('纵向') },
               { key: 'orientation:landscape', label: interfaceCopy('横向') }
@@ -415,7 +422,12 @@ export function OfficeWordTools({
             key: 'breaks',
             label: interfaceCopy('分隔符'),
             icon: SeparatorHorizontal,
-            children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
+            children: wordBreakItems({
+              pageBreakTool,
+              columnBreakTool,
+              sectionBreakTool,
+              breakUnavailableReason
+            })
           },
           {
             key: 'outline',
@@ -440,6 +452,7 @@ export function OfficeWordTools({
             label: interfaceCopy('分栏'),
             icon: Columns3,
             disabled: locked,
+            ...(locked ? { disabledReason: interfaceCopy('文档正在保存或不可编辑') } : {}),
             groupStart: true,
             children: [1, 2, 3, 4].map((value) => ({
               key: 'columns:' + value,
@@ -818,6 +831,7 @@ export function OfficeWordTools({
           label: interfaceCopy('分栏'),
           icon: Columns3,
           disabled: locked,
+          ...(locked ? { disabledReason: interfaceCopy('文档正在保存或不可编辑') } : {}),
           children: [1, 2, 3, 4].map((value) => ({
             key: 'columns:' + value,
             label:

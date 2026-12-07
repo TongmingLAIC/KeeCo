@@ -3993,6 +3993,11 @@ export function OfficeTextEditor({
   const columnBreakTool = (
     <TextButton
       type="text"
+      title={
+        pageBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : interfaceCopy('让后续文字从下一栏开始 · 需先把所在节设为多栏')
+      }
       disabled={pageBreakUnavailable}
       onMouseDown={(event) => event.preventDefault()}
       onClick={insertColumnBreak}
@@ -4095,6 +4100,9 @@ export function OfficeTextEditor({
         ),
         columnBreakTool,
         sectionBreakTool,
+        breakUnavailableReason: pageBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : undefined,
         dividerTool,
         tocTool,
         pageNumberTool,
@@ -4330,6 +4338,9 @@ export function OfficeTextEditor({
         }
         columnBreakTool={columnBreakTool}
         sectionBreakTool={sectionBreakTool}
+        breakUnavailableReason={
+          pageBreakUnavailable ? interfaceCopy('请将光标放在可编辑的正文段落中') : undefined
+        }
         linkTools={
           <TextButton
             type="text"

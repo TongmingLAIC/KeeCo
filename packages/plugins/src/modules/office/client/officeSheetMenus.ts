@@ -17,6 +17,8 @@ export const officeSheetMenuLayout: Pick<MenuProps, 'rootClassName' | 'builtinPl
   }
 };
 
+/** An entry the sheet editor has no command for yet; the title says so, so a
+ *  greyed row never reads as a permission or selection problem. */
 const pending = (key: string, label: string) => ({
   key,
   get label() {
@@ -25,6 +27,20 @@ const pending = (key: string, label: string) => ({
   disabled: true,
   get title() {
     return interfaceCopy('{{v0}} · 此功能暂未接入', { v0: interfaceCopy(label) });
+  }
+});
+/** A real command that cannot run right now, with the reason it cannot run. */
+const unavailable = (key: string, label: string, reason: string) => ({
+  key,
+  get label() {
+    return interfaceCopy(label);
+  },
+  disabled: true,
+  get title() {
+    return interfaceCopy('{{v0}} · {{v1}}', {
+      v0: interfaceCopy(label),
+      v1: interfaceCopy(reason)
+    });
   }
 });
 const pendingItems = (prefix: string, labels: string[]): Items =>
@@ -58,14 +74,18 @@ export function officeSheetInsertItems(
         key: 'insert-chart',
         label: interfaceCopy('图表'),
         disabled: !selected || rows < 2 || columns < 2,
+        title:
+          !selected || rows < 2 || columns < 2
+            ? interfaceCopy('图表 · 请先选择至少两行两列的单元格区域')
+            : undefined,
         children: [
           ...(chartOptions
             ? [
                 {
+                  // The menu item has no checked state of its own, so the state
+                  // rides on the label as the other toggles in these menus do.
                   key: 'insert-chart:labels',
-                  type: 'checkbox' as const,
-                  checked: showValues,
-                  label: interfaceCopy('显示数据标签'),
+                  label: (showValues ? '✓ ' : '') + interfaceCopy('显示数据标签'),
                   onClick: () => chartOptions.onToggleShowValues(!showValues)
                 },
                 { key: 'insert-chart:divider', type: 'divider' as const }
@@ -305,20 +325,22 @@ export function officeSheetQuickDataItems(
       : pending(key, label);
   return [
     data?.validation
-      ? {
-          key: 'quick-data:validation',
-          label: interfaceCopy('数据验证'),
-          disabled: !selected,
-          onClick: data.validation
-        }
+      ? selected
+        ? {
+            key: 'quick-data:validation',
+            label: interfaceCopy('数据验证'),
+            onClick: data.validation
+          }
+        : unavailable('quick-data:validation', '数据验证', '请先选择单元格')
       : pending('quick-data:validation', interfaceCopy('数据验证')),
     data?.conditionalFormat
-      ? {
-          key: 'quick-data:conditional-format',
-          label: interfaceCopy('条件格式'),
-          disabled: !selected,
-          onClick: data.conditionalFormat
-        }
+      ? selected
+        ? {
+            key: 'quick-data:conditional-format',
+            label: interfaceCopy('条件格式'),
+            onClick: data.conditionalFormat
+          }
+        : unavailable('quick-data:conditional-format', '条件格式', '请先选择单元格')
       : pending('quick-data:conditional-format', interfaceCopy('条件格式')),
     splitEntry,
     groupEntry(
@@ -795,6 +817,9 @@ export function officeSheetViewItems(
       key: 'view-show-columns',
       label: interfaceCopy('显示此区域的隐藏列'),
       disabled: !hideColumns?.onShowAll,
+      ...(hideColumns?.onShowAll
+        ? {}
+        : { title: interfaceCopy('显示此区域的隐藏列 · 此区域没有隐藏列') }),
       onClick: hideColumns?.onShowAll
     },
     {
@@ -815,6 +840,9 @@ export function officeSheetViewItems(
       key: 'view-show-rows',
       label: interfaceCopy('显示此区域的隐藏行'),
       disabled: !hideRows?.onShowAll,
+      ...(hideRows?.onShowAll
+        ? {}
+        : { title: interfaceCopy('显示此区域的隐藏行 · 此区域没有隐藏行') }),
       onClick: hideRows?.onShowAll
     },
     {

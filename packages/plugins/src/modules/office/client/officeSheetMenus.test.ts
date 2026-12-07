@@ -437,8 +437,6 @@ it('adds a data-label toggle that forwards showValues with the chosen chart', ()
   const chart = items.find((item) => item.key === 'insert-chart')!;
   const [labels, divider, ...kinds] = chart.children!;
   expect(String(labels!.label)).toBe('显示数据标签');
-  expect(labels!.type).toBe('checkbox');
-  expect(labels!.checked).toBe(false);
   expect(divider!.type).toBe('divider');
   labels!.onClick!();
   expect(onToggleShowValues).toHaveBeenCalledWith(true);
@@ -596,7 +594,7 @@ it('wires the validation and conditional-format entries when their runners are b
   }) as Array<Item & { key?: string; label?: unknown }>;
   const byKey = (key: string) => wired.find((item) => item.key === key)!;
   expect(String(byKey('quick-data:validation').label)).toBe('数据验证');
-  expect(byKey('quick-data:validation').disabled).toBe(false);
+  expect(byKey('quick-data:validation').disabled).toBeUndefined();
   byKey('quick-data:validation').onClick!();
   expect(validation).toHaveBeenCalledTimes(1);
   expect(String(byKey('quick-data:conditional-format').label)).toBe('条件格式');
@@ -606,4 +604,47 @@ it('wires the validation and conditional-format entries when their runners are b
   const pending = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
   expect(pending.find((item) => item.key === 'quick-data:validation')!.disabled).toBe(true);
   expect(pending.find((item) => item.key === 'quick-data:conditional-format')!.disabled).toBe(true);
+});
+
+it('states why a real command cannot run instead of calling it unbuilt', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:A3', false, insertChart) as Array<
+    Item & { key?: string; title?: string }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.title).toBe('图表 · 请先选择至少两行两列的单元格区域');
+
+  const [validation] = officeSheetQuickDataItems('A1', undefined, undefined, {
+    validation: vi.fn(),
+    conditionalFormat: vi.fn()
+  }) as Array<Item & { title?: string }>;
+  expect(validation!.disabled).toBeUndefined();
+  expect(validation!.title).toBeUndefined();
+
+  const unselected = officeSheetQuickDataItems('not-a-range', undefined, undefined, {
+    validation: vi.fn(),
+    conditionalFormat: vi.fn()
+  }) as Array<Item & { title?: string }>;
+  expect(unselected[0]!.disabled).toBe(true);
+  expect(unselected[0]!.title).toBe('数据验证 · 请先选择单元格');
+  expect(unselected[1]!.title).toBe('条件格式 · 请先选择单元格');
+});
+
+it('marks the data-label toggle on its label because the menu has no checked state', () => {
+  const onToggleShowValues = vi.fn();
+  const chartOf = (showValues: boolean) =>
+    (
+      officeSheetInsertItems('A1:B3', false, vi.fn(), {
+        showValues,
+        onToggleShowValues
+      }) as Array<{ key?: string; children?: Array<Item & { type?: string; key?: string }> }>
+    ).find((item) => item.key === 'insert-chart')!;
+  const off = chartOf(false).children!.find((item) => item.key === 'insert-chart:labels')!;
+  expect(String(off.label)).toBe('显示数据标签');
+  expect(off.type).toBeUndefined();
+  off.onClick!();
+  expect(onToggleShowValues).toHaveBeenLastCalledWith(true);
+  const on = chartOf(true).children!.find((item) => item.key === 'insert-chart:labels')!;
+  expect(String(on.label)).toBe('✓ 显示数据标签');
 });
