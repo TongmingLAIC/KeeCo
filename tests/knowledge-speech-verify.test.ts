@@ -18,6 +18,32 @@ const signal = () => new AbortController().signal;
 /** What the assertions care about in a voice list: its voices and whether each is proven. */
 const voiceList = (voices: { voice: string; verified: boolean }[]) =>
   voices.map(({ voice, verified }) => ({ voice, verified }));
+type Narration = NonNullable<Awaited<ReturnType<KnowledgeSubscriptionPlans['speechPrefs']>>>;
+type SavedVoice = NonNullable<Awaited<ReturnType<KnowledgeSubscriptionPlans['saveSpeechPrefs']>>>;
+/** A gateway narration always lists the model's saved voices; macOS speech has none. */
+type GatewayNarration = Omit<Narration, 'voices'> & {
+  voices: NonNullable<Narration['voices']>;
+};
+/** The narration of someone who saved a gateway model, which always lists its voices. */
+const savedNarration = async (
+  plans: KnowledgeSubscriptionPlans,
+  who = actor
+): Promise<GatewayNarration> => {
+  const prefs = await plans.speechPrefs(who);
+  if (!prefs || !prefs.voices) throw new Error('no gateway narration was saved');
+  return { ...prefs, voices: prefs.voices };
+};
+/** The narration of someone who saved any provider's; only absent before the first save. */
+const narration = async (plans: KnowledgeSubscriptionPlans, who = actor): Promise<Narration> => {
+  const prefs = await plans.speechPrefs(who);
+  if (!prefs) throw new Error('no narration was saved');
+  return prefs;
+};
+/** What saving a gateway voice answers; macOS speech answers without a message. */
+const gatewayAnswer = (result: SavedVoice) => {
+  if (!('modelName' in result)) throw new Error('not a gateway answer');
+  return result;
+};
 
 let folder: string;
 let database: SqliteDatabase;
@@ -109,24 +135,24 @@ it('needs a new proof after the voice changes, and proves it with the chosen pai
   await plans.initialize();
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
   // A voice can be saved before it is proven; it is listed, marked unproven.
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Cherry', verified: false }
   ]);
-  expect((await plans.speechPrefs(actor)).verified).toBe(false);
+  expect((await savedNarration(plans)).verified).toBe(false);
 
   await plans.verifySpeechPrefs(actor, { modelId: modelA, voice: 'Cherry' }, signal());
   expect(synthesize).toHaveBeenCalledWith(actor, modelA, 'Cherry', expect.any(AbortSignal));
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Cherry', verified: true }
   ]);
-  expect((await plans.speechPrefs(actor)).verified).toBe(true);
+  expect((await savedNarration(plans)).verified).toBe(true);
 
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Nova' });
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Cherry', verified: true },
     { voice: 'Nova', verified: false }
   ]);
-  expect((await plans.speechPrefs(actor)).verified).toBe(false);
+  expect((await savedNarration(plans)).verified).toBe(false);
 });
 
 it('keeps a proven pair proven when the person switches away and back', async () => {
@@ -135,14 +161,14 @@ it('keeps a proven pair proven when the person switches away and back', async ()
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
   await plans.verifySpeechPrefs(actor, { modelId: modelA, voice: 'Cherry' }, signal());
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelB, voice: 'Nova' });
-  expect((await plans.speechPrefs(actor)).verified).toBe(false);
+  expect((await savedNarration(plans)).verified).toBe(false);
   // Voices are the model's own: the other model's voice is not offered here.
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Nova', verified: false }
   ]);
 
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
-  expect((await plans.speechPrefs(actor)).verified).toBe(true);
+  expect((await savedNarration(plans)).verified).toBe(true);
 });
 
 it('leaves a refused voice in the list, marked unproven', async () => {
@@ -152,7 +178,7 @@ it('leaves a refused voice in the list, marked unproven', async () => {
   await expect(
     plans.verifySpeechPrefs(actor, { modelId: modelA, voice: 'Cherry' }, signal())
   ).rejects.toMatchObject({ message: '语音服务拒绝了请求', statusCode: 422 });
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Cherry', verified: false }
   ]);
 });
@@ -167,7 +193,7 @@ it('refuses to prove a voice that was never saved, instead of creating it', asyn
   ).rejects.toMatchObject({ statusCode: 409 });
   // A proof never adds a voice: only saving one does, so a removal cannot be undone
   // by a late answer.
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([]);
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([]);
   expect(synthesize).toHaveBeenCalledTimes(1);
 });
 
@@ -189,14 +215,14 @@ it('forgets a voice, and empties the choice when it was the one in use', async (
   await plans.verifySpeechPrefs(actor, { modelId: modelA, voice: 'Nova' }, signal());
 
   await plans.removeSpeechVoice(actor, { modelId: modelA, voice: 'Cherry' });
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Nova', verified: true }
   ]);
-  expect((await plans.speechPrefs(actor)).voice).toBe('Nova');
+  expect((await savedNarration(plans)).voice).toBe('Nova');
 
   await plans.removeSpeechVoice(actor, { modelId: modelA, voice: 'Nova' });
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([]);
-  expect((await plans.speechPrefs(actor)).voice).toBe('');
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([]);
+  expect((await savedNarration(plans)).voice).toBe('');
   expect(await plans.narrationVerified(actor.ownerId, 'gateway-tts', modelA, 'Nova')).toBe(false);
 });
 
@@ -204,7 +230,7 @@ it('never gates a person’s own macOS voice', async () => {
   const plans = plansWith();
   await plans.initialize();
   await plans.saveSpeechPrefs(actor, { provider: 'macos-speech', modelId: '', voice: 'Tingting' });
-  expect((await plans.speechPrefs(actor)).verified).toBe(true);
+  expect((await narration(plans)).verified).toBe(true);
   expect(await plans.narrationVerified(actor.ownerId, 'macos-speech', '', 'Tingting')).toBe(true);
 });
 
@@ -231,7 +257,7 @@ it('does not bring back a voice that was removed while the provider answered', a
   await removing;
   await expect(verifying).rejects.toMatchObject({ statusCode: 409 });
   // The removal stands: no list entry and no proof came back with the late answer.
-  expect(voiceList((await plans.speechPrefs(actor)).voices)).toEqual([]);
+  expect(voiceList((await savedNarration(plans)).voices)).toEqual([]);
   expect(await plans.narrationVerified(actor.ownerId, 'gateway-tts', modelA, 'Cherry')).toBe(false);
 });
 
@@ -267,7 +293,7 @@ it('does not clear a voice another request chose while it was being removed', as
   }
   // Whichever ran first, the rows agree: the voice is gone and nothing is chosen,
   // or it is chosen and present. It is never chosen and absent.
-  const prefs = await plans.speechPrefs(actor);
+  const prefs = await savedNarration(plans);
   const present = prefs.voices.some((row) => row.voice === prefs.voice);
   expect(prefs.voice === '' || present).toBe(true);
 });
@@ -304,19 +330,20 @@ it('adds a voice for another model without changing the narration in use', async
   const plans = plansWith();
   await plans.initialize();
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
-  const added = await plans.saveSpeechPrefs(actor, {
-    provider: 'gateway-tts',
-    modelId: modelB,
-    voice: 'Nova',
-    activate: false
-  });
+  const added = gatewayAnswer(
+    await plans.saveSpeechPrefs(actor, {
+      provider: 'gateway-tts',
+      modelId: modelB,
+      voice: 'Nova',
+      activate: false
+    })
+  );
   expect(added).toMatchObject({ switched: false, modelName: 'glm-voice' });
   expect(added.message).toContain('添加到 glm-voice');
   expect(added.message).toContain('没有改变');
   // The voice is there for its model, and nothing else moved.
   expect(voiceList(added.voices)).toEqual([{ voice: 'Nova', verified: false }]);
-  const prefs = await plans.speechPrefs(actor);
-  expect(prefs).toMatchObject({ modelId: modelA, voice: 'Cherry' });
+  expect(await narration(plans)).toMatchObject({ modelId: modelA, voice: 'Cherry' });
 });
 
 // The assistant was stopping after "added". The result now says what is left to
@@ -326,12 +353,14 @@ it('says to ask about proving and switching after adding an unproven voice for a
   const plans = plansWith();
   await plans.initialize();
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
-  const added = await plans.saveSpeechPrefs(actor, {
-    provider: 'gateway-tts',
-    modelId: modelB,
-    voice: 'Nova',
-    activate: false
-  });
+  const added = gatewayAnswer(
+    await plans.saveSpeechPrefs(actor, {
+      provider: 'gateway-tts',
+      modelId: modelB,
+      voice: 'Nova',
+      activate: false
+    })
+  );
   expect(added.nextStep).toEqual({ askVerify: true, askSwitch: true });
   expect(added.message).toContain('先问用户要不要现在验证');
   expect(added.message).toContain('再问要不要切换');
@@ -349,12 +378,14 @@ it('skips the proving question for a voice that is already proven', async () => 
   await plans.verifySpeechPrefs(actor, { modelId: modelB, voice: 'Nova' }, signal());
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
   // Adding a voice the person already proved earlier: only the switch is open.
-  const added = await plans.saveSpeechPrefs(actor, {
-    provider: 'gateway-tts',
-    modelId: modelB,
-    voice: 'Nova',
-    activate: false
-  });
+  const added = gatewayAnswer(
+    await plans.saveSpeechPrefs(actor, {
+      provider: 'gateway-tts',
+      modelId: modelB,
+      voice: 'Nova',
+      activate: false
+    })
+  );
   expect(added.nextStep).toEqual({ askVerify: false, askSwitch: true });
   expect(added.message).toContain('已验证的音色');
 });
@@ -369,12 +400,14 @@ it('has nothing left to ask once the person switched to a proven voice', async (
     activate: false
   });
   await plans.verifySpeechPrefs(actor, { modelId: modelB, voice: 'Nova' }, signal());
-  const switched = await plans.saveSpeechPrefs(actor, {
-    provider: 'gateway-tts',
-    modelId: modelB,
-    voice: 'Nova',
-    activate: true
-  });
+  const switched = gatewayAnswer(
+    await plans.saveSpeechPrefs(actor, {
+      provider: 'gateway-tts',
+      modelId: modelB,
+      voice: 'Nova',
+      activate: true
+    })
+  );
   expect(switched.switched).toBe(true);
   expect(switched).not.toHaveProperty('nextStep');
   expect(switched.message).not.toContain('问');
@@ -383,12 +416,14 @@ it('has nothing left to ask once the person switched to a proven voice', async (
 it('still asks about proving after switching to an unproven voice', async () => {
   const plans = plansWith();
   await plans.initialize();
-  const switched = await plans.saveSpeechPrefs(actor, {
-    provider: 'gateway-tts',
-    modelId: modelA,
-    voice: 'Cherry',
-    activate: true
-  });
+  const switched = gatewayAnswer(
+    await plans.saveSpeechPrefs(actor, {
+      provider: 'gateway-tts',
+      modelId: modelA,
+      voice: 'Cherry',
+      activate: true
+    })
+  );
   // Already in use, so there is no switch to ask about; the proof is still missing.
   expect(switched.nextStep).toEqual({ askVerify: true, askSwitch: false });
   expect(switched.message).toContain('要不要现在验证');
@@ -446,11 +481,10 @@ it('switches only when asked to, and says so with the model name', async () => {
     voice: 'Cherry',
     activate: true
   });
-  const prefs = await plans.speechPrefs(actor);
-  expect(prefs).toMatchObject({ modelId: modelA, voice: 'Cherry' });
+  expect(await narration(plans)).toMatchObject({ modelId: modelA, voice: 'Cherry' });
   // Without the flag the page's meaning is kept: save and switch.
   await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelB, voice: 'Nova' });
-  expect(await plans.speechPrefs(actor)).toMatchObject({ modelId: modelB, voice: 'Nova' });
+  expect(await narration(plans)).toMatchObject({ modelId: modelB, voice: 'Nova' });
 });
 
 it('refuses to add an empty voice when not switching', async () => {
