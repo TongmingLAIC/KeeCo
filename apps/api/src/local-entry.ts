@@ -568,7 +568,7 @@ import {
   type LocalActor
 } from './app-core.js';
 import { synthesizeApplicationSpeech } from './application-host-speech.js';
-import { gatewayTtsSynthesize, resolveGatewayTts } from './gateway-tts.js';
+import { gatewayTtsSynthesize, resolveGatewayTts, speechDiagnosticOf } from './gateway-tts.js';
 import {
   renderHostVideo,
   type HostVideoRenderInput,
@@ -3726,7 +3726,17 @@ export async function startPersonalLocal(
                     if (!knowledgeHostRef) throw Error('app_host_capability_unavailable');
                     return knowledgeHostRef.applyHostSettings(input.arguments);
                   }
-                  if (operation === 'knowledge.speech.get')
+                  if (operation === 'knowledge.speech.get') {
+                    // A conversation can ask for one model's voices by name-chosen id,
+                    // so it never has to switch to a model just to see its voices.
+                    const asked = z
+                      .uuidv7()
+                      .safeParse((input.arguments as { modelId?: unknown } | undefined)?.modelId);
+                    if (
+                      (input.arguments as { modelId?: unknown } | undefined)?.modelId &&
+                      !asked.success
+                    )
+                      throw new Error('knowledge_speech_model_invalid');
                     return Promise.all([
                       knowledgePlans.speechPrefs(owner),
                       Promise.resolve(
@@ -3742,15 +3752,35 @@ export async function startPersonalLocal(
                             )
                       ),
                       Promise.resolve(knowledgePlans.speechDefaults()),
-                      Promise.resolve(process.platform === 'darwin')
-                    ]).then(([prefs, models, defaults, macSupported]) => ({
-                      current: prefs,
+                      Promise.resolve(process.platform === 'darwin'),
+                      asked.success
+                        ? knowledgePlans.voiceReport(owner, asked.data)
+                        : Promise.resolve(null)
+                    ]).then(([prefs, models, defaults, macSupported, askedReport]) => ({
+                      // Names, never ids: the person reading the conversation chooses
+                      // from what a model is called, and so does the assistant.
+                      current: prefs
+                        ? {
+                            ...prefs,
+                            modelName:
+                              models.find((row) => row.modelId === prefs.modelId)?.name ??
+                              (prefs.modelId ? '（已不可用的语音模型）' : ''),
+                            currentVoiceVerified: prefs.verified ?? false
+                          }
+                        : null,
+                      // Present only when the call named a model.
+                      ...(askedReport ? { askedModel: askedReport } : {}),
                       models,
                       defaults,
                       macSupported
                     }));
+                  }
                   if (operation === 'knowledge.speech.save')
                     return knowledgePlans.saveSpeechPrefs(owner, input.arguments);
+                  if (operation === 'knowledge.speech.verify')
+                    return knowledgePlans.verifySpeechPrefs(owner, input.arguments, input.signal);
+                  if (operation === 'knowledge.speech.voice.remove')
+                    return knowledgePlans.removeSpeechVoice(owner, input.arguments);
                   const { planId, ...fields } = input.arguments;
                   return knowledgePlans.save(owner, fields, z.uuidv7().optional().parse(planId));
                 },
@@ -3795,6 +3825,25 @@ export async function startPersonalLocal(
                     throw Object.assign(new Error('app_host_speech_unavailable'), {
                       userGuidance:
                         '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
+                    });
+                  }
+                  // A gateway narration the person chose on the page must have been
+                  // proven with this exact model and voice. Operator-configured
+                  // defaults are not a person's choice and are not gated here.
+                  if (
+                    prefs &&
+                    knowledgePlans &&
+                    provider === 'gateway-tts' &&
+                    !(await knowledgePlans.narrationVerified(
+                      owner.ownerId,
+                      provider,
+                      ttsModel ?? '',
+                      voice
+                    ))
+                  ) {
+                    throw Object.assign(new Error('app_host_speech_unverified'), {
+                      userGuidance:
+                        '当前的语音模型和音色还没有验证。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域点击“验证配音”，通过后再生成视频。'
                     });
                   }
                   const effectiveVoice =
@@ -4237,9 +4286,64 @@ export async function startPersonalLocal(
     );
     // Voice-model saves must reference an authorized TTS route (selection,
     // not free text). Same resolver the tts-models listing route uses.
-    if (ttsSpeechList)
+    if (ttsSpeechList) {
       knowledgePlans.ttsModelIds = async (actor) =>
         (await ttsSpeechList(actor)).map((model) => model.modelId);
+      knowledgePlans.ttsModels = async (actor) =>
+        (await ttsSpeechList(actor)).map((model) => ({
+          modelId: model.modelId,
+          name: model.name
+        }));
+    }
+    // Verification synthesizes through the same authorized route a video uses, so a
+    // proven narration is exactly the one the next video will speak.
+    if (ttsSpeechList && secrets)
+      knowledgePlans.verifyNarration = async (actor, modelId, voice, signal) => {
+        const resolved = await resolveGatewayTts(
+          {
+            store: catalogServices.get()!.catalog,
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            principal: { tenantId: actor.tenantId, userId: actor.userId }
+          },
+          modelId
+        );
+        if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };
+        const synthesize = gatewayTtsSynthesize(
+          {
+            store: catalogServices.get()!.catalog,
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            principal: { tenantId: actor.tenantId, userId: actor.userId }
+          },
+          resolved.binding
+        );
+        try {
+          const audio = await synthesize({
+            text: '测试',
+            model: resolved.binding.route.upstreamModelId,
+            voice,
+            signal
+          });
+          return audio.byteLength > 0
+            ? { ok: true }
+            : { ok: false, reason: '语音服务没有返回音频，请换个音色再试。' };
+        } catch (cause) {
+          const status = speechDiagnosticOf(cause)?.status;
+          if (status === 401) return { ok: false, reason: '密钥验证失败，请更换 API Key 后重试。' };
+          if (status === 402)
+            return { ok: false, reason: '模型服务的订阅或额度不可用，请检查套餐状态。' };
+          if (status === 403)
+            return { ok: false, reason: '当前账号无权使用这个模型，请选择已获授权的模型。' };
+          if (status === 404)
+            return { ok: false, reason: '找不到这个语音模型，请检查模型名称和服务地址。' };
+          if (status === 400 || status === 422)
+            return { ok: false, reason: '语音服务拒绝了请求，请检查模型名称和音色。' };
+          if (status === 429)
+            return { ok: false, reason: '语音服务限制了请求，请稍后重试或检查可用额度。' };
+          if (cause instanceof Error && cause.message === 'app_host_speech_upstream_unreachable')
+            return { ok: false, reason: '无法连接模型服务，请检查网络和服务地址。' };
+          return { ok: false, reason: '语音模型验证失败，请检查连接或选择其他模型。' };
+        }
+      };
     // The page and every render path must agree on whether video is possible:
     // both consult the live settings and the files on disk, never a snapshot.
     knowledgePlans.videoAvailable = async () => Boolean(await knowledgeHost.videoPaths());

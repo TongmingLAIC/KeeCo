@@ -100,7 +100,8 @@ export function ModelSetupWizard({
   existingProvider?: SelfMaasProviderView;
   existingModels?: readonly SelfMaasCatalogView[];
   leadingAction?: ReactNode;
-  onAddModel?: () => void;
+  /** Opens the host's full model dialog for the saved connection instead of the inline text-model input. */
+  onAddModel?: (provider: SelfMaasProviderView) => void;
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -319,6 +320,43 @@ export function ModelSetupWizard({
     directoryRequested.current = true;
     void refreshModels();
   }, [panel, progress.providerId, refreshModels]);
+  // The full model dialog works on a saved connection. A connection the person is still
+  // filling in is persisted here first, through the same contract discovery already uses,
+  // so a brand-new service can add a single model with a chosen protocol.
+  const openModelDialog = async () => {
+    if (!onAddModel || saving.current || working || !canConfigure) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (!progress.savedProvider) {
+        try {
+          await form.validateFields(['baseUrl', 'apiKey']);
+        } catch {
+          return;
+        }
+        await saveModelSetupConnection(form.getFieldsValue(), progress);
+        if (!mounted.current) return;
+        setSavedConnection(progress.savedProvider);
+        form.setFieldValue('apiKey', '');
+        void qc.invalidateQueries({ queryKey: ['modelSetup', storageKey, 'providers'] });
+      }
+      const provider = progress.savedProvider;
+      if (provider && mounted.current) onAddModel(provider);
+    } catch (cause) {
+      if (!mounted.current) return;
+      setError(
+        cause instanceof SetupConnectionError
+          ? cause.message
+          : cause instanceof ApiError
+            ? cause.message
+            : interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。')
+      );
+    } finally {
+      saving.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
   const submit = async (values: ModelSetupValues) => {
     if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
@@ -697,7 +735,7 @@ export function ModelSetupWizard({
                     variant="outlined"
                     icon={<Plus size={14} />}
                     disabled={working || !canConfigure}
-                    onClick={() => (onAddModel ? onAddModel() : setAddingModel(true))}
+                    onClick={() => (onAddModel ? void openModelDialog() : setAddingModel(true))}
                   >
                     {interfaceCopy('添加模型')}
                   </Button>

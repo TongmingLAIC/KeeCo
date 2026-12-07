@@ -77,6 +77,8 @@ export function videoFailureGuidance(code) {
     ].join('\n\n');
   if (code === 'app_host_speech_unavailable' || code === 'app_host_speech_route_changed')
     return `视频配音尚未配置或所选语音模型不可用。${speechPage}选择语音模型和音色后重试。`;
+  if (code === 'app_host_speech_unverified')
+    return `当前的语音模型和音色还没有验证，所以还不能用来生成视频。${speechPage}点击“验证配音”：它会用当前模型和音色合成一小段测试语音，通过后再说一次“把这份简报做成视频”即可。验证会产生少量用量。`;
   if (code === 'app_host_speech_budget_exhausted')
     return '本次口播文本超出了单次配音的长度上限。请先生成一份更短的简报，再做视频。';
   if (
@@ -438,6 +440,8 @@ export async function createPluginEngine({ configuration }) {
         toolName === 'knowledge.sources.remove' ||
         toolName === 'knowledge.speech.get' ||
         toolName === 'knowledge.speech.save' ||
+        toolName === 'knowledge.speech.verify' ||
+        toolName === 'knowledge.speech.voice.remove' ||
         toolName === 'knowledge.config.get' ||
         toolName === 'knowledge.config.save'
       ) {

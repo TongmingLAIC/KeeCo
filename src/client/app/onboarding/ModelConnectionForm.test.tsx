@@ -715,3 +715,88 @@ it('stores the first model the provider directory returned, without a local capa
   expect(created).not.toHaveProperty('contextLength');
   expect(created).not.toHaveProperty('protocolCapabilities');
 });
+
+it('saves a brand-new connection before handing it to the host model dialog', async () => {
+  const onAddModel = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="custom"
+          embedded
+          storageKey="provider-panel"
+          onClose={() => {}}
+          onAddModel={onAddModel}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: provider.baseUrl } });
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  await waitFor(() =>
+    expect(onAddModel).toHaveBeenCalledWith(
+      expect.objectContaining({ id: provider.id, baseUrl: provider.baseUrl })
+    )
+  );
+  expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
+  // The inline text-model input stays closed: the host owns the model dialog.
+  expect(screen.queryByLabelText('模型 ID')).toBeNull();
+  expect(selfMaasCatalogApi.create).not.toHaveBeenCalled();
+});
+
+it('hands an already saved connection to the model dialog without saving again', async () => {
+  const onAddModel = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="custom"
+          embedded
+          existingProvider={provider}
+          storageKey="provider-panel"
+          onClose={() => {}}
+          onAddModel={onAddModel}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const addModel = screen.getByRole('button', { name: '添加模型' }) as HTMLButtonElement;
+  // A saved connection refreshes its model list on open; the button waits for that.
+  await waitFor(() => expect(addModel.disabled).toBe(false));
+  fireEvent.click(addModel);
+  await waitFor(() => expect(onAddModel).toHaveBeenCalledWith(provider));
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();
+});
+
+it('keeps the inline model input when no host dialog is supplied', async () => {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="custom"
+          embedded
+          storageKey="provider-panel"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: provider.baseUrl } });
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  // Hosts that supply no dialog (the setup flows) still get the inline text-model input,
+  // and nothing is saved until the person submits the connection.
+  expect(await screen.findByLabelText('模型 ID')).toBeTruthy();
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+});

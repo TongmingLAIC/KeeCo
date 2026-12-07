@@ -11,6 +11,9 @@ import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import type { SelfMaasProviderView } from '@keeco/shared/api';
+import { useSelfMaasModels } from '@keeco/shared/hooks';
+import { SelfModelDialog } from '../pages/SelfModelDialog';
 import { startupModelKey } from '../onboarding/modelReadiness';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -158,6 +161,9 @@ function ProviderSettingsConnection({
     };
   }, [active, foreground, choice, custom, preset]);
   const [search, setSearch] = useState('');
+  const [addingTo, setAddingTo] = useState<SelfMaasProviderView>();
+  // The dialog needs the service's registered models to mark the ones already added.
+  const models = useSelfMaasModels();
   const services = useRef<HTMLDivElement>(null);
   return (
     <div className="model-settings-services" ref={services}>
@@ -178,7 +184,9 @@ function ProviderSettingsConnection({
       </section>
       {active && foreground && visibleChoice === choice && (custom || preset) && (
         <Modal
-          open
+          // Kept mounted but hidden while the model dialog is open, so a connection form
+          // the person is still filling in is not lost.
+          open={!addingTo}
           className="model-settings-dialog"
           classNames={{ body: 'model-settings-dialog-body' }}
           overlaySize="form"
@@ -221,8 +229,16 @@ function ProviderSettingsConnection({
             onClose={() => openConnection('directory')}
             onBusyChange={setBusy}
             onConnected={onSaved}
+            onAddModel={setAddingTo}
           />
         </Modal>
+      )}
+      {addingTo && (
+        <SelfModelDialog
+          provider={addingTo}
+          models={(models.data ?? []).filter((model) => model.providerId === addingTo.id)}
+          onClose={() => setAddingTo(undefined)}
+        />
       )}
     </div>
   );

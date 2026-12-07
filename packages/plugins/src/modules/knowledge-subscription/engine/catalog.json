@@ -277,17 +277,22 @@
     },
     {
       "name": "knowledge.speech.get",
-      "description": "查看当前视频配音、每个模型已记住的音色 voices，以及可选语音模型。同一轮修改只调用一次。用户已经回答要改配音方式、语音模型或音色后，不要再次调用，也不要再问「要修改哪一项」。配音方式和模型用 session.question 的 options 让用户选择，只有音色用无 options 的提问。模型超过 5 个时 options 只放前 5 个，并请用户直接输入其余模型的名称。目标模型已在 voices 中则直接用该音色保存，不要重问。",
+      "description": "查看视频配音。current 是当前使用的配音（modelName 是语音模型的名称，voice 是当前音色，verified 表示当前音色是否已验证，voices 是当前模型的音色列表，每项带 voice 和 verified）。models 是可选语音模型，每项带 name 和 modelId。要看另一个模型的音色，调用时带上它的 modelId，返回值的 askedModel.voices 就是那个模型的音色列表，askedModel.modelName 是它的名称。同一轮修改只调用一次不带 modelId 的查看；用户选定要改的语音模型后，可以再带 modelId 查看那个模型的音色。用户已经回答要改配音方式、语音模型或音色后，不要再问「要修改哪一项」。配音方式、语音模型和音色都用 session.question 的 options 让用户选择。音色的 options 用音色列表，每项标明已验证或未验证，末尾加「新音色」；模型或音色超过 5 个时 options 只放前 5 个，并请用户直接输入其余的名称。对用户说话和写 options 时一律用模型的名称，不要显示 modelId。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "description": "可选。要查看其音色列表的语音模型；不传时只返回当前使用的模型的音色"
+          }
+        },
         "required": []
       }
     },
     {
       "name": "knowledge.speech.save",
-      "description": "保存视频配音。provider 与 modelId 必须来自 knowledge.speech.get 的可选项，不能猜测。voice 按模型记住。目标模型在 voices 里已有音色且用户没改音色时，传空字符串以恢复该音色。没有已存音色且用户还没填写时，不要调用本工具。用户跳过音色提问时不要保存。",
+      "description": "保存视频配音。provider 与 modelId 必须来自 knowledge.speech.get 的可选项，不能猜测。activate 决定是否切换：用户明确说要切换到某个模型或音色时传 true；只是添加一个音色、或只是询问时传 false，false 只把音色加到该模型的列表，不改变当前使用的配音。用户选了 voices 里已有的音色就传那条；新给的音色原样传。给其他模型添加音色时，不要改变用户当前使用的模型和音色。每次调用后都要看返回值的 nextStep，它告诉你这件事还没有做完：nextStep.askVerify 为 true 时，先用 session.question 问「要现在验证这个音色吗」（options 用「验证」「暂不」，并说明验证会产生少量用量），用户选「验证」才调用 knowledge.speech.verify；nextStep.askSwitch 为 true 时，再用 session.question 问「要切换到这个模型和这个音色吗」（options 用「切换」「先不切换」），用户选「切换」才再调用一次本工具并传 activate: true。顺序固定：先问验证、再问切换。nextStep 不存在时这件事就结束了。不要只说一句「已添加」就停下，也不要不问就验证或切换。对用户说话用 modelName，不要显示 modelId。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -304,10 +309,54 @@
           "voice": {
             "type": "string",
             "maxLength": 64,
-            "description": "用户刚填写的音色。要恢复该模型已记住的音色时传空字符串，不要填写其他模型的音色"
+            "description": "要使用的音色。用户选了 voices 里已有的音色就传那条；用户新给的音色原样填写"
+          },
+          "activate": {
+            "type": "boolean",
+            "description": "true 表示切换到这个模型和音色；false 表示只把音色添加到该模型的音色列表，不改变当前使用的配音。用户没有明确说要切换时必须传 false"
           }
         },
         "required": ["provider", "voice"]
+      }
+    },
+    {
+      "name": "knowledge.speech.verify",
+      "description": "用指定的语音模型和音色真实合成一小段测试语音，验证这个组合能不能用来生成视频。会产生少量用量，只能在用户明确同意后调用。该模型已验证过的音色不必重复验证。返回值 message 说明结果，modelName 是模型名称，voices 是该模型的音色列表。验证失败时把原因告诉用户，建议换一个音色，不要删除这条音色。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "description": "要验证的语音模型标识，来自 knowledge.speech.get"
+          },
+          "voice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "要验证的音色，必须是该模型已保存的音色之一"
+          }
+        },
+        "required": ["modelId", "voice"]
+      }
+    },
+    {
+      "name": "knowledge.speech.voice.remove",
+      "description": "删除某个语音模型已保存的一个音色。只能在用户明确要求删除某个音色时调用。返回值的 wasInUse 表示删掉的是不是当前正在使用的音色，message 里也写明了：wasInUse 为 true 时，现在没有音色了，要用 session.question 让用户从剩下的 voices 里重新选一个；为 false 时只告诉用户已删除，不要多做任何事。回复里用 modelName，不要显示 modelId。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "description": "音色所属的语音模型标识，来自 knowledge.speech.get"
+          },
+          "voice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "要删除的音色"
+          }
+        },
+        "required": ["modelId", "voice"]
       }
     }
   ]

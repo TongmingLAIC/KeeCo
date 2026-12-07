@@ -110,6 +110,8 @@ it.each(['unconfigured', 'brief', 'video'])(
         'knowledge.sources.remove',
         'knowledge.speech.get',
         'knowledge.speech.save',
+        'knowledge.speech.verify',
+        'knowledge.speech.voice.remove',
         'knowledge.config.get',
         'knowledge.config.save'
       ];

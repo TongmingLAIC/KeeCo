@@ -2,15 +2,26 @@ import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/Pl
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
-import { Check, Clock3, MessageSquare, Pencil, Plus, Rss, Trash2 } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Clock3,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Rss,
+  Trash2,
+  X
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
 import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type ComponentRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import {
   Alert,
+  AutoComplete,
   Button,
   BrandLoading,
   Form,
@@ -28,13 +39,19 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const path = '/api/v1/knowledge-subscription/plans';
 const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+const verifyPath = '/api/v1/knowledge-subscription/speech-verify';
+const removeVoicePath = '/api/v1/knowledge-subscription/speech-voices/remove';
+const voicesPath = '/api/v1/knowledge-subscription/speech-voices';
 const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
 
 export interface SpeechPrefs {
   provider: 'gateway-tts' | 'macos-speech';
   modelId: string;
   voice: string;
-  voices?: { provider: SpeechPrefs['provider']; modelId: string; voice: string }[];
+  /** Whether this exact model and voice has been proven by a real synthesis. */
+  verified?: boolean;
+  /** Every voice saved for the current gateway model, each with whether it is proven. */
+  voices?: { voice: string; verified: boolean; lastUsedAt?: number }[];
 }
 interface TtsModelView {
   modelId: string;
@@ -117,8 +134,10 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const { user } = useAuth();
   const client = useQueryClient();
   const fieldId = useId();
+  const prefsKey = [speechPath, authSubjectId(user)] as const;
+  const refresh = () => void client.invalidateQueries({ queryKey: prefsKey });
   const prefs = useQuery({
-    queryKey: [speechPath, authSubjectId(user)],
+    queryKey: prefsKey,
     queryFn: ({ signal }) => apiGet<SpeechPrefs | null>(speechPath, { signal }),
     enabled: videoAvailable && user?.kind === 'local-owner',
     retry: false
@@ -148,24 +167,33 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const modelId = prefs.data?.modelId ?? defaults.data?.modelId ?? '';
   const savedVoice = prefs.data?.voice ?? defaults.data?.voice ?? '';
   const voices = prefs.data?.voices ?? [];
+  const [voiceOptionsOpen, setVoiceOptionsOpen] = useState(false);
+  const voiceInput = useRef<ComponentRef<typeof AutoComplete>>(null);
+  // The value that was in the box when the list was opened. The list filters by
+  // the box, so opening it empties the box to show every saved voice; closing
+  // without a choice puts this back.
+  const voiceBeforeOpen = useRef(savedVoice);
   // Local edit buffer: mirrors the saved voice so re-renders keep it filled;
-  // only a real edit diverges until blur commits.
+  // only a real edit diverges until blur or Enter commits it.
   const [voiceDraft, setVoiceDraft] = useState(savedVoice);
   const [voiceSynced, setVoiceSynced] = useState('');
-  const [pending, setPending] = useState<{
-    provider: SpeechPrefs['provider'];
-    modelId: string;
-    voice: string;
-  } | null>(null);
   if (savedVoice !== voiceSynced) {
     setVoiceSynced(savedVoice);
     setVoiceDraft(savedVoice);
   }
-  const remembered = (nextProvider: string, nextModel: string) =>
-    voices.find((row) => row.provider === nextProvider && row.modelId === nextModel)?.voice ?? '';
-  const save = async (next: SpeechPrefs) => {
-    if (saving || !next.voice.trim()) return false;
-    if (next.provider === 'gateway-tts' && !next.modelId) return false;
+  const [verifying, setVerifying] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<{ tone: 'success' | 'error'; text: string }>();
+  // The result belongs to the model and voice it was asked about. Any later change
+  // makes it stale, so it is cleared instead of being shown next to another choice.
+  const [verifyNoticeFor, setVerifyNoticeFor] = useState('');
+  const currentPair = provider + '\n' + modelId + '\n' + savedVoice;
+  const shownNotice = verifyNoticeFor === currentPair ? verifyNotice : undefined;
+  const gateway = provider === 'gateway-tts';
+  const save = async (next: {
+    provider: SpeechPrefs['provider'];
+    modelId: string;
+    voice: string;
+  }) => {
     setSaving(true);
     setError('');
     try {
@@ -175,7 +203,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         voice: next.voice.trim()
       });
       setProviderPreview(null);
-      void client.invalidateQueries({ queryKey: [speechPath, authSubjectId(user)] });
+      await client.invalidateQueries({ queryKey: prefsKey });
       return true;
     } catch (cause) {
       setProviderPreview(null);
@@ -185,15 +213,86 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
       setSaving(false);
     }
   };
-  const choose = (nextProvider: SpeechPrefs['provider'], nextModel: string) => {
+  const choose = async (nextProvider: SpeechPrefs['provider'], nextModel: string) => {
     if (nextProvider === provider && nextModel === modelId && !providerPreview) return;
-    const voice = remembered(nextProvider, nextModel);
-    if (voice) {
-      void save({ provider: nextProvider, modelId: nextModel, voice });
+    setVerifyNotice(undefined);
+    setVoiceOptionsOpen(false);
+    if (nextProvider === 'macos-speech') {
+      void save({ provider: nextProvider, modelId: '', voice: savedVoice || 'Tingting' });
       return;
     }
+    // A model keeps its own voices. On the page the person meant to switch, so the
+    // model's own voice comes along: the one used last on it, else its first proven
+    // one, else the first saved one. Nothing is lost when that cannot be read.
+    let voice = '';
+    try {
+      const report = await apiGet<{
+        voices: { voice: string; verified: boolean; lastUsedAt: number }[];
+      }>(voicesPath, { query: { modelId: nextModel } });
+      const saved = report.voices;
+      // The most recently chosen voice wins, then a proven one, then any saved one.
+      const lastUsed = saved.reduce<{ voice: string; at: number } | undefined>(
+        (best, row) =>
+          row.lastUsedAt > (best?.at ?? 0) ? { voice: row.voice, at: row.lastUsedAt } : best,
+        undefined
+      );
+      voice = (lastUsed ?? saved.find((row) => row.verified) ?? saved[0])?.voice ?? '';
+    } catch {
+      voice = '';
+    }
+    void save({ provider: nextProvider, modelId: nextModel, voice });
+  };
+  const commitVoice = (value: string) => {
+    const next = value.trim();
+    setVoiceOptionsOpen(false);
+    if (next === savedVoice) {
+      setVoiceDraft(savedVoice);
+      return;
+    }
+    if (!next || saving) return;
+    setVerifyNotice(undefined);
+    void save({ provider: provider as SpeechPrefs['provider'], modelId, voice: next });
+  };
+  const pickVoice = (voice: string) => {
+    setVoiceOptionsOpen(false);
+    if (voice === savedVoice || saving) return;
+    setVerifyNotice(undefined);
+    void save({ provider: provider as SpeechPrefs['provider'], modelId, voice });
+  };
+  const removeVoice = async (voice: string) => {
+    if (saving) return;
     setError('');
-    setPending({ provider: nextProvider, modelId: nextModel, voice: '' });
+    setVerifyNotice(undefined);
+    try {
+      await apiCommand(removeVoicePath, { modelId, voice });
+      await client.invalidateQueries({ queryKey: prefsKey });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : copy('删除失败，请重试。'));
+    }
+  };
+  // Proves the chosen model and voice with one short real synthesis. Switching away
+  // and back keeps a proven voice proven, so the status comes from what is saved.
+  const verify = async () => {
+    if (verifying || saving || providerPreview || !gateway || !savedVoice) return;
+    setVerifying(true);
+    setError('');
+    const askedFor = currentPair;
+    setVerifyNotice(undefined);
+    try {
+      await apiCommand(verifyPath, { modelId, voice: savedVoice });
+      if (askedFor === provider + '\n' + modelId + '\n' + savedVoice)
+        setVerifyNotice({ tone: 'success', text: copy('配音可用，可以生成视频了。') });
+    } catch (cause) {
+      if (askedFor === provider + '\n' + modelId + '\n' + savedVoice)
+        setVerifyNotice({
+          tone: 'error',
+          text: cause instanceof Error ? cause.message : copy('验证失败，请重试。')
+        });
+    } finally {
+      setVerifyNoticeFor(askedFor);
+      setVerifying(false);
+      await client.invalidateQueries({ queryKey: prefsKey });
+    }
   };
   if (!videoAvailable) return null;
   return (
@@ -205,13 +304,12 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           <Select
             aria-labelledby={fieldId + '-provider'}
             value={provider || undefined}
-            disabled={saving || prefs.isPending || defaults.isPending}
+            disabled={saving || verifying || prefs.isPending || defaults.isPending}
             onChange={(value) => {
               const nextProvider = value as SpeechPrefs['provider'];
               if (nextProvider === provider && !providerPreview) return;
               if (nextProvider === 'macos-speech') {
-                setProviderPreview(null);
-                choose('macos-speech', '');
+                void choose('macos-speech', '');
                 return;
               }
               setProviderPreview('gateway-tts');
@@ -224,15 +322,15 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             ]}
           />
         </div>
-        {provider === 'gateway-tts' && (
+        {gateway && (
           <div className="knowledge-settings-field">
             <label id={fieldId + '-model'}>{copy('语音模型')}</label>
             <Select
               aria-labelledby={fieldId + '-model'}
               value={providerPreview ? undefined : modelId || undefined}
-              disabled={saving || !models.data}
+              disabled={saving || verifying || !models.data}
               loading={models.isLoading}
-              onChange={(value) => choose('gateway-tts', value)}
+              onChange={(value) => void choose('gateway-tts', value)}
               options={[
                 ...(modelId && !models.data?.models.some((m) => m.modelId === modelId)
                   ? [{ value: modelId, label: copy('已选模型暂不可用'), disabled: true }]
@@ -245,93 +343,110 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             />
           </div>
         )}
-        <div className="knowledge-settings-field">
+        <div className="knowledge-settings-field knowledge-voice-field">
           <label htmlFor={fieldId + '-voice'}>{copy('音色')}</label>
-          <Input
-            id={fieldId + '-voice'}
-            value={voiceDraft}
-            maxLength={64}
-            disabled={saving || !provider || !!providerPreview}
-            placeholder={copy('请为当前模型填写音色')}
-            onChange={(e) => setVoiceDraft(e.target.value)}
-            onBlur={() => {
-              const next = voiceDraft.trim();
-              if (next && next !== savedVoice)
-                void save({
-                  provider: provider as SpeechPrefs['provider'],
-                  modelId,
-                  voice: next
-                });
-            }}
-          />
-        </div>
-        <small>{copy('每个模型分别记住音色。切回已经设置过的模型会恢复原来的音色。')}</small>
-        {error && !pending && <Alert type="error" title={error} />}
-      </div>
-      {pending && (
-        <Modal
-          open
-          title={copy('填写音色')}
-          overlaySize="compact"
-          onCancel={() => {
-            if (!saving) {
-              setPending(null);
-              setProviderPreview(null);
-              setError('');
-            }
-          }}
-          footer={
-            <>
-              <Button
-                type="text"
-                disabled={saving}
-                onClick={() => {
-                  setPending(null);
-                  setProviderPreview(null);
-                  setError('');
-                }}
-              >
-                {copy('取消')}
-              </Button>
-              <Button
-                variant="solid"
-                disabled={saving || !pending.voice.trim()}
-                onClick={() => {
-                  const voice = pending.voice.trim();
-                  void save({ provider: pending.provider, modelId: pending.modelId, voice }).then(
-                    (saved) => {
-                      if (saved) setPending(null);
-                    }
-                  );
-                }}
-              >
-                {copy('确认')}
-              </Button>
-            </>
-          }
-        >
-          <p>{copy('这个模型还没有音色。填写并确认后才会切换，取消则保持原来的选择。')}</p>
-          <Input
-            aria-label={copy('音色')}
-            autoFocus
-            maxLength={64}
-            value={pending.voice}
-            placeholder={copy('请填写音色')}
-            onChange={(e) => setPending({ ...pending, voice: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || !pending.voice.trim() || saving) return;
-              e.preventDefault();
-              const voice = pending.voice.trim();
-              void save({ provider: pending.provider, modelId: pending.modelId, voice }).then(
-                (saved) => {
-                  if (saved) setPending(null);
+          {gateway ? (
+            <AutoComplete
+              ref={voiceInput}
+              value={voiceDraft}
+              onChange={(value) => setVoiceDraft(String(value))}
+              onOpenChange={(open) => {
+                // The list filters by the box, so opening it empties the box to show
+                // every saved voice. Closing without a choice puts the value back.
+                if (open) {
+                  voiceBeforeOpen.current = voiceDraft;
+                  setVoiceOptionsOpen(true);
+                  if (voices.length) setVoiceDraft('');
+                  return;
                 }
-              );
-            }}
+                setVoiceOptionsOpen(false);
+                commitVoice(voiceDraft || voiceBeforeOpen.current);
+              }}
+              options={voices.map((row) => ({
+                value: row.voice,
+                label: (
+                  <span className="knowledge-voice-option" data-verified={row.verified}>
+                    <span className="knowledge-voice-option-name">{row.voice}</span>
+                    <small>{row.verified ? copy('已验证') : copy('未验证')}</small>
+                    <Button
+                      type="text"
+                      size="small"
+                      disabled={saving}
+                      aria-label={copy('删除音色 {{v0}}', { v0: row.voice })}
+                      icon={<X size={14} />}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void removeVoice(row.voice);
+                      }}
+                    />
+                  </span>
+                )
+              }))}
+              filterOption={(input, option) =>
+                String(option?.value ?? '')
+                  .toLowerCase()
+                  .includes(input.toLowerCase())
+              }
+            >
+              <Input
+                id={fieldId + '-voice'}
+                maxLength={64}
+                autoComplete="off"
+                disabled={saving || verifying || !!providerPreview}
+                placeholder={copy('输入新音色，或从已保存的音色中选择')}
+                suffix={<ChevronDown size={16} aria-hidden />}
+                onBlur={() => {
+                  if (!voiceOptionsOpen) commitVoice(voiceDraft);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    commitVoice(voiceDraft);
+                  }
+                }}
+              />
+            </AutoComplete>
+          ) : (
+            <Input
+              id={fieldId + '-voice'}
+              value={voiceDraft}
+              maxLength={64}
+              disabled={saving}
+              onChange={(e) => setVoiceDraft(e.target.value)}
+              onBlur={() => commitVoice(voiceDraft)}
+            />
+          )}
+        </div>
+        {gateway && (
+          <div className="knowledge-settings-actions knowledge-verify-row">
+            <Button
+              variant="outlined"
+              loading={verifying}
+              disabled={saving || !!providerPreview || !savedVoice}
+              onClick={() => void verify()}
+            >
+              {copy('验证配音')}
+            </Button>
+            <span className="knowledge-verify-status" data-verified={prefs.data?.verified}>
+              {verifying
+                ? copy('正在验证…')
+                : prefs.data?.verified
+                  ? copy('已验证，可以生成视频')
+                  : copy('未验证，验证通过后才能生成视频')}
+            </span>
+          </div>
+        )}
+        {gateway && <small>{copy('验证会产生少量用量。每个模型分别保存音色。')}</small>}
+        {shownNotice && (
+          <Alert
+            type={shownNotice.tone}
+            title={shownNotice.text}
+            closable
+            onClose={() => setVerifyNotice(undefined)}
           />
-          {error && <Alert type="error" title={error} />}
-        </Modal>
-      )}
+        )}
+        {error && <Alert type="error" title={error} />}
+      </div>
     </section>
   );
 }
@@ -730,7 +845,12 @@ export function KnowledgePlanManager() {
                             'knowledge.config.get',
                             'knowledge.config.save',
                             ...(plans.data?.videoAvailable
-                              ? ['knowledge.speech.get', 'knowledge.speech.save']
+                              ? [
+                                  'knowledge.speech.get',
+                                  'knowledge.speech.save',
+                                  'knowledge.speech.verify',
+                                  'knowledge.speech.voice.remove'
+                                ]
                               : [])
                           ]
                         }

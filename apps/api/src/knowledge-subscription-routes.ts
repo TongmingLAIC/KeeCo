@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { LocalActor } from './app-core.js';
 import {
   KnowledgeSubscriptionError,
@@ -59,8 +60,19 @@ export function registerKnowledgePlanRoutes(
   app.get('/api/v1/knowledge-subscription/speech-prefs', options, (request) =>
     plans.speechPrefs(owner(request.localActor))
   );
+  app.get('/api/v1/knowledge-subscription/speech-voices', options, async (request) => {
+    const actor = owner(request.localActor);
+    const modelId = z.uuidv7().parse((request.query as { modelId?: unknown }).modelId);
+    return plans.voiceReport(actor, modelId);
+  });
   app.post('/api/v1/knowledge-subscription/speech-prefs', options, (request) =>
     plans.saveSpeechPrefs(owner(request.localActor), request.body)
+  );
+  app.post('/api/v1/knowledge-subscription/speech-verify', options, (request) =>
+    plans.verifySpeechPrefs(owner(request.localActor), request.body, request.signal)
+  );
+  app.post('/api/v1/knowledge-subscription/speech-voices/remove', options, (request) =>
+    plans.removeSpeechVoice(owner(request.localActor), request.body)
   );
   app.get('/api/v1/knowledge-subscription/speech-defaults', options, () => plans.speechDefaults());
   // Host facts are operator-scoped: only the authenticated local owner may read or write them.
