@@ -592,6 +592,11 @@ export function officeSheetViewItems(
     onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
     disabled?: boolean;
   },
+  copies?: {
+    current?: number;
+    onSet?: (copies: number) => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -1001,6 +1006,19 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-cell-comments', interfaceCopy('批注打印')),
+    copies?.onSet
+      ? {
+          key: 'view-copies',
+          label: interfaceCopy('打印份数'),
+          disabled: copies.disabled,
+          children: [1, 2, 3, 4, 5, 10].map((value) => ({
+            key: `view-copies:${value}`,
+            label: ((copies.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+            disabled: copies.disabled,
+            onClick: () => copies.onSet!(value)
+          }))
+        }
+      : pending('view-copies', interfaceCopy('打印份数')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',
