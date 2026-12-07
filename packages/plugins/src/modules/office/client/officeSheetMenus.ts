@@ -707,6 +707,11 @@ export function officeSheetViewItems(
     onToggle?: (scaleWithDoc: boolean) => void;
     disabled?: boolean;
   },
+  firstPageHeader?: {
+    differentFirst?: boolean;
+    onToggle?: (differentFirst: boolean) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -1231,6 +1236,14 @@ export function officeSheetViewItems(
           onClick: () => headerScale.onToggle!(!headerScale.scaleWithDoc)
         }
       : pending('view-header-scale', interfaceCopy('页眉页脚随文档缩放')),
+    firstPageHeader?.onToggle
+      ? {
+          key: 'view-first-page-header',
+          label: (firstPageHeader.differentFirst ? '✓ ' : '') + interfaceCopy('首页不同页眉'),
+          disabled: firstPageHeader.disabled,
+          onClick: () => firstPageHeader.onToggle!(!firstPageHeader.differentFirst)
+        }
+      : pending('view-first-page-header', interfaceCopy('首页不同页眉')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

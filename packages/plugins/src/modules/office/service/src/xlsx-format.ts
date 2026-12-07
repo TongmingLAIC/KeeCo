@@ -190,6 +190,9 @@ interface ParsedSheet {
   /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
    *  absent follows Excel's default of scaling. */
   printHeaderScalesWithDoc?: boolean;
+  /** True when headerFooter@differentFirst gives the first page its own header
+   *  and footer; absent prints the same on every page. */
+  printDifferentFirst?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -273,6 +276,7 @@ type CellEdit =
   | { type: 'setSheetAutoPageBreaks'; sheetId: string; autoPageBreaks: boolean }
   | { type: 'setHeaderFooterAlignWithMargins'; sheetId: string; alignWithMargins: boolean }
   | { type: 'setHeaderFooterScaleWithDoc'; sheetId: string; scaleWithDoc: boolean }
+  | { type: 'setHeaderFooterFirstPage'; sheetId: string; differentFirst: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -384,6 +388,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetAutoPageBreaks',
         'setHeaderFooterAlignWithMargins',
         'setHeaderFooterScaleWithDoc',
+        'setHeaderFooterFirstPage',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1096,6 +1101,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet header/footer scaling is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setHeaderFooterFirstPage') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'differentFirst'].includes(key)) ||
+        typeof command['differentFirst'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet first-page header/footer is invalid.'
+        );
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1918,6 +1933,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const scaleFlag = headerFooterNode ? attr(headerFooterNode, 'scaleWithDoc') : undefined;
   const printHeaderScalesWithDoc =
     scaleFlag === undefined ? undefined : ['1', 'true'].includes(scaleFlag);
+  const firstFlag = headerFooterNode ? attr(headerFooterNode, 'differentFirst') : undefined;
+  const printDifferentFirst =
+    firstFlag === undefined ? undefined : ['1', 'true'].includes(firstFlag);
   return {
     cells,
     rowCount,
@@ -1960,6 +1978,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(autoPageBreaks !== undefined ? { autoPageBreaks } : {}),
     ...(printHeaderAlignWithMargins !== undefined ? { printHeaderAlignWithMargins } : {}),
     ...(printHeaderScalesWithDoc !== undefined ? { printHeaderScalesWithDoc } : {}),
+    ...(printDifferentFirst !== undefined ? { printDifferentFirst } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -4849,6 +4868,33 @@ function patchHeaderFooterScaleWithDoc(source: Uint8Array, scaleWithDoc: boolean
     root,
     'headerFooter',
     childMarkup(root.prefix, 'headerFooter', { scaleWithDoc: flag })
+  );
+}
+
+/** Set `<headerFooter differentFirst="1|0">`, creating `<headerFooter>` in its
+ * worksheet-child position when absent. */
+function patchHeaderFooterFirstPage(source: Uint8Array, differentFirst: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const existing = nodes[0];
+  const flag = differentFirst ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { differentFirst: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'headerFooter',
+    childMarkup(root.prefix, 'headerFooter', { differentFirst: flag })
   );
 }
 function insertWorksheetChild(
@@ -10291,6 +10337,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scaleWithDoc: { type: 'boolean' }
     }
   },
+  setHeaderFooterFirstPage: {
+    type: 'object',
+    required: ['type', 'sheetId', 'differentFirst'],
+    additionalProperties: false,
+    description:
+      'Give the first printed page its own header/footer (headerFooter@differentFirst). differentFirst=true enables a distinct first page; false prints the same on every page.',
+    properties: {
+      type: { const: 'setHeaderFooterFirstPage' },
+      sheetId: { type: 'string' },
+      differentFirst: { type: 'boolean' }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -10500,6 +10557,7 @@ export class XlsxFormatEngine {
         'setSheetAutoPageBreaks',
         'setHeaderFooterAlignWithMargins',
         'setHeaderFooterScaleWithDoc',
+        'setHeaderFooterFirstPage',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10762,6 +10820,8 @@ export class XlsxFormatEngine {
             view['printHeaderAlignWithMargins'] = parsed.printHeaderAlignWithMargins;
           if (parsed.printHeaderScalesWithDoc !== undefined)
             view['printHeaderScalesWithDoc'] = parsed.printHeaderScalesWithDoc;
+          if (parsed.printDifferentFirst !== undefined)
+            view['printDifferentFirst'] = parsed.printDifferentFirst;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -11361,6 +11421,7 @@ export class XlsxFormatEngine {
         command.type === 'setSheetAutoPageBreaks' ||
         command.type === 'setHeaderFooterAlignWithMargins' ||
         command.type === 'setHeaderFooterScaleWithDoc' ||
+        command.type === 'setHeaderFooterFirstPage' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -11631,6 +11692,8 @@ export class XlsxFormatEngine {
         );
       } else if (command.type === 'setHeaderFooterScaleWithDoc') {
         replacement = patchHeaderFooterScaleWithDoc(archive.part(entry.part), command.scaleWithDoc);
+      } else if (command.type === 'setHeaderFooterFirstPage') {
+        replacement = patchHeaderFooterFirstPage(archive.part(entry.part), command.differentFirst);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

@@ -484,6 +484,9 @@ export interface XlsxSheet {
   /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
    *  absent follows Excel's default of scaling. */
   printHeaderScalesWithDoc?: boolean;
+  /** True when headerFooter@differentFirst gives the first page its own header
+   *  and footer; absent prints the same on every page. */
+  printDifferentFirst?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
