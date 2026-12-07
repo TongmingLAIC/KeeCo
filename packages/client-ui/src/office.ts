@@ -439,6 +439,8 @@ export interface XlsxSheet {
   printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
   /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
   printCopies?: number;
+  /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
+  printDraft?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;

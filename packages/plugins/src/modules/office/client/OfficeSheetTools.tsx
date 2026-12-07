@@ -1106,6 +1106,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageDraft')
+                    ? {
+                        draft: sheet.printDraft,
+                        disabled: locked,
+                        onToggle: (draft) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageDraft', sheetId: sheet.sheetId, draft }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,
