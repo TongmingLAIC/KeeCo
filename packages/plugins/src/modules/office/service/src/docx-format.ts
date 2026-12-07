@@ -586,6 +586,35 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
   else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
     format['paragraphShading'] = 'none';
+  // Paragraph tab stops: w:tabs/w:tab, each with a val, position (twips) and
+  // optional leader. Read them in document order so the editor can show them.
+  const tabsNode = child(properties, 'tabs');
+  if (tabsNode) {
+    const stops = directChildren(tabsNode, WORD, 'tab')
+      .map((tab) => {
+        const val = attribute(tab, 'val').toLowerCase();
+        const pos = Number(attribute(tab, 'pos'));
+        if (!['left', 'right', 'center', 'decimal', 'bar'].includes(val)) return undefined;
+        if (!Number.isFinite(pos) || pos < 0) return undefined;
+        const leader = attribute(tab, 'leader').toLowerCase();
+        return {
+          posPt: pos / 20,
+          align: val as 'left' | 'right' | 'center' | 'decimal' | 'bar',
+          ...(['dot', 'hyphen', 'underscore'].includes(leader) ? { leader } : {})
+        };
+      })
+      .filter(
+        (
+          stop
+        ): stop is {
+          posPt: number;
+          align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+          leader?: 'dot' | 'hyphen' | 'underscore';
+        } => stop !== undefined
+      )
+      .slice(0, 64);
+    if (stops.length) format['tabStops'] = stops;
+  }
   const suppressLineNumbers = child(properties, 'suppressLineNumbers');
   if (
     suppressLineNumbers &&
