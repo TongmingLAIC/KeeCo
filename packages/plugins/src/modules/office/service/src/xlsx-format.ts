@@ -134,6 +134,8 @@ interface ParsedSheet {
   printDifferentOddEven?: boolean;
   /** How error values print (pageSetup@errors); absent uses displayed. */
   printErrors?: 'displayed' | 'blank' | 'dash';
+  /** How cell comments print (pageSetup@cellComments); absent uses none. */
+  printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -287,6 +289,11 @@ type CellEdit =
   | { type: 'setHeaderFooterFirstPage'; sheetId: string; differentFirst: boolean }
   | { type: 'setHeaderFooterOddEven'; sheetId: string; differentOddEven: boolean }
   | { type: 'setPageErrors'; sheetId: string; errors: 'displayed' | 'blank' | 'dash' }
+  | {
+      type: 'setPageCellComments';
+      sheetId: string;
+      cellComments: 'none' | 'asDisplayed' | 'atEnd';
+    }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -401,6 +408,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setHeaderFooterFirstPage',
         'setHeaderFooterOddEven',
         'setPageErrors',
+        'setPageCellComments',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -888,6 +896,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !['displayed', 'blank', 'dash'].includes(String(command['errors']))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet error printing is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageCellComments') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'cellComments'].includes(key)) ||
+        !['none', 'asDisplayed', 'atEnd'].includes(String(command['cellComments']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet cell-comment printing is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageBreakZoom') {
@@ -1859,6 +1875,12 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     errorsFlag === 'blank' || errorsFlag === 'dash' || errorsFlag === 'displayed'
       ? errorsFlag
       : undefined;
+  const cellCommentsFlag = attr(child(root, 'pageSetup') ?? root, 'cellComments');
+  const printCellComments =
+    cellCommentsFlag === 'asDisplayed' ||
+    cellCommentsFlag === 'atEnd' ||
+    cellCommentsFlag === 'none'
+      ? cellCommentsFlag
   const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
   const pageBreakZoom =
     Number.isInteger(pageBreakZoomValue) && pageBreakZoomValue >= 10 && pageBreakZoomValue <= 400
@@ -2000,6 +2022,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
     ...(printDifferentOddEven !== undefined ? { printDifferentOddEven } : {}),
     ...(printErrors ? { printErrors } : {}),
+    ...(printCellComments ? { printCellComments } : {}),
     ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
@@ -3310,6 +3333,35 @@ function patchPageErrors(source: Uint8Array, errors: 'displayed' | 'blank' | 'da
     childMarkup(root.prefix, 'pageSetup', { errors })
   );
 }
+/** Set `<pageSetup cellComments="none|asDisplayed|atEnd">`, creating the element
+ * in its worksheet-child position when absent. Other pageSetup attributes stay. */
+function patchPageCellComments(
+  source: Uint8Array,
+  cellComments: 'none' | 'asDisplayed' | 'atEnd'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { cellComments }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { cellComments })
+  );
+}
+
 /** Set `<sheetView zoomScalePageLayoutView="N">` (10–400 percent), creating the
  * sheetViews group and a minimal sheetView when absent. Existing
  * panes/selections are preserved. */
@@ -10158,6 +10210,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       errors: { enum: ['displayed', 'blank', 'dash'] }
     }
   },
+  setPageCellComments: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cellComments'],
+    additionalProperties: false,
+    description:
+      'Choose how cell comments print (pageSetup@cellComments): none, asDisplayed, or atEnd. It keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPageCellComments' },
+      sheetId: { type: 'string' },
+      cellComments: { enum: ['none', 'asDisplayed', 'atEnd'] }
+    }
+  },
   setSheetPageBreakZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoom'],
@@ -10683,6 +10747,7 @@ export class XlsxFormatEngine {
         'setHeaderFooterFirstPage',
         'setHeaderFooterOddEven',
         'setPageErrors',
+        'setPageCellComments',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10919,6 +10984,7 @@ export class XlsxFormatEngine {
           if (parsed.printDifferentOddEven !== undefined)
             view['printDifferentOddEven'] = parsed.printDifferentOddEven;
           if (parsed.printErrors) view['printErrors'] = parsed.printErrors;
+          if (parsed.printCellComments) view['printCellComments'] = parsed.printCellComments;
           if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
             view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
@@ -11536,6 +11602,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageBlackAndWhite' ||
         command.type === 'setHeaderFooterOddEven' ||
         command.type === 'setPageErrors' ||
+        command.type === 'setPageCellComments' ||
         command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
@@ -11774,6 +11841,8 @@ export class XlsxFormatEngine {
         replacement = patchHeaderFooterOddEven(archive.part(entry.part), command.differentOddEven);
       } else if (command.type === 'setPageErrors') {
         replacement = patchPageErrors(archive.part(entry.part), command.errors);
+      } else if (command.type === 'setPageCellComments') {
+        replacement = patchPageCellComments(archive.part(entry.part), command.cellComments);
       } else if (command.type === 'setSheetPageBreakZoom') {
         replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setSheetPageLayoutZoom') {
