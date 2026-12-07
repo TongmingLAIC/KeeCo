@@ -577,6 +577,11 @@ export function officeSheetViewItems(
     onToggle?: () => void;
     disabled?: boolean;
   },
+  oddEvenHeaders?: {
+    differentOddEven?: boolean;
+    onToggle?: (differentOddEven: boolean) => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -939,6 +944,15 @@ export function officeSheetViewItems(
           onClick: columnBreak.onToggle
         }
       : pending('view-column-break', interfaceCopy('在选中列左侧分页')),
+      : pending('view-black-white', interfaceCopy('黑白打印')),
+    oddEvenHeaders?.onToggle
+      ? {
+          key: 'view-odd-even-headers',
+          label: (oddEvenHeaders.differentOddEven ? '✓ ' : '') + interfaceCopy('奇偶页不同页眉'),
+          disabled: oddEvenHeaders.disabled,
+          onClick: () => oddEvenHeaders.onToggle!(!oddEvenHeaders.differentOddEven)
+        }
+      : pending('view-odd-even-headers', interfaceCopy('奇偶页不同页眉')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

@@ -427,6 +427,12 @@ export interface XlsxSheet {
   pageScale?: number;
   /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
   columnPageBreaks?: number[];
+  /** True when pageSetup@blackAndWhite prints the sheet in black and white;
+   * absent keeps the default colour printing. */
+  printBlackAndWhite?: boolean;
+  /** True when headerFooter@differentOddEven gives odd and even pages separate
+   * headers/footers; absent prints the same on every page. */
+  printDifferentOddEven?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;

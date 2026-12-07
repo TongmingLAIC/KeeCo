@@ -1042,6 +1042,38 @@ export function OfficeSheetTools({
                             })
                         };
                       })(),
+                  commands.includes('setPageBlackAndWhite')
+                    ? {
+                        blackAndWhite: sheet.printBlackAndWhite,
+                        disabled: locked,
+                        onToggle: (blackAndWhite) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageBlackAndWhite',
+                                sheetId: sheet.sheetId,
+                                blackAndWhite
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setHeaderFooterOddEven')
+                    ? {
+                        differentOddEven: sheet.printDifferentOddEven,
+                        disabled: locked,
+                        onToggle: (differentOddEven) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterOddEven',
+                                sheetId: sheet.sheetId,
+                                differentOddEven
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,
