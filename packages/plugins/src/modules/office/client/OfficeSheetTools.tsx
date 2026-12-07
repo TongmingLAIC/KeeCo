@@ -1023,7 +1023,18 @@ export function OfficeSheetTools({
                               ]
                             })
                         };
-                      })()
+                      })(),
+                  commands.includes('setSheetPageBreakZoom')
+                    ? {
+                        current: sheet.pageBreakZoom,
+                        disabled: locked,
+                        onSet: (zoom) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetPageBreakZoom', sheetId: sheet.sheetId, zoom }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

@@ -116,6 +116,9 @@ interface ParsedSheet {
   pageScale?: number;
   /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
   columnPageBreaks?: number[];
+  /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
+   * (10–400); absent keeps 100%. */
+  pageBreakZoom?: number;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -178,6 +181,7 @@ type CellEdit =
       /** True inserts a manual page break left of each column; false removes it. */
       enabled: boolean;
     }
+  | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -261,6 +265,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPrintOptions',
         'setPageScale',
         'setColumnPageBreak',
+        'setSheetPageBreakZoom',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -692,6 +697,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet column page break is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setSheetPageBreakZoom') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'zoom'].includes(key)) ||
+        typeof command['zoom'] !== 'number' ||
+        !Number.isInteger(command['zoom']) ||
+        command['zoom'] < 10 ||
+        command['zoom'] > 400
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page-break zoom is invalid.');
+      return command as CellEdit;
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1372,6 +1387,11 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
         )
       ].sort((a, b) => a - b)
     : [];
+  const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
+  const pageBreakZoom =
+    Number.isInteger(pageBreakZoomValue) && pageBreakZoomValue >= 10 && pageBreakZoomValue <= 400
+      ? pageBreakZoomValue
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1389,6 +1409,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
     ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
+    ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2771,6 +2792,52 @@ function patchFrozenPanes(
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (view)
     return applyBytePatches(source, [{ start: view.start, end: view.end, bytes: encode(markup) }]);
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`)
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: encode(markup) }
+    ]);
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
+
+/** Set `sheetView@zoomScaleSheetLayoutView` (10–400), creating the
+ * sheetViews/sheetView group when absent. Panes and selections stay. */
+function patchSheetPageBreakZoom(source: Uint8Array, zoom: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('operationUnsupported', 'Worksheet has complex view structures.');
+  const view = views[0];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const value = String(zoom);
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: encode(openMarkup(view, { zoomScaleSheetLayoutView: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const name = prefix ? `${prefix}:sheetView` : 'sheetView';
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    zoomScaleSheetLayoutView: value
+  });
   if (container && container.end === container.openEnd)
     return applyBytePatches(source, [
       {
@@ -7567,6 +7634,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       enabled: { type: 'boolean' }
     }
   },
+  setSheetPageBreakZoom: {
+    type: 'object',
+    required: ['type', 'sheetId', 'zoom'],
+    additionalProperties: false,
+    description:
+      'Set the page-break-preview zoom as an integer percent 10–400. It writes sheetView@zoomScaleSheetLayoutView and keeps the panes and selections.',
+    properties: {
+      type: { const: 'setSheetPageBreakZoom' },
+      sheetId: { type: 'string' },
+      zoom: { type: 'integer', minimum: 10, maximum: 400 }
+    }
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7769,6 +7847,7 @@ export class XlsxFormatEngine {
         'setPrintOptions',
         'setPageScale',
         'setColumnPageBreak',
+        'setSheetPageBreakZoom',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7982,6 +8061,7 @@ export class XlsxFormatEngine {
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
           if (parsed.columnPageBreaks?.length) view['columnPageBreaks'] = parsed.columnPageBreaks;
+          if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8558,6 +8638,7 @@ export class XlsxFormatEngine {
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
         command.type === 'setColumnPageBreak' ||
+        command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8764,6 +8845,8 @@ export class XlsxFormatEngine {
           command.columns,
           command.enabled
         );
+      } else if (command.type === 'setSheetPageBreakZoom') {
+        replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

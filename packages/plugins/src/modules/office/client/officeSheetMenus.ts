@@ -568,6 +568,11 @@ export function officeSheetViewItems(
     active: boolean;
     onToggle?: () => void;
     disabled?: boolean;
+  },
+  pageBreakZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -754,6 +759,19 @@ export function officeSheetViewItems(
           onClick: columnBreak.onToggle
         }
       : pending('view-column-break', interfaceCopy('在选中列左侧分页')),
+    pageBreakZoom?.onSet
+      ? {
+          key: 'view-page-break-zoom',
+          label: interfaceCopy('分页预览缩放'),
+          disabled: pageBreakZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-page-break-zoom:${value}`,
+            label: ((pageBreakZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: pageBreakZoom.disabled,
+            onClick: () => pageBreakZoom.onSet!(value)
+          }))
+        }
+      : pending('view-page-break-zoom', interfaceCopy('分页预览缩放')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
