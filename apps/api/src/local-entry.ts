@@ -10376,6 +10376,14 @@ export async function startPersonalLocal(
       },
       artifacts,
       ...(sessionDocuments ? { documents: sessionDocuments } : {}),
+      ...(runtime.context.get('personalFiles')
+        ? {
+            documentNames: {
+              displayName: (actor, documentId) =>
+                runtime.context.personalFiles.displayName(actor, documentId)
+            }
+          }
+        : {}),
       kick: sessionKick,
       workspaceId: config.runtime.workspaceId
     });

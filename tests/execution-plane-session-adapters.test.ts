@@ -411,6 +411,54 @@ describe('DocumentStoreRevisionSource', () => {
       { userId: 'owner-2', documentId: 'doc-1', version: 2 }
     ]);
   });
+
+  it('describes the live catalog name so a rename reaches the session', async () => {
+    const metadata = {
+      actor: { tenantId: TENANT, userId: 'owner-1' },
+      documentId: 'doc-1',
+      version: 2,
+      digest: hex('f'),
+      recordedAt: new Date(0),
+      contentLength: 1,
+      format: 'docx',
+      sourceName: 'notes.docx'
+    };
+    const store = {
+      readRevisionMetadata: async () => metadata,
+      readDocument: async () => ({
+        content: new Uint8Array([1]),
+        digest: hex('f'),
+        format: 'docx',
+        sourceName: 'notes.docx'
+      })
+    };
+    const query = { tenantId: TENANT, documentId: 'doc-1', version: 2, ownerUserId: 'owner-1' };
+
+    // The revision name is history; the catalog owns what the file is called now.
+    const renamed = new DocumentStoreRevisionSource(store, true, {
+      displayName: async () => '报告.docx'
+    });
+    expect(await renamed.describe(query)).toMatchObject({ sourceName: '报告.docx' });
+
+    // A document the catalog no longer places keeps its revision name.
+    const removed = new DocumentStoreRevisionSource(store, true, { displayName: async () => null });
+    expect(await removed.describe(query)).toMatchObject({ sourceName: 'notes.docx' });
+
+    // A failing catalog read never makes the resource unreadable.
+    const broken = new DocumentStoreRevisionSource(store, true, {
+      displayName: async () => {
+        throw new Error('file_catalog_unavailable');
+      }
+    });
+    expect(await broken.describe(query)).toMatchObject({
+      digest: hex('f'),
+      sourceName: 'notes.docx'
+    });
+
+    // Without the catalog authority the revision name is all that is known.
+    const unwired = new DocumentStoreRevisionSource(store, true);
+    expect(await unwired.describe(query)).toMatchObject({ sourceName: 'notes.docx' });
+  });
 });
 
 describe('SessionArtifacts (neutral office evidence reconciler)', () => {

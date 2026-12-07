@@ -133,12 +133,43 @@ export interface DocumentRevisionStore {
   } | null>;
 }
 
+/**
+ * The file catalog owns a document's current display name. A rename rewrites
+ * the catalog placement only: revision `sourceName` is frozen per version and
+ * `DocumentState.commit` refuses to change it, so a revision name is history,
+ * never the live title.
+ */
+export interface DocumentDisplayNameSource {
+  displayName(
+    actor: { tenantId: string; userId: string },
+    documentId: string
+  ): Promise<string | null>;
+}
+
 /** Any DocumentStore-like owner of versions, without the PG table shape. */
 export class DocumentStoreRevisionSource implements DocumentRevisionSource {
   constructor(
     private readonly store: DocumentRevisionStore,
-    private readonly requireMetadata = false
+    private readonly requireMetadata = false,
+    private readonly names?: DocumentDisplayNameSource
   ) {}
+
+  /** The live catalog name; absent authority or a removed placement keeps the revision name. */
+  private async liveName(
+    query: DocumentRevisionQuery,
+    revisionName: string | undefined
+  ): Promise<string | undefined> {
+    if (!this.names) return revisionName;
+    try {
+      const name = await this.names.displayName(
+        { tenantId: query.tenantId, userId: query.ownerUserId },
+        query.documentId
+      );
+      return name ?? revisionName;
+    } catch {
+      return revisionName;
+    }
+  }
 
   async describe(query: DocumentRevisionQuery): Promise<DocumentRevisionFacts | null> {
     if (this.store.readRevisionMetadata) {
@@ -165,13 +196,15 @@ export class DocumentStoreRevisionSource implements DocumentRevisionSource {
         metadata.contentLength >= 0 &&
         metadata.format !== undefined &&
         metadata.sourceName !== undefined
-      )
+      ) {
+        const liveName = await this.liveName(query, metadata.sourceName);
         return {
           digest: metadata.digest.replace(/^sha256:/, ''),
           contentLength: metadata.contentLength,
           format: metadata.format,
-          sourceName: metadata.sourceName
+          ...(liveName ? { sourceName: liveName } : {})
         };
+      }
     }
     if (this.requireMetadata) throw new Error('document_revision_metadata_unavailable');
     let revision: Awaited<ReturnType<DocumentRevisionStore['readDocument']>>;
@@ -185,10 +218,11 @@ export class DocumentStoreRevisionSource implements DocumentRevisionSource {
       return null;
     }
     if (!revision) return null;
+    const sourceName = await this.liveName(query, revision.sourceName ?? undefined);
     return {
       digest: revision.digest.replace(/^sha256:/, ''),
       contentLength: revision.content.byteLength,
-      ...(revision.sourceName ? { sourceName: revision.sourceName } : {}),
+      ...(sourceName ? { sourceName } : {}),
       ...(revision.format ? { format: revision.format } : {})
     };
   }

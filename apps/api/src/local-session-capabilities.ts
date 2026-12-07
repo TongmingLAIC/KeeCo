@@ -38,7 +38,8 @@ import {
   createGoalCompletionPreflight,
   DocumentStoreRevisionSource,
   SessionArtifacts,
-  SqliteOfficeCallEvidenceSource
+  SqliteOfficeCallEvidenceSource,
+  type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
 import { registerGenuiRoutes } from './genui.js';
 import { registerSessionMemberRoutes } from './session-members.js';
@@ -67,6 +68,8 @@ export async function openLocalSessionCapabilities(options: {
   execution: SessionExecutionPort;
   artifacts: ArtifactService;
   documents?: DocumentStore;
+  /** The file catalog's live document names; a rename never rewrites a revision. */
+  documentNames?: DocumentDisplayNameSource;
   documentAccess: import('@keeco/document').DocumentConsumerGuard;
   workspaceId: string;
   authorityCeiling: import('./sessions.js').SessionAuthorityCeilingProvider;
@@ -87,7 +90,13 @@ export async function openLocalSessionCapabilities(options: {
     {
       artifacts: options.artifacts,
       ...(options.documents
-        ? { documents: new DocumentStoreRevisionSource(options.documents, true) }
+        ? {
+            documents: new DocumentStoreRevisionSource(
+              options.documents,
+              true,
+              options.documentNames
+            )
+          }
         : {})
     },
     options.documentAccess
@@ -95,7 +104,9 @@ export async function openLocalSessionCapabilities(options: {
   // Internal receipt verification consumes exact stored facts, never document bytes.
   const receiptAuthority = new SessionResourceAuthority({
     ...(options.documents
-      ? { documents: new DocumentStoreRevisionSource(options.documents, true) }
+      ? {
+          documents: new DocumentStoreRevisionSource(options.documents, true, options.documentNames)
+        }
       : {})
   });
   const delivery = new SessionDelivery({
