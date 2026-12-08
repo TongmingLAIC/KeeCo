@@ -1,4 +1,8 @@
-import type { AppStoreDatabase as SqliteDatabase } from './portable-database.js';
+import {
+  StorageEngineError,
+  type EngineStatement,
+  type StorageEngine
+} from '@keeco/storage/driver';
 import {
   appStoreInstallationSchema,
   appStoreOperationSchema,
@@ -11,7 +15,6 @@ import {
   type AppStoreOwner,
   type AppStoreInstallationRevision
 } from '@keeco/contracts';
-import type { SqliteStatement } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AppStoreError } from './catalog.js';
 import { outstandingPreparationBindings } from './preparation-binding.js';
@@ -20,8 +23,28 @@ import { requireId, validate } from './installation-planning.js';
 
 type Parser<T> = { parse(value: unknown): T };
 
+/** Oldest first on every engine; the id breaks a tie. */
+export function byCreation(
+  a: { id: string; createdAt: string },
+  b: { id: string; createdAt: string }
+): number {
+  const order = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  return order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
 export class InstallationRecords {
-  constructor(readonly db: SqliteDatabase) {}
+  constructor(readonly db: StorageEngine) {}
+
+  /** Only a failed write predicate is a domain conflict. */
+  async write(statements: EngineStatement[]): Promise<void> {
+    try {
+      await this.db.transaction(statements);
+    } catch (error) {
+      if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+        throw new AppStoreError('app_store_revision_conflict');
+      throw error;
+    }
+  }
 
   async owned<T>(
     table: string,
@@ -140,7 +163,7 @@ export class InstallationRecords {
   installationWrite(
     next: AppStoreInstallation,
     previous: AppStoreInstallation | null
-  ): SqliteStatement {
+  ): EngineStatement {
     return previous
       ? {
           sql: `UPDATE plugin_resource_installations SET control_revision=?,operation_id=?,record_json=? WHERE id=? AND control_revision=? AND operation_id=? AND record_json=? RETURNING id`,
@@ -169,7 +192,7 @@ export class InstallationRecords {
           expectRows: 1
         };
   }
-  operationWrite(next: AppStoreOperation, previous: AppStoreOperation | null): SqliteStatement {
+  operationWrite(next: AppStoreOperation, previous: AppStoreOperation | null): EngineStatement {
     return previous
       ? {
           sql: `UPDATE plugin_resource_install_operations SET phase=?,attempt=?,lease_until=?,record_json=?,event_id=? WHERE id=? AND record_json=? RETURNING id`,
@@ -202,14 +225,14 @@ export class InstallationRecords {
           expectRows: 1
         };
   }
-  currentGuard(operation: AppStoreOperation): SqliteStatement {
+  currentGuard(operation: AppStoreOperation): EngineStatement {
     return {
       sql: 'SELECT id FROM plugin_resource_installations WHERE id=? AND operation_id=? AND control_revision=?',
       params: [operation.installationId, operation.id, operation.controlRevision],
       expectRows: 1
     };
   }
-  leaseGuard(operation: AppStoreOperation, timestamp: string): SqliteStatement {
+  leaseGuard(operation: AppStoreOperation, timestamp: string): EngineStatement {
     return {
       sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND phase='preparing' AND attempt=? AND lease_until>?`,
       params: [operation.id, operation.attempt, timestamp],
@@ -244,7 +267,7 @@ export class InstallationRecords {
     key: string,
     inputDigest: string,
     result: AppStoreInstallationResult
-  ): SqliteStatement {
+  ): EngineStatement {
     return {
       sql: `INSERT INTO plugin_resource_install_commands(owner_kind,owner_id,idempotency_key,input_digest,operation_id,result_json) VALUES(?,?,?,?,?,?)`,
       params: [owner.kind, owner.id, key, inputDigest, result.operation.id, JSON.stringify(result)],

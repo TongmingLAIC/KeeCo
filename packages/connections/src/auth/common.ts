@@ -81,7 +81,7 @@ export async function tokenPost(
 
 /** OAuth 令牌响应 → 完成事实；范围缺失时按请求范围记账（诚实上限）。 */
 export function authResultOf(
-  attempt: AttemptHandle,
+  attempt: Pick<AttemptHandle, 'requestedScopes'>,
   data: Record<string, unknown>,
   now: Date = new Date()
 ): AuthResult {

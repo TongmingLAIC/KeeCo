@@ -1,5 +1,6 @@
+import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
-import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
+import { AgentAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { createAuthoringActorGate, type AuthoringIdentityPort } from '../authoring/gate.js';
 import { createCreatorNativeTools, type CreatorMcpOptions } from '../authoring/creator.js';
 import { createOptimizationNativeTools, type OptimizationHost } from '../authoring/optimization.js';
@@ -28,7 +29,9 @@ export function createAgentAuthoringTools(options: {
   creation?: AgentCreationProvenanceReader;
   authorizeDerivation?: NonNullable<ConstructorParameters<typeof AgentAuthoringService>[2]>;
 }): BuiltinToolContribution[] {
-  const store = new PgAgentPlatformStore(options.pool);
+  const store = new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const agents = new AgentAuthoringService(store, undefined, options.authorizeDerivation);
   const actor = createAuthoringActorGate(options.pool, options.permissions);
   return agentAuthoringTools({

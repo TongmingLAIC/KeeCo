@@ -116,12 +116,9 @@ export interface WorkflowInteractionStore extends GraphWaitPersistence {
 
 const date = (value: unknown): Date =>
   value instanceof Date ? value : new Date(value as string | number);
-const json = (value: unknown, sqlite: boolean): unknown =>
-  sqlite && typeof value === 'string' ? JSON.parse(value) : value;
-export function workflowWaitRecord(
-  raw: Record<string, unknown>,
-  sqlite = false
-): WorkflowWaitRecord {
+// Stores read JSON columns as their text.
+const json = (value: unknown): unknown => (typeof value === 'string' ? JSON.parse(value) : value);
+export function workflowWaitRecord(raw: Record<string, unknown>): WorkflowWaitRecord {
   return {
     id: String(raw.id),
     tenant_id: String(raw.tenant_id),
@@ -134,12 +131,12 @@ export function workflowWaitRecord(
     status: String(raw.status),
     not_before: date(raw.not_before),
     deadline: date(raw.deadline),
-    configuration: json(raw.configuration, sqlite) as WorkflowWaitRecord['configuration'],
-    input: json(raw.input, sqlite),
-    payload: (json(raw.payload, sqlite) ?? null) as WorkflowWaitRecord['payload'],
+    configuration: json(raw.configuration) as WorkflowWaitRecord['configuration'],
+    input: json(raw.input),
+    payload: (json(raw.payload) ?? null) as WorkflowWaitRecord['payload'],
     signal_key: raw.signal_key == null ? null : String(raw.signal_key),
     signal_digest: raw.signal_digest == null ? null : String(raw.signal_digest),
-    decisions: (json(raw.decisions, sqlite) ?? []) as WorkflowWaitDecision[],
+    decisions: (json(raw.decisions) ?? []) as WorkflowWaitDecision[],
     decided_by: raw.decided_by == null ? null : String(raw.decided_by),
     version: Number(raw.version),
     created_at: date(raw.created_at),
@@ -148,10 +145,7 @@ export function workflowWaitRecord(
     execution_id: String(raw.execution_id ?? '')
   };
 }
-export function workflowEffectRecord(
-  raw: Record<string, unknown>,
-  sqlite = false
-): WorkflowEffectRecord {
+export function workflowEffectRecord(raw: Record<string, unknown>): WorkflowEffectRecord {
   return {
     id: String(raw.id),
     tenant_id: String(raw.tenant_id),
@@ -162,9 +156,9 @@ export function workflowEffectRecord(
     lease_generation: Number(raw.lease_generation),
     attempt_count: Number(raw.attempt_count),
     provider_ref: raw.provider_ref == null ? null : String(raw.provider_ref),
-    input: json(raw.input, sqlite),
-    result: json(raw.result, sqlite) ?? null,
-    error: (json(raw.error, sqlite) ?? null) as WorkflowEffectRecord['error'],
+    input: json(raw.input),
+    result: json(raw.result) ?? null,
+    error: (json(raw.error) ?? null) as WorkflowEffectRecord['error'],
     side_effect: String(raw.side_effect),
     attestation:
       raw.attested_outcome == null
@@ -181,10 +175,7 @@ export function workflowEffectRecord(
     updated_at: date(raw.updated_at)
   };
 }
-export function workflowEffectResolution(
-  raw: Record<string, unknown>,
-  sqlite = false
-): WorkflowEffectResolution {
+export function workflowEffectResolution(raw: Record<string, unknown>): WorkflowEffectResolution {
   return {
     tenant_id: String(raw.tenant_id),
     run_id: String(raw.run_id),
@@ -197,7 +188,7 @@ export function workflowEffectResolution(
     provider_ref: String(raw.provider_ref),
     receipt_ref: String(raw.receipt_ref),
     receipt_digest: String(raw.receipt_digest),
-    result: json(raw.result, sqlite) ?? null,
+    result: json(raw.result) ?? null,
     reason: String(raw.reason),
     resolved_by: String(raw.resolved_by),
     created_at: date(raw.created_at)

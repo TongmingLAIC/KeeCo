@@ -134,10 +134,7 @@ export function localDataArchives(options: {
       // retains that exact SQLite metadata proof through downstream consumption.
       const guard: SqliteStatement = {
         sql: `SELECT 1 FROM artifacts WHERE id=? AND tenant_id=? AND status='available'
-          AND digest=? AND blob_key=? AND json_extract(record,'$.createdBy')=?
-          AND json_extract(record,'$.id')=id AND json_extract(record,'$.tenantId')=tenant_id
-          AND json_extract(record,'$.status')=status AND json_extract(record,'$.digest')=digest
-          AND json_extract(record,'$.blobKey')=blob_key AND json_extract(record,'$.sizeBytes')=?`,
+          AND digest=? AND blob_key=? AND created_by=? AND size_bytes=?`,
         params: [
           args.artifactId,
           actor.tenantId,

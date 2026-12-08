@@ -24,7 +24,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { Pool } from 'pg';
+import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import { newSessionToken } from './password.js';
 import { hashSessionToken } from './store.js';
 
@@ -98,30 +98,18 @@ export interface AccountClaimMaterialStore {
   }): Promise<AccountClaimMaterialConsumption>;
 }
 
-interface MaterialRow {
-  id: string;
-  account_id: string;
-  tenant_id: string;
-  token_hash: string;
-  attestation: string;
-  issued_at: Date;
-  expires_at: Date;
-  consumed_at: Date | null;
-  consumed_by_device_id: string | null;
-}
-
-const facts = (row: MaterialRow): ConsumedAccountClaimMaterial => ({
-  materialId: row.id,
-  accountId: row.account_id,
-  tenantId: row.tenant_id,
-  attestation: row.attestation,
-  issuedAt: row.issued_at.toISOString(),
-  expiresAt: row.expires_at.toISOString()
+const facts = (row: Record<string, EngineValue>): ConsumedAccountClaimMaterial => ({
+  materialId: String(row['id']),
+  accountId: String(row['account_id']),
+  tenantId: String(row['tenant_id']),
+  attestation: String(row['attestation']),
+  issuedAt: String(row['issued_at']),
+  expiresAt: String(row['expires_at'])
 });
 
-export class PgAccountClaimMaterialStore implements AccountClaimMaterialStore {
+export class SqlAccountClaimMaterialStore implements AccountClaimMaterialStore {
   constructor(
-    private readonly pool: Pool,
+    private readonly engine: StorageEngine,
     private readonly now: () => Date = () => new Date()
   ) {}
 
@@ -138,10 +126,10 @@ export class PgAccountClaimMaterialStore implements AccountClaimMaterialStore {
     const issuedAt = this.now();
     const expiresAt = new Date(issuedAt.getTime() + ACCOUNT_CLAIM_MATERIAL_TTL_MS);
     try {
-      await this.pool.query(
-        `INSERT INTO identity_account_claim_materials(
-           id,account_id,tenant_id,token_hash,attestation,device_id,issued_at,expires_at)
-         VALUES ($1,$2,$3,$4,$5,NULL,$6,$7)`,
+      await this.engine.query(
+        `INSERT INTO identity_account_claim_materials
+           (id, account_id, tenant_id, token_hash, attestation, device_id, issued_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
         [
           materialId,
           input.accountId,
@@ -152,10 +140,8 @@ export class PgAccountClaimMaterialStore implements AccountClaimMaterialStore {
           expiresAt.toISOString()
         ]
       );
-    } catch (error) {
-      throw error instanceof AccountClaimMaterialError
-        ? error
-        : new AccountClaimMaterialError('claim_material_unavailable');
+    } catch {
+      throw new AccountClaimMaterialError('claim_material_unavailable');
     }
     return {
       materialId,
@@ -177,61 +163,49 @@ export class PgAccountClaimMaterialStore implements AccountClaimMaterialStore {
     if (!input.materialId || !input.accountId || !input.deviceId || !input.token) {
       throw new AccountClaimMaterialError('claim_material_invalid');
     }
-    const client = await this.pool.connect();
     try {
-      await client.query('BEGIN');
-      const selected = await client.query<MaterialRow>(
-        `SELECT id,account_id,tenant_id,token_hash,attestation,issued_at,expires_at,
-                consumed_at,consumed_by_device_id
-           FROM identity_account_claim_materials WHERE id=$1 FOR UPDATE`,
-        [input.materialId]
-      );
-      const row = selected.rows[0];
-      const settle = async (
-        outcome: AccountClaimMaterialConsumption
-      ): Promise<AccountClaimMaterialConsumption> => {
-        await client.query('COMMIT');
-        return outcome;
-      };
-      if (!row) return settle({ kind: 'refused', reason: 'claim_material_unknown' });
-      // Frozen decision order: exists → unexpired →
-      // device/account binding → token possession → atomic stamp.
-      if (row.expires_at.getTime() <= this.now().getTime()) {
-        return settle({ kind: 'refused', reason: 'claim_material_expired' });
-      }
-      if (row.account_id !== input.accountId) {
-        return settle({ kind: 'refused', reason: 'claim_material_invalid' });
-      }
-      // Possession of the issued material, verified by hash — a wrong token
-      // names no material at all (never a distinguishing oracle), even for
-      // the same device replaying a real material.
-      if (!sameHash(hashSessionToken(input.token), row.token_hash)) {
-        return settle({ kind: 'refused', reason: 'claim_material_unknown' });
-      }
-      if (row.consumed_at !== null) {
-        if (row.consumed_by_device_id === input.deviceId) {
+      return await this.engine.transact(async (tx) => {
+        // Writing the row first holds it until commit, so concurrent consumers decide one at a time.
+        await tx.query(
+          'UPDATE identity_account_claim_materials SET consumed_at = consumed_at WHERE id = ?',
+          [input.materialId]
+        );
+        const row = (
+          await tx.query(
+            `SELECT id, account_id, tenant_id, token_hash, attestation, issued_at, expires_at,
+                    consumed_at, consumed_by_device_id
+               FROM identity_account_claim_materials WHERE id = ?`,
+            [input.materialId]
+          )
+        ).rows[0];
+        if (!row) return { kind: 'refused', reason: 'claim_material_unknown' };
+        // Frozen decision order: exists → unexpired →
+        // device/account binding → token possession → atomic stamp.
+        if (Date.parse(String(row['expires_at'])) <= this.now().getTime())
+          return { kind: 'refused', reason: 'claim_material_expired' };
+        if (row['account_id'] !== input.accountId)
+          return { kind: 'refused', reason: 'claim_material_invalid' };
+        // A wrong token names no material at all, even for the same device replaying a real one.
+        if (!sameHash(hashSessionToken(input.token), String(row['token_hash'])))
+          return { kind: 'refused', reason: 'claim_material_unknown' };
+        if (row['consumed_at'] !== null) {
           // Crash-window retry: the same account and device may re-read it.
-          return settle({ kind: 'replayed', material: facts(row) });
+          if (row['consumed_by_device_id'] === input.deviceId)
+            return { kind: 'replayed', material: facts(row) };
+          return { kind: 'refused', reason: 'claim_material_invalid' };
         }
-        return settle({ kind: 'refused', reason: 'claim_material_invalid' });
-      }
-      const stamped = await client.query(
-        `UPDATE identity_account_claim_materials
-            SET consumed_at=$1, consumed_by_device_id=$2
-          WHERE id=$3 AND consumed_at IS NULL`,
-        [this.now().toISOString(), input.deviceId, input.materialId]
-      );
-      if ((stamped.rowCount ?? 0) !== 1) {
-        // Unreachable under FOR UPDATE; fail closed rather than guess.
-        return settle({ kind: 'refused', reason: 'claim_material_invalid' });
-      }
-      return settle({ kind: 'consumed', material: facts(row) });
+        const stamped = await tx.query(
+          `UPDATE identity_account_claim_materials
+              SET consumed_at = ?, consumed_by_device_id = ?
+            WHERE id = ? AND consumed_at IS NULL`,
+          [this.now().toISOString(), input.deviceId, input.materialId]
+        );
+        if (stamped.changes !== 1) return { kind: 'refused', reason: 'claim_material_invalid' };
+        return { kind: 'consumed', material: facts(row) };
+      });
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
       if (error instanceof AccountClaimMaterialError) throw error;
       throw new AccountClaimMaterialError('claim_material_unavailable');
-    } finally {
-      client.release();
     }
   }
 }

@@ -1,89 +1,175 @@
-import {
-  bridgedApprovalPolicy,
-  reconcileBridgedApproval,
-  type LiveApprovalPolicy
-} from './run-tool-approval-policy.js';
-/**
- * Durable bridged tool approvals on PostgreSQL (P11/V94 审批继续).
- *
- * The bridge loop's `ask` decisions persist as first-class ledger rows
- * (agent_run_tool_approvals, migration 0155) — SEPARATE from the legacy
- * run_calls.approval column, which keeps serving legacy-loop runs. The
- * semantics this port guarantees:
- *
- * - record is idempotent per (run_id, call_id): same digest resumes, a
- *   decided row replays (the crash-window human decision applies to the
- *   next holder's re-execution), a different digest refuses. A contextual
- *   review that allows the exact call under the live policy also releases
- *   a pending ask that only a former policy raised;
- * - the decision entry verifies the digest and the pending status under the
- *   row lock (never last-write-wins over a changed ask);
- * - expiry is evaluated against the DATABASE clock — one authority with the
- *   lease/writer-fence checks elsewhere in the ledger;
- * - terminal runs cancel their pending rows (nothing stays actionable).
- */
-import type { Pool, PoolClient } from 'pg';
 import type {
   BridgedApprovalRecordOutcome,
   BridgedToolApprovalRecord,
   RunToolApprovalPort
 } from '@keeco/harness';
+import {
+  StorageEngineError,
+  defineTable,
+  type EngineValue,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
+import {
+  bridgedApprovalPolicy,
+  reconcileBridgedApproval,
+  type LiveApprovalPolicy
+} from './run-tool-approval-policy.js';
+import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
 
-interface ApprovalRow {
-  readonly run_id: string;
-  readonly runtime_session_id: string;
-  readonly call_id: string;
-  readonly tool_name: string;
-  readonly arguments_digest: string;
-  readonly arguments_json: unknown;
-  readonly reason: string | null;
-  readonly explanation: string | null;
-  readonly status: string;
-  readonly writer_fence: string;
-  readonly requested_at: Date;
-  readonly expires_at: Date;
-  readonly decided_at: Date | null;
-  readonly decided_by: string | null;
-  readonly policy_revision: number | null;
-}
+/**
+ * Durable approvals of the bridge loop's `ask` decisions.
+ *
+ * - a record is idempotent per (run_id, call_id): the same digest resumes, a
+ *   decided row replays to the next holder's re-execution, a different digest
+ *   refuses. A contextual review that allows the exact call under the live
+ *   policy also releases a pending ask that only a former policy raised;
+ * - a decision verifies the digest, the pending status and the deadline in
+ *   the statement that writes it, while the run row it depends on is held;
+ * - terminal runs cancel their pending rows.
+ *
+ * Every writer of the run row holds it before writing an approval row, so
+ * holding the run row here excludes them; this store's own writers also
+ * share the run coordinate key.
+ */
 
-function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
-  const status = row.status as BridgedToolApprovalRecord['status'];
+export const agentRunToolApprovalsTable = defineTable({
+  name: 'agent_run_tool_approvals',
+  columns: {
+    run_id: { type: 'text' },
+    runtime_session_id: { type: 'text' },
+    call_id: { type: 'text' },
+    tool_name: { type: 'text' },
+    arguments_digest: { type: 'text' },
+    arguments_json: { type: 'json', nullable: true },
+    reason: { type: 'text', nullable: true },
+    status: { type: 'text' },
+    writer_fence: { type: 'text' },
+    requested_at: { type: 'timestamp' },
+    expires_at: { type: 'timestamp' },
+    decided_at: { type: 'timestamp', nullable: true },
+    decided_by: { type: 'text', nullable: true },
+    policy_revision: { type: 'integer', nullable: true },
+    policy_side_effect: { type: 'text', nullable: true },
+    explanation: { type: 'text', nullable: true }
+  },
+  unique: [['run_id', 'call_id']]
+});
+
+type Row = Record<string, EngineValue>;
+
+const APPROVAL_COLUMNS = `run_id, runtime_session_id, call_id, tool_name, arguments_digest,
+  arguments_json, reason, explanation, status, writer_fence, requested_at, expires_at, decided_at,
+  decided_by, policy_revision`;
+
+const APPROVAL_REASONS = [
+  'delegation-required',
+  'operation-confirmation',
+  'mandatory-confirmation'
+];
+
+const text = (value: EngineValue | undefined): string | null =>
+  value === null || value === undefined ? null : String(value);
+
+function toRecord(row: Row): BridgedToolApprovalRecord {
+  const reason = text(row['reason']);
   return {
-    runId: row.run_id,
-    runtimeSessionId: row.runtime_session_id,
-    callId: row.call_id,
-    toolName: row.tool_name,
-    explanation: row.explanation,
-    argumentsDigest: row.arguments_digest,
-    ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(
-      row.reason ?? ''
-    )
-      ? { approvalReason: row.reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> }
+    runId: String(row['run_id']),
+    runtimeSessionId: String(row['runtime_session_id']),
+    callId: String(row['call_id']),
+    toolName: String(row['tool_name']),
+    explanation: text(row['explanation']),
+    argumentsDigest: String(row['arguments_digest']),
+    argumentsJson: text(row['arguments_json']),
+    ...(reason && APPROVAL_REASONS.includes(reason)
+      ? { approvalReason: reason as NonNullable<BridgedToolApprovalRecord['approvalReason']> }
       : {}),
-    // The column is jsonb: pg hands back the PARSED value, but the contract
-    // surface carries the canonical JSON TEXT the approvals surface renders
-    // (string | null) — re-serialize whatever shape the driver returns.
-    argumentsJson:
-      row.arguments_json === null || row.arguments_json === undefined
-        ? null
-        : typeof row.arguments_json === 'string'
-          ? row.arguments_json
-          : JSON.stringify(row.arguments_json),
-    status,
-    writerFence: row.writer_fence,
-    requestedAt: row.requested_at.toISOString(),
-    expiresAt: row.expires_at.toISOString(),
-    decidedAt: row.decided_at ? row.decided_at.toISOString() : null,
-    decidedBy: row.decided_by
+    status: row['status'] as BridgedToolApprovalRecord['status'],
+    writerFence: String(row['writer_fence']),
+    requestedAt: new Date(String(row['requested_at'])).toISOString(),
+    expiresAt: new Date(String(row['expires_at'])).toISOString(),
+    decidedAt: row['decided_at'] == null ? null : new Date(String(row['decided_at'])).toISOString(),
+    decidedBy: text(row['decided_by'])
   };
 }
+
+const jsonField = (value: EngineValue | undefined, field: string): unknown => {
+  const parsed = value == null ? null : (JSON.parse(String(value)) as unknown);
+  return parsed !== null && typeof parsed === 'object'
+    ? (parsed as Record<string, unknown>)[field]
+    : undefined;
+};
+
+const jsonText = (value: unknown): string | null =>
+  value === null || value === undefined
+    ? null
+    : typeof value === 'string'
+      ? value
+      : JSON.stringify(value);
+
+interface LiveRun extends LiveApprovalPolicy {
+  readonly revisionText: string;
+}
+
+/**
+ * Holds the run row until the transaction ends. A run whose barrier is not
+ * explicitly inactive counts as stopped.
+ */
+async function liveRun(tx: StorageTransaction, runId: string): Promise<LiveRun | undefined> {
+  let row: Row | undefined;
+  try {
+    const [held] = await tx.guard([
+      {
+        sql: 'SELECT status, input, approval_policy, barrier FROM agent_runs WHERE id = ?',
+        params: [runId],
+        expectRows: 1
+      }
+    ]);
+    row = held?.rows[0];
+  } catch (error) {
+    if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+      return undefined;
+    throw error;
+  }
+  if (!row) return undefined;
+  const revision = jsonField(row['approval_policy'], 'revision');
+  return {
+    mode: (jsonText(jsonField(row['approval_policy'], 'mode')) ??
+      jsonText(jsonField(row['input'], 'approvalMode')) ??
+      'on_demand') as LiveApprovalPolicy['mode'],
+    revision: Number(revision ?? 0),
+    revisionText: jsonText(revision) ?? '0',
+    actor: jsonText(jsonField(row['approval_policy'], 'updatedBy')),
+    status: String(row['status']),
+    stopped: jsonField(row['barrier'], 'active') !== false
+  };
+}
+
+const expired = (row: Row, now: Date) => Date.parse(String(row['expires_at'])) <= now.getTime();
 
 /** How often a waiting dispatch polls the row (bounded by expires_at). */
 const APPROVAL_POLL_MS = 250;
 
-export class PgRunToolApprovalPort implements RunToolApprovalPort {
-  constructor(private readonly pool: Pool) {}
+export interface RunToolApprovalOptions {
+  readonly pollMs?: number;
+  readonly now?: () => Date;
+}
+
+export class SqlRunToolApprovalPort implements RunToolApprovalPort {
+  private readonly pollMs: number;
+  private readonly now: () => Date;
+
+  constructor(
+    private readonly engine: StorageEngine,
+    options: RunToolApprovalOptions = {}
+  ) {
+    this.pollMs = options.pollMs ?? APPROVAL_POLL_MS;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  private run<T>(runId: string, work: (tx: StorageTransaction) => Promise<T>): Promise<T> {
+    return this.engine.coordinate(sqliteRunCoordinateKey(runId), () => this.engine.transact(work));
+  }
 
   async recordPendingApproval(input: {
     readonly runId: string;
@@ -101,61 +187,66 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     readonly writerFence: string;
     readonly expiresAt: Date;
   }): Promise<BridgedApprovalRecordOutcome> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Serialize recording with permission changes, including check→record races.
-      const policy = (
-        await client.query<LiveApprovalPolicy>(
-          `SELECT COALESCE(approval_policy->>'mode', input->>'approvalMode', 'on_demand') AS mode,
-          COALESCE((approval_policy->>'revision')::int, 0) AS revision, (barrier->>'active')::boolean AS stopped,
-          approval_policy->>'updatedBy' AS actor, status FROM agent_runs WHERE id=$1 FOR UPDATE`,
-          [input.runId]
-        )
-      ).rows[0];
+    return this.run(input.runId, async (tx) => {
+      const now = this.now().toISOString();
+      const policy = await liveRun(tx, input.runId);
       const decision = bridgedApprovalPolicy(input, policy);
-      // Lazy expiry first: a row whose deadline passed while nobody looked
-      // is cancelled before any verdict is derived from it (the database
-      // clock is the authority — the same clock the fence checks use).
-      await this.expireRow(client, input.runId, input.callId);
-      const existing = await client.query<ApprovalRow>(
-        `SELECT * FROM agent_run_tool_approvals WHERE run_id = $1 AND call_id = $2 FOR UPDATE`,
-        [input.runId, input.callId]
-      );
-      const row = existing.rows[0];
-      if (row) {
+      // A lapsed row is cancelled before any verdict is derived from it.
+      await this.expireRow(tx, input.runId, input.callId, now);
+      const read = async () =>
+        (
+          await tx.query(
+            `SELECT ${APPROVAL_COLUMNS} FROM agent_run_tool_approvals WHERE run_id = ? AND call_id = ?`,
+            [input.runId, input.callId]
+          )
+        ).rows[0];
+      const existing = await read();
+      if (existing) {
         if (
-          row.arguments_digest !== input.argumentsDigest ||
-          row.tool_name !== input.toolName ||
-          row.runtime_session_id !== input.runtimeSessionId
-        ) {
-          await client.query('COMMIT');
+          existing['arguments_digest'] !== input.argumentsDigest ||
+          existing['tool_name'] !== input.toolName ||
+          existing['runtime_session_id'] !== input.runtimeSessionId
+        )
           return { outcome: 'refused', reason: 'digest-mismatch' };
-        }
-        const change = reconcileBridgedApproval(row, decision, input, policy);
-        const current = change
-          ? (
-              await client.query<ApprovalRow>(
-                `UPDATE agent_run_tool_approvals
-               SET status=$3, decided_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, decided_by=$4,
-                   policy_revision=$5, reason=$6, explanation=$7, policy_side_effect=COALESCE($8,policy_side_effect)
-               WHERE run_id=$1 AND call_id=$2 RETURNING *`,
-                [
-                  input.runId,
-                  input.callId,
-                  change.status,
-                  change.approver,
-                  change.revision,
-                  change.reason,
-                  input.explanation ?? null,
-                  input.policySideEffect ?? null
-                ]
-              )
-            ).rows[0]!
-          : row;
-        await client.query('COMMIT');
+        const change = reconcileBridgedApproval(
+          {
+            status: String(existing['status']),
+            reason: text(existing['reason']),
+            policy_revision:
+              existing['policy_revision'] == null ? null : Number(existing['policy_revision']),
+            decided_by: text(existing['decided_by'])
+          },
+          decision,
+          input,
+          policy
+        );
+        if (change)
+          // Compare-and-set on the state the change was derived from: a
+          // single-statement cancel does not wait for this transaction.
+          await tx.query(
+            `UPDATE agent_run_tool_approvals SET status = ?, decided_at = ?, decided_by = ?,
+               policy_revision = ?, reason = ?, explanation = ?,
+               policy_side_effect = COALESCE(?, policy_side_effect)
+             WHERE run_id = ? AND call_id = ? AND status = ?
+               AND (decided_by = ? OR (decided_by IS NULL AND CAST(? AS TEXT) IS NULL))`,
+            [
+              change.status,
+              change.approver ? now : null,
+              change.approver,
+              change.revision,
+              change.reason,
+              input.explanation ?? null,
+              input.policySideEffect ?? null,
+              input.runId,
+              input.callId,
+              existing['status'] ?? null,
+              existing['decided_by'] ?? null,
+              existing['decided_by'] ?? null
+            ]
+          );
+        const current = change ? (await read())! : existing;
         return {
-          outcome: current.status === 'pending' ? 'resumed' : 'replay',
+          outcome: current['status'] === 'pending' ? 'resumed' : 'replay',
           record: toRecord(current)
         };
       }
@@ -163,21 +254,19 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       if (
         input.oncePerRun &&
         (
-          await client.query(
-            'SELECT 1 FROM agent_run_tool_approvals WHERE run_id=$1 AND tool_name=$2 LIMIT 1',
+          await tx.query(
+            'SELECT 1 FROM agent_run_tool_approvals WHERE run_id = ? AND tool_name = ? LIMIT 1',
             [input.runId, input.toolName]
           )
         ).rows.length
-      ) {
-        await client.query('COMMIT');
+      )
         return { outcome: 'refused', reason: 'selection-already-used' };
-      }
-      const inserted = await client.query<ApprovalRow>(
+      await tx.query(
         `INSERT INTO agent_run_tool_approvals
            (run_id, runtime_session_id, call_id, tool_name, arguments_digest,
-            arguments_json, reason, status, writer_fence, requested_at, expires_at, policy_revision, decided_at, decided_by, policy_side_effect, explanation)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $11, $8, now(), $9, $10, CASE WHEN $11='approved' THEN now() END, $12, $13, $14)
-         RETURNING *`,
+            arguments_json, reason, status, writer_fence, requested_at, expires_at,
+            policy_revision, decided_at, decided_by, policy_side_effect, explanation)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.runId,
           input.runtimeSessionId,
@@ -186,23 +275,19 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
           input.argumentsDigest,
           input.argumentsJson,
           input.reason,
+          decision.approver ? 'approved' : 'pending',
           input.writerFence,
+          now,
           input.expiresAt.toISOString(),
           decision.revision,
-          decision.approver ? 'approved' : 'pending',
+          decision.approver ? now : null,
           decision.approver,
           input.policySideEffect ?? null,
           input.explanation ?? null
         ]
       );
-      await client.query('COMMIT');
-      return { outcome: 'recorded', record: toRecord(inserted.rows[0]!) };
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+      return { outcome: 'recorded', record: toRecord((await read())!) };
+    });
   }
 
   async awaitApproval(
@@ -219,8 +304,9 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       if (row.status === 'rejected') return 'rejected';
       if (row.status === 'cancelled') return row.decidedBy === 'expired' ? 'expired' : 'cancelled';
       // pending: the durable upper bound decides expiry, not the waiter.
-      if (Date.parse(row.expiresAt) <= Date.now()) {
-        await this.expireRow(this.pool, runId, callId).catch(() => {});
+      const now = this.now();
+      if (Date.parse(row.expiresAt) <= now.getTime()) {
+        await this.expireRow(this.engine, runId, callId, now.toISOString()).catch(() => {});
         return 'expired';
       }
       await new Promise((resolve) => {
@@ -229,7 +315,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
           signal.removeEventListener('abort', finish);
           resolve(null);
         };
-        const timer = setTimeout(finish, APPROVAL_POLL_MS);
+        const timer = setTimeout(finish, this.pollMs);
         timer.unref?.();
         signal.addEventListener('abort', finish, { once: true });
         if (signal.aborted) finish();
@@ -248,121 +334,104 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     | { outcome: 'decided'; record: BridgedToolApprovalRecord }
     | { outcome: 'refused'; reason: 'not-found' | 'not-pending' | 'expired' | 'digest-mismatch' }
   > {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Match recordPendingApproval and mode changes: lock the run before its approval row.
-      await client.query('SELECT id FROM agent_runs WHERE id=$1 FOR UPDATE', [input.runId]);
-      // No lazy expiry here: a REFUSED decision mutates nothing ("expiry
-      // decides nothing") — the UPDATE's own `expires_at > now()` guard
-      // keeps a lapsed row undecidable, and the wait path's lazy expiry
-      // stays the single writer of the expired flip.
-      const updated = await client.query<ApprovalRow>(
-        `UPDATE agent_run_tool_approvals
-         SET status = $3, decided_at = $4, decided_by = $5
-         WHERE run_id = $1 AND call_id = $2 AND status = 'pending'
-           AND arguments_digest = $6 AND expires_at > now()
-           AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.id=$1 AND r.status='running'
-             AND (r.barrier->>'active')::boolean IS NOT TRUE
-             AND ($3 <> 'approved' OR $5 NOT LIKE 'policy:%' OR (
-               $5 = 'policy:recheck:' || COALESCE(r.approval_policy->>'revision', '0')
-               AND (reason='delegation-required' OR (policy_revision IS NOT NULL AND COALESCE(reason,'') <> 'mandatory-confirmation'))
-             )))
-         RETURNING *`,
-        [
-          input.runId,
-          input.callId,
-          input.decision,
-          input.now.toISOString(),
-          input.decidedBy,
-          input.requestDigest
-        ]
-      );
-      const row = updated.rows[0];
-      if (row) {
-        await client.query('COMMIT');
-        return { outcome: 'decided', record: toRecord(row) };
-      }
-      // Refusal reason from the row's actual state (never guess from the
-      // update count): absent, not pending anymore, expired, or digest.
-      const current = await client.query<ApprovalRow>(
-        `SELECT * FROM agent_run_tool_approvals WHERE run_id = $1 AND call_id = $2`,
-        [input.runId, input.callId]
-      );
-      await client.query('COMMIT');
-      const present = current.rows[0];
+    return this.run(input.runId, async (tx) => {
+      const now = input.now.toISOString();
+      const run = await liveRun(tx, input.runId);
+      const policyApproval = input.decision === 'approved' && input.decidedBy.startsWith('policy:');
+      // A policy approval is a recheck under the run's current policy revision.
+      const runAllows =
+        run?.status === 'running' &&
+        !run.stopped &&
+        (!policyApproval || input.decidedBy === `policy:recheck:${run.revisionText}`);
+      // A refused decision writes nothing: only the wait path flips a lapsed row.
+      const updated = runAllows
+        ? await tx.query(
+            `UPDATE agent_run_tool_approvals SET status = ?, decided_at = ?, decided_by = ?
+              WHERE run_id = ? AND call_id = ? AND status = 'pending'
+                AND arguments_digest = ? AND expires_at > ?
+                AND (? = 0 OR reason = 'delegation-required' OR (policy_revision IS NOT NULL
+                  AND COALESCE(reason, '') <> 'mandatory-confirmation'))`,
+            [
+              input.decision,
+              now,
+              input.decidedBy,
+              input.runId,
+              input.callId,
+              input.requestDigest,
+              now,
+              policyApproval ? 1 : 0
+            ]
+          )
+        : { changes: 0 };
+      const present = (
+        await tx.query(
+          `SELECT ${APPROVAL_COLUMNS} FROM agent_run_tool_approvals WHERE run_id = ? AND call_id = ?`,
+          [input.runId, input.callId]
+        )
+      ).rows[0];
+      if (updated.changes === 1) return { outcome: 'decided', record: toRecord(present!) };
+      // The refusal reason comes from the row's actual state.
       if (!present) return { outcome: 'refused', reason: 'not-found' };
-      if (present.status !== 'pending') {
-        // expireRow above already flipped a lapsed row under
-        // decided_by='expired' — that refusal is 'expired', never the
-        // generic 'not-pending' (an expired ask decides nothing).
-        if (present.status === 'cancelled' && present.decided_by === 'expired')
-          return { outcome: 'refused', reason: 'expired' };
-        return { outcome: 'refused', reason: 'not-pending' };
-      }
-      if (present.expires_at.getTime() <= input.now.getTime())
-        return { outcome: 'refused', reason: 'expired' };
+      if (present['status'] !== 'pending')
+        return {
+          outcome: 'refused',
+          reason:
+            present['status'] === 'cancelled' && present['decided_by'] === 'expired'
+              ? 'expired'
+              : 'not-pending'
+        };
+      if (expired(present, input.now)) return { outcome: 'refused', reason: 'expired' };
       return { outcome: 'refused', reason: 'digest-mismatch' };
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async listApprovals(runId: string): Promise<readonly BridgedToolApprovalRecord[]> {
-    const rows = await this.pool.query<ApprovalRow>(
-      `SELECT * FROM agent_run_tool_approvals WHERE run_id = $1 ORDER BY requested_at ASC`,
+    const { rows } = await this.engine.query(
+      `SELECT ${APPROVAL_COLUMNS} FROM agent_run_tool_approvals WHERE run_id = ? ORDER BY requested_at ASC`,
       [runId]
     );
-    const nowMs = Date.now();
-    return rows.rows.map((row) => {
+    const now = this.now();
+    // An expired row is history, never actionable; only the wait path flips its status.
+    return rows.map((row) => {
       const record = toRecord(row);
-      // The surface never shows an expired row as actionable — it is a
-      // fact of history only (the row keeps its stored status; the
-      // decision entry is the single writer of the expired flip).
-      return record.status === 'pending' && Date.parse(record.expiresAt) <= nowMs
+      return record.status === 'pending' && expired(row, now)
         ? { ...record, status: 'cancelled' as const }
         : record;
     });
   }
 
   async cancelPendingApprovals(runId: string): Promise<number> {
-    const updated = await this.pool.query(
+    const now = this.now().toISOString();
+    const updated = await this.engine.query(
       `UPDATE agent_run_tool_approvals
-       SET status = 'cancelled', decided_at = now(), decided_by = 'terminal-run'
-       WHERE run_id = $1 AND status = 'pending' AND expires_at > now()`,
-      [runId]
+       SET status = 'cancelled', decided_at = ?, decided_by = 'terminal-run'
+       WHERE run_id = ? AND status = 'pending' AND expires_at > ?`,
+      [now, runId, now]
     );
-    return updated.rowCount ?? 0;
+    return updated.changes;
   }
 
-  /** Read one row without a client (pool query). */
   private async readOne(runId: string, callId: string): Promise<BridgedToolApprovalRecord | null> {
-    const rows = await this.pool.query<ApprovalRow>(
-      `SELECT * FROM agent_run_tool_approvals WHERE run_id = $1 AND call_id = $2`,
-      [runId, callId]
-    );
-    const row = rows.rows[0];
+    const row = (
+      await this.engine.query(
+        `SELECT ${APPROVAL_COLUMNS} FROM agent_run_tool_approvals WHERE run_id = ? AND call_id = ?`,
+        [runId, callId]
+      )
+    ).rows[0];
     return row ? toRecord(row) : null;
   }
 
-  /**
-   * Flip a row whose deadline passed to 'cancelled' — evaluated against the
-   * DATABASE clock (`now()`), the same authority the fence checks use.
-   * Accepts the pool (standalone) or a client (inside a transaction).
-   */
   private async expireRow(
-    querier: Pool | PoolClient,
+    on: Pick<StorageEngine, 'query'>,
     runId: string,
-    callId: string
+    callId: string,
+    now: string
   ): Promise<void> {
-    await querier.query(
+    await on.query(
       `UPDATE agent_run_tool_approvals
-       SET status = 'cancelled', decided_at = now(), decided_by = 'expired'
-       WHERE run_id = $1 AND call_id = $2 AND status = 'pending' AND expires_at <= now()`,
-      [runId, callId]
+       SET status = 'cancelled', decided_at = ?, decided_by = 'expired'
+       WHERE run_id = ? AND call_id = ? AND status = 'pending' AND expires_at <= ?`,
+      [now, runId, callId, now]
     );
   }
 }

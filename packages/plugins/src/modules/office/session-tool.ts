@@ -1,7 +1,7 @@
 import { continueOfficeEdits, wholeDocumentEdit } from './edit-continuation.js';
 import { documentReviewScope } from './document-reference.js';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { documentDigest, type DocumentActor } from '@keeco/document/portable';
 import {
@@ -57,8 +57,10 @@ export interface OfficeResourceRelease {
 /** B05/V87: the invoke owner reports each per-call resource release here. */
 export type OfficeReleaseReporter = (release: OfficeResourceRelease) => void;
 
+export type OfficeUseDatabase = Pick<StorageEngine, 'query'>;
+
 export interface OfficeUseTargetOptions {
-  pool?: Pool;
+  engine?: OfficeUseDatabase;
   /** Host-owned authority adapter; model input never supplies this function. */
   authorize?: (invocation: InvocationContext) => Promise<ReviewScope[] | null>;
   committedEdits?: (
@@ -414,7 +416,7 @@ function validInvocation(value: unknown): value is InvocationContext {
  * for delegated work; model arguments cannot mint or replace them.
  */
 export async function authorizeOfficeUse(
-  pool: Pool,
+  engine: OfficeUseDatabase,
   invocation: {
     runId: string;
     principal: Pick<
@@ -424,43 +426,60 @@ export async function authorizeOfficeUse(
   }
 ): Promise<ReviewScope[] | null> {
   const principal = invocation.principal;
-  const session = await pool.query(
+  const { rows } = await engine.query(
     `WITH RECURSIVE lineage AS (
        SELECT id, parent_run_id, tenant_id, session_id, 0 AS depth FROM agent_runs
-       WHERE id=$1 AND tenant_id=$3
+       WHERE id=? AND tenant_id=?
        UNION ALL SELECT p.id, p.parent_run_id, p.tenant_id, p.session_id, l.depth+1
        FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id
-       WHERE p.tenant_id=$3 AND l.depth<32
-     ) SELECT (
-       SELECT i.authority_ceiling->'documentReferences'
-       FROM lineage l JOIN session_inputs i ON i.tenant_id=l.tenant_id
-         AND i.session_id=l.session_id AND i.claim->>'claimedByRun'=l.id
-       WHERE jsonb_array_length(COALESCE(i.authority_ceiling->'documentReferences', '[]'::jsonb))>0
-       ORDER BY l.depth LIMIT 1
-     ) AS document_references FROM agent_runs n
+       WHERE p.tenant_id=? AND l.depth<32
+     ) SELECT CAST(i.authority_ceiling AS TEXT) AS ceiling FROM agent_runs n
      JOIN session_memberships m ON m.session_id=n.session_id AND m.tenant_id=n.tenant_id
-       AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'
-     WHERE n.id=$1 AND n.tenant_id=$3 AND n.workspace_id=$4 AND n.session_id IS NOT NULL
-       AND n.binding->'principal'->'subject'->>'kind'='user'
-       AND n.binding->'principal'->'subject'->>'id'=$2`,
-    [invocation.runId, principal.subjectId, principal.tenantId, principal.workspaceId]
+       AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
+     LEFT JOIN lineage l ON 1=1
+     LEFT JOIN session_inputs i ON i.tenant_id=l.tenant_id
+       AND i.session_id=l.session_id AND i.claimed_by_run=l.id
+     WHERE n.id=? AND n.tenant_id=? AND n.workspace_id=? AND n.session_id IS NOT NULL
+       AND n.principal_subject_kind='user' AND n.principal_subject_id=?
+     ORDER BY l.depth`,
+    [
+      invocation.runId,
+      principal.tenantId,
+      principal.tenantId,
+      principal.subjectId,
+      invocation.runId,
+      principal.tenantId,
+      principal.workspaceId,
+      principal.subjectId
+    ]
   );
-  if (session.rowCount === 1) {
-    const references: unknown = session.rows[0]?.document_references;
-    if (references === undefined || references === null) return [];
-    if (!Array.isArray(references) || references.length > 16)
+  if (rows.length === 0) return null;
+  const references = sealedDocumentReferences(rows.map((row) => row['ceiling']));
+  if (references.length > 16) throw new Error('office_review_scope_invalid');
+  return references.map((reference) => {
+    const parsed = sessionDocumentReferenceSchema.safeParse(reference);
+    if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
       throw new Error('office_review_scope_invalid');
-    return references.map((reference) => {
-      const parsed = sessionDocumentReferenceSchema.safeParse(reference);
-      if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
-        throw new Error('office_review_scope_invalid');
-      return {
-        ...documentReviewScope(parsed.data.selection, parsed.data.annotations),
-        intent: parsed.data.intent ?? 'suggest'
-      };
-    });
+    const scope = documentReviewScope(parsed.data.selection, parsed.data.annotations);
+    if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
+    return { ...scope, intent: parsed.data.intent ?? 'suggest' };
+  });
+}
+
+/** The nearest claimed input in the run lineage that carries selected document references. */
+function sealedDocumentReferences(ceilings: readonly unknown[]): unknown[] {
+  for (const ceiling of ceilings) {
+    if (ceiling === null || ceiling === undefined) continue;
+    const parsed: unknown = JSON.parse(String(ceiling));
+    const references =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)['documentReferences']
+        : undefined;
+    if (references === undefined || references === null) continue;
+    if (!Array.isArray(references)) throw new Error('office_review_scope_invalid');
+    if (references.length > 0) return references;
   }
-  return null;
+  return [];
 }
 
 const capability: ToolCapability = {
@@ -731,8 +750,8 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
           throw new Error('office_invocation_unsealed');
         let reviews = options.authorize
           ? await options.authorize(invocation)
-          : options.pool
-            ? await authorizeOfficeUse(options.pool, invocation)
+          : options.engine
+            ? await authorizeOfficeUse(options.engine, invocation)
             : null;
         if (reviews === null) throw new Error('office_session_access_denied');
         if (options.committedEdits && reviews.some(wholeDocumentEdit))

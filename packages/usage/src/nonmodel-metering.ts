@@ -13,7 +13,7 @@ export interface NonModelUsageMeteringOptions extends UsageOutboxFlusherOptions 
   admit?: (work: () => Promise<NonModelWriteResult>) => Promise<NonModelWriteResult>;
 }
 
-/** The non-model facet exposed by InMemoryUsageStore and PgUsageStore (same authority, same pool). */
+/** The non-model facet exposed by InMemoryUsageStore and WebUsageLedger (same authority, same pool). */
 export interface NonModelUsageLedger extends NonModelUsageStore {
   nonModelOutbox(): NonModelUsageOutboxStore;
 }

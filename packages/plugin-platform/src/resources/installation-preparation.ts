@@ -1,6 +1,7 @@
-import { guardedAppStoreDatabase } from './portable-database.js';
+import type { LeaseFence } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import {
+  appStoreOperationSchema,
   type AppStoreOperation,
   type AppStoreRealizationEvidence,
   type AppStoreInstallationRevision,
@@ -14,14 +15,15 @@ import {
   sameTarget
 } from './preparation-binding.js';
 import { InstallationPlanning, digest } from './installation-planning.js';
-import { InstallationRecords } from './installation-records.js';
+import { InstallationRecords, byCreation } from './installation-records.js';
 
 /** Trusted adapter worker port. A receipt acknowledges consumption, never grants execution. */
 export class InstallationPreparation {
   constructor(
     private readonly records: InstallationRecords,
     private readonly planning: InstallationPlanning,
-    private readonly now: () => Date
+    private readonly now: () => Date,
+    private readonly fence?: LeaseFence
   ) {}
 
   async consume<T>(
@@ -48,48 +50,50 @@ export class InstallationPreparation {
     if (plan) await this.planning.revalidate(plan);
     const wallNow = Date.now(),
       domainNow = this.now().getTime();
-    const remaining = Date.parse(operation.leaseUntil!) - domainNow;
-    if (remaining <= 0) throw new AppStoreError('app_store_operation_stale');
-    // The worker checks time again immediately before COMMIT. An await in the
-    // consumer cannot turn a captured timestamp into an unbounded lease. Read
-    // the original current lease so a valid same-attempt renewal remains usable.
-    // The offset preserves the store's injected clock for isolated protocol tests.
-    const clockOffset = domainNow - wallNow;
-    const guarded = guardedAppStoreDatabase(this.records.db);
-    return guarded.withLifecycleCommitGuard({ active: true, onDispose: () => () => {} }, () =>
-      guarded.withReadConsumerGuard(() =>
-        guarded.withCommitGuard(
-          [
-            {
-              sql: 'SELECT id FROM plugin_resource_installations WHERE id=? AND record_json=?',
-              params: [installation.id, JSON.stringify(installation)],
-              expectRows: 1,
-              repeatableRead: true
-            },
-            {
-              sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND phase='preparing' AND attempt=?
-          AND json_remove(record_json,'$.leaseUntil','$.updatedAt')=json_remove(?,'$.leaseUntil','$.updatedAt')`,
-              params: [operation.id, operation.attempt, JSON.stringify(operation)],
-              expectRows: 1,
-              repeatableRead: true
-            },
-            {
-              sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND phase='preparing' AND attempt=?
-                  AND julianday(lease_until) > julianday('now') + (? / 86400000.0)`,
-              params: [operation.id, operation.attempt, clockOffset],
-              expectRows: 1,
-              beforeCommit: true
-            },
-            ...(plan ? this.planning.guards(plan) : [])
+    if (Date.parse(operation.leaseUntil!) <= domainNow)
+      throw new AppStoreError('app_store_operation_stale');
+    if (!this.fence) throw new Error('app_store_guarded_consumer_unavailable');
+    return this.fence(
+      [
+        {
+          sql: 'SELECT id FROM plugin_resource_installations WHERE id=? AND record_json=?',
+          params: [installation.id, JSON.stringify(installation)],
+          expectRows: 1
+        },
+        // Every write of an operation keeps these columns or raises the attempt,
+        // so a different action, control or plan never passes for this one.
+        {
+          sql: `SELECT id FROM plugin_resource_install_operations WHERE id=? AND installation_id=?
+          AND owner_kind=? AND owner_id=? AND phase='preparing' AND attempt=? AND control_revision=?
+          AND (plan_id=? OR (plan_id IS NULL AND CAST(? AS TEXT) IS NULL))`,
+          params: [
+            operation.id,
+            operation.installationId,
+            operation.owner.kind,
+            operation.owner.id,
+            operation.attempt,
+            operation.controlRevision,
+            operation.planId,
+            operation.planId
           ],
-          async () => {
-            const result = await task();
-            if (!(await this.current(operation.id, operation.attempt, scope)))
-              throw new AppStoreError('app_store_operation_stale');
-            return result;
-          }
-        )
-      )
+          expectRows: 1
+        },
+        ...(plan ? await this.planning.guards(plan) : [])
+      ],
+      // The lease is read at each commit, so a same-attempt renewal stays usable
+      // and an await in the consumer cannot stretch a lease that has run out.
+      {
+        sql: `SELECT lease_until AS deadline FROM plugin_resource_install_operations
+          WHERE id=? AND phase='preparing' AND attempt=?`,
+        params: [operation.id, operation.attempt],
+        clockOffsetMs: domainNow - wallNow
+      },
+      async () => {
+        const result = await task();
+        if (!(await this.current(operation.id, operation.attempt, scope)))
+          throw new AppStoreError('app_store_operation_stale');
+        return result;
+      }
     );
   }
 
@@ -102,31 +106,26 @@ export class InstallationPreparation {
     const scope = preparationScope(inputScope);
     return this.records.db.coordinate('app-store:catalog', async () => {
       const timestamp = this.now().toISOString();
-      const params = [
-        scope.owner.kind,
-        scope.owner.id,
-        scope.target.kind,
-        scope.target.host,
-        scope.target.hostId,
-        timestamp
-      ];
-      if (installationId !== undefined) params.push(installationId);
       const rows = (
         await this.records.db.query(
-          `SELECT o.id FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
+          `SELECT o.record_json FROM plugin_resource_install_operations o JOIN plugin_resource_installations i ON i.id=o.installation_id
         WHERE i.operation_id=o.id AND i.control_revision=o.control_revision
         AND o.owner_kind=? AND o.owner_id=?
-        AND json_extract(o.record_json,'$.target.kind')=?
-        AND json_extract(o.record_json,'$.target.host')=?
-        AND json_extract(o.record_json,'$.target.hostId')=?
         AND (o.phase='pending' OR (o.phase='preparing' AND o.lease_until<=?))
-        ${installationId === undefined ? '' : 'AND o.installation_id=?'}
-        ORDER BY o.rowid`,
-          params
+        AND (CAST(? AS TEXT) IS NULL OR o.installation_id=?)`,
+          [
+            scope.owner.kind,
+            scope.owner.id,
+            timestamp,
+            installationId ?? null,
+            installationId ?? null
+          ]
         )
       ).rows;
-      for (const row of rows) {
-        const operation = (await this.records.rawOperation(String(row['id'])))!;
+      const candidates = rows
+        .map((row) => appStoreOperationSchema.parse(JSON.parse(String(row['record_json']))))
+        .sort(byCreation);
+      for (const operation of candidates) {
         if (!scopeCovers(scope, operation.owner, operation.target, operation.preparationBindings))
           continue;
         const installation = await this.records.requireInstallation(
@@ -150,7 +149,7 @@ export class InstallationPreparation {
               errorCode: error.code,
               updatedAt: timestamp
             };
-            await this.records.db.transaction([
+            await this.records.write([
               this.records.currentGuard(operation),
               this.records.operationWrite(failed, operation),
               this.records.installationWrite(
@@ -169,8 +168,8 @@ export class InstallationPreparation {
           errorCode: null,
           updatedAt: timestamp
         };
-        await this.records.db.transaction([
-          ...(plan ? this.planning.guards(plan) : []),
+        await this.records.write([
+          ...(plan ? await this.planning.guards(plan) : []),
           this.records.currentGuard(operation),
           this.records.operationWrite(next, operation)
         ]);
@@ -202,8 +201,8 @@ export class InstallationPreparation {
         leaseUntil: new Date(Date.parse(timestamp) + leaseMs).toISOString(),
         updatedAt: timestamp
       };
-      await this.records.db.transaction([
-        ...(plan ? this.planning.guards(plan) : []),
+      await this.records.write([
+        ...(plan ? await this.planning.guards(plan) : []),
         this.records.currentGuard(operation),
         this.records.leaseGuard(operation, timestamp),
         this.records.operationWrite(next, operation)
@@ -271,8 +270,8 @@ export class InstallationPreparation {
         errorCode: null,
         updatedAt: timestamp
       };
-      await this.records.db.transaction([
-        ...(plan ? this.planning.guards(plan) : []),
+      await this.records.write([
+        ...(plan ? await this.planning.guards(plan) : []),
         this.records.currentGuard(operation),
         this.records.leaseGuard(operation, timestamp),
         ...(revision
@@ -319,7 +318,7 @@ export class InstallationPreparation {
       );
       const timestamp = this.now().toISOString();
       if (operation.leaseUntil! <= timestamp) return false;
-      await this.records.db.transaction([
+      await this.records.write([
         this.records.currentGuard(operation),
         this.records.leaseGuard(operation, timestamp),
         this.records.operationWrite(

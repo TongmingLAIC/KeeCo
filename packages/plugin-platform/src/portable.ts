@@ -16,10 +16,13 @@
  */
 export { SqliteRunLedgerPort, sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
 export type { SqliteRunLedgerOptions } from './run-ledger-sqlite.js';
-export { SqliteHumanDecisions } from './human-decisions-sqlite.js';
-export { SqliteRunToolApprovalPort } from './run-tool-approvals-sqlite.js';
+export { HumanDecisions } from './human-decisions.js';
+export { humanDecisionRoutes, type HumanDecisionRouteContext } from './human-decision-routes.js';
+export * from './standard-plugin-routes.js';
+export { SqlRunToolApprovalPort } from './run-tool-approvals.js';
 
 // One installation service and state store on desktop and native mobile hosts.
 export { StandardPluginService } from './standard-service.js';
-export { SqliteStandardPluginStore } from './standard-sqlite.js';
+export { openSqliteStandardPluginStore } from './standard-sqlite.js';
+export { SqlStandardPluginStore } from './standard-store.js';
 export * from './standard-types.js';

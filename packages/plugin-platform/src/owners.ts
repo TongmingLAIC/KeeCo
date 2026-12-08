@@ -1,4 +1,4 @@
-import type { Pool, QueryResultRow } from 'pg';
+import { StorageEngineError, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 
 export interface PluginOwnerClaim {
   readonly installationId: string;
@@ -34,18 +34,11 @@ export interface PluginOwnerStore {
   finalizeReady(limit: number, now: Date): Promise<number>;
 }
 
-interface OwnerRow extends QueryResultRow {
-  installation_id: string;
-  owner_id: string;
-  fence: string | number;
-  lease_expires_at: Date;
-}
-
-const claimOf = (row: OwnerRow): PluginOwnerClaim => ({
-  installationId: row.installation_id,
-  ownerId: row.owner_id,
-  fence: Number(row.fence),
-  leaseExpiresAt: row.lease_expires_at
+const claimOf = (row: Record<string, EngineValue>): PluginOwnerClaim => ({
+  installationId: String(row['installation_id']),
+  ownerId: String(row['owner_id']),
+  fence: Number(row['fence']),
+  leaseExpiresAt: new Date(String(row['lease_expires_at']))
 });
 
 function assertTtl(ttlMs: number): void {
@@ -53,9 +46,12 @@ function assertTtl(ttlMs: number): void {
     throw new Error('Plugin owner lease TTL is invalid');
 }
 
-/** PostgreSQL owns the fencing generation; expiry never implies release. */
-export class PgPluginOwnerStore implements PluginOwnerStore {
-  constructor(private readonly pool: Pool) {}
+const unmet = (error: unknown) =>
+  error instanceof StorageEngineError && error.code === 'engine_expectation_failed';
+
+/** The database owns the fencing generation; expiry never implies release. */
+export class SqlPluginOwnerStore implements PluginOwnerStore {
+  constructor(private readonly engine: StorageEngine) {}
 
   async claim(
     tenantId: string,
@@ -66,161 +62,161 @@ export class PgPluginOwnerStore implements PluginOwnerStore {
   ): Promise<PluginOwnerClaim> {
     assertTtl(ttlMs);
     if (!ownerId.trim()) throw new Error('Plugin owner ID is required');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const installation = await client.query(
-        `SELECT id FROM plugin_installations
-          WHERE tenant_id = $1 AND id = $2 AND desired_state = 'enabled'
-            AND observed_state IN ('activating', 'active') FOR UPDATE`,
-        [tenantId, installationId]
-      );
-      if (installation.rowCount !== 1) throw new Error('Plugin installation is not enabled');
+    return this.engine.transact(async (tx) => {
+      // Holding the enabled installation keeps a release from finalizing
+      // until this claim is visible to it.
+      await tx
+        .guard([
+          {
+            sql: `SELECT id FROM plugin_installations
+              WHERE tenant_id = ? AND id = ? AND desired_state = 'enabled'
+                AND observed_state IN ('activating', 'active')`,
+            params: [tenantId, installationId],
+            expectRows: 1
+          }
+        ])
+        .catch((error: unknown) => {
+          throw unmet(error) ? new Error('Plugin installation is not enabled') : error;
+        });
       const row = (
-        await client.query<OwnerRow>(
+        await tx.query(
           `INSERT INTO plugin_installation_owners
              (installation_id, owner_id, fence, state, lease_expires_at, acquired_at)
-           VALUES ($1, $2, 1, 'preparing', $3, $4)
+           VALUES (?, ?, 1, 'preparing', ?, ?)
            ON CONFLICT (installation_id, owner_id) DO UPDATE
              SET fence = plugin_installation_owners.fence + 1,
-                 state = 'preparing', lease_expires_at = EXCLUDED.lease_expires_at,
-                 acquired_at = EXCLUDED.acquired_at, released_at = NULL
+                 state = 'preparing', lease_expires_at = excluded.lease_expires_at,
+                 acquired_at = excluded.acquired_at, released_at = NULL
            WHERE plugin_installation_owners.state = 'released'
            RETURNING installation_id, owner_id, fence, lease_expires_at`,
-          [installationId, ownerId, new Date(now.getTime() + ttlMs), now]
+          [
+            installationId,
+            ownerId,
+            new Date(now.getTime() + ttlMs).toISOString(),
+            now.toISOString()
+          ]
         )
       ).rows[0];
       if (!row) throw new Error('Plugin owner still holds resources');
-      await client.query('COMMIT');
       return claimOf(row);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async ready(claim: PluginOwnerClaim, now: Date): Promise<boolean> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const installation = await client.query(
-        `SELECT id FROM plugin_installations WHERE id = $1
-          AND desired_state = 'enabled' AND observed_state = 'active' FOR UPDATE`,
-        [claim.installationId]
-      );
-      if (installation.rowCount !== 1) {
-        await client.query('ROLLBACK');
-        return false;
+    return this.engine.transact(async (tx) => {
+      try {
+        await tx.guard([
+          {
+            sql: `SELECT id FROM plugin_installations WHERE id = ?
+              AND desired_state = 'enabled' AND observed_state = 'active'`,
+            params: [claim.installationId],
+            expectRows: 1
+          }
+        ]);
+      } catch (error) {
+        if (unmet(error)) return false;
+        throw error;
       }
-      const updated = await client.query(
+      const updated = await tx.query(
         `UPDATE plugin_installation_owners SET state = 'active'
-          WHERE installation_id = $1 AND owner_id = $2 AND fence = $3
-            AND state = 'preparing' AND lease_expires_at > $4`,
-        [claim.installationId, claim.ownerId, claim.fence, now]
+          WHERE installation_id = ? AND owner_id = ? AND fence = ?
+            AND state = 'preparing' AND lease_expires_at > ?`,
+        [claim.installationId, claim.ownerId, claim.fence, now.toISOString()]
       );
-      await client.query('COMMIT');
-      return updated.rowCount === 1;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+      return updated.changes === 1;
+    });
   }
 
   async renew(claim: PluginOwnerClaim, now: Date, ttlMs: number): Promise<boolean> {
     assertTtl(ttlMs);
-    const result = await this.pool.query(
-      `UPDATE plugin_installation_owners SET lease_expires_at = $4
-        WHERE installation_id = $1 AND owner_id = $2 AND fence = $3
+    const result = await this.engine.query(
+      `UPDATE plugin_installation_owners SET lease_expires_at = ?
+        WHERE installation_id = ? AND owner_id = ? AND fence = ?
           AND state IN ('preparing', 'active', 'release_failed')`,
-      [claim.installationId, claim.ownerId, claim.fence, new Date(now.getTime() + ttlMs)]
+      [
+        new Date(now.getTime() + ttlMs).toISOString(),
+        claim.installationId,
+        claim.ownerId,
+        claim.fence
+      ]
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async released(claim: PluginOwnerClaim, now: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE plugin_installation_owners SET state = 'released', released_at = $4
-        WHERE installation_id = $1 AND owner_id = $2 AND fence = $3
+    const result = await this.engine.query(
+      `UPDATE plugin_installation_owners SET state = 'released', released_at = ?
+        WHERE installation_id = ? AND owner_id = ? AND fence = ?
           AND state IN ('preparing', 'active', 'release_failed')`,
-      [claim.installationId, claim.ownerId, claim.fence, now]
+      [now.toISOString(), claim.installationId, claim.ownerId, claim.fence]
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async failed(claim: PluginOwnerClaim): Promise<boolean> {
-    const result = await this.pool.query(
+    const result = await this.engine.query(
       `UPDATE plugin_installation_owners SET state = 'release_failed'
-        WHERE installation_id = $1 AND owner_id = $2 AND fence = $3
+        WHERE installation_id = ? AND owner_id = ? AND fence = ?
           AND state IN ('preparing', 'active')`,
       [claim.installationId, claim.ownerId, claim.fence]
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async outstanding(installationId: string): Promise<number> {
     const row = (
-      await this.pool.query<{ count: string }>(
-        `SELECT count(*)::text AS count FROM plugin_installation_owners
-          WHERE installation_id = $1 AND state <> 'released'`,
+      await this.engine.query(
+        `SELECT COUNT(*) AS count FROM plugin_installation_owners
+          WHERE installation_id = ? AND state <> 'released'`,
         [installationId]
       )
     ).rows[0];
-    return Number(row?.count ?? 0);
+    return Number(row?.['count'] ?? 0);
   }
 
   async status(tenantId: string, installationId: string, now: Date): Promise<PluginOwnerStatus> {
     const row = (
-      await this.pool.query<{
-        preparing: string;
-        active: string;
-        release_failed: string;
-        released: string;
-        expired: string;
-        legacy_unconfirmed: boolean;
-      }>(
-        `SELECT count(*) FILTER (WHERE o.state = 'preparing')::text AS preparing,
-              count(*) FILTER (WHERE o.state = 'active')::text AS active,
-              count(*) FILTER (WHERE o.state = 'release_failed')::text AS release_failed,
-              count(*) FILTER (WHERE o.state = 'released')::text AS released,
-              count(*) FILTER (WHERE o.state <> 'released' AND o.lease_expires_at < $3)::text AS expired,
-              bool_or(o.owner_id = 'legacy-unconfirmed' AND o.state <> 'released') AS legacy_unconfirmed
+      await this.engine.query(
+        `SELECT SUM(CASE WHEN o.state = 'preparing' THEN 1 ELSE 0 END) AS preparing,
+              SUM(CASE WHEN o.state = 'active' THEN 1 ELSE 0 END) AS active,
+              SUM(CASE WHEN o.state = 'release_failed' THEN 1 ELSE 0 END) AS release_failed,
+              SUM(CASE WHEN o.state = 'released' THEN 1 ELSE 0 END) AS released,
+              SUM(CASE WHEN o.state <> 'released' AND o.lease_expires_at < ? THEN 1 ELSE 0 END) AS expired,
+              MAX(CASE WHEN o.owner_id = 'legacy-unconfirmed' AND o.state <> 'released' THEN 1 ELSE 0 END)
+                AS legacy_unconfirmed
          FROM plugin_installation_owners o
          JOIN plugin_installations i ON i.id = o.installation_id
-        WHERE i.tenant_id = $1 AND i.id = $2`,
-        [tenantId, installationId, now]
+        WHERE i.tenant_id = ? AND i.id = ?`,
+        [now.toISOString(), tenantId, installationId]
       )
     ).rows[0];
     return {
-      preparing: Number(row?.preparing ?? 0),
-      active: Number(row?.active ?? 0),
-      releaseFailed: Number(row?.release_failed ?? 0),
-      released: Number(row?.released ?? 0),
-      expired: Number(row?.expired ?? 0),
-      legacyUnconfirmed: row?.legacy_unconfirmed ?? false
+      preparing: Number(row?.['preparing'] ?? 0),
+      active: Number(row?.['active'] ?? 0),
+      releaseFailed: Number(row?.['release_failed'] ?? 0),
+      released: Number(row?.['released'] ?? 0),
+      expired: Number(row?.['expired'] ?? 0),
+      legacyUnconfirmed: Number(row?.['legacy_unconfirmed'] ?? 0) === 1
     };
   }
 
   async releaseTargets(ownerId: string): Promise<PluginOwnerClaim[]> {
-    const rows = await this.pool.query<OwnerRow>(
+    const { rows } = await this.engine.query(
       `SELECT o.installation_id, o.owner_id, o.fence, o.lease_expires_at
          FROM plugin_installation_owners o
          JOIN plugin_installations i ON i.id = o.installation_id
-        WHERE o.owner_id = $1 AND o.state IN ('preparing', 'active', 'release_failed')
+        WHERE o.owner_id = ? AND o.state IN ('preparing', 'active', 'release_failed')
           AND i.observed_state = 'releasing'
         ORDER BY i.created_at, i.id LIMIT 100`,
       [ownerId]
     );
-    return rows.rows.map(claimOf);
+    return rows.map(claimOf);
   }
 
   async finalizeReady(limit: number, now: Date): Promise<number> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)
       throw new Error('Plugin owner reconciliation limit is invalid');
-    const candidates = await this.pool.query<{ id: string }>(
+    const candidates = await this.engine.query(
       `SELECT i.id FROM plugin_installations i
         WHERE i.observed_state = 'releasing'
           AND i.desired_state IN ('disabled', 'uninstalled')
@@ -228,50 +224,43 @@ export class PgPluginOwnerStore implements PluginOwnerStore {
             SELECT 1 FROM plugin_installation_owners o
              WHERE o.installation_id = i.id AND o.state <> 'released'
           )
-        ORDER BY i.updated_at, i.id LIMIT $1`,
+        ORDER BY i.updated_at, i.id LIMIT ?`,
       [limit]
     );
     let finalized = 0;
     for (const candidate of candidates.rows) {
-      const client = await this.pool.connect();
-      try {
-        await client.query('BEGIN');
-        const installation = await client.query(
-          `SELECT id FROM plugin_installations
-            WHERE id = $1 AND observed_state = 'releasing'
-              AND desired_state IN ('disabled', 'uninstalled') FOR UPDATE`,
-          [candidate.id]
+      const id = String(candidate['id']);
+      const done = await this.engine.transact(async (tx) => {
+        // Writing the installation first makes every owner claim wait for
+        // this transition, and the next statement sees each one committed
+        // before it.
+        const held = await tx.query(
+          `UPDATE plugin_installations SET updated_at = updated_at
+            WHERE id = ? AND observed_state = 'releasing'
+              AND desired_state IN ('disabled', 'uninstalled')`,
+          [id]
         );
-        if (installation.rowCount === 1) {
-          // A second statement after the row lock sees every owner claim that
-          // committed before this transition. New claims wait for the lock.
-          const outstanding = await client.query(
-            `SELECT 1 FROM plugin_installation_owners
-              WHERE installation_id = $1 AND state <> 'released' LIMIT 1`,
-            [candidate.id]
-          );
-          if (outstanding.rowCount === 0) {
-            await client.query(
-              `UPDATE plugin_installations
-                  SET observed_state = CASE WHEN desired_state = 'uninstalled'
-                                            THEN 'tombstoned' ELSE 'installed_disabled' END,
-                      activated_at = NULL,
-                      last_error = NULL,
-                      revoked_at = CASE WHEN desired_state = 'uninstalled' THEN $2 ELSE revoked_at END,
-                      control_version = control_version + 1, updated_at = $2
-                WHERE id = $1`,
-              [candidate.id, now]
-            );
-            finalized += 1;
-          }
-        }
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => undefined);
-        throw error;
-      } finally {
-        client.release();
-      }
+        if (held.changes !== 1) return false;
+        const outstanding = await tx.query(
+          `SELECT 1 FROM plugin_installation_owners
+            WHERE installation_id = ? AND state <> 'released' LIMIT 1`,
+          [id]
+        );
+        if (outstanding.rows.length) return false;
+        await tx.query(
+          `UPDATE plugin_installations
+              SET observed_state = CASE WHEN desired_state = 'uninstalled'
+                                        THEN 'tombstoned' ELSE 'installed_disabled' END,
+                  activated_at = NULL,
+                  last_error = NULL,
+                  revoked_at = CASE WHEN desired_state = 'uninstalled' THEN ? ELSE revoked_at END,
+                  control_version = control_version + 1, updated_at = ?
+            WHERE id = ?`,
+          [now.toISOString(), now.toISOString(), id]
+        );
+        return true;
+      });
+      if (done) finalized += 1;
     }
     return finalized;
   }

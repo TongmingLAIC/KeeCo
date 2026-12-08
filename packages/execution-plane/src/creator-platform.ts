@@ -6,7 +6,7 @@ import {
   CreatorError,
   creatorRepairBudget,
   CreatorService,
-  PgCreatorStore,
+  SqlCreatorStore,
   type CreatorActor,
   type CreatorCommandBinding,
   type CreatorDomain,
@@ -15,7 +15,7 @@ import {
 import type { EvaluationPort } from '@keeco/evaluation';
 import {
   ModelPublicationRevisionService,
-  PgModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier,
   type ModelAccessPolicy,
@@ -29,19 +29,20 @@ import {
   CandidateConfigurationService,
   CandidatePluginResolutionService,
   NativeAgentBuildService,
-  PgAgentPlatformStore
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { creatorModelPins } from '@keeco/plugins/authoring';
 import { createCreatorOptimization } from '@keeco/plugins/authoring/host/optimization';
 import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore, PgSessionDelegationStore } from '@keeco/plugins/sessions';
 import {
-  PgSkillPublicationStore,
+  SqlSkillPublicationStore,
   SkillPublicationService,
   type SkillService
 } from '@keeco/plugins/skills';
 import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
 import type { Pool } from 'pg';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { z } from 'zod';
 import {
   combineAuthoringExecutions,
@@ -52,7 +53,7 @@ import { createAuthoringResearchExecution } from './authoring-research.js';
 import { modelPublicationResolver, skillPublicationResolver } from './candidate-resolution.js';
 import {
   createCreatorCandidateTests,
-  PgCreatorTestLedger,
+  SqlCreatorTestLedger,
   type CreatorCandidateTestOptions
 } from './creator-candidate-tests.js';
 import type { CreatorCodeArchive } from './creator-code.js';
@@ -138,12 +139,14 @@ export function createPersonalCreatorServices(options: {
   const pool = options.pool;
   if (!pool && !options.storage) throw new CreatorError('creator_storage_unavailable');
   const storage: CreatorHostStorage = options.storage ?? {
-    sessions: new PgSessionStore(pool!),
-    agents: new PgAgentPlatformStore(pool!),
-    models: new PgModelPublicationRevisionStore(pool!),
-    skills: new PgSkillPublicationStore(pool!),
-    jobs: new PgCreatorStore(pool!),
-    tests: new PgCreatorTestLedger(pool!),
+    sessions: pgSessionStore(pool!),
+    agents: new SqlAgentPlatformStore(postgresEngine(pool!, { detached: true }), {
+      personalDataOwner: 'accountId'
+    }),
+    models: new SqlModelPublicationRevisionStore(postgresEngine(pool!, { detached: true })),
+    skills: new SqlSkillPublicationStore(postgresEngine(pool!, { detached: true })),
+    jobs: new SqlCreatorStore(postgresIsolatedEngine(pool!)),
+    tests: new SqlCreatorTestLedger(postgresIsolatedEngine(pool!)),
     canAuthor: (actor) => canUseSessionAuthoring(pool!, actor),
     selectedModel: async (tenantId, runId) =>
       (
@@ -152,8 +155,11 @@ export function createPersonalCreatorServices(options: {
         }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
       ).rows[0]?.binding?.model,
     hasQuestions: async (actor) =>
-      (await new PgSessionStore(pool!).listQuestions(actor, actor.sessionId, { status: 'asked' }))
-        .length > 0,
+      (
+        await new PgSessionDelegationStore(pool!).listQuestions(actor, actor.sessionId, {
+          status: 'asked'
+        })
+      ).length > 0,
     pendingApproval: async (tenantId, sessionId) =>
       (
         await pool!.query(

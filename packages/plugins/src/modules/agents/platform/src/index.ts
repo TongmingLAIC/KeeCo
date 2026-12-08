@@ -22,7 +22,7 @@ export {
 } from './authoring.js';
 export type { AgentPlatformStore } from './store.js';
 export { InMemoryAgentPlatformStore } from './memory.js';
-export { PgAgentPlatformStore } from './pg.js';
+export { SqlAgentPlatformStore } from './sql-store.js';
 export { AgentAuthoringService } from './service.js';
 export * from './lifecycle.js';
 export { AgentLifecycleService } from './lifecycle-service.js';
@@ -126,4 +126,4 @@ export type {
   UpdateInstallationConfigurationCommand
 } from './installation-configuration-service.js';
 
-export { SqliteAgentPlatformStore } from './sqlite.js';
+export { openSqliteAgentPlatformStore } from './sqlite.js';

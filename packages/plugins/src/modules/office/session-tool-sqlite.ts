@@ -1,11 +1,8 @@
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
-import type { SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
+import { sqliteEngine, type SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
 import type { BuiltinToolContribution } from '../types.js';
-import { sessionDocumentReferenceSchema } from '@keeco/contracts';
-import { createOfficeUseTarget, type authorizeOfficeUse } from './session-tool.js';
-import { documentReviewScope } from './document-reference.js';
-import { reviewScopeValid } from '@keeco/office/portable';
+import { authorizeOfficeUse, createOfficeUseTarget } from './session-tool.js';
 import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
 import { officeOperationActivities } from './session-activity.js';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
@@ -13,46 +10,8 @@ import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/
 export function createSqliteOfficeUseAuthorizer(
   db: SqliteDatabase
 ): (input: Parameters<typeof authorizeOfficeUse>[1]) => ReturnType<typeof authorizeOfficeUse> {
-  return async (invocation) => {
-    const p = invocation.principal;
-    const row = (
-      await db.query(
-        `WITH RECURSIVE lineage AS (
-      SELECT id,parent_run_id,tenant_id,session_id,0 AS depth FROM agent_runs WHERE id=? AND tenant_id=?
-      UNION ALL SELECT p.id,p.parent_run_id,p.tenant_id,p.session_id,l.depth+1
-      FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id WHERE p.tenant_id=? AND l.depth<32
-    ) SELECT (SELECT json_extract(i.authority_ceiling,'$.documentReferences')
-      FROM lineage l JOIN session_inputs i ON i.tenant_id=l.tenant_id AND i.session_id=l.session_id
-       AND json_extract(i.claim,'$.claimedByRun')=l.id
-      WHERE json_array_length(json_extract(i.authority_ceiling,'$.documentReferences'))>0 ORDER BY l.depth LIMIT 1) AS refs
-      FROM agent_runs n JOIN session_memberships m ON m.session_id=n.session_id AND m.tenant_id=n.tenant_id
-       AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
-      WHERE n.id=? AND n.tenant_id=? AND n.workspace_id=? AND n.session_id IS NOT NULL
-       AND json_extract(n.binding,'$.principal.subject.kind')='user'
-       AND json_extract(n.binding,'$.principal.subject.id')=?`,
-        [
-          invocation.runId,
-          p.tenantId,
-          p.tenantId,
-          p.subjectId,
-          invocation.runId,
-          p.tenantId,
-          p.workspaceId,
-          p.subjectId
-        ]
-      )
-    ).rows[0];
-    if (!row) return null;
-    if (row.refs === null) return [];
-    const refs: unknown = JSON.parse(String(row.refs));
-    if (!Array.isArray(refs) || refs.length > 16) throw new Error('office_review_scope_invalid');
-    return refs.map((ref) => {
-      const value = sessionDocumentReferenceSchema.parse(ref);
-      const scope = documentReviewScope(value.selection, value.annotations);
-      if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
-      return { ...scope, intent: value.intent ?? 'suggest' };
-    });
-  };
+  const engine = sqliteEngine(db);
+  return (invocation) => authorizeOfficeUse(engine, invocation);
 }
 
 /** SQLite reads the same sealed input and live Session membership as PG. */

@@ -6,21 +6,23 @@ type RetentionFact = { artifactId: string; digest: string | null };
 export function sqlitePluginArtifactRetainer(db: SqliteDatabase) {
   return {
     retained: async (fact: RetentionFact) => {
-      if (
-        !(
+      const tables = new Set(
+        (
           await db.query(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='standard_plugin_state'"
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('plugin_standard_revisions','standard_plugin_state')"
           )
-        ).rows.length
-      )
-        return false;
+        ).rows.map((row) => row.name)
+      );
+      // Plugin state that has not been opened since it moved to rows still owns every artifact.
+      if (tables.has('standard_plugin_state')) return true;
+      if (!tables.has('plugin_standard_revisions')) return false;
       const found = await db.query(
         `SELECT 1 FROM (
       SELECT json_extract(a.value,'$.artifactId') AS id,json_extract(a.value,'$.digest') AS digest
-      FROM standard_plugin_state s,json_each(s.state,'$.revisions') r,json_each(r.value,'$.assets') a
+      FROM plugin_standard_revisions r,json_each(r.record,'$.assets') a
       UNION ALL
       SELECT json_extract(a.value,'$.artifactId'),json_extract(a.value,'$.digest')
-      FROM standard_plugin_state s,json_each(s.state,'$.imports') r,json_each(r.value,'$.assets') a
+      FROM plugin_standard_imports r,json_each(r.record,'$.assets') a
     ) WHERE id=? OR (? IS NOT NULL AND digest=?) LIMIT 1`,
         [fact.artifactId, fact.digest, fact.digest]
       );

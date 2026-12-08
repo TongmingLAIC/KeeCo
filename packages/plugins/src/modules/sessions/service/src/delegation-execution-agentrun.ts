@@ -16,10 +16,10 @@
  *    minimum of 1s — the facade has already rejected past-deadline orders
  *    before submit, so the clamp only guards schema validity, never admits
  *    a late order).
- *  - Budget: budgetReference is NOT converted into a reservation
- *    here — personal-local has no cross-service budget ledger, so this
- *    binding never refuses budget_unprepared (a cloud/PG twin verifies the
- *    reference instead). No assumed transaction either way.
+ *  - Budget: budgetReference is never converted into a reservation here.
+ *    With a `budget` ledger wired, a referenced order is verified against
+ *    it before submit; without one (personal-local has no cross-service
+ *    ledger) the binding never refuses budget_unprepared.
  *  - Materials (05a): the order carries the inline envelope from the
  *    durable inbox row. This binding does NOT fold it into the RunSubmit
  *    prompt — run-context assembly belongs to the composition's model
@@ -57,6 +57,10 @@ import type {
 } from '@keeco/agent-runtime';
 import type { RemoteDelegationExecutionPort } from './delegation-remote.js';
 import { correlationDigest } from './delegation-remote.js';
+import {
+  verifyDelegationBudget,
+  type DelegationBudgetLedgerPort
+} from './delegation-budget-ledger.js';
 
 /** SubmissionRefusal families that mean "cannot answer right now". */
 const UNAVAILABLE_REFUSALS: ReadonlySet<string> = new Set(['missing_service']);
@@ -109,6 +113,12 @@ export interface AgentRunDelegationExecutionOptions {
    * durable refusal, never a host-default run.
    */
   readonly principalFor?: DelegationExecutionPrincipalSource;
+  /**
+   * The quota ledger the initiator reserved against. A multi-tenant target
+   * must wire it: an order naming a reservation the target cannot verify
+   * would otherwise run unfunded.
+   */
+  readonly budget?: DelegationBudgetLedgerPort;
   /** Bounded retries when cancelRun loses an optimistic-version race. */
   /** Trusted composition prepares admitted context and budgets, never wire-supplied RunSubmit. */
   readonly prepare?: (
@@ -135,6 +145,21 @@ export function createAgentRunDelegationExecution(
 
   const port: RemoteDelegationExecutionPort = {
     async submit(order) {
+      if (options.budget && order.budgetReference !== null) {
+        let verification: 'funded' | 'unprepared';
+        try {
+          verification = await verifyDelegationBudget(
+            options.budget,
+            order.tenantId,
+            order.budgetReference
+          );
+        } catch {
+          // Unknown is transient: the order stays `received` for recovery.
+          return { outcome: 'unavailable' };
+        }
+        if (verification === 'unprepared')
+          return { outcome: 'refused', reason: 'budget_unprepared' };
+      }
       // EC-06b: a cloud target executes tenant work under a PROVEN subject,
       // never the host's default scope. Resolved before any ledger write so
       // an unprovable order leaves no row.

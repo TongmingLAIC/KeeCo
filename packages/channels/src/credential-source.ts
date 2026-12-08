@@ -80,6 +80,16 @@ export class ChannelCredentialSource implements CredentialStore {
     return this.records.modifyRecord(tenantId, key, mutate);
   }
 
+  transactRecord(
+    tenantId: string,
+    key: CredentialKey,
+    work: Parameters<CredentialStore['transactRecord']>[2]
+  ): Promise<unknown | undefined> {
+    if (!this.records)
+      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    return this.records.transactRecord(tenantId, key, work);
+  }
+
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
     if (!this.records) {
       throw new CredentialError(

@@ -66,6 +66,7 @@ const num = (value: unknown): number => {
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return value;
   if (typeof value === 'bigint') return Number(value);
+  if (typeof value === 'string' && !/^\d+$/.test(value)) return Date.parse(value);
   return Number(value ?? 0);
 };
 const iso = (value: unknown): string => new Date(num(value)).toISOString();
@@ -77,8 +78,27 @@ const parsePosition = (position: string): { time: number; id: string } | null =>
 };
 const positionOf = (time: number, id: string): string => `${time}|${id}`;
 
-const COLUMNS = `id, tenant_id, entity, owner_user_id, provider_id, model_id,
-  model_catalog_id, status, deleted, updated_at`;
+/** Every catalog row with the time it last changed; a protocol check never changes. */
+const CATALOG = `(
+  SELECT id, tenant_id, 'provider' AS entity, owner_user_id, NULL AS provider_id, NULL AS model_id,
+    NULL AS model_catalog_id, status, CASE WHEN deleted THEN 1 ELSE 0 END AS deleted, updated_at
+    FROM model_providers
+  UNION ALL
+  SELECT id, tenant_id, 'model', owner_user_id, provider_id, model_id, NULL, status,
+    CASE WHEN deleted THEN 1 ELSE 0 END, updated_at
+    FROM models
+  UNION ALL
+  SELECT id, tenant_id, 'route', NULL, provider_id, NULL, model_catalog_id, status,
+    CASE WHEN deleted THEN 1 ELSE 0 END, updated_at
+    FROM model_routes
+  UNION ALL
+  SELECT id, tenant_id, 'grant', NULL, NULL, NULL, model_catalog_id, status,
+    CASE WHEN deleted THEN 1 ELSE 0 END, updated_at
+    FROM model_grants
+  UNION ALL
+  SELECT id, tenant_id, 'protocol_check', NULL, provider_id, NULL, NULL, status, 0, created_at
+    FROM provider_protocol_checks
+) model_config`;
 
 export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem> {
   readonly projectionGeneration: string;
@@ -99,7 +119,11 @@ export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem
       this.selection
     );
     this.at = options.placeholder ?? ((index) => `$${index}`);
-    this.window = new SyncWatermarkWindow(options);
+    // Catalog rows carry timestamps on every host.
+    this.window = new SyncWatermarkWindow({
+      ...options,
+      timeParam: (epochMs) => new Date(epochMs).toISOString()
+    });
   }
 
   async snapshot(
@@ -227,7 +251,7 @@ export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem
         ` OR (updated_at=${bind(afterTime)} AND id>${bind(bounds.after.id)}))`;
     }
     return {
-      sql: `SELECT ${COLUMNS} FROM model_catalog_entries WHERE ${where}
+      sql: `SELECT * FROM ${CATALOG} WHERE ${where}
         ORDER BY updated_at, id LIMIT ${this.at(params.length + 1)}`,
       params
     };
@@ -248,7 +272,7 @@ export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem
         encodeTime: (epochMs) => this.window.bind(epochMs)
       });
     const rows = await this.query(
-      `SELECT MAX(updated_at) AS w FROM model_catalog_entries WHERE ${where}`,
+      `SELECT MAX(updated_at) AS w FROM ${CATALOG} WHERE ${where}`,
       params
     );
     const value = rows[0]?.['w'];

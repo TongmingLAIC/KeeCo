@@ -2,27 +2,23 @@
  * Portable subpath entry (`@keeco/session/portable`, phase 5b 2026-10-23).
  *
  * The durable session slice a non-Node trusted runtime (the mobile
- * trusted-engine bundle) may load: the SAME `SqliteSessionStore` (store +
- * projection + goal owner, constructor `(database, runs)`), the SAME
- * `SqliteRunBindingPort` and `SqliteProjects` the desktop personal-local
- * composition mounts, plus the hash port. No `pg`, no Node builtins in the
- * closure. Installs NO hash default: a portable host must call
- * `setDefaultSessionsHash` before first use. The Node barrel (`.`) exports
- * these same classes AND keeps the Node default installed, so existing
- * consumers are unchanged.
+ * trusted-engine bundle) may load: the same session store, its SQLite opener
+ * and the project store the desktop personal-local composition mounts, plus
+ * the hash port. No `pg`, no Node builtins in the closure. Installs NO hash
+ * default: a portable host must call `setDefaultSessionsHash` before first
+ * use. The Node barrel (`.`) exports these same classes AND keeps the Node
+ * default installed.
  */
-export { SqliteSessionStore } from './sqlite.js';
+export { SqlSessionStore, type SessionProjectGate } from './session-store.js';
+export { openSqliteSessionStore, migrateSqliteSessions } from './sqlite.js';
 export type {
   SessionSqlValue,
   SessionSqlStatement,
   SessionSqlResult,
-  SessionSqliteDatabase,
-  SessionRunBindingRequest,
-  SessionRunBindingResult,
-  SessionRunBindingPort
+  SessionSqliteDatabase
 } from './sqlite.js';
-export { SqliteRunBindingPort } from './delegation-run-binding-port-sqlite.js';
-export { SqliteProjects } from './projects-sqlite.js';
+export { SqlProjects, type ProjectOwnerKind } from './projects-store.js';
+export { openSqliteProjects, sqliteProjects } from './projects-sqlite.js';
 export {
   ProjectError,
   ProjectFilePreconditionError,
@@ -62,6 +58,7 @@ export type {
   ControlBody,
   ControlResult
 } from './service.js';
+export * from './input-routes.js';
 export type { SessionStore } from './ports.js';
 export { encodeBase64UrlText, encodeBase64UrlBytes } from './codec.js';
 // Phase 5d execution lane: the context service (context snapshots/digests),
@@ -108,9 +105,10 @@ export type { SessionDelegationStore } from './delegation.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';
 export { SqliteSessionDelegationStore } from './delegation-sqlite.js';
-export { SqliteSessionResourceStore } from './resources-sqlite.js';
+export { SqlSessionResourceStore, openSqliteSessionResourceStore } from './resources-store.js';
 
 export * from './peer-access-sqlite.js';
+export * from './peer-access.js';
 
 export { derivationSourceAllowed, privateCalendarOwner } from './policy.js';
 export { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';

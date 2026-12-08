@@ -28,7 +28,12 @@ export {
 } from './bundle.js';
 export {
   InMemoryCompositionPublicationStore,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
+  compositionArtifactPinsTable,
+  compositionHeadsTable,
+  compositionOwnersTable,
+  compositionPublicationsTable,
+  compositionScopeKey,
   compositionArtifactVerifier,
   assertPublicationIntegrity,
   type CompositionPublicationStore,
@@ -38,11 +43,7 @@ export {
   type UnconfirmedCompositionOwner,
   type CompositionArtifactVerifier
 } from './publication.js';
-export {
-  SqliteCompositionPublicationStore,
-  compositionScopeKey,
-  type SqliteCompositionPublicationOptions
-} from './publication-sqlite.js';
+export { openSqliteCompositionPublicationStore } from './publication-sqlite.js';
 export {
   assertLiteralCompositionConfig,
   openComposition,
@@ -132,16 +133,11 @@ export {
   type DesktopLiteIdentityServices,
   type DesktopLiteStoragePluginOptions
 } from './desktop-lite.js';
-export {
-  sqliteOwnerProfile,
-  sqliteOwnerRegistration,
-  createSqliteOwnerPlugin
-} from './sqlite-owner.js';
+export { sqliteOwnerRegistration } from './sqlite-owner.js';
 export {
   createPersonalLocalPlugin,
   personalLocalRegistrations,
   unavailableSessionRunPorts,
-  UnavailableSessionRunBindingPort,
   UnavailableSessionAdmissionRunPort,
   UnavailableSessionExecutionPort,
   type PersonalLocalPluginOptions,
@@ -203,6 +199,7 @@ export { createSystemCalendarSource } from '../modules/system-apps/calendar-sour
 export {
   readHostBundle,
   platformCatalogBundles,
+  hostOperatingSystem,
   runtimeHostFamily,
   supportsHostPlatform,
   shippedDeclaration,
@@ -211,6 +208,7 @@ export {
   shippedPermissionDefinitions,
   type HostBundle
 } from './host-bundle.js';
+export { hostRosters } from './host-rosters.generated.js';
 
 export {
   HostBundleOwner,

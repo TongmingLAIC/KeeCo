@@ -92,8 +92,8 @@ export function githubProviderDefinition(
           typeof refreshExpiresIn !== 'number' ||
           !Number.isFinite(refreshExpiresIn) ||
           refreshExpiresIn <= 0 ||
-          !Number.isFinite(expiresAt) ||
-          !Number.isFinite(refreshExpiresAt)
+          !(expiresAt <= 8.64e15) ||
+          !(refreshExpiresAt <= 8.64e15)
         )
           throw new Error('GitHub token refresh unavailable');
         return {

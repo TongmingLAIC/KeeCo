@@ -59,6 +59,14 @@ export const recoveryCommandKey = (command: RecoverConversationCommand): string 
     ])
   );
 
+/**
+ * The recovery event's source key: one command applies at most once per
+ * session, which the event's unique source key enforces on every engine.
+ */
+export function recoveryDedupeKey(command: RecoverConversationCommand): string {
+  return `recovery:${command.tenantId}:${command.sessionId}:${recoveryCommandKey(command)}`;
+}
+
 export function inputInRecovery(recovery: ConversationRecovery | undefined, seq: number): boolean {
   return (
     recovery?.ranges.some((range) => seq >= range.fromInputSeq && seq <= range.throughInputSeq) ??

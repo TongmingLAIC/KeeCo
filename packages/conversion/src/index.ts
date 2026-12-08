@@ -15,11 +15,10 @@ export {
   InMemoryConversionAuditLog
 } from './memory.js';
 export {
-  PgConversionStore,
-  PgConversionTransactor,
-  PgConversionAuditWriter,
-  type PgConversionTx
-} from './pg.js';
+  SqlConversionStore,
+  SqlConversionTransactor,
+  SqlConversionAuditWriter
+} from './sql-store.js';
 export {
   ConversionServiceHost,
   createConversionPlugin,

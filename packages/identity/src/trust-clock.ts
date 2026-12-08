@@ -1,4 +1,4 @@
-import type { SqliteOwnerDatabase, SqliteOwnerStatement } from './account-store-sqlite.js';
+import type { EngineStatement, StorageEngine, StorageTransaction } from '@keeco/storage/driver';
 
 /**
  * The identity trust clock. Each deadline decision uses the latest of
@@ -25,18 +25,21 @@ export interface EffectiveTrustTime {
   effective: string;
 }
 
-const sampledHighWater = new WeakMap<SqliteOwnerDatabase, string>();
-const observedExpiryFloor = new WeakMap<SqliteOwnerDatabase, string>();
-const lastKnownPersistedFloor = new WeakMap<SqliteOwnerDatabase, string>();
+/** The database a trust clock reads; its identity also keys this handle's in-memory samples. */
+export type TrustClockDatabase = Pick<StorageEngine, 'query' | 'transaction'>;
 
-function rememberPersistedFloor(db: SqliteOwnerDatabase, floor: string): string {
+const sampledHighWater = new WeakMap<object, string>();
+const observedExpiryFloor = new WeakMap<object, string>();
+const lastKnownPersistedFloor = new WeakMap<object, string>();
+
+function rememberPersistedFloor(db: object, floor: string): string {
   const known = lastKnownPersistedFloor.get(db) ?? '';
   if (floor <= known) return known;
   lastKnownPersistedFloor.set(db, floor);
   return floor;
 }
 
-export function observedFloorMs(db: SqliteOwnerDatabase): number {
+export function observedFloorMs(db: object): number {
   return Math.max(
     ...[lastKnownPersistedFloor, observedExpiryFloor, sampledHighWater].map((floors) => {
       const ms = Date.parse(floors.get(db) ?? '');
@@ -46,23 +49,23 @@ export function observedFloorMs(db: SqliteOwnerDatabase): number {
 }
 
 /** Sample the wall clock without querying SQLite or advancing the persisted floor. */
-export function sampleTrustNowMs(db: SqliteOwnerDatabase, wallMs: number): number {
+export function sampleTrustNowMs(db: object, wallMs: number): number {
   const iso = new Date(wallMs).toISOString();
   if (iso > (sampledHighWater.get(db) ?? '')) sampledHighWater.set(db, iso);
   return Math.max(wallMs, observedFloorMs(db));
 }
 
-export function hasPendingFloorCheckpoint(db: SqliteOwnerDatabase): boolean {
+export function hasPendingFloorCheckpoint(db: object): boolean {
   return (observedExpiryFloor.get(db) ?? '') > (lastKnownPersistedFloor.get(db) ?? '');
 }
 
 export async function effectiveTrustNow(
-  db: SqliteOwnerDatabase,
+  db: TrustClockDatabase,
   now: () => Date
 ): Promise<EffectiveTrustTime> {
   const wall = now().toISOString();
   const row = (await db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0];
-  const persisted = rememberPersistedFloor(db, row ? String(row['floor']) : '');
+  const persisted = rememberPersistedFloor(db, row ? isoInstant(row['floor']) : '');
   const observed = observedExpiryFloor.get(db) ?? '';
   const floor = persisted > observed ? persisted : observed;
   const previousSample = sampledHighWater.get(db) ?? '';
@@ -73,11 +76,44 @@ export async function effectiveTrustNow(
 }
 
 /** Statement that ratchets the floor upward only when `effective` exceeds `floor`. */
-export function trustFloorBump(effective: string): SqliteOwnerStatement {
+export function trustFloorBump(effective: string): EngineStatement {
   return {
     sql: 'INSERT INTO identity_trust_clock(singleton,floor) VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET floor=excluded.floor WHERE excluded.floor>identity_trust_clock.floor',
     params: [effective]
   };
+}
+
+/**
+ * Moves the persisted floor to at least this handle's effective time as the
+ * first write of `tx` and returns the floor the transaction now holds. Every
+ * writer of the floor row writes it, so the floor stays where it is until
+ * `tx` ends: an expiry decided against the returned value cannot be undone by
+ * a host whose clock lags or rolls back. A rollback of `tx` may leave the
+ * floor unpersisted, so only the sample is remembered.
+ */
+export async function advanceTrustFloor(
+  tx: Pick<StorageTransaction, 'query'>,
+  handle: object,
+  now: () => Date
+): Promise<string> {
+  const wall = now().toISOString();
+  const observed = new Date(Math.max(Date.parse(wall), observedFloorMs(handle))).toISOString();
+  const { rows } = await tx.query(
+    `INSERT INTO identity_trust_clock(singleton,floor) VALUES (1,?)
+     ON CONFLICT(singleton) DO UPDATE SET floor=CASE
+       WHEN identity_trust_clock.floor>=excluded.floor THEN identity_trust_clock.floor
+       ELSE excluded.floor END
+     RETURNING floor`,
+    [observed]
+  );
+  const held = rows[0] ? isoInstant(rows[0]['floor']) : observed;
+  const effective = held > observed ? held : observed;
+  if (effective > (sampledHighWater.get(handle) ?? '')) sampledHighWater.set(handle, effective);
+  return effective;
+}
+
+function isoInstant(value: unknown): string {
+  return String(value);
 }
 
 /**
@@ -86,7 +122,7 @@ export function trustFloorBump(effective: string): SqliteOwnerStatement {
  * Returns the affected row count (`0` or `1`).
  */
 export async function checkpointObservedExpiries(
-  db: SqliteOwnerDatabase,
+  db: TrustClockDatabase,
   trustTime: Pick<EffectiveTrustTime, 'floor' | 'persistedFloor' | 'effective'>,
   deadlines: readonly (string | null | undefined)[]
 ): Promise<number> {

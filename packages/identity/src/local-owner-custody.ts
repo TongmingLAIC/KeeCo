@@ -72,10 +72,21 @@ export async function verifyLegacyOwnerCustody(
   }
   // The desktop catalog sealed API keys without AAD. Mobile stored a native
   // keychain reference through the catalog's separate plain-secret facility.
-  if (tables.has('model_catalog_entries')) {
-    const select = `SELECT json_extract(record,'$.credentialRef') AS ref
+  const providerRefs = [
+    ...(tables.has('model_catalog_entries')
+      ? [
+          `SELECT json_extract(record,'$.credentialRef') AS ref
       FROM model_catalog_entries WHERE entity='provider' AND deleted=0
-        AND json_type(record,'$.credentialRef')='text' AND json_extract(record,'$.credentialRef')<>''`;
+        AND json_type(record,'$.credentialRef')='text' AND json_extract(record,'$.credentialRef')<>''`
+        ]
+      : []),
+    ...(tables.has('model_providers')
+      ? [
+          "SELECT credential_ref AS ref FROM model_providers WHERE NOT deleted AND credential_ref<>''"
+        ]
+      : [])
+  ];
+  for (const select of providerRefs) {
     for await (const row of evidenceRows(db, select)) {
       hasEvidence = true;
       try {

@@ -35,7 +35,6 @@ import {
 } from '@keeco/identity/portable';
 import {
   OfficeTaskPermissionEvidence,
-  officeTaskResourceKey,
   isOfficeFormat,
   officeTaskScopeSchema,
   officeTaskOperations,
@@ -59,10 +58,10 @@ import { parseInvocation } from '@keeco/office/portable';
 import { newEntityId } from '@keeco/ids';
 import type { AccountParticipationService, IdentityAuthentication } from '@keeco/identity';
 import { permissionDigest, permissionSource } from '@keeco/plugin-permissions';
+import { executionPolicy } from '@keeco/plugins/permission-control';
 import { directoryCapabilityDefinitions } from '@keeco/plugins/directory/capabilities';
 import { knowledgeCapabilityDefinitions } from '@keeco/plugins/knowledge/capabilities';
 import {
-  toolUserArguments,
   effectiveApprovalMode,
   runDeadlineAt,
   type RunRecord,
@@ -570,6 +569,8 @@ export interface CapabilityPermissionStorage {
     tool: string;
     args: Record<string, unknown>;
     decidedBy: string | null;
+    /** A run-store call approval; only the run's own principal counts, never a tool review. */
+    ledger?: 'call';
   } | null>;
   identity(
     source: IdentityAuthentication
@@ -631,7 +632,11 @@ export interface ManagedCapabilityAuthority {
   webApplicationMode?: typeof import('./web-application-call.js').webApplicationMode;
   webApplicationCall?: typeof import('./web-application-call.js').webApplicationCall;
   participation(pool: Pool): AccountParticipationService;
+  /** The account host's permission records, on the same connection or transaction as `pool`. */
+  storage(pool: Pool): CapabilityPermissionStorage;
   runs(pool: Pool): PgRunStore;
+  /** The transaction client the run store holds the Run in, or null outside one. */
+  transactionClient?(pool: Pool): PoolClient | null;
   policyBasis?(
     pool: Pool,
     tenantId: string,
@@ -1147,6 +1152,12 @@ export class CapabilityPermissions {
   private readonly managedPool?: Pool;
   private readonly storage?: CapabilityPermissionStorage;
   private readonly managedParticipation?: AccountParticipationService;
+  private readonly managedStorage?: CapabilityPermissionStorage;
+  private get recordStore(): CapabilityPermissionStorage {
+    const records = this.storage ?? this.managedStorage;
+    if (!records) throw new Error('managed_authorization_storage_required');
+    return records;
+  }
   get participation(): AccountParticipationService {
     if (!this.managedParticipation) throw new Error('managed_authorization_storage_required');
     return this.managedParticipation;
@@ -1166,6 +1177,7 @@ export class CapabilityPermissions {
       this.managedPool = storage;
       if (!managed) throw new Error('managed_authorization_storage_required');
       this.managedParticipation = managed.participation(storage);
+      this.managedStorage = managed.storage(storage);
     }
   }
 
@@ -1203,7 +1215,7 @@ export class CapabilityPermissions {
     events: readonly { id: string; capability: string; basis: readonly AuthorizationBasisRef[] }[]
   ) {
     const stored = await client.query(
-      'SELECT id,capability,policy_basis FROM account_capability_setting_events WHERE account_id=$1 AND executor_key=$2 AND id=ANY($3::text[])',
+      'SELECT id,capability,policy_basis FROM account_capability_setting_events WHERE owner_id=$1 AND executor_key=$2 AND id=ANY($3::text[])',
       [subjectId, executorKey, events.map((event) => event.id)]
     );
     if (
@@ -1408,6 +1420,7 @@ export class CapabilityPermissions {
   ) {
     if (
       !run.input.principal ||
+      offer.providerEnabled ||
       offer.requiresConfirmation ||
       effectiveApprovalMode(run) !== 'full_access' ||
       !(await this.allowsTaskDelegation(
@@ -1429,25 +1442,7 @@ export class CapabilityPermissions {
       revision: run.approvalPolicy?.revision ?? 0,
       createdAt: new Date().toISOString()
     };
-    if (this.storage) {
-      await this.storage.recordBasis?.(subjectId, record);
-      return;
-    }
-    await this.pool.query(
-      `INSERT INTO capability_authorization_records(id,account_id,run_id,call_id,capability,executor_key,basis,revision,created_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(run_id,call_id,executor_key,revision,basis) DO NOTHING`,
-      [
-        record.id,
-        subjectId,
-        record.runId,
-        record.callId,
-        record.capability,
-        record.executorKey,
-        record.basis,
-        record.revision,
-        record.createdAt
-      ]
-    );
+    await this.recordStore.recordBasis?.(subjectId, record);
   }
 
   async recordToolDecision(
@@ -1482,25 +1477,7 @@ export class CapabilityPermissions {
       decision,
       authority
     ]);
-    if (this.storage) return this.storage.recordToolDecision?.(subjectId, evidence, row);
-    await this.pool.query(
-      `INSERT INTO tool_permission_decisions(id,owner_id,run_id,session_id,call_id,capability,executor_key,mode,rule,decision,created_at,evidence)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(run_id,call_id,evidence) DO NOTHING`,
-      [
-        row.id,
-        subjectId,
-        row.runId,
-        row.sessionId,
-        callId,
-        capability,
-        row.executorKey,
-        row.mode,
-        rule,
-        decision,
-        row.createdAt,
-        evidence
-      ]
-    );
+    return this.recordStore.recordToolDecision?.(subjectId, evidence, row);
   }
 
   async decisionHistory(source: IdentityAuthentication, before?: string, sessionId?: string) {
@@ -1515,15 +1492,7 @@ export class CapabilityPermissions {
     before?: string,
     sessionId?: string
   ): Promise<ToolPermissionDecision[]> {
-    if (this.storage)
-      return (await this.storage.toolDecisions?.(owner, executor, before, sessionId)) ?? [];
-    return (
-      await this.pool.query<ToolPermissionDecision>(
-        `SELECT id,run_id AS "runId",session_id AS "sessionId",call_id AS "callId",capability,executor_key AS "executorKey",mode,rule,decision,created_at AS "createdAt"
-       FROM tool_permission_decisions WHERE owner_id=$1 AND ($2::text IS NULL OR executor_key=$2) AND ($3::text IS NULL OR id < $3) AND ($4::text IS NULL OR session_id=$4) ORDER BY id DESC LIMIT 100`,
-        [owner, executor, before ?? null, sessionId ?? null]
-      )
-    ).rows;
+    return (await this.recordStore.toolDecisions?.(owner, executor, before, sessionId)) ?? [];
   }
 
   async records(
@@ -1531,13 +1500,7 @@ export class CapabilityPermissions {
     executorKey = 'builtin:assistant'
   ): Promise<CapabilityAuthorizationRecord[]> {
     const { subjectId } = await this.identity(source);
-    if (this.storage) return (await this.storage.records?.(subjectId, executorKey)) ?? [];
-    const result = await this.pool.query(
-      `SELECT id,run_id AS "runId",call_id AS "callId",capability,executor_key AS "executorKey",basis,revision,created_at AS "createdAt"
-      FROM capability_authorization_records WHERE account_id=$1 AND ($2::text IS NULL OR executor_key=$2) ORDER BY created_at DESC LIMIT 100`,
-      [subjectId, executorKey === SYSTEM_PERMISSION_KEY ? null : executorKey]
-    );
-    return result.rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+    return (await this.recordStore.records?.(subjectId, executorKey)) ?? [];
   }
 
   definitions(id?: string) {
@@ -1686,48 +1649,21 @@ export class CapabilityPermissions {
   ) {
     const identity = await this.identity(source);
     const ids = [...new Set(capabilities)];
-    const policies = this.storage
-      ? {
-          rows: await this.storage.policies(
-            ids,
-            identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId)
-          )
-        }
-      : await this.pool.query<{
-          capability: string;
-          tenant_id: string;
-          allow_use: boolean;
-          allow_delegation: boolean;
-          allow_persistent: boolean;
-          require_confirmation?: boolean;
-          revision: number;
-        }>(
-          `SELECT capability,tenant_id,allow_use,allow_delegation,allow_persistent,require_confirmation,revision
-       FROM capability_enterprise_policies WHERE capability=ANY($1::text[]) AND tenant_id=ANY($2::text[])`,
-          [ids, identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId)]
-        );
+    const policies = {
+      rows: await this.recordStore.policies(
+        ids,
+        identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId)
+      )
+    };
     const settingIds =
       includeResourceSetting && executorKey === RESOURCE_ACCESS_EXECUTOR
         ? ids.filter(hasResourceAccessSetting)
         : [];
     const settings = !settingIds.length
       ? { rows: [] }
-      : this.storage
-        ? {
-            rows: await this.storage.settings(identity.subjectId, settingIds, executorKey)
-          }
-        : await this.pool.query<{
-            capability: string;
-            enabled: boolean;
-            mode: CapabilitySettingMode | null;
-            revision: number;
-            authorization_scope: CapabilityAuthorizationScope | null;
-            migrated_from?: string | null;
-          }>(
-            `SELECT capability,enabled,mode,revision,authorization_scope,migrated_from FROM account_capability_settings
-       WHERE account_id=$1 AND capability=ANY($2::text[]) AND executor_key=$3`,
-            [identity.subjectId, settingIds, executorKey]
-          );
+      : {
+          rows: await this.recordStore.settings(identity.subjectId, settingIds, executorKey)
+        };
     const settingsById = new Map(settings.rows.map((r) => [r.capability, r]));
     const policiesById = new Map<string, Map<string, (typeof policies.rows)[number]>>();
     for (const policy of policies.rows) {
@@ -1872,12 +1808,12 @@ export class CapabilityPermissions {
       await verify(view);
       const basis = await this.policyBasis(client, capability, contextIds, contexts);
       const result = await client.query(
-        `INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,authorization_scope,mode)
+        `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode)
          SELECT $1,$2,$3,$4,$5::integer+1,$6::jsonb,$7
          WHERE $5=0 OR EXISTS(
-           SELECT 1 FROM account_capability_settings WHERE account_id=$1 AND executor_key=$2 AND capability=$3 AND revision=$5
+           SELECT 1 FROM account_capability_settings WHERE owner_id=$1 AND executor_key=$2 AND capability=$3 AND revision=$5
          )
-         ON CONFLICT(account_id,executor_key,capability) DO UPDATE SET
+         ON CONFLICT(owner_id,executor_key,capability) DO UPDATE SET
            enabled=EXCLUDED.enabled,authorization_scope=EXCLUDED.authorization_scope,mode=EXCLUDED.mode,
            revision=EXCLUDED.revision,updated_at=now()
          WHERE account_capability_settings.revision=EXCLUDED.revision-1 RETURNING revision`,
@@ -1887,7 +1823,7 @@ export class CapabilityPermissions {
       const id = newEntityId();
       await client.query(
         `INSERT INTO account_capability_setting_events
-         (id,account_id,executor_key,capability,enabled,revision,authorization_scope,mode,policy_basis)
+         (id,owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,policy_basis)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
         [
           id,
@@ -2182,14 +2118,7 @@ export class CapabilityPermissions {
 
   private async refusedFor(run: RunRecord, offer: PermissionOffer, capability: string) {
     const revision = refusalSettingsRevision(offer, capability);
-    return this.storage
-      ? this.storage.refused?.(run.id, offer.executorKey, capability, revision)
-      : (
-          await this.pool.query(
-            'SELECT 1 FROM capability_run_refusals WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND settings_revision=$4',
-            [run.id, offer.executorKey, capability, revision]
-          )
-        ).rowCount;
+    return this.recordStore.refused?.(run.id, offer.executorKey, capability, revision);
   }
 
   async denialReason(run: RunRecord, capability: string, args: Record<string, unknown>) {
@@ -2259,24 +2188,7 @@ export class CapabilityPermissions {
   ) {
     const input = await this.refusalFor(run, capability, args, callId);
     if (!input) return;
-    if (this.storage) {
-      await this.storage.refuse?.(input);
-      return;
-    }
-    await this.pool.query(
-      `INSERT INTO capability_run_refusals(id,run_id,executor_key,capability,settings_revision,policy_revision,source_call_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,executor_key,capability) DO UPDATE SET
-      settings_revision=EXCLUDED.settings_revision,policy_revision=EXCLUDED.policy_revision,source_call_id=EXCLUDED.source_call_id`,
-      [
-        input.id,
-        input.runId,
-        input.executorKey,
-        input.capability,
-        input.settingsRevision,
-        input.policyRevision,
-        input.callId
-      ]
-    );
+    await this.recordStore.refuse?.(input);
   }
 
   /** Persist the denial and the no-repeat marker in the same approval transaction. */
@@ -2290,90 +2202,9 @@ export class CapabilityPermissions {
       throw new Error('permission_owner_required');
     const refusal = (current: RunRecord, tool: string, args: Record<string, unknown>) =>
       this.refusalFor(current, tool, args, callId);
-    if (this.storage) {
-      if (!this.storage.reject) throw new Error('permission_rejection_unavailable');
-      return this.storage.reject({ run, callId, digest, principal, refusal });
-    }
-    const persist = async (
-      client: PoolClient,
-      current: RunRecord,
-      tool: string,
-      args: Record<string, unknown>
-    ) => {
-      const value = await refusal(current, tool, args);
-      if (!value) return;
-      await client.query(
-        `INSERT INTO capability_run_refusals(id,run_id,executor_key,capability,settings_revision,policy_revision,source_call_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,executor_key,capability) DO UPDATE SET
-        settings_revision=EXCLUDED.settings_revision,policy_revision=EXCLUDED.policy_revision,source_call_id=EXCLUDED.source_call_id`,
-        [
-          value.id,
-          value.runId,
-          value.executorKey,
-          value.capability,
-          value.settingsRevision,
-          value.policyRevision,
-          value.callId
-        ]
-      );
-    };
-    const store = this.managed!.runs(this.pool);
-    if ((await store.listCalls(run.id)).some((call) => call.id === callId)) {
-      const result = await store.decideApproval(
-        {
-          runId: run.id,
-          callId,
-          requestDigest: digest,
-          decision: 'rejected',
-          principal,
-          now: new Date()
-        },
-        async (client, current, call, outcome) => {
-          if (outcome === 'decided')
-            await persist(client, current, call.capabilityId, toolUserArguments(call.input));
-        }
-      );
-      if (result.outcome === 'rejected') throw new Error('permission_request_stale');
-      return;
-    }
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const locked = (
-        await client.query(
-          "SELECT input,approval_policy FROM agent_runs WHERE id=$1 AND status='running' AND NOT (barrier->>'active')::boolean FOR UPDATE",
-          [run.id]
-        )
-      ).rows[0];
-      if (!locked || locked.input.principal?.subject.id !== principal.subject.id)
-        throw new Error('permission_request_stale');
-      const current = { ...run, input: locked.input, approvalPolicy: locked.approval_policy };
-      const row = (
-        await client.query(
-          "SELECT * FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2 AND arguments_digest=$3 AND status='pending' AND expires_at>now() FOR UPDATE",
-          [run.id, callId, digest]
-        )
-      ).rows[0];
-      if (!row) throw new Error('permission_request_stale');
-      await persist(
-        client,
-        current,
-        row.tool_name,
-        typeof row.arguments_json === 'string'
-          ? JSON.parse(row.arguments_json)
-          : (row.arguments_json ?? {})
-      );
-      await client.query(
-        "UPDATE agent_run_tool_approvals SET status='rejected',decided_at=now(),decided_by=$3 WHERE run_id=$1 AND call_id=$2",
-        [run.id, callId, principal.subject.id]
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    const records = this.recordStore;
+    if (!records.reject) throw new Error('permission_rejection_unavailable');
+    return records.reject({ run, callId, digest, principal, refusal });
   }
 
   /** Host readiness and account/policy availability. Execution rechecks concrete resources. */
@@ -2418,11 +2249,10 @@ export class CapabilityPermissions {
       : contexts.filter((c) => c.tenantId === run.tenantId);
     if (!relevant.length) return null;
     const approvalMode = effectiveApprovalMode(run);
+    const network = 'effects' in definition ? definition.effects?.network : undefined;
     const requiresConfirmation =
       relevant.some((context) => context.requiresConfirmation) ||
-      (capability === 'project.shell.run' &&
-        Array.isArray(args.httpsHosts) &&
-        args.httpsHosts.length > 0);
+      (network !== undefined && executionPolicy.confirmsNetwork(args[network]));
     const sideEffect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
     const sessionId = run.input.sessionContext?.sessionId ?? run.id;
     if (!definition.delegated && !sessionId) return null;
@@ -2470,42 +2300,16 @@ export class CapabilityPermissions {
     const external = externalAgentProviderSchema.options
       .filter((provider) => this.definition('external.' + provider + '.run')?.registered)
       .map((provider) => ({ key: 'external:' + provider, name: externalAgentNames[provider] }));
-    if (this.storage)
-      return [
-        { key: 'builtin:assistant', name: 'KeeCo 内置助手' },
-        ...external,
-        ...(await this.storage.executors(contexts.map((c) => c.tenantId)))
-      ];
-    const installed = await this.pool.query(
-      `SELECT i.id,i.agent_id,a.name FROM agent_installations i
-      JOIN agents a ON a.id=i.agent_id WHERE i.tenant_id=ANY($1::text[]) AND i.status='installed'
-      ORDER BY a.name,i.id`,
-      [contexts.map((c) => c.tenantId)]
-    );
     return [
       { key: 'builtin:assistant', name: 'KeeCo 内置助手' },
       ...external,
-      ...installed.rows.map((r) => ({ key: `agent:${r.agent_id}:${r.id}`, name: r.name as string }))
+      ...(await this.recordStore.executors(contexts.map((c) => c.tenantId)))
     ];
   }
 
   async list(source: IdentityAuthentication): Promise<CapabilityAuthorization[]> {
     const { subjectId } = await this.identity(source);
-    if (this.storage) return this.storage.list(subjectId);
-    const result = await this.pool.query(
-      'SELECT * FROM capability_authorizations WHERE account_id=$1 ORDER BY updated_at DESC LIMIT 500',
-      [subjectId]
-    );
-    return result.rows.map((r) => ({
-      id: r.id,
-      executorKey: r.executor_key,
-      capability: r.capability,
-      scope: r.scope,
-      revision: r.revision,
-      revokedAt: r.revoked_at?.toISOString() ?? null,
-      createdAt: r.created_at.toISOString(),
-      sourceRunId: r.source_run_id
-    }));
+    return this.recordStore.list(subjectId);
   }
 
   async allows(
@@ -2537,18 +2341,11 @@ export class CapabilityPermissions {
         ? ((await this.officeTasks()?.lineage(run)) ?? [run])
         : [run];
     for (const origin of origins) {
-      const grant = this.storage
-        ? await this.storage.taskGrant?.(origin.id, offer.executorKey, taskGrantCapability(offer))
-        : (
-            await this.pool.query<{
-              scope: PermissionScope;
-              settingsRevision: number;
-              policyRevision: number;
-            }>(
-              `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key='' AND scope->>'revokedAt' IS NULL`,
-              [origin.id, offer.executorKey, taskGrantCapability(offer)]
-            )
-          ).rows[0];
+      const grant = await this.recordStore.taskGrant?.(
+        origin.id,
+        offer.executorKey,
+        taskGrantCapability(offer)
+      );
       if (
         grant &&
         !(
@@ -2807,15 +2604,7 @@ export class CapabilityPermissions {
   private async automationDelegates(run: RunRecord, capability: string): Promise<boolean> {
     // The occurrence's frozen consent and prepared binding are trusted admission
     // facts. The model cannot supply them in a tool argument or approval mode.
-    const consent = this.storage
-      ? await this.storage.automationConsent?.(run)
-      : (
-          await this.pool.query(
-            `SELECT a.input,a.prepared FROM automation_runs a JOIN agent_executions e ON e.automation_run_id=a.id
-        WHERE e.native_run_id=$1 AND a.tenant_id=$2 AND a.owner_user_id=$3 AND a.status='running'`,
-            [run.id, run.tenantId, run.input.principal?.subject.id]
-          )
-        ).rows[0];
+    const consent = await this.recordStore.automationConsent?.(run);
     if (!consent || !run.binding) return false;
     const input = consent.input as {
       permission?: string;
@@ -2832,32 +2621,6 @@ export class CapabilityPermissions {
       (capability === 'research.fetch' ||
         (capability === 'report.html' && input.researchConsent.htmlReports === true))
     );
-  }
-
-  private async saveTask(
-    client: PoolClient,
-    run: RunRecord,
-    offer: PermissionOffer,
-    callId: string
-  ) {
-    const result = await client.query(
-      `INSERT INTO capability_task_delegations
-      (id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,resource_key)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(run_id,executor_key,capability,resource_key) DO UPDATE SET
-      scope=EXCLUDED.scope,settings_revision=EXCLUDED.settings_revision,policy_revision=EXCLUDED.policy_revision,source_call_id=EXCLUDED.source_call_id RETURNING id`,
-      [
-        newEntityId(),
-        run.id,
-        offer.executorKey,
-        taskGrantCapability(offer),
-        offer.scope,
-        offer.settingsRevision ?? 0,
-        run.approvalPolicy?.revision ?? 0,
-        callId,
-        officeTaskResourceKey(offer.scope.kind === 'resources' ? offer.scope : {}, callId)
-      ]
-    );
-    return { id: result.rows[0].id as string, revision: 1 };
   }
 
   /** Read through the already checked-out transaction. Taking another pool slot
@@ -2890,127 +2653,19 @@ export class CapabilityPermissions {
       run.workspaceId !== principal.workspaceId
     )
       throw new Error('permission_owner_required');
-    if (this.storage) {
-      if (!this.storage.approveTask) throw new Error('task_authorization_unavailable');
-      return this.storage.approveTask({
-        run,
-        callId,
-        digest,
-        principal,
-        offerDigest,
-        offer: (current, tool, args) => this.offer(current, tool, args)
-      });
-    }
-    const priorDecision = async (client: PoolClient) => {
-      const prior = await client.query(
-        `SELECT authorization_id AS id,revision FROM capability_permission_decisions
-        WHERE run_id=$1 AND call_id=$2 AND principal_id=$3 AND request_digest=$4 AND offer_digest=$5 AND task_only=true`,
-        [run.id, callId, principal.subject.id, digest, offerDigest]
-      );
-      return prior.rows[0] as { id: string; revision: number } | undefined;
-    };
-    const saveDecision = async (client: PoolClient, saved: { id: string; revision: number }) => {
-      await client.query(
-        `INSERT INTO capability_permission_decisions(run_id,call_id,principal_id,request_digest,offer_digest,task_only,authorization_id,revision)
-        VALUES($1,$2,$3,$4,$5,true,$6,$7)`,
-        [run.id, callId, principal.subject.id, digest, offerDigest, saved.id, saved.revision]
-      );
-    };
-    const legacyStore = this.managed!.runs(this.pool);
-    const legacy = (await legacyStore.listCalls(run.id)).find((call) => call.id === callId);
-    if (legacy) {
-      let authorization: { id: string; revision: number } | undefined;
-      const decision = await legacyStore.decideApproval(
-        {
-          runId: run.id,
-          callId,
-          requestDigest: digest,
-          decision: 'approved',
-          principal,
-          now: new Date()
-        },
-        async (client, currentRun, call, outcome) => {
-          if (outcome === 'duplicate') {
-            authorization = await priorDecision(client);
-            if (!authorization) throw new Error('permission_request_stale');
-            return;
-          }
-          if (call.approval?.reason === 'mandatory-confirmation')
-            throw new Error('task_authorization_not_allowed');
-          const offer = await this.transactionView(client).offer(
-            currentRun,
-            call.capabilityId,
-            toolUserArguments(call.input)
-          );
-          if (!offer || !offer.canAllowTask || permissionDigest(offer) !== offerDigest)
-            throw new Error('permission_offer_changed');
-          authorization = await this.saveTask(client, currentRun, offer, callId);
-          await saveDecision(client, authorization);
-        }
-      );
-      if (!authorization || !['decided', 'duplicate'].includes(decision.outcome))
-        throw new Error('permission_request_stale');
-      return authorization;
-    }
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const current = await client.query(
-        "SELECT barrier,approval_policy,input,binding FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3 AND status='running' FOR UPDATE",
-        [run.id, principal.tenantId, principal.workspaceId]
-      );
-      if (!current.rowCount || current.rows[0].barrier.active)
-        throw new Error('permission_request_stale');
-      const liveRun: RunRecord = {
-        ...run,
-        barrier: current.rows[0].barrier,
-        input: current.rows[0].input,
-        binding: current.rows[0].binding,
-        approvalPolicy: current.rows[0].approval_policy ?? undefined
-      };
-      if (liveRun.input.principal?.subject.id !== principal.subject.id)
-        throw new Error('permission_owner_required');
-      const pending = await client.query(
-        "SELECT * FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2 AND arguments_digest=$3 AND status='pending' AND expires_at>now() FOR UPDATE",
-        [run.id, callId, digest]
-      );
-      const row = pending.rows[0];
-      if (!row) {
-        const approved = await client.query(
-          `SELECT 1 FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2
-          AND arguments_digest=$3 AND status='approved' AND decided_by=$4`,
-          [run.id, callId, digest, principal.subject.id]
-        );
-        const prior = approved.rowCount ? await priorDecision(client) : undefined;
-        if (prior) {
-          await client.query('COMMIT');
-          return prior;
-        }
-        throw new Error('permission_request_stale');
+    const records = this.recordStore;
+    if (!records.approveTask) throw new Error('task_authorization_unavailable');
+    return records.approveTask({
+      run,
+      callId,
+      digest,
+      principal,
+      offerDigest,
+      offer: (current, tool, args) => {
+        const client = this.storage ? null : this.managed?.transactionClient?.(this.pool);
+        return (client ? this.transactionView(client) : this).offer(current, tool, args);
       }
-      if (row.reason === 'mandatory-confirmation')
-        throw new Error('task_authorization_not_allowed');
-      const args =
-        typeof row.arguments_json === 'string'
-          ? JSON.parse(row.arguments_json)
-          : row.arguments_json;
-      const offer = await this.transactionView(client).offer(liveRun, row.tool_name, args ?? {});
-      if (!offer?.canAllowTask) throw new Error('task_authorization_not_allowed');
-      if (permissionDigest(offer) !== offerDigest) throw new Error('permission_offer_changed');
-      const saved = await this.saveTask(client, liveRun, offer, callId);
-      await saveDecision(client, saved);
-      await client.query(
-        "UPDATE agent_run_tool_approvals SET status='approved',decided_at=now(),decided_by=$3 WHERE run_id=$1 AND call_id=$2",
-        [run.id, callId, principal.subject.id]
-      );
-      await client.query('COMMIT');
-      return saved;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   /** New device adapters require application policy; legacy desktop grants are not a fallback. */
@@ -3218,39 +2873,21 @@ export class CapabilityPermissions {
     accepted: { riskReview?: boolean; officeTask?: boolean } = {}
   ) {
     // Reusable grant receipts can authorize only a validated scoped Office action.
-    const granted = this.storage
-      ? await this.storage.grantDecision?.(run.id, callId)
-      : (
-          await this.pool.query(
-            'SELECT 1 FROM capability_permission_decisions WHERE run_id=$1 AND call_id=$2',
-            [run.id, callId]
-          )
-        ).rowCount;
+    const granted = await this.recordStore.grantDecision?.(run.id, callId);
     if (granted && !accepted.officeTask) return false;
     const definition = this.definition(capability, run);
     const schema = definition && 'schema' in definition ? definition.schema : undefined;
     const matches = (approved: Record<string, unknown>) =>
       permissionDigest(permissionArguments(approved, schema)) ===
       permissionDigest(permissionArguments(args, schema));
-    const row = this.storage
-      ? await this.storage.approvedCall?.(run.id, callId)
-      : (
-          await this.pool.query<{
-            tool: string;
-            args: Record<string, unknown>;
-            decidedBy: string | null;
-          }>(
-            `SELECT tool_name AS tool, arguments_json AS args, decided_by AS "decidedBy"
-           FROM agent_run_tool_approvals WHERE run_id=$1 AND call_id=$2 AND status='approved'`,
-            [run.id, callId]
-          )
-        ).rows[0];
+    const row = await this.recordStore.approvedCall?.(run.id, callId);
     if (row) {
       const offer =
         accepted.riskReview && effectiveApprovalMode(run) === 'on_risk'
           ? await this.offer(run, capability, args)
           : null;
       const reviewed =
+        row.ledger !== 'call' &&
         offer &&
         !offer.requiresConfirmation &&
         row.decidedBy?.startsWith(
@@ -3262,17 +2899,7 @@ export class CapabilityPermissions {
         matches(row.args ?? {})
       );
     }
-    if (this.storage) return false;
-    const call = (await this.managed!.runs(this.pool).listCalls(run.id)).find(
-      (c) => c.id === callId
-    );
-    return (
-      !!call &&
-      call.capabilityId === capability &&
-      call.approval?.status === 'approved' &&
-      call.approval.decidedBy === run.input.principal?.subject.id &&
-      matches(toolUserArguments(call.input))
-    );
+    return false;
   }
 }
 
@@ -3293,4 +2920,23 @@ export function enterpriseCapabilityProvided(
   if (definition.tenantId) return enterpriseTenants.has(definition.tenantId);
   // Personal contacts share the directory label but are not enterprise-provided resources.
   return isEnterpriseDirectoryCapability(definition) && enterpriseTenants.size > 0;
+}
+
+/**
+ * The owner's permission directory. A capability governed by an application
+ * policy is managed in that application's detail, so it is left out here.
+ */
+export async function permissionActivity(
+  permissions: CapabilityPermissions,
+  actor: IdentityAuthentication,
+  query: { readonly executorKey?: string | undefined; readonly scope?: 'all' | undefined }
+) {
+  const snapshot = await permissions.snapshot(
+    actor,
+    query.scope === 'all' ? SYSTEM_PERMISSION_KEY : query.executorKey
+  );
+  return {
+    ...snapshot,
+    capabilities: snapshot.capabilities.filter((item) => !permissions.applicationPolicyKey(item.id))
+  };
 }

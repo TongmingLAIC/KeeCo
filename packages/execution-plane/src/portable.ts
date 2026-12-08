@@ -40,14 +40,11 @@ export {
   createSessionModelReceiptProjector,
   sessionModelDeltaToPreviewFrame,
   sessionModelMessageItemId,
-  SessionModelMessages
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource
 } from './session-messages.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
-export { SqliteSessionMessageEvidenceSource } from './session-messages-sqlite.js';
-export {
-  createSqliteRunFactsPort,
-  type SqliteRunFactsOptions
-} from './session-run-facts-sqlite.js';
+export { createLedgerRunFactsPort, type LedgerRunFactsOptions } from './session-run-facts.js';
 export { modelAuthorityOf } from './model-authority.js';
 export {
   SessionAdvance,
@@ -78,6 +75,7 @@ export {
   type RevokeOutcome,
   verifyConnectionInstance
 } from './device-authorization.js';
+export * from './account-connection-routes.js';
 // Phase 5d enterprise lane: the connected-models registrar and the bounded
 // device-model wire reader, extracted verbatim from the desktop local host so
 // the mobile trusted bundle federates enterprise models through the SAME

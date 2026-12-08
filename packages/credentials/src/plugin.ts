@@ -4,7 +4,7 @@ import type {
   CredentialRecordEntry,
   CredentialRecordInfo,
   CredentialStore,
-  CredentialMutationReader,
+  CredentialReader,
   OpenedCredential
 } from './store.js';
 
@@ -26,7 +26,7 @@ export class CredentialHost extends Service {
   readRecord(
     tenantId: string,
     key: CredentialKey,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<unknown | undefined> {
     return this.store.readRecord(tenantId, key, reader);
   }
@@ -49,6 +49,14 @@ export class CredentialHost extends Service {
     mutate: Parameters<CredentialStore['modifyRecord']>[2]
   ): Promise<unknown | undefined> {
     return this.store.modifyRecord(tenantId, key, mutate);
+  }
+
+  transactRecord(
+    tenantId: string,
+    key: CredentialKey,
+    work: Parameters<CredentialStore['transactRecord']>[2]
+  ): Promise<unknown | undefined> {
+    return this.store.transactRecord(tenantId, key, work);
   }
 
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {

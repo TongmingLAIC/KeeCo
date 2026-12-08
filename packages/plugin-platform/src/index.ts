@@ -18,10 +18,10 @@ export type {
 export { PluginPlatformError, assertValidDigest, assertValidVersion } from './types.js';
 export type { InstallationPatch, PluginPlatformStore } from './port.js';
 export { InMemoryPluginPlatformStore } from './memory.js';
-export { PgPluginPlatformStore } from './pg.js';
+export { pgPluginPlatformStore } from './pg.js';
 export { sqlitePluginArtifactRetainer, pgPluginArtifactRetainer } from './artifact-retainer.js';
 export {
-  PgPluginOwnerStore,
+  SqlPluginOwnerStore,
   type PluginOwnerStore,
   type PluginOwnerClaim,
   type PluginOwnerStatus
@@ -44,11 +44,16 @@ export type { InstallInput, InstallResult, RegisterPackageInput } from './servic
 
 export * from './standard-types.js';
 export { StandardPluginService } from './standard-service.js';
-export { SqliteStandardPluginStore } from './standard-sqlite.js';
+export { openSqliteStandardPluginStore } from './standard-sqlite.js';
+export {
+  SqlStandardPluginStore,
+  standardPluginTables,
+  type SqlStandardPluginStoreOptions
+} from './standard-store.js';
 export type { StandardPluginServiceOptions } from './standard-service.js';
 
 // B02: durable harness control gate + installation→host lifecycle service.
-export { PgControlGate, type PgControlGateOptions } from './harness-gate.js';
+export { SqlControlGate, type ControlGateOptions } from './harness-gate.js';
 export {
   HarnessInstallationService,
   type HarnessInstallationPortOptions,
@@ -63,20 +68,17 @@ export {
   type PgRunLedgerOptions
 } from './run-ledger.js';
 
-// P11 (V94 审批继续): durable bridged tool approvals — agent_run_tool_approvals.
-export { PgRunToolApprovalPort } from './run-tool-approvals.js';
+export { SqlRunToolApprovalPort, type RunToolApprovalOptions } from './run-tool-approvals.js';
 
-// F01: the production DSH session-persistence backend.
 export {
-  PgSessionPersistence,
-  createPgSessionPersistencePlugin,
-  type PgSessionPersistenceOptions
+  SqlSessionPersistence,
+  agentSessionEventsTable,
+  agentSessionLogsTable,
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence,
+  type SessionOwnership,
+  type SessionPersistenceOptions
 } from './session-persistence.js';
-
-export {
-  SqliteSessionPersistence,
-  createSqliteSessionPersistencePlugin
-} from './sqlite-session-persistence.js';
 // A04 edge-cloud B batch: local run-ledger + tool-approval ports over the
 // same SQLite database. sqliteRunCoordinateKey is the single coordinate-key
 // literal shared with agent-runtime — never fork it.
@@ -85,13 +87,10 @@ export {
   sqliteRunCoordinateKey,
   type SqliteRunLedgerOptions
 } from './run-ledger-sqlite.js';
-export {
-  SqliteRunToolApprovalPort,
-  type SqliteRunToolApprovalOptions
-} from './run-tool-approvals-sqlite.js';
 
-export * from './human-decisions-sqlite.js';
-export * from './human-decisions-pg.js';
+export * from './human-decisions.js';
+export * from './human-decision-routes.js';
+export * from './standard-plugin-routes.js';
 
 export * from './trusted-service-owner.js';
 export { BundleHostOwner, type BundleHost } from './bundle-host-owner.js';

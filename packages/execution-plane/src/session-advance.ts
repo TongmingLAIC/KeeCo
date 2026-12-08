@@ -36,6 +36,7 @@ import { prepareAttachmentInput } from './attachment-understanding.js';
 import { sessionMemberFacts } from './session-member-participation.js';
 import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
+import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 
 /**
  * US04 session advance: one convergence pass over one session, integrating
@@ -266,7 +267,7 @@ export interface SessionAdvanceOptions {
   /** Started once when a non-child settlement is projected, including displaced mainline runs. */
   readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
   /** Deliver committed files during convergence, even when no timeline reader is connected. */
-  readonly artifacts?: Pick<import('./session-artifacts.js').PgSessionArtifacts, 'reconcile'>;
+  readonly artifacts?: Pick<import('./session-artifacts.js').SessionArtifacts, 'reconcile'>;
   /**
    * A scheduled input older than this with no run claim is treated as a
    * crashed delivery and re-queued for the resume pass. The grace
@@ -296,12 +297,8 @@ export interface SessionAdvanceOptions {
 const TERMINAL = new Set(['succeeded', 'failed', 'canceled']);
 
 /**
- * T11 neutral seam for skill display metadata: how a composition names the
- * skills a run pinned. PG roots keep passing their pool (the union member
- * below — existing call sites compile unchanged); the personal-local SQLite
- * owner passes an adapter over its own skills store, or nothing (pins render
- * without names). Read-only enrichment for timeline titles — never a second
- * skills authority.
+ * How a composition names the skills a run pinned. Read-only enrichment for
+ * timeline titles, never a second skills authority.
  */
 export interface SkillMetadataPort {
   describe(
@@ -319,44 +316,44 @@ export interface SkillMetadataPort {
   >;
 }
 
-/** Structural slice of pg.Pool.query so a pool satisfies the seam without
- * importing the driver into the port's contract. */
-export interface PgPoolLike {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(
-    sql: string,
-    values?: readonly unknown[]
-  ): Promise<{ rows: Row[] }>;
-}
+const storedJson = (value: EngineValue | undefined): unknown =>
+  value === null || value === undefined ? undefined : JSON.parse(String(value));
 
-/** The PG adapter: same statement the composition roots ran inline before. */
-export function createPgSkillMetadataSource(
-  pool: PgPoolLike | import('pg').Pool
-): SkillMetadataPort {
+/** A skill is enterprise-provided exactly when its tenant is an organization. */
+export function createSkillMetadataSource(engine: Pick<StorageEngine, 'query'>): SkillMetadataPort {
   return {
     async describe(tenantId, skillIds) {
-      if (!skillIds.length) return new Map();
-      const result = await (pool as PgPoolLike).query<{
-        id: string;
-        name: NonNullable<AssetLocalization['name']>;
-        description: NonNullable<AssetLocalization['description']>;
-        enterprise_provided: boolean;
-      }>(
-        "SELECT s.id, s.name, s.description, s.i18n, EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind='organization') AS enterprise_provided FROM skills s WHERE s.tenant_id=$1 AND s.id=ANY($2::text[])",
-        [tenantId, [...skillIds]]
+      const ids = [...new Set(skillIds)];
+      if (!ids.length) return new Map();
+      const { rows } = await engine.query(
+        `SELECT s.id, CAST(s.name AS TEXT) AS name, CAST(s.description AS TEXT) AS description,
+           CAST(s.i18n AS TEXT) AS i18n,
+           CASE WHEN EXISTS (SELECT 1 FROM identity_tenants t
+             WHERE t.id = s.tenant_id AND t.kind = 'organization') THEN 1 ELSE 0 END AS enterprise_provided
+         FROM skills s WHERE s.tenant_id = ? AND s.id IN (${ids.map(() => '?').join(', ')})`,
+        [tenantId, ...ids]
       );
       return new Map(
-        result.rows.map((row) => [
-          row.id,
-          {
-            ...assetLocalization(row),
-            name: assetLocalization(row).name ?? assetLocalization({ name: row.name }).name ?? '',
-            description:
-              assetLocalization(row).description ??
-              assetLocalization({ description: row.description }).description ??
-              '',
-            enterpriseProvided: row.enterprise_provided
-          }
-        ])
+        rows.map((row) => {
+          const stored = {
+            name: storedJson(row['name']),
+            description: storedJson(row['description']),
+            i18n: storedJson(row['i18n'])
+          };
+          const localized = assetLocalization(stored);
+          return [
+            String(row['id']),
+            {
+              ...localized,
+              name: localized.name ?? assetLocalization({ name: stored.name }).name ?? '',
+              description:
+                localized.description ??
+                assetLocalization({ description: stored.description }).description ??
+                '',
+              enterpriseProvided: Number(row['enterprise_provided']) === 1
+            }
+          ];
+        })
       );
     }
   };
@@ -364,7 +361,7 @@ export function createPgSkillMetadataSource(
 
 /** Capture human-readable skill metadata when adoption is recorded, not on every render. */
 export async function describeSessionSkills<T extends { skillId: string; revisionId: string }>(
-  skills: SkillMetadataPort | PgPoolLike | import('pg').Pool,
+  skills: SkillMetadataPort,
   tenantId: string,
   pins: readonly T[]
 ): Promise<
@@ -378,11 +375,7 @@ export async function describeSessionSkills<T extends { skillId: string; revisio
   })[]
 > {
   if (!pins.length) return pins;
-  const port =
-    typeof (skills as Partial<SkillMetadataPort>).describe === 'function'
-      ? (skills as SkillMetadataPort)
-      : createPgSkillMetadataSource(skills as PgPoolLike);
-  const metadata = await port.describe(
+  const metadata = await skills.describe(
     tenantId,
     pins.map((pin) => pin.skillId)
   );

@@ -1,5 +1,6 @@
 import { newEntityId } from '@keeco/ids';
-import type { PoolClient } from 'pg';
+import type { EngineValue, StorageTransaction } from '@keeco/storage/driver';
+import type { PersonalSpaceHostPurge } from './identity-store.js';
 
 export class PersonalSpaceBusyError extends Error {
   constructor() {
@@ -16,21 +17,27 @@ interface ForeignKey {
   columns: string[];
   parent_columns: string[];
 }
+type Query = Pick<StorageTransaction, 'query'>;
 const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
+const names = (value: EngineValue | undefined): string[] =>
+  typeof value === 'string' ? (JSON.parse(value) as string[]) : [];
 
 /**
  * Same-database cleanup under the identity purge transaction. All tenant-owned
  * rows and dependent child rows are removed in FK order; constraints stay on.
  * External bytes are recorded durably before their metadata disappears.
+ *
+ * The Web host's own schema decides what a tenant owns, so this reads the
+ * PostgreSQL catalog: only a PostgreSQL host passes it as its purge.
  */
 export async function purgePersonalBusinessData(
-  client: PoolClient,
+  client: Query,
   tenantId: string,
   accountId: string | null
 ): Promise<PersonalSpaceDeletion> {
   // Transaction-local exception permits DELETE only; INSERT/UPDATE guards stay active.
   await client.query("SET LOCAL keeco.purge = 'on'");
-  const columns = await client.query<{ table_name: string; column_name: string }>(
+  const columns = await client.query(
     `SELECT rel.relname AS table_name, col.attname AS column_name
      FROM pg_catalog.pg_namespace ns
      JOIN pg_catalog.pg_class rel ON rel.relnamespace = ns.oid
@@ -40,14 +47,15 @@ export async function purgePersonalBusinessData(
        AND (pg_has_role(rel.relowner, 'USAGE')
          OR has_column_privilege(rel.oid, col.attnum, 'SELECT, INSERT, UPDATE, REFERENCES'))`
   );
-  const allTables = new Set(columns.rows.map((row) => row.table_name));
+  const allTables = new Set(columns.rows.map((row) => String(row['table_name'])));
   const tenantTables = new Set(
     columns.rows
-      .filter((row) => row.column_name === 'tenant_id' && !row.table_name.startsWith('identity_'))
-      .map((row) => row.table_name)
+      .map((row) => [String(row['table_name']), String(row['column_name'])] as const)
+      .filter(([table, column]) => column === 'tenant_id' && !table.startsWith('identity_'))
+      .map(([table]) => table)
   );
-  const foreignKeys = (
-    await client.query<ForeignKey>(
+  const foreignKeys: ForeignKey[] = (
+    await client.query(
       `SELECT child.relname AS child, parent.relname AS parent,
        array_agg(ca.attname::text ORDER BY k.n) AS columns,
        array_agg(pa.attname::text ORDER BY k.n) AS parent_columns
@@ -59,7 +67,12 @@ export async function purgePersonalBusinessData(
      WHERE f.contype='f' AND f.connamespace=current_schema()::regnamespace
      GROUP BY f.oid, child.relname, parent.relname`
     )
-  ).rows;
+  ).rows.map((row) => ({
+    child: String(row['child']),
+    parent: String(row['parent']),
+    columns: names(row['columns']),
+    parent_columns: names(row['parent_columns'])
+  }));
   // Declared relationships in older modules without SQL foreign keys.
   const extra: ForeignKey[] = [
     { child: 'agent_outbox', parent: 'agent_runs', columns: ['run_id'], parent_columns: ['id'] },
@@ -98,32 +111,31 @@ export async function purgePersonalBusinessData(
   const active = await client.query(
     `SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status NOT IN ('succeeded','failed','canceled')
      UNION ALL SELECT 1 FROM artifacts WHERE tenant_id=$1 AND status IN ('uploading','verifying')
-     UNION ALL SELECT 1 FROM mcp_intents WHERE facts->'scope'->>0=$1 AND facts->>'state' IN ('intended','sent','input-required')
+     UNION ALL SELECT 1 FROM mcp_intents WHERE facts->'scope'->>0=$1 AND state IN ('intended','sent','input-required')
      UNION ALL SELECT 1 FROM a2a_outbound_intents WHERE tenant_id=$1 AND state NOT IN ('terminal','refused','unknown')
      UNION ALL SELECT 1 FROM capability_conversion_jobs WHERE tenant_id=$1 AND status NOT IN ('completed','failed','cancelled')
      ${allTables.has('automation_runs') ? "UNION ALL SELECT 1 FROM automation_runs WHERE tenant_id=$1 AND (status='running' OR (status='pending' AND attempts>0))" : ''} LIMIT 1`,
     [tenantId]
   );
-  if (active.rowCount) throw new PersonalSpaceBusyError();
+  if (active.rows.length > 0) throw new PersonalSpaceBusyError();
   // Remote engines must confirm their own deletion; do not erase their last reference.
   const external = await client.query(
     `SELECT 1 FROM knowledge_bases WHERE tenant_id=$1 AND engine_type NOT IN ('','embedded') LIMIT 1`,
     [tenantId]
   );
-  if (external.rowCount) throw new PersonalSpaceBusyError();
-  const artifacts = await client.query<{ id: string; blob_key: string | null }>(
-    'SELECT id, blob_key FROM artifacts WHERE tenant_id=$1',
-    [tenantId]
-  );
-  const traces = await client.query<{ archive_key: string }>(
+  if (external.rows.length > 0) throw new PersonalSpaceBusyError();
+  const artifacts = await client.query('SELECT id, blob_key FROM artifacts WHERE tenant_id=$1', [
+    tenantId
+  ]);
+  const traces = await client.query(
     'SELECT archive_key FROM trace_archive_ledger WHERE tenant_id=$1',
     [tenantId]
   );
   const artifactKeys = [
-    ...new Set(artifacts.rows.flatMap((row) => (row.blob_key ? [row.blob_key] : [])))
+    ...new Set(artifacts.rows.flatMap((row) => (row['blob_key'] ? [String(row['blob_key'])] : [])))
   ];
-  const traceKeys = [...new Set(traces.rows.map((row) => row.archive_key))];
-  const stagingIds = artifacts.rows.map((row) => row.id);
+  const traceKeys = [...new Set(traces.rows.map((row) => String(row['archive_key'])))];
+  const stagingIds = artifacts.rows.map((row) => String(row['id']));
   const deletion: PersonalSpaceDeletion = {
     id: newEntityId(),
     status:
@@ -178,3 +190,29 @@ export async function purgePersonalBusinessData(
     ]);
   return deletion;
 }
+
+/**
+ * The PostgreSQL host's share of a personal-space purge: the tenant's
+ * business data, then the identity rows only that schema keeps. The
+ * migration map is the re-runnable legacy-import audit trail, so its row
+ * stays and only the pointer is detached.
+ */
+export const purgePersonalHostData: PersonalSpaceHostPurge = async (
+  tx,
+  { tenantId, userId, accountId }
+) => {
+  const deletion = await purgePersonalBusinessData(tx, tenantId, accountId);
+  await tx.transaction([
+    {
+      sql: 'DELETE FROM identity_external_identities WHERE identity_user_id = ?',
+      params: [userId]
+    },
+    {
+      sql: 'UPDATE identity_migration_map SET identity_user_id = NULL WHERE identity_user_id = ?',
+      params: [userId]
+    },
+    { sql: 'DELETE FROM tenant_quotas WHERE tenant_id = ?', params: [tenantId] },
+    { sql: 'DELETE FROM enterprise_codes WHERE tenant_id = ?', params: [tenantId] }
+  ]);
+  return deletion;
+};
