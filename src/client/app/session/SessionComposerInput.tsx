@@ -14,7 +14,21 @@ function splitCommand(value: string, commands: AgentInputComposerProps['commands
 
 /** Shared input surface for persisted sessions and transient authoring conversations. */
 export default function SessionComposerInput(
-  props: AgentInputComposerProps & { remote?: boolean; remoteAttachments?: boolean }
+  props: AgentInputComposerProps & {
+    remote?: boolean;
+    remoteAttachments?: boolean;
+    /** Dock bridge forwarded to `session.composer.dock` contributions; remote stays disabled. */
+    composerDock?: {
+      prefill: (
+        text: string,
+        attach?: {
+          selection: import('@keeco/contracts').SessionPluginSelection;
+          operations: string[];
+        }
+      ) => void;
+      openTool?: (kind: 'browser') => void;
+    };
+  }
 ) {
   useInterfaceLanguage();
   // Persist and submit the canonical wire value. Only its presentation is split,
@@ -52,7 +66,11 @@ export default function SessionComposerInput(
         props.remote ? undefined : (
           <>
             {props.leadingChrome}
-            <PluginSurface slot="session.composer.dock" />
+            <PluginSurface
+              slot="session.composer.dock"
+              composerPrefill={props.composerDock?.prefill}
+              composerToolOpen={props.composerDock?.openTool}
+            />
           </>
         )
       }

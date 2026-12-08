@@ -16,6 +16,13 @@ import type { ClientModuleDescriptor } from './clientModules';
 import { Context } from '@keeco/cordis';
 import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
 
+// The host Web operations dock (keeco.webops.dock) is a standing registration,
+// not a plugin activation product. Activation tests strip it before asserting
+// that an activation published nothing of its own.
+function withoutHostDock<T extends { id: string }>(entries: readonly T[]): T[] {
+  return entries.filter((entry) => entry.id !== 'keeco.webops.dock');
+}
+
 it('loads root runtime contributions without placing a pending item in the application layout', async () => {
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
@@ -104,7 +111,7 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
     await runtime.reconcile(unsupported);
     expect(routing()).toBeUndefined();
     await runtime.reconcile({ bindings: [] });
-    expect(runtime.registry.snapshot()).toHaveLength(0);
+    expect(withoutHostDock(runtime.registry.snapshot())).toHaveLength(0);
   } finally {
     await runtime.dispose();
   }
@@ -125,7 +132,7 @@ it('does not activate bundled modules before a host snapshot and drains meeting 
   });
   try {
     await runtime.ready;
-    expect(runtime.registry.snapshot()).toEqual([]);
+    expect(withoutHostDock(runtime.registry.snapshot())).toEqual([]);
     expect(captureRegistrations).not.toHaveBeenCalled();
     await runtime.reconcile(snapshot('first'));
     const first = (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).resolve();
@@ -189,8 +196,7 @@ it('keeps the meeting action unavailable until the authenticated account project
   });
   await runtime.ready;
   expect(
-    runtime.registry.core
-      .snapshot()
+    withoutHostDock(runtime.registry.core.snapshot())
       .map((entry) => entry.name)
       .sort()
   ).toEqual([
@@ -228,7 +234,7 @@ it('keeps the meeting action unavailable until the authenticated account project
       await runtime.reconcile({ bindings: [] });
     });
     expect(view.result.current.action?.disabledReason).toBeTruthy();
-    expect(runtime.registry.core.snapshot()).toEqual([]);
+    expect(withoutHostDock(runtime.registry.core.snapshot())).toEqual([]);
   } finally {
     view.unmount();
     await runtime.dispose();
@@ -295,7 +301,7 @@ it('isolates failed external clients, drains replaced modules, and fences a late
     });
     await Promise.all([late, cleared]);
     expect(staleDispose).toHaveBeenCalledOnce();
-    expect(runtime.registry.snapshot()).toEqual([]);
+    expect(withoutHostDock(runtime.registry.snapshot())).toEqual([]);
   } finally {
     await runtime.dispose();
   }
@@ -426,7 +432,9 @@ it('loads two active receipts of one Bundle independently and drains both across
     await both;
     expect(runtime.clientFailures().size).toBe(0);
     expect(runtime.memberViews().size).toBe(2);
-    expect(runtime.registry.snapshot().map((row) => row.title)).toEqual([first.installationId]);
+    expect(withoutHostDock(runtime.registry.snapshot()).map((row) => row.title)).toEqual([
+      first.installationId
+    ]);
     expect(member(first).View).not.toBe(member(second).View);
     const originalFirst = member(first),
       originalSecond = member(second);
@@ -434,7 +442,9 @@ it('loads two active receipts of one Bundle independently and drains both across
     await register(second);
     await promote;
     expect(originalFirst.signal.aborted && originalSecond.signal.aborted).toBe(true);
-    expect(runtime.registry.snapshot().map((row) => row.title)).toEqual([second.installationId]);
+    expect(withoutHostDock(runtime.registry.snapshot()).map((row) => row.title)).toEqual([
+      second.installationId
+    ]);
     const previous = member(second);
     const switchOwner = runtime.reconcile({ bindings: [], modules: [second] }, 'owner-b');
     await register(second);
