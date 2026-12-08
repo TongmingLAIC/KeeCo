@@ -15,9 +15,10 @@ import { z } from 'zod';
 import type { ModelClient, ExecutionInstructionProvider } from '@keeco/agent-runtime/portable';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import {
-  createSqliteSessionPersistencePlugin,
-  SqliteHumanDecisions,
-  SqliteRunToolApprovalPort,
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence,
+  HumanDecisions,
+  SqlRunToolApprovalPort,
   type SqliteRunLedgerPort
 } from '@keeco/plugin-platform/harness-portable';
 import {
@@ -41,6 +42,7 @@ import {
   type PortableSessionTools
 } from '@keeco/execution-plane/portable';
 import type { SessionPreviewFrame } from '@keeco/contracts';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 
@@ -48,8 +50,8 @@ import type { TrustedSessionStores } from './trusted-session-entries.js';
 export interface MobileHarnessRuntime {
   orchestrator: AgentRunOrchestrator;
   router: ReturnType<typeof createPersonalLocalBridgedRunRouter>;
-  approvals: SqliteRunToolApprovalPort;
-  decisions: SqliteHumanDecisions;
+  approvals: SqlRunToolApprovalPort;
+  decisions: HumanDecisions;
   memoryCalls?: MemoryCallReader | undefined;
   memorySelection?: Pick<ContextPolicyService, 'select'> | undefined;
   close(): Promise<void>;
@@ -58,6 +60,8 @@ export async function openMobileHarness(input: {
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
   ledger: SqliteRunLedgerPort;
+  /** The engine over `driver`. */
+  engine: StorageEngine;
   client: ModelClient;
   instructions: ExecutionInstructionProvider;
   tools: readonly BuiltinToolContribution[];
@@ -93,13 +97,15 @@ export async function openMobileHarness(input: {
   ).rows[0];
   if (!publication) throw new Error('harness_publication_unavailable');
   const host = new HarnessHost();
-  const decisions = new SqliteHumanDecisions(
-    input.driver,
+  const decisions = new HumanDecisions(
+    input.engine,
     input.stores.runs,
-    () => new Date(input.now())
+    () => new Date(input.now()),
+    'local-owner',
+    input.driver
   );
   await decisions.initialize();
-  const approvals = new SqliteRunToolApprovalPort(input.driver);
+  const approvals = new SqlRunToolApprovalPort(input.engine);
   const generation = await host.prepare({
     publicationId: String(publication.publication_id),
     entries: [],
@@ -109,7 +115,9 @@ export async function openMobileHarness(input: {
       },
       list: () => []
     },
-    sessionPersistence: createSqliteSessionPersistencePlugin(input.driver),
+    sessionPersistence: createSessionPersistencePlugin(
+      exclusiveFileSessionPersistence(input.driver)
+    ),
     hostServices: [
       {
         name: 'mobile-context-owner',

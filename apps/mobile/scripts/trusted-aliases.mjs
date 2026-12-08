@@ -20,6 +20,14 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/modules/directory/personal-repository.ts'
     ),
+    '@keeco/plugins/directory/personal-routes': resolve(
+      repoRoot,
+      'packages/plugins/src/modules/directory/personal-routes.ts'
+    ),
+    '@keeco/plugins/todos/routes': resolve(
+      repoRoot,
+      'packages/plugins/src/modules/personal-todos/routes.ts'
+    ),
     '@keeco/plugins/agenda/personal': resolve(
       repoRoot,
       'packages/plugins/src/modules/meeting-agenda/personal.ts'
@@ -234,6 +242,10 @@ export function trustedAliases(repoRoot) {
     '@keeco/model-adapters/providers/endpoint-base': resolve(
       repoRoot,
       'packages/model-adapters/src/providers/endpoint-base.ts'
+    ),
+    '@keeco/model-adapters/model-services/compile': resolve(
+      repoRoot,
+      'packages/model-adapters/src/model-services/compile.ts'
     ),
     '@keeco/model-adapters/providers/parameters': resolve(
       repoRoot,

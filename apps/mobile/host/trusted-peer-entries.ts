@@ -6,7 +6,7 @@ import {
   PeerSessions
 } from '@keeco/connections/portable';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
-import { PeerTrustError, SqlitePeerTrustStore } from '@keeco/identity/portable';
+import { PeerTrustError, openSqlitePeerTrustStore } from '@keeco/identity/portable';
 import {
   MobileSecretsOutboundSealer,
   type TrustedAadSecretsFacility
@@ -35,7 +35,7 @@ export async function openTrustedPeers(deps: {
   /** WSS facility; without it no relay transport is attached (LAN + discovery only). */
   sockets?: import('../src/trusted-socket.js').TrustedSocketFacility;
 }) {
-  const trust = await SqlitePeerTrustStore.open(
+  const trust = await openSqlitePeerTrustStore(
     deps.db,
     new MobileSecretsOutboundSealer(deps.secrets),
     () => new Date(deps.facilities.clock.now()),

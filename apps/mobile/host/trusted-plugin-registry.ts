@@ -13,6 +13,7 @@ import { createMobilePlugin as photos } from '@keeco/plugins/photos/mobile';
 import { createMobilePlugin as projects } from '@keeco/plugins/projects/mobile';
 import { createMobilePlugin as sessions } from '@keeco/plugins/sessions/mobile';
 import { createMobilePlugin as sms } from '@keeco/plugins/sms/mobile';
+import { createStarmapPlugin, starmapProjection } from '@keeco/plugins/starmap';
 import { createMobilePlugin as todos } from '@keeco/plugins/todos/mobile';
 import {
   documentAssetLocalization,
@@ -29,14 +30,26 @@ import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import {
   StandardPluginService,
   StandardPluginError,
-  SqliteStandardPluginStore,
-  type StandardActor
+  StandardPluginRefusal,
+  openSqliteStandardPluginStore,
+  controlPluginInstallationRoute,
+  inspectPluginInstallationRoute,
+  listPluginInstallationsRoute,
+  listPluginPackagesRoute,
+  pluginCodeApprovalRoute,
+  pluginCordisInventoryRoute,
+  standardPluginRefusal,
+  type standardPluginControlRoutes,
+  type StandardActor,
+  type StandardPluginRouteContext
 } from '@keeco/plugin-platform/portable';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
 import {
   createCordisInventory,
   HostBundleOwner,
   initializeHostBundle,
   hostBundleRestoreFilter,
+  hostRosters,
   readHostBundle,
   supportsHostPlatform,
   type Composition
@@ -58,39 +71,29 @@ import type { PluginComponentBinding } from '@keeco/contracts';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { openBundleArtifacts } from './bundle-artifacts.js';
 
+/** One entry for each shipped plugin whose manifest admits a mobile system. */
 const mobileEntries = {
-  agenda,
-  calendar,
-  computer,
-  contacts,
-  'device-actions': deviceActions,
-  'device-link': deviceLink,
+  todos,
   directory,
-  documents,
-  'enterprise-link': enterpriseLink,
-  meeting,
+  agenda,
   notifications,
+  computer,
   photos,
-  projects,
-  sessions,
+  contacts,
+  calendar,
   sms,
-  todos
-};
+  'device-actions': deviceActions,
+  meeting,
+  documents,
+  sessions,
+  projects,
+  'enterprise-link': enterpriseLink,
+  'device-link': deviceLink,
+  starmap: createStarmapPlugin
+} satisfies Record<(typeof hostRosters.mobile)[number], unknown>;
 
 type PolicyDomain = 'todos' | 'directory' | 'agenda' | 'notifications' | 'computer';
-type Domain =
-  | PolicyDomain
-  | 'photos'
-  | 'contacts'
-  | 'calendar'
-  | 'sms'
-  | 'device-actions'
-  | 'meeting'
-  | 'documents'
-  | 'sessions'
-  | 'device-link'
-  | 'enterprise-link'
-  | 'projects';
+type Domain = keyof typeof mobileEntries;
 type Host = {
   /** An original Cordis owner already mounted by the host. */
   mounted?: boolean;
@@ -119,24 +122,7 @@ export async function openTrustedPluginRegistry(input: {
   composition: Composition;
   artifacts?: import('@keeco/plugin-platform/portable').StandardArtifactPort;
 }) {
-  const domains = [
-    'todos',
-    'directory',
-    'agenda',
-    'notifications',
-    'computer',
-    'photos',
-    'contacts',
-    'calendar',
-    'sms',
-    'device-actions',
-    'meeting',
-    'documents',
-    'sessions',
-    'projects',
-    'enterprise-link',
-    'device-link'
-  ] as const;
+  const domains = Object.keys(mobileEntries) as Domain[];
   const platform = input.platform ?? 'mobile';
   const available = new Map(
     await Promise.all(
@@ -157,7 +143,7 @@ export async function openTrustedPluginRegistry(input: {
     };
     return { live, actor };
   };
-  const store = await SqliteStandardPluginStore.open(input.driver, async (tenantId) => {
+  const store = await openSqliteStandardPluginStore(input.driver, async (tenantId) => {
     const { live, actor } = await identities();
     if (actor.tenantId !== tenantId) throw new Error('plugin_owner_changed');
     return { kind: 'local-owner', id: live.ownerId };
@@ -405,116 +391,117 @@ export async function openTrustedPluginRegistry(input: {
       }) as Promise<Awaited<ReturnType<typeof task>>>;
     }
   };
+  const listPackages = async () => {
+    return {
+      packages: (await service.listRevisions(await ensureProfile()))
+        .filter((revision) =>
+          bundles.some((bundle) => bundle.supply.packageKey === revision.packageKey)
+        )
+        .map((revision) => {
+          const bundled = bundles.find(
+            (b) =>
+              b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
+          );
+          const icons = bundled
+            ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
+            : pluginReleaseIcons(revision);
+          const fields = documentAssetLocalization(revision.originalManifest);
+          const references = releasePluginReferences(revision);
+          const description = localizedAssetField(fields, 'description');
+          return {
+            packageId: revision.packageId,
+            packageKey: revision.packageKey,
+            originalVersion: revision.originalVersion,
+            digest: revision.digest,
+            ...pluginCatalogTags(fields),
+            ...(icons.root ? { icon: icons.root } : {}),
+            ...(references.root ? { references: references.root } : {}),
+            ...(bundled
+              ? {
+                  hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
+                  publisher: 'KeeCo',
+                  name: description || revision.packageKey
+                }
+              : {
+                  name: {
+                    'zh-CN': localizedAssetField(fields, 'name', 'zh-CN'),
+                    en: localizedAssetField(fields, 'name', 'en')
+                  },
+                  summary: {
+                    'zh-CN': description,
+                    en: localizedAssetField(fields, 'description', 'en')
+                  }
+                }),
+            ...(revision.components.some((part) => part.kind === 'bundle-host')
+              ? pluginDeclarationDisplay(revision)
+              : {}),
+            components: revision.components.map(({ id, name, kind, descriptor }) => ({
+              id,
+              name,
+              kind,
+              ...(icons[id] ? { icon: icons[id] } : {}),
+              ...(references[id] ? { references: references[id] } : {}),
+              ...(kind === 'agent-skill' || kind === 'mcp-server'
+                ? pluginComponentPresentation(name, descriptor)
+                : {})
+            }))
+          };
+        })
+    };
+  };
+  const cordisInventory = async () => {
+    const inventory = createCordisInventory(bundles);
+    inventory.host(input.composition.snapshot(), input.context);
+    return inventory
+      .entries()
+      .filter(
+        (row) =>
+          row.package && bundles.some((bundle) => bundle.supply.packageKey === row.package!.key)
+      );
+  };
+  const routeEntry = (route: (typeof standardPluginControlRoutes)[number]) =>
+    trustedRouteEntry<StandardPluginRouteContext>(route, {
+      payload: {
+        safeParse(raw) {
+          const parsed = mobilePluginPayloads[route.operation].safeParse(raw ?? null);
+          return parsed.success
+            ? { success: true, data: (parsed.data ?? {}) as Record<string, unknown> }
+            : { success: false };
+        }
+      },
+      // The inventory selector picks the route; it is not part of either route's query.
+      ...(route.method === 'GET' ? { request: () => ({}) } : {}),
+      invalid: refused(new StandardPluginRefusal(400, 'invalid_request')),
+      failure: (error) => refusedPlugin(standardPluginRefusal(error)),
+      async context() {
+        if (!(await input.resolve())) throw new StandardPluginRefusal(401, 'unauthenticated');
+        const { actor } = await identities();
+        return {
+          actor,
+          service,
+          packages: listPackages,
+          installations: async () => service.listInstallations(await ensureProfile()),
+          cordis: cordisInventory
+        };
+      }
+    });
+  const refusedPlugin = (refusal: StandardPluginRefusal) => ({
+    ...refused(refusal),
+    ...(refusal.reason ? { reason: refusal.reason } : {})
+  });
+  const packages = routeEntry(listPluginPackagesRoute);
+  const cordis = routeEntry(pluginCordisInventoryRoute);
   const entries = new Map<string, TrustedEntryHandler>([
     [
       'plugin.packages.list',
-      async (raw) => {
-        const request = mobilePluginPayloads['plugin.packages.list'].parse(raw ?? null);
-        if (request?.inventory === 'cordis') {
-          const { actor } = await identities();
-          await service.assertAction(actor, 'read');
-          const inventory = createCordisInventory(bundles);
-          inventory.host(input.composition.snapshot(), input.context);
-          return {
-            items: inventory
-              .entries()
-              .filter(
-                (row) =>
-                  row.package &&
-                  bundles.some((bundle) => bundle.supply.packageKey === row.package!.key)
-              )
-          };
-        }
-        return {
-          packages: (await service.listRevisions(await ensureProfile()))
-            .filter((revision) =>
-              bundles.some((bundle) => bundle.supply.packageKey === revision.packageKey)
-            )
-            .map((revision) => {
-              const bundled = bundles.find(
-                (b) =>
-                  b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
-              );
-              const icons = bundled
-                ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
-                : pluginReleaseIcons(revision);
-              const fields = documentAssetLocalization(revision.originalManifest);
-              const references = releasePluginReferences(revision);
-              const description = localizedAssetField(fields, 'description');
-              return {
-                packageId: revision.packageId,
-                packageKey: revision.packageKey,
-                originalVersion: revision.originalVersion,
-                digest: revision.digest,
-                ...pluginCatalogTags(fields),
-                ...(icons.root ? { icon: icons.root } : {}),
-                ...(references.root ? { references: references.root } : {}),
-                ...(bundled
-                  ? {
-                      hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
-                      publisher: 'KeeCo',
-                      name: description || revision.packageKey
-                    }
-                  : {
-                      name: {
-                        'zh-CN': localizedAssetField(fields, 'name', 'zh-CN'),
-                        en: localizedAssetField(fields, 'name', 'en')
-                      },
-                      summary: {
-                        'zh-CN': description,
-                        en: localizedAssetField(fields, 'description', 'en')
-                      }
-                    }),
-                ...(revision.components.some((part) => part.kind === 'bundle-host')
-                  ? pluginDeclarationDisplay(revision)
-                  : {}),
-                components: revision.components.map(({ id, name, kind, descriptor }) => ({
-                  id,
-                  name,
-                  kind,
-                  ...(icons[id] ? { icon: icons[id] } : {}),
-                  ...(references[id] ? { references: references[id] } : {}),
-                  ...(kind === 'agent-skill' || kind === 'mcp-server'
-                    ? pluginComponentPresentation(name, descriptor)
-                    : {})
-                }))
-              };
-            })
-        };
-      }
+      (raw) => ((raw as { inventory?: unknown } | null)?.inventory ? cordis(raw) : packages(raw))
     ],
-    [
-      'plugin.packages.code-approval',
-      async (raw) => {
-        const { id, digest, approved } =
-          mobilePluginPayloads['plugin.packages.code-approval'].parse(raw);
-        return service.setCodeApproval((await identities()).actor, id, digest, approved);
-      }
-    ],
-    [
-      'plugin.installations.list',
-      async (raw) => {
-        mobilePluginPayloads['plugin.installations.list'].parse(raw ?? null);
-        return service.listInstallations(await ensureProfile());
-      }
-    ],
-    [
-      'plugin.installations.inspect',
-      async (raw) => {
-        const { id } = mobilePluginPayloads['plugin.installations.inspect'].parse(raw);
-        return service.inspect((await identities()).actor, id);
-      }
-    ],
-    [
-      'plugin.installations.control',
-      async (raw) => {
-        const value = mobilePluginPayloads['plugin.installations.control'].parse(raw);
-        const { actor } = await identities();
-        return value.action === 'revoke'
-          ? service.revoke(actor, value.id, value.expectedControlVersion, value.reason ?? '')
-          : service[value.action](actor, value.id, value.expectedControlVersion);
-      }
-    ]
+    ...[
+      listPluginInstallationsRoute,
+      inspectPluginInstallationRoute,
+      controlPluginInstallationRoute,
+      pluginCodeApprovalRoute
+    ].map((route) => [route.operation, routeEntry(route)] as const)
   ]);
   return {
     service,
@@ -583,7 +570,8 @@ export async function openTrustedPluginRegistry(input: {
         await input.composition.mountAll([
           {
             name: entry.name!,
-            plugin: mobileEntries[domain](implementation)
+            plugin: mobileEntries[domain](implementation),
+            ...(domain === 'starmap' ? { projection: starmapProjection } : {})
           }
         ]);
       return {
