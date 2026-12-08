@@ -98,6 +98,12 @@ it('switches composer copy and plugin commands without replacing the input, draf
   expect(submit).not.toHaveBeenCalled();
   expect(mode).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Open extensions menu' }));
+  // Commands live in the cascade folder of the Add menu.
+  fireEvent.click(
+    within(screen.getByRole('listbox', { name: 'Add content' })).getByRole('button', {
+      name: /^Instructions/
+    })
+  );
   fireEvent.click(screen.getByRole('option', { name: /Plan/ }));
   expect(mode).toHaveBeenCalledExactlyOnceWith('plan');
   expect(input.value).toBe('保留用户草稿 Save');
