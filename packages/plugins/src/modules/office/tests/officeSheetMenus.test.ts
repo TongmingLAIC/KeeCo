@@ -13,6 +13,7 @@ import {
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
+  officeSheetDeleteItems,
   officeSheetQuickDataItems,
   officeSheetRowsHidden,
   officeSheetViewItems,
@@ -562,6 +563,25 @@ it('inserts columns left and right of the selection when a handler is supplied',
   expect(insertColumns).toHaveBeenLastCalledWith({ at: 1, count: 3 });
   rows.children![3]!.onClick!();
   expect(insertColumns).toHaveBeenLastCalledWith({ at: 4, count: 3 });
+});
+
+it('deletes the selected rows and columns when handlers are supplied', () => {
+  const deleteRows = vi.fn();
+  const deleteColumns = vi.fn();
+  const items = officeSheetDeleteItems('A2:C4', deleteRows, deleteColumns) as Item[];
+  expect(items.map((item) => String(item.label))).toEqual(['删除3行', '删除3列']);
+  expect(items[0]!.disabled).toBeUndefined();
+  expect(items[1]!.disabled).toBeUndefined();
+  items[0]!.onClick!();
+  expect(deleteRows).toHaveBeenLastCalledWith({ at: 2, count: 3 });
+  items[1]!.onClick!();
+  expect(deleteColumns).toHaveBeenLastCalledWith({ at: 1, count: 3 });
+});
+
+it('keeps the delete entries pending without handlers', () => {
+  const items = officeSheetDeleteItems('A2:C4') as Item[];
+  expect(items.every((item) => item.disabled === true)).toBe(true);
+  expect(items.every((item) => item.onClick === undefined)).toBe(true);
 });
 
 it('toggles the selected rows through the view submenu', () => {

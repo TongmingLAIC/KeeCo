@@ -199,6 +199,36 @@ export function officeSheetInsertItems(
   ];
 }
 
+/** Delete the selected rows/columns. Each entry goes live only when its handler
+ *  and a selection are present; the rest stay pending. */
+export function officeSheetDeleteItems(
+  range: string,
+  deleteRows?: (edit: { at: number; count: number }) => void,
+  deleteColumns?: (edit: { at: number; count: number }) => void
+): Items {
+  const selected = sheetRange(range);
+  const rows = selected ? selected.bottom - selected.top + 1 : 1;
+  const columns = selected ? selected.right - selected.left + 1 : 1;
+  const rowsLabel = interfaceCopy('删除{{v0}}行', { v0: rows });
+  const columnsLabel = interfaceCopy('删除{{v0}}列', { v0: columns });
+  return [
+    deleteRows && selected
+      ? {
+          key: 'delete-rows',
+          label: rowsLabel,
+          onClick: () => deleteRows({ at: selected.top, count: rows })
+        }
+      : pending('delete-rows', rowsLabel),
+    deleteColumns && selected
+      ? {
+          key: 'delete-columns',
+          label: columnsLabel,
+          onClick: () => deleteColumns({ at: selected.left, count: columns })
+        }
+      : pending('delete-columns', columnsLabel)
+  ];
+}
+
 /** Built-in Excel table styles the engine accepts without a workbook definition. */
 export const SHEET_TABLE_STYLES = [
   'TableStyleMedium2',
