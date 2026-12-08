@@ -596,6 +596,7 @@ export * from './connection-interaction.js';
 export * from './application-invocation.js';
 
 export * from './agent-authoring-path.js';
+export * from './agent-authoring-assist.js';
 export * from './personal-todo-time.js';
 
 export * from './personal-contacts.js';

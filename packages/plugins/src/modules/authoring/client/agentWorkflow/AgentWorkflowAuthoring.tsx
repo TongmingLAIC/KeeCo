@@ -132,6 +132,7 @@ import {
 } from './components/AgentConsoleReleasePanel';
 import { findAgentGrant } from './model/agentCatalogPresentation';
 import { AgentDebugSession } from './components/AgentDebugSession';
+import { AiAssistDialog } from './components/AiAssistDialog';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
@@ -166,6 +167,11 @@ import {
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
 } from './model/conversationalTemplate';
+import {
+  applyAssistSuggestions,
+  type AiAssistFieldId,
+  type AiAssistFillResult
+} from './model/aiAssistFill';
 import { collectPublishBlockers } from './model/publishReadiness';
 import {
   appendAuthorizationGroup,
@@ -695,6 +701,67 @@ function AgentCreateStudio({
   const [debugPageOpen, setDebugPageOpen] = useState(false);
   const [pendingWorkflowId, setPendingWorkflowId] = useState<string>();
   const consoleAuthoring = surface === 'admin';
+  // ✦ AI 自动创建 (create mode only): suggestions backfill the form; provenance
+  // badges mark AI-filled fields and drop on the first manual edit of a field.
+  const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [aiApplyNonce, setAiApplyNonce] = useState(0);
+  const [aiProvenance, setAiProvenance] = useState<Partial<Record<AiAssistFieldId, boolean>>>({});
+  const [aiToolSuggestions, setAiToolSuggestions] = useState<
+    import('@keeco/contracts').AgentAuthoringAssistToolSuggestion[]
+  >([]);
+  async function generateAssist(
+    description: string,
+    options?: { signal?: AbortSignal; restrictToFields?: readonly AiAssistFieldId[] }
+  ): Promise<AiAssistFillResult> {
+    const response = await agentLifecycleApi.authoringAssist(
+      { description },
+      {
+        signal: options?.signal ?? null
+      }
+    );
+    const result = applyAssistSuggestions(response.suggestions, {
+      spec,
+      models: modelsQuery.data ?? [],
+      ...(options?.restrictToFields ? { restrictToFields: options.restrictToFields } : {})
+    });
+    if (result.spec !== spec) {
+      setSpec(result.spec);
+      // Bump the form sync key so the panel re-reads valuesFromSpec.
+      setAiApplyNonce((nonce) => nonce + 1);
+    }
+    if (result.modelCatalogId) await selectCreateModel(result.modelCatalogId);
+    if (result.applied.length) {
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (options?.restrictToFields) {
+      // Retry round: fields that passed before keep their provenance and any
+      // field now fixed gains its badge.
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of options.restrictToFields!) delete next[field];
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (result.toolSuggestions.length) setAiToolSuggestions(result.toolSuggestions);
+    return result;
+  }
+  function clearAiProvenance(fields: readonly AiAssistFieldId[]) {
+    setAiProvenance((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const field of fields)
+        if (next[field]) {
+          delete next[field];
+          changed = true;
+        }
+      return changed ? next : current;
+    });
+  }
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -799,6 +866,16 @@ function AgentCreateStudio({
       className="agent-workbench-page agent-studio-page"
     >
       <ConversationalStudioLayout
+        toolbar={
+          <Button
+            type="text"
+            variant="outlined"
+            icon={<Sparkles size={15} />}
+            onClick={() => setAiAssistOpen(true)}
+          >
+            ✦ {interfaceCopy('AI 自动创建')}
+          </Button>
+        }
         previewPlacement={consoleAuthoring ? 'page' : 'split'}
         previewOpen={debugPageOpen}
         previewDrawerOpen={previewDrawerOpen}
@@ -821,7 +898,7 @@ function AgentCreateStudio({
             releasePanel={<AgentConsoleReleasePanel releases={[]} dirty />}
             spec={spec}
             agentName={displayName}
-            syncKey="create-draft"
+            syncKey={`create-draft${aiApplyNonce ? `:ai${aiApplyNonce}` : ''}`}
             tenantId={tenantId}
             studioStorageKey={`create:${tenantId}`}
             draftWorkflowId={pendingWorkflowId}
@@ -855,6 +932,9 @@ function AgentCreateStudio({
             onAvatarChange={avatarChoice.apply}
             onAvatarUpload={uploadAvatarToAttachmentPlane}
             workflowEditorHref={navigation.workflowEditorHref}
+            aiFieldProvenance={aiProvenance}
+            onAiFieldEdit={clearAiProvenance}
+            aiToolSuggestions={aiToolSuggestions}
             onChange={setSpec}
             onModelChange={selectCreateModel}
             onSave={() => void persistCreate()}
@@ -879,6 +959,19 @@ function AgentCreateStudio({
             onModelChange={selectCreateModel}
           />
         }
+      />
+      <AiAssistDialog
+        open={aiAssistOpen}
+        onClose={() => setAiAssistOpen(false)}
+        onGenerate={generateAssist}
+        onDeepCreate={(description) => {
+          setAiAssistOpen(false);
+          navigate('/session', {
+            state: {
+              launchPrompt: `/agent-creator ${description || ''}`.trim()
+            }
+          });
+        }}
       />
     </ProPageContainer>
   );

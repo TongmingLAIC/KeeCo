@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -162,5 +162,74 @@ describe('ConversationalConfigPanel studio back row', () => {
   it('has no back row when the surface offers no way back', () => {
     renderPanel();
     expect(document.querySelector('.agent-studio-config-bar')).toBeNull();
+  });
+});
+
+describe('ConversationalConfigPanel AI provenance', () => {
+  it('renders the AI badge next to AI-filled labels and the identity block', () => {
+    renderPanel({
+      aiFieldProvenance: { name: true, systemPrompt: true, greeting: true, model: true }
+    });
+
+    const badges = screen.getAllByLabelText('此字段由 AI 生成');
+    // Identity block (name/description) + 系统提示词 + 欢迎语 + 默认模型.
+    expect(badges.length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText(/系统提示词/)).toBeTruthy();
+    expect(screen.getByText(/默认模型/)).toBeTruthy();
+  });
+
+  it('renders no badge without provenance', () => {
+    renderPanel();
+    expect(screen.queryByLabelText('此字段由 AI 生成')).toBeNull();
+  });
+
+  it('removes the badge on a manual edit of the same field', () => {
+    const onAiFieldEdit = vi.fn();
+    renderPanel({ aiFieldProvenance: { systemPrompt: true }, onAiFieldEdit });
+
+    fireEvent.change(screen.getByRole('textbox', { name: /系统提示词/ }), {
+      target: { value: '手工写的系统提示词' }
+    });
+    expect(onAiFieldEdit).toHaveBeenCalledWith(['systemPrompt']);
+  });
+
+  it('maps conversation i18n edits to their provenance fields', () => {
+    const onAiFieldEdit = vi.fn();
+    renderPanel({
+      aiFieldProvenance: { greeting: true, suggestedQuestions: true },
+      onAiFieldEdit
+    });
+
+    fireEvent.change(screen.getAllByRole('textbox', { name: /欢迎语/ })[0]!, {
+      target: { value: '手工欢迎语' }
+    });
+    expect(onAiFieldEdit).toHaveBeenCalledWith(['greeting']);
+  });
+
+  it('marks a model change as manual even when the previous pin came from AI', async () => {
+    const onAiFieldEdit = vi.fn();
+    const onModelChange = vi.fn().mockResolvedValue(undefined);
+    const model: import('@keeco/shared/api').AuthorizedModelAuthoringView = {
+      modelCatalogId: 'catalog-qwen',
+      modelId: 'qwen-model',
+      displayName: 'Qwen',
+      providerId: 'p1',
+      providerName: 'provider',
+      modelTypes: [],
+      modelFeatures: []
+    };
+    renderPanel({
+      aiFieldProvenance: { model: true },
+      onAiFieldEdit,
+      onModelChange,
+      models: [model]
+    });
+
+    const combo = document.querySelector<HTMLInputElement>('input[id$="__modelCatalogId"]');
+    expect(combo).toBeTruthy();
+    fireEvent.mouseDown(combo!);
+    const option = await screen.findByText('Qwen');
+    fireEvent.click(option);
+    await waitFor(() => expect(onAiFieldEdit).toHaveBeenCalledWith(['model']));
   });
 });

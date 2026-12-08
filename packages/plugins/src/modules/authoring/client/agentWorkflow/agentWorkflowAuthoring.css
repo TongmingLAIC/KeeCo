@@ -4090,3 +4090,140 @@
   display: grid;
   gap: var(--keeco-space-2);
 }
+
+/* ✦ AI 自动创建: provenance badges, suggestion chips and the assist dialog. */
+.agent-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.agent-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--keeco-color-primary-border);
+  border-radius: 6px;
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.agent-ai-suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding: 2px 8px;
+  border: 1px dashed var(--keeco-color-primary-border);
+  border-radius: 6px;
+  background: var(--keeco-color-primary-soft);
+}
+
+.agent-ai-suggest-chip.is-accepted {
+  border-style: solid;
+}
+
+.agent-ai-suggest-label {
+  color: var(--keeco-color-text-heading);
+}
+
+.agent-ai-suggest-source,
+.agent-ai-suggest-caution {
+  color: var(--keeco-color-primary-on-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.agent-ai-suggest-caution {
+  color: var(--keeco-color-warning-on-soft);
+}
+
+.agent-plugin-operations {
+  margin: var(--keeco-space-2) 0 0;
+  padding: 0 0 0 var(--keeco-space-4);
+}
+
+.agent-plugin-operations-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.agent-plugin-operations-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-1);
+  margin: var(--keeco-space-2) 0 0;
+}
+
+.agent-ai-assist-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.agent-ai-assist-body {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+
+.agent-ai-assist-notice {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.agent-ai-assist-counter {
+  justify-self: end;
+}
+
+.agent-ai-assist-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4);
+  background: var(--ant-color-bg-mask);
+  color: var(--keeco-color-text-secondary);
+}
+
+.agent-ai-assist-alert {
+  margin: 0;
+}
+
+.agent-ai-assist-errors {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.agent-ai-assist-error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+
+.agent-ai-assist-error-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-ai-assist-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.agent-ai-assist-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}

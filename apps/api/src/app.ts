@@ -577,6 +577,7 @@ import {
   PgGovernedKeyStore,
   createAssemblyModelCapacity,
   createProviderUsageLookup,
+  resolveAuthorizedModelById,
   resolveDefaultModelIdentifier,
   type CatalogActor,
   type ModelCatalogStore,
@@ -779,6 +780,7 @@ import { registerAgentInstallationConfigurationRoutes } from './agent-installati
 import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
 import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentAuthoringAssistRoutes } from './agent-authoring-assist.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import {
@@ -11453,6 +11455,39 @@ async function buildAppCore(
             tenantId: principal.user.tenantId,
             userId: principal.user.id
           };
+        }
+      });
+    }
+    // Agent authoring assist (create-studio ✦ AI 自动创建): suggestions only —
+    // no persistence on this surface, save/publish stays behind the ordinary
+    // manual-creation gates. Same RBAC verb as manual creation, re-checked at
+    // every model dispatch.
+    if (agentPlatform && catalogStore && catalogCredentials && modelPolicy) {
+      registerAgentAuthoringAssistRoutes(app, {
+        ...(sessionModelCall ? { modelCall: sessionModelCall } : {}),
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        },
+        authorize: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveDefaultModel: async (actor) => {
+          const principal: ModelPrincipal = { tenantId: actor.tenantId, userId: actor.userId };
+          const identifier = await resolveDefaultModelIdentifier(
+            catalogStore,
+            modelPolicy,
+            principal
+          );
+          if (!identifier) return null;
+          const binding = await resolveAuthorizedModelById(
+            catalogStore,
+            modelPolicy,
+            principal,
+            identifier
+          );
+          return { modelIdentifier: binding.model.id, ingressProtocol: binding.route.protocol };
         }
       });
     }
