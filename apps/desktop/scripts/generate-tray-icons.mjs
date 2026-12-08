@@ -1,6 +1,10 @@
-// Generates the tray icon assets from the brand mark (public/logo-mark.png):
+// Generates the desktop icon assets from the single brand source
+// (public/keeco.png; public/logo-mark.png is byte-identical and kept as an
+// alias — scripts/ci/icon-assets.test.mjs asserts both stay in sync):
 //   resources/icons/keeco-tray.ico  multi-size ICO for the Windows tray
 //   resources/icons/keeco-tray.png  32x32 PNG for macOS/Linux trays
+//   resources/icons/keeco.png       byte-identical copy for the
+//                                   BrowserWindow/taskbar window icon
 // Re-run from the repo root after the brand mark changes:
 //   node apps/desktop/scripts/generate-tray-icons.mjs
 // Box-filter downscaling (fractional coverage) keeps the mark legible at
@@ -12,7 +16,7 @@ import { Buffer } from 'node:buffer';
 import { PNG } from 'pngjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const source = path.resolve(here, '../../../public/logo-mark.png');
+const source = path.resolve(here, '../../../public/keeco.png');
 const outDir = path.resolve(here, '../resources/icons');
 
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
@@ -103,8 +107,11 @@ const entries = ICO_SIZES.map((size) => ({
 }));
 writeFileSync(path.join(outDir, 'keeco-tray.ico'), buildIco(entries));
 writeFileSync(path.join(outDir, 'keeco-tray.png'), pngToBuffer(resample(src, PNG_SIZE)));
+// Window/taskbar icon: the brand mark verbatim (Electron scales it per DPI).
+writeFileSync(path.join(outDir, 'keeco.png'), readFileSync(source));
 
 for (const entry of entries) {
   console.log(`keeco-tray.ico ${entry.size}x${entry.size} ${entry.body.length}B`);
 }
 console.log(`keeco-tray.png ${PNG_SIZE}x${PNG_SIZE}`);
+console.log(`keeco.png ${src.width}x${src.height} (verbatim copy)`);

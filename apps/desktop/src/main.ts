@@ -193,6 +193,19 @@ function loadTrayIcon(): NativeImage {
   return nativeImage.createEmpty();
 }
 
+// Window/taskbar icon, same single-source chain as the tray (all derived from
+// public/keeco.png — see scripts/generate-tray-icons.mjs). Packaged builds
+// read the byte-identical copy shipped under resources/icons; the npm dev
+// host reads the repo source directly. Without an explicit icon the dev
+// windows show Electron's default, and Windows groups taskbar windows by
+// their window icon before any shortcut/AppUserModelID branding applies.
+function windowIconPath(): string | undefined {
+  const candidate = app.isPackaged
+    ? join(process.resourcesPath, 'icons', 'keeco.png')
+    : fileURLToPath(new URL('../../../public/keeco.png', import.meta.url));
+  return existsSync(candidate) ? candidate : undefined;
+}
+
 /** Backend stage vocabulary → progress-ring page stage. */
 function pageStageForBackendStage(
   stage: LocalHostStartupStage | DesktopStartupStage
@@ -849,12 +862,14 @@ class DesktopHost {
   /* ---------------------------------------------------------------------- */
 
   private createWindow(): BrowserWindow {
+    const icon = windowIconPath();
     const window = new BrowserWindow({
       width: 1280,
       height: 860,
       minWidth: 960,
       minHeight: 640,
       show: false,
+      ...(icon ? { icon } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors
         ? darkStartupBackground
         : lightStartupBackground,
@@ -1384,10 +1399,12 @@ class DesktopHost {
       this.window.show();
       return;
     }
+    const icon = windowIconPath();
     const window = new BrowserWindow({
       width: 720,
       height: 460,
       show: false,
+      ...(icon ? { icon } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors
         ? darkStartupBackground
         : lightStartupBackground,
