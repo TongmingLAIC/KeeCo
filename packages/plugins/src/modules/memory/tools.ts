@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { memoryEntryChangeSchema } from '@keeco/contracts';
 import type { RunRecord } from '@keeco/agent-runtime/portable';
 import type { MemoryCommands, MemoryWriteTarget } from '@keeco/memory/portable';
 import type { BuiltinToolContribution } from '../types.js';
@@ -42,12 +43,33 @@ export const memoryWriteToolSchema = z
       .describe(
         'Remove the memory of the selected scope instead of saving; requires intent=explicit.'
       )
-      .default(false)
+      .default(false),
+    entry: memoryEntryChangeSchema
+      .describe(
+        'Create, correct, or revoke one personal memory entry. For corrections and revocations use the current id and revision from memory.read.'
+      )
+      .optional()
   })
   .superRefine((value, ctx) => {
     // Mirrors the memory port's refusals (memory_text_required,
     // explicit_forget_required) so an invalid write fails with a readable field
     // violation before dispatch.
+    if (value.entry) {
+      if (value.scope !== 'personal' || value.text !== undefined || value.forget)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['entry'],
+          message:
+            'Entry operations require the personal scope and no document text or document forget flag.'
+        });
+      if (value.entry.operation === 'revoke' && value.intent !== 'explicit')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['intent'],
+          message: 'Revoking a memory entry requires intent=explicit.'
+        });
+      return;
+    }
     if (value.text === undefined && value.forget !== true)
       ctx.addIssue({
         code: 'custom',
@@ -123,7 +145,7 @@ export function memoryTools(options: {
             activity: 'memoryWrite' as const,
             mcpServer: { ...server, available: () => !!options.memoryCommands?.() },
             description:
-              'Update the existing Markdown memory for an authorized scope. Current host write destinations are supplied in keeco.memory-write-policy. Project writes are restricted to the attached project. Supply scopeId from the current policy when needed.\n' +
+              'Save, correct, or revoke a personal memory entry, or update Markdown for another authorized scope. Current host write destinations are supplied in keeco.memory-write-policy. Project writes are restricted to the attached project. Supply scopeId from the current policy when needed.\n' +
               memoryWriteGuidance,
             sideEffect: 'idempotent' as const,
             schema: memoryWriteToolSchema,
@@ -150,6 +172,7 @@ export function memoryTools(options: {
                 scope: parsed.scope,
                 ...(parsed.scopeId ? { scopeId: parsed.scopeId } : {}),
                 ...(parsed.text !== undefined ? { text: parsed.text } : {}),
+                ...(parsed.entry ? { entry: parsed.entry } : {}),
                 forget: parsed.forget
               };
               const receipt = await commands.command(

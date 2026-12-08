@@ -5,12 +5,21 @@ import {
   memoryDocumentHistorySchema,
   memoryDocumentHistoryIndexSchema,
   memoryOrganizationSchema,
+  personalMemoryEntrySchema,
+  memoryEntryReceiptSchema,
   type MemoryScopeRef,
+  type PersonalMemoryEntryCommand,
   type SaveMemoryDocument
 } from '@keeco/contracts';
 import { apiCommand, apiQuery, type RequestOptions } from '@keeco/shared/api/client';
 
 export const scopedMemoryApi = {
+  entries: async (options?: Pick<RequestOptions, 'signal'>) =>
+    z
+      .object({ entries: z.array(personalMemoryEntrySchema) })
+      .parse(await apiQuery('/api/v1/memory/entries', options)).entries,
+  writeEntry: async (input: PersonalMemoryEntryCommand) =>
+    memoryEntryReceiptSchema.parse(await apiCommand('/api/v1/memory/entries', input)),
   historyIndex: async (
     scope: MemoryScopeRef,
     page: { beforeRevision?: number; limit?: number } = {},

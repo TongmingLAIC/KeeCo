@@ -30,6 +30,7 @@ const resolve = {
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
   'tests/session-plan-execution.test.ts',
+  'tests/resident-agent-host.test.ts',
   'tests/automation-execution.pg.test.ts',
   // Full application fixtures share a bounded host-boot lane.
   'tests/core-memory.pg.test.ts',
@@ -134,7 +135,6 @@ const SERIAL_FILES = [
   'tests/project-git-index-api.test.ts',
   'tests/project-session-pages.test.ts',
   'tests/project-tree-api.test.ts',
-  'tests/remote-account-claim.test.ts',
   'tests/repository-clones.test.ts',
   'tests/repository-push-host.test.ts',
   'tests/speech-model-enterprise.pg.test.ts',
@@ -160,7 +160,8 @@ const SERIAL_FILES = [
   'tests/**/*real*.test.ts',
   'tests/peer-sessions-cloud-ui.pg.test.ts',
   'tests/session-meetings.pg.test.ts',
-  'tests/local-agent-plugin-mixed.test.ts'
+  'tests/local-agent-plugin-mixed.test.ts',
+  'tests/management-session-monitor.test.ts'
 ];
 
 export default defineConfig({
@@ -186,9 +187,9 @@ export default defineConfig({
             'tests/**/*.test.ts',
             ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
               ? [
-                'packages/plugins/src/modules/*/tests/**/*.test.ts',
-                'packages/plugins/src/modules/*/tests/**/*.test.tsx'
-              ]
+                  'packages/plugins/src/modules/*/tests/**/*.test.ts',
+                  'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+                ]
               : [])
           ],
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],

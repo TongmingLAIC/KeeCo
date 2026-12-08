@@ -41,6 +41,11 @@ export interface AuthRouteOptions {
   accounts?: AccountIdentityService;
   resolveSession?: SessionGuard['resolve'];
   publicLoginConfig?: (request: FastifyRequest) => Promise<PublicLoginConfig>;
+  initializeAccount?: (owner: {
+    tenantId: string;
+    userId: string;
+    ownerId: string;
+  }) => Promise<void>;
   unavailableFeatures?: () => readonly string[];
   /**
    * 统一主体视图（2026-10-30 设计 §6 GET /api/v1/me）：由组合根从
@@ -533,6 +538,16 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const accountId = principal.accountId;
     if (options.accounts && !accountId)
       return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
+    if (accountId && options.initializeAccount)
+      await options
+        .initializeAccount({
+          tenantId: principal.user.tenantId,
+          userId: principal.user.id,
+          ownerId: accountId
+        })
+        .catch((error: unknown) =>
+          request.log.error({ err: error }, 'Account workspace initialization failed')
+        );
     const unified = options.unifiedPrincipalView
       ? await options.unifiedPrincipalView(request).catch(() => null)
       : null;

@@ -11,6 +11,7 @@ import type {
 export interface BoundSessionEntryInput {
   title?: string;
   projectId?: string;
+  targetSessionId?: string;
   sourceId: string;
   submission: RunSubmit;
   binding: ExecutionBinding;
@@ -63,12 +64,16 @@ export class BoundSessionEntry {
       input.submission.idempotencyKey
     );
     if (!receipt?.inputId) return null;
-    const alias = await this.options.store.resolveAlias(
-      input.binding.principal.tenantId,
-      'agent-execution',
-      input.sourceId
-    );
-    if (!alias || alias.sessionId !== receipt.sessionId)
+    const expectedSessionId =
+      input.targetSessionId ??
+      (
+        await this.options.store.resolveAlias(
+          input.binding.principal.tenantId,
+          'agent-execution',
+          input.sourceId
+        )
+      )?.sessionId;
+    if (!receipt.sessionId || expectedSessionId !== receipt.sessionId)
       throw new Error('session_entry_source_conflict');
     const accepted = await this.options.admission.getInput(
       input.binding.principal,
@@ -84,16 +89,26 @@ export class BoundSessionEntry {
       input.binding.principal,
       `session-input:${receipt.inputId}`
     );
-    if (run && run.input.sessionContext?.sessionId !== alias.sessionId)
+    if (run && run.input.sessionContext?.sessionId !== receipt.sessionId)
       throw new Error('session_entry_run_conflict');
     return run;
   }
 
-  async cancel(initial: RunRecord, token: string): Promise<'canceling' | 'canceled'> {
+  async cancelDedicatedSession(
+    initial: RunRecord,
+    sourceId: string,
+    token: string
+  ): Promise<'canceling' | 'canceled' | null> {
     const sessionId = initial.input.sessionContext?.sessionId;
     const principal = initial.input.principal;
     if (!sessionId || principal?.subject.kind !== 'user')
       throw new Error('session_entry_context_missing');
+    const alias = await this.options.store.resolveAlias(
+      initial.tenantId,
+      'agent-execution',
+      sourceId
+    );
+    if (alias?.sessionId !== sessionId) return null;
     const result = await this.options.sessions.control(
       { tenantId: initial.tenantId },
       { type: 'human', id: principal.subject.id },
@@ -208,13 +223,27 @@ export class BoundSessionEntry {
   async submit(input: BoundSessionEntryInput): Promise<RunRecord> {
     const { principal } = input.binding;
     if (principal.subject.kind !== 'user') throw new Error('session_entry_user_required');
-    const sessionId = await this.open({
-      ...principal,
-      sourceId: input.sourceId,
-      ownerUserId: principal.subject.id,
-      ...(input.projectId ? { projectId: input.projectId } : {}),
-      title: input.title ?? input.submission.prompt
-    });
+    const sessionId =
+      input.targetSessionId ??
+      (await this.open({
+        ...principal,
+        sourceId: input.sourceId,
+        ownerUserId: principal.subject.id,
+        ...(input.projectId ? { projectId: input.projectId } : {}),
+        title: input.title ?? input.submission.prompt
+      }));
+    if (input.targetSessionId) {
+      const session = await this.options.store.getSession(principal, sessionId);
+      if (
+        input.projectId ||
+        !session ||
+        session.lifecycle !== 'open' ||
+        session.workspaceId !== principal.workspaceId ||
+        session.ownerType !== 'human' ||
+        session.ownerId !== principal.subject.id
+      )
+        throw new Error('session_entry_target_unavailable');
+    }
     const prior = await this.options.admission.getSubmission(
       principal.tenantId,
       'execution-entry',

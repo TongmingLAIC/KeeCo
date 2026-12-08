@@ -4,6 +4,7 @@ import {
   AutomationError,
   commandSchema,
   type AutomationActor,
+  type AutomationCreationSession,
   type AutomationTask,
   type AutomationHost
 } from './index.js';
@@ -26,6 +27,11 @@ export interface AutomationRouteOptions {
     projectId: string,
     commit: () => Promise<AutomationTask>
   ): Promise<AutomationTask>;
+  creationSessions?(
+    request: FastifyRequest,
+    actor: AutomationActor,
+    taskIds: readonly string[]
+  ): Promise<ReadonlyMap<string, AutomationCreationSession>>;
   service?: AutomationHost | null;
   currentService?: () => AutomationHost | null;
   resolveActors?(request: FastifyRequest): readonly AutomationActor[];
@@ -104,19 +110,34 @@ export function registerAutomationRoutes(
     '/api/v1/automation-tasks',
     route(async (request, actor, service) => {
       const query = listQuery.parse(request.query);
-      const actors = options.resolveActors?.(request)?.length
-        ? options.resolveActors(request)
-        : [actor];
+      const subjects = options.resolveActors?.(request) ?? [];
+      const actors = (subjects.length ? subjects : [actor]).filter((subject) => subject.tenantId);
       const pages = await Promise.all(
-        actors
-          .filter((subject) => subject.tenantId)
-          .map((subject) => service.list(subject, query.limit, query.includePaused !== 'false'))
+        actors.map((subject) => service.list(subject, query.limit, query.includePaused !== 'false'))
       );
+      const data = pages
+        .flat()
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+        .slice(0, query.limit ?? 50);
+      const sessions = await Promise.all(
+        actors.map((subject) => {
+          const ids = data
+            .filter(
+              (task) =>
+                task.source === 'conversation' &&
+                task.tenantId === subject.tenantId &&
+                task.ownerUserId === subject.userId
+            )
+            .map((task) => task.id);
+          return ids.length ? options.creationSessions?.(request, subject, ids) : undefined;
+        })
+      );
+      const creationSessions = new Map(sessions.flatMap((session) => [...(session ?? [])]));
       return {
-        data: pages
-          .flat()
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-          .slice(0, query.limit ?? 50)
+        data: data.map((task) => {
+          const creationSession = creationSessions.get(task.id);
+          return creationSession ? { ...task, creationSession } : task;
+        })
       };
     })
   );

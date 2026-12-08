@@ -170,6 +170,7 @@ export interface ServiceAccountLivenessAuthority {
  * structural shapes directly.
  */
 export interface ReleaseSpecView {
+  readonly capabilityPolicy?: 'session' | undefined;
   readonly research?: AgentResearch;
   readonly authoringExecution?: import('@keeco/contracts').AuthoringExecution;
   readonly workflowId?: string;
@@ -695,10 +696,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     readonly model?: ModelSubmissionReference;
   }): Promise<SubmissionResolution> {
     const { submission, principal, scope, agent, existing } = input;
-    const onDemandPluginContext =
+    const requestedOnDemandPluginContext =
       input.onDemandPluginContext === true &&
       !!this.deps.components?.context &&
-      !agent &&
       !input.agentDebug &&
       !input.plugins?.length &&
       !input.skills?.length &&
@@ -967,6 +967,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     }
 
     let boundAgent: BoundAgent | null = null;
+    let sessionCapabilities = !agent;
     let targetRequirements: TargetRequirements = {
       networkPolicy: null,
       deploymentTarget: null,
@@ -981,10 +982,18 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (agent) {
       const release = await this.resolveRelease(scope, agent, principal);
       if (!release.ok) return release;
-      boundAgent = release.agent;
-      const drift = this.expectedAgentRefusal(boundAgent, agent);
+      const drift = this.expectedAgentRefusal(release.agent, agent);
       if (drift) return drift;
-      targetRequirements = release.requirements;
+      if (agent.sessionCapabilities && !release.sessionCapabilities)
+        return refuse(
+          'agent_pin_drift',
+          'The published Agent does not inherit Session capabilities'
+        );
+      sessionCapabilities = agent.sessionCapabilities === true;
+      boundAgent = sessionCapabilities
+        ? { ...release.agent, capabilityPolicy: 'session' }
+        : release.agent;
+      if (!sessionCapabilities) targetRequirements = release.requirements;
       releaseModel = release.model;
       graphRelease = release.graphRelease;
       releaseSkills = release.skills;
@@ -995,7 +1004,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
     // Installed-agent publications own their skill pins; a submission may
     // never add its own on top (mirrors the plugin-selection refusal).
-    if (agent && input.skills?.length)
+    const onDemandPluginContext = sessionCapabilities && requestedOnDemandPluginContext;
+    if (!sessionCapabilities && input.skills?.length)
       return refuse(
         'skill_selection_unauthorized',
         'an installed agent publication controls its own skills; a request may not add skill pins'
@@ -1004,7 +1014,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     // T6: connector authorizations are a free-run consent surface — an
     // installed agent publication owns its configuration, and a request may
     // not bolt an external account onto it (same shape as the skill refusal).
-    if (agent && input.connectors?.length)
+    if (!sessionCapabilities && input.connectors?.length)
       return refuse(
         'connector_unauthorized',
         'an installed agent publication controls its own configuration; a request may not add connector authorizations'
@@ -1015,7 +1025,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     // authorizes (a request `tools` entry may only name a subset, never widen
     // it); for free runs exactly the wire-declared capabilities.
     let sealedTools = releaseTools;
-    if (agent) {
+    if (!sessionCapabilities) {
       const widened = (submission.tools ?? []).filter(
         (capability) => !releaseTools.some((tool) => tool.capability === capability)
       );
@@ -1062,7 +1072,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
     const explicitPlugins = [...releasePlugins, ...(input.plugins ?? [])];
     const sessionTools =
-      !agent &&
+      sessionCapabilities &&
       principal.subject.kind === 'user' &&
       !principal.delegatedBy &&
       !explicitPlugins.length &&
@@ -1211,7 +1221,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       // installed-agent runs already
       // refused the combination above — the publication owns their skills.
       let sealedSkills = releaseSkills;
-      if (!agent && input.skills?.length) {
+      if (sessionCapabilities && input.skills?.length) {
         const selected = await this.selectedSkills(input.skills, principal);
         if (!selected.ok) return selected;
         sealedSkills = selected.skills;
@@ -1721,6 +1731,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         readonly ok: true;
         readonly agent: BoundAgent;
         readonly requirements: TargetRequirements;
+        readonly sessionCapabilities: boolean;
         readonly model: ReleaseConfigurationView['models'][number] | null;
         readonly graphRelease: InstalledReleaseView | null;
         readonly skills: BoundSkill[];
@@ -1841,6 +1852,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         ...(release.storeInstallation ? { storeInstallation: release.storeInstallation } : {})
       },
       requirements,
+      sessionCapabilities:
+        spec.capabilityPolicy === 'session' &&
+        requirements.deploymentTarget === 'platform' &&
+        requirements.networkPolicy === 'isolated' &&
+        requirements.sandboxProvider === null &&
+        !release.graph &&
+        !spec.workflowId &&
+        !spec.research &&
+        !spec.authoringExecution &&
+        !pluginDeps.length &&
+        !modelDeps.length &&
+        !skillDeps.length &&
+        !spec.connectorBindings?.length &&
+        !spec.pluginBindings.length &&
+        !release.storeInstallation,
       model,
       graphRelease: release.graph ? release : null,
       skills: skills.skills,
@@ -2638,6 +2664,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (release.candidate.behaviorDigest !== pinned.behaviorDigest)
       mismatches.push('behaviorDigest');
     if (release.decision.id !== pinned.decisionId) mismatches.push('decision');
+    if (
+      pinned.capabilityPolicy === 'session' &&
+      (release.spec.capabilityPolicy !== 'session' || release.graph || release.storeInstallation)
+    )
+      mismatches.push('capabilityPolicy');
     if (pinned.storeInstallation) {
       const identity = (skill: BoundSkill) =>
         stableJSON({

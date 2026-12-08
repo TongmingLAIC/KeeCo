@@ -1,0 +1,333 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BookMarked, Plus, Search } from 'lucide-react';
+import {
+  memoryEntryChangeSchema,
+  memoryEntryKindSchema,
+  type MemoryEntryChange,
+  type PersonalMemoryEntry
+} from '@keeco/contracts';
+import { Button, Modal, QueryState, Select } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
+import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { KeeBadge } from './KeeCard';
+
+export const memoryKindLabels: Record<PersonalMemoryEntry['kind'], string> = {
+  fact: '事实',
+  preference: '偏好',
+  decision: '决定',
+  workflow: '流程',
+  summary: '摘要',
+  experience: '经验',
+  skill: '技能'
+};
+type Selection =
+  { operation: 'create' } | { operation: 'correct' | 'revoke'; entry: PersonalMemoryEntry };
+
+function writeError(error: unknown) {
+  if (error instanceof ApiError) {
+    switch (apiProblemCode(error)) {
+      case 'memory_duplicate':
+        return copy('已有相同的记忆条目。');
+      case 'memory_conflict':
+      case 'memory_deleted':
+        return copy('这条记忆已变更。请重新打开条目后再操作。');
+      case 'memory_denied':
+        return copy('当前账号无法更改个人记忆。');
+    }
+  }
+  return copy('记忆保存失败，请重试。');
+}
+
+function MemoryEntryDialog({
+  selection,
+  refresh,
+  close
+}: {
+  selection: Selection;
+  refresh: () => Promise<unknown>;
+  close: () => void;
+}) {
+  const entry = selection.operation === 'create' ? null : selection.entry;
+  const revoke = selection.operation === 'revoke';
+  const [kind, setKind] = useState(entry?.kind ?? 'fact');
+  const [text, setText] = useState(entry?.text ?? '');
+  const textId = useId();
+  const attempt = useRef<{ change: string; id: string } | undefined>(undefined);
+  const write = useMutation({
+    mutationFn: (change: MemoryEntryChange) => {
+      const serialized = JSON.stringify(change);
+      if (attempt.current?.change !== serialized)
+        attempt.current = { change: serialized, id: createClientIdempotencyKey('memory-entry') };
+      return scopedMemoryApi.writeEntry({ commandId: attempt.current.id, change });
+    },
+    onSuccess: async () => {
+      await refresh();
+      close();
+    },
+    onError: (error) => {
+      if (
+        error instanceof ApiError &&
+        ['memory_conflict', 'memory_deleted'].includes(apiProblemCode(error) ?? '')
+      )
+        void refresh();
+    }
+  });
+  const valid = memoryEntryChangeSchema.safeParse(
+    selection.operation === 'create'
+      ? { operation: 'create', kind, text }
+      : selection.operation === 'correct'
+        ? {
+            operation: 'correct',
+            id: selection.entry.id,
+            expectedRevision: selection.entry.revision,
+            kind,
+            text
+          }
+        : {
+            operation: 'revoke',
+            id: selection.entry.id,
+            expectedRevision: selection.entry.revision
+          }
+  );
+  const unchanged =
+    selection.operation === 'correct' && entry?.kind === kind && entry.text === text.trim();
+  return (
+    <Modal
+      open
+      overlaySize="compact"
+      title={copy(revoke ? '撤销这条记忆？' : entry ? '更正记忆' : '新增记忆')}
+      okText={copy(revoke ? '撤销记忆' : entry ? '保存更正' : '保存记忆')}
+      cancelText={copy('取消')}
+      okButtonProps={{ disabled: !valid.success || unchanged, danger: revoke }}
+      cancelButtonProps={{ disabled: write.isPending }}
+      confirmLoading={write.isPending}
+      onCancel={() => {
+        if (!write.isPending) close();
+      }}
+      onOk={() => {
+        if (valid.success && !unchanged && !write.isPending) write.mutate(valid.data);
+      }}
+    >
+      {revoke ? (
+        <div className="kee-memory-fields">
+          <p>{copy('撤销后，这条记忆会从列表和召回结果中移除。')}</p>
+          <p className="kee-memory-text">{entry?.text}</p>
+        </div>
+      ) : (
+        <div className="kee-memory-fields">
+          <label>
+            {copy('种类')}
+            <Select
+              aria-label={copy('种类')}
+              value={kind}
+              disabled={write.isPending}
+              onChange={setKind}
+              options={memoryEntryKindSchema.options.map((value) => ({
+                value,
+                label: copy(memoryKindLabels[value])
+              }))}
+            />
+          </label>
+          <label htmlFor={textId}>{copy('记忆正文')}</label>
+          <MultilineInput
+            id={textId}
+            value={text}
+            maxLength={8000}
+            disabled={write.isPending}
+            autoSize={{ minRows: 4, maxRows: 10 }}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
+      )}
+      {write.isError && (
+        <StatusNotice className="kee-memory-error" tone="error" role="alert">
+          {writeError(write.error)}
+        </StatusNotice>
+      )}
+    </Modal>
+  );
+}
+
+export function useKeeMemoryEntries(identity: readonly (string | undefined)[], enabled: boolean) {
+  return useQuery({
+    queryKey: ['personal-memory-entries', ...identity],
+    queryFn: ({ signal }) => scopedMemoryApi.entries({ signal }),
+    enabled,
+    retry: false
+  });
+}
+
+function MemoryCard({
+  entry,
+  date,
+  select
+}: {
+  entry: PersonalMemoryEntry;
+  date: Intl.DateTimeFormat;
+  select: (value: Selection) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
+  const long = entry.text.length > 240 || entry.text.split('\n').length > 4;
+  return (
+    <li className="kee-card kee-memory-card">
+      <div className="kee-card-meta">
+        <KeeBadge>{copy(memoryKindLabels[entry.kind])}</KeeBadge>
+        <time dateTime={entry.updatedAt}>{date.format(new Date(entry.updatedAt))}</time>
+      </div>
+      <p id={bodyId} className="kee-memory-text" data-preview={(long && !expanded) || undefined}>
+        {entry.text}
+      </p>
+      <div className="kee-memory-actions">
+        {entry.sourceSessionId && (
+          <Link to={'/session/' + encodeURIComponent(entry.sourceSessionId)}>
+            {copy('来源会话')}
+          </Link>
+        )}
+        <div>
+          {long && (
+            <Button
+              type="text"
+              size="small"
+              aria-controls={bodyId}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {copy(expanded ? '收起全文' : '展开全文')}
+            </Button>
+          )}
+          <Button size="small" onClick={() => select({ entry, operation: 'correct' })}>
+            {copy('更正')}
+          </Button>
+          <Button
+            size="small"
+            danger
+            type="text"
+            onClick={() => select({ entry, operation: 'revoke' })}
+          >
+            {copy('撤销')}
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemoryEntries> }) {
+  const language = useInterfaceLanguage();
+  const [selection, setSelection] = useState<Selection>();
+  const [kind, setKind] = useState<PersonalMemoryEntry['kind'] | 'all'>('all');
+  const [search, setSearch] = useState('');
+  const searchText = search.trim().toLocaleLowerCase(language);
+  const add = (
+    <Button
+      type="primary"
+      icon={<Plus size={16} aria-hidden="true" />}
+      onClick={() => setSelection({ operation: 'create' })}
+    >
+      {copy('新增记忆')}
+    </Button>
+  );
+  const date = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' });
+  return (
+    <section className="kee-dashboard kee-memory" aria-label={copy('个人记忆条目')}>
+      <div className="kee-section-heading">
+        <h2>{copy('个人记忆')}</h2>
+        {!entries.isError && entries.data && (
+          <KeeBadge>{copy('{{count}} 条记忆', { count: entries.data.length })}</KeeBadge>
+        )}
+        <div className="kee-section-action">{add}</div>
+      </div>
+      <QueryState
+        isLoading={entries.isPending}
+        data={entries.data}
+        error={
+          entries.error
+            ? entries.error instanceof ApiError
+              ? entries.error
+              : new ApiError(500, copy('无法读取记忆条目'))
+            : null
+        }
+        isEmpty={(items) => !items.length}
+        empty={
+          <div className="kee-card kee-memory-empty">
+            <BookMarked size={28} aria-hidden="true" />
+            <h3>{copy('暂无记忆条目')}</h3>
+            <p>{copy('把希望 Kee 下次想起的事实、偏好或流程存成一条记忆。')}</p>
+          </div>
+        }
+        errorMessage={copy('记忆条目暂时无法加载')}
+        retainDataOnError={false}
+        onRetry={() => void entries.refetch()}
+      >
+        {(items) => {
+          const visible = items.filter(
+            (entry) =>
+              (kind === 'all' || entry.kind === kind) &&
+              entry.text.toLocaleLowerCase(language).includes(searchText)
+          );
+          return (
+            <>
+              <div className="kee-filter-bar">
+                <Select
+                  aria-label={copy('记忆种类')}
+                  value={kind}
+                  onChange={setKind}
+                  options={[
+                    { value: 'all', label: copy('全部种类') },
+                    ...memoryEntryKindSchema.options.map((value) => ({
+                      value,
+                      label: copy(memoryKindLabels[value])
+                    }))
+                  ]}
+                />
+                <TextInput
+                  allowClear
+                  prefix={<Search size={16} aria-hidden="true" />}
+                  aria-label={copy('搜索记忆')}
+                  placeholder={copy('搜索记忆')}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+              {visible.length ? (
+                <ul className="kee-card-grid">
+                  {visible.map((entry) => (
+                    <MemoryCard key={entry.id} entry={entry} date={date} select={setSelection} />
+                  ))}
+                </ul>
+              ) : (
+                <div className="kee-card kee-quiet-card">
+                  <p className="kee-card-state">{copy('没有符合筛选条件的记忆')}</p>
+                  <div className="kee-section-footer">
+                    <Button
+                      onClick={() => {
+                        setKind('all');
+                        setSearch('');
+                      }}
+                    >
+                      {copy('清除筛选')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        }}
+      </QueryState>
+      {selection && (
+        <MemoryEntryDialog
+          selection={selection}
+          close={() => setSelection(undefined)}
+          refresh={() => entries.refetch()}
+        />
+      )}
+    </section>
+  );
+}

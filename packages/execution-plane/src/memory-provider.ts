@@ -1,0 +1,301 @@
+import type { MemoryScopeRef } from '@keeco/contracts';
+import {
+  CoreMemoryError,
+  memoryDocumentDisabled,
+  memoryMaterialDigest,
+  type CoreMemoryPort,
+  type MemoryCommandReceipt,
+  type MemoryCommands,
+  type MemoryResourceWrite,
+  type MemoryScopeAccess,
+  type MemoryWritePolicy,
+  type MemoryWritePolicySource,
+  type MemoryWriteTarget,
+  type ResourceMemoryMaterials,
+  type ResourceMemoryProvider,
+  type ResourceMemoryRequest
+} from '@keeco/plugins/memory/portable';
+import type { ScopedMemoryActor } from './scoped-memory-authority.js';
+import { ownsCurrentMemoryEntry, personalMemoryMaterials } from './personal-memory-materials.js';
+
+type Core = CoreMemoryPort<ScopedMemoryActor>;
+
+/** What a request may use: the actor it acts as, its scopes, and whether its task is the requester's alone. */
+export interface MemoryDestination {
+  readonly actor: ScopedMemoryActor;
+  readonly scopes: readonly MemoryScopeAccess[];
+  readonly privateTask: boolean;
+}
+
+/** A host's authority model over the one memory store. */
+export interface MemoryAuthorityPolicy {
+  /**
+   * The destination of `request`. With `write` its scopes are only those a
+   * write may target; with `inspection` an archived Session still counts.
+   */
+  destination(
+    core: Core,
+    request: ResourceMemoryRequest,
+    mode: { readonly write: boolean; readonly inspection: boolean }
+  ): Promise<MemoryDestination>;
+  /**
+   * Performs a model write that `destination` admitted: `write` runs it with
+   * `check`, which its transaction evaluates first on its own `tx`.
+   */
+  write<T>(
+    request: ResourceMemoryRequest,
+    target: { actor: ScopedMemoryActor; scope: MemoryScopeRef; input: MemoryWriteTarget },
+    commandId: string,
+    write: (check: MemoryResourceWrite['check']) => Promise<T>
+  ): Promise<T>;
+}
+
+const labels = {
+  global: '全局记忆',
+  personal: '个人记忆',
+  team: '团队记忆',
+  project: '项目记忆',
+  agent: '智能体记忆'
+} as const;
+
+const refused = (code: CoreMemoryError['code'], reason: string) =>
+  Object.assign(new CoreMemoryError(code), { message: reason });
+
+/** The same records the editor uses, returned as untrusted reference material. */
+export class CoreMemoryProvider
+  implements ResourceMemoryProvider, MemoryCommands, MemoryWritePolicySource
+{
+  private handoffAccess:
+    ((actor: ScopedMemoryActor, id: string, write: boolean) => Promise<void>) | undefined;
+  constructor(
+    public core: Core,
+    private readonly policy: MemoryAuthorityPolicy
+  ) {}
+  /** Takes `core` in place of a closed one. */
+  protected adopt(core: Core): Core {
+    if (this.handoffAccess) core.authorityHandoff.bindAccess(this.handoffAccess);
+    this.core = core;
+    return core;
+  }
+  bindHandoffAccess(
+    check: (actor: ScopedMemoryActor, id: string, write: boolean) => Promise<void>
+  ) {
+    if (this.handoffAccess) throw new Error('memory_authority_already_bound');
+    this.handoffAccess = check;
+    this.core.authorityHandoff.bindAccess(check);
+  }
+  close() {
+    this.core.close();
+  }
+  drain() {
+    return this.core.drain();
+  }
+  get closed() {
+    return this.core.closed;
+  }
+
+  async writePolicy(request: ResourceMemoryRequest): Promise<MemoryWritePolicy> {
+    const core = this.core;
+    const { actor, scopes } = await this.policy.destination(core, request, {
+      write: true,
+      inspection: false
+    });
+    const result: MemoryWritePolicy['scopes'][number][] = [];
+    for (const scope of scopes)
+      if (scope.writable)
+        result.push({
+          kind: scope.kind,
+          id: scope.id,
+          enabled: (await core.document(actor, scope)).enabled
+        });
+    return { scopes: result };
+  }
+
+  async command(
+    request: ResourceMemoryRequest,
+    input: MemoryWriteTarget,
+    commandId: string
+  ): Promise<MemoryCommandReceipt> {
+    const core = this.core;
+    const { actor, scopes } = await this.policy.destination(core, request, {
+      write: true,
+      inspection: false
+    });
+    const candidates = scopes.filter(
+      (scope) =>
+        scope.writable &&
+        scope.kind === input.scope &&
+        (!input.scopeId || scope.id === input.scopeId)
+    );
+    if (candidates.length !== 1) throw refused('memory_denied', 'memory_write_destination_denied');
+    const scope: MemoryScopeRef = { kind: candidates[0]!.kind, id: candidates[0]!.id };
+    const forgetting = input.forget || input.entry?.operation === 'revoke';
+    // Disabled text is absent from model context; its owner edits or enables it in the editor.
+    if (!forgetting && !(await core.document(actor, scope)).enabled) throw memoryDocumentDisabled();
+    if (input.intent === 'preference' && forgetting)
+      throw refused('memory_invalid', 'explicit_forget_required');
+    if (input.entry && (scope.kind !== 'personal' || input.text !== undefined || input.forget))
+      throw refused('memory_invalid', 'memory_write_destination_denied');
+    if (!input.entry && !input.forget && input.text === undefined)
+      throw refused('memory_invalid', 'memory_text_required');
+    const source = request.sessionId ? { sessionId: request.sessionId } : undefined;
+    return this.policy.write(request, { actor, scope, input }, commandId, (check) => {
+      const call: MemoryResourceWrite = {
+        capability: 'memory.write',
+        writer: request.native,
+        enabledOnly: !forgetting,
+        keepPrivacy: true,
+        check
+      };
+      if (input.entry)
+        return core.writePersonalEntry(actor, { commandId, change: input.entry }, source, call);
+      if (input.forget) return core.forget(actor, { scope, commandId }, source, call);
+      return core.saveDocument(
+        actor,
+        {
+          scope,
+          commandId,
+          ...(input.expectedRevision !== undefined
+            ? { expectedRevision: input.expectedRevision }
+            : {}),
+          memory: { text: input.text! },
+          enabled: true,
+          private: false
+        },
+        source,
+        call
+      );
+    });
+  }
+
+  /** The one document of `kind` the request may read, enabled and visible to it. */
+  async readDocument(
+    request: ResourceMemoryRequest,
+    kind: 'personal' | 'project'
+  ): Promise<{ scope: MemoryScopeRef; text: string; revision: number; enabled: boolean }> {
+    const core = this.core;
+    const read = { write: false, inspection: false };
+    const { actor, scopes, privateTask } = await this.policy.destination(core, request, read);
+    const matches = scopes.filter((scope) => scope.kind === kind);
+    if (matches.length !== 1) throw new CoreMemoryError('memory_denied');
+    const scope = { kind: matches[0]!.kind, id: matches[0]!.id };
+    const document = await core.document(actor, scope);
+    if (!document.enabled || (document.private && !privateTask))
+      throw new CoreMemoryError('memory_denied');
+    const fresh = await this.policy.destination(core, request, read);
+    if (!fresh.scopes.some((item) => item.kind === scope.kind && item.id === scope.id))
+      throw new CoreMemoryError('memory_denied');
+    return {
+      scope,
+      text: document.memory.text,
+      revision: document.revision,
+      enabled: document.enabled
+    };
+  }
+
+  async readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials> {
+    const core = this.core;
+    const { actor, scopes, privateTask } = await this.policy.destination(core, request, {
+      write: false,
+      inspection: false
+    });
+    const records = await core.currentMany(actor, scopes);
+    const materials: ResourceMemoryMaterials['materials'][number][] = [];
+    for (const [index, scope] of scopes.entries()) {
+      const record = records[index];
+      if (
+        !record ||
+        !record.enabled ||
+        record.deleted ||
+        !record.body?.trim() ||
+        (record.private && !privateTask)
+      )
+        continue;
+      materials.push({
+        source: {
+          provider: 'keeco.memory',
+          resourceType: scope.kind,
+          id: record.id,
+          part: 'body',
+          revision: String(record.revision),
+          digest: memoryMaterialDigest(record.body)
+        },
+        label: labels[scope.kind],
+        visibility: record.private ? 'private' : 'resource',
+        form: 'original',
+        mediaType: 'text/plain',
+        text: record.body
+      });
+    }
+    if (privateTask) materials.push(...(await personalMemoryMaterials(core, actor, scopes)));
+    request.signal?.throwIfAborted();
+    return {
+      format: 'keeco.resource-memory.v1',
+      scope: {
+        kind: 'resource',
+        tenantId: request.tenantId,
+        userId: request.userId,
+        sessionId: request.sessionId
+      },
+      trust: 'reference',
+      materials
+    };
+  }
+
+  authorizeHistory(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials | null
+  ): Promise<boolean> {
+    return this.authorizeRecorded(request, recorded, false);
+  }
+  async authorizeInspection(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials
+  ): Promise<boolean> {
+    if (request.runId || request.delegated) return false;
+    return this.authorizeRecorded(request, recorded, true);
+  }
+  private async authorizeRecorded(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials | null,
+    inspection: boolean
+  ): Promise<boolean> {
+    const core = this.core;
+    const { actor, scopes, privateTask } = await this.policy.destination(core, request, {
+      write: false,
+      inspection
+    });
+    if (!recorded) return true;
+    if (
+      recorded.scope.tenantId !== request.tenantId ||
+      recorded.scope.userId !== request.userId ||
+      recorded.scope.sessionId !== request.sessionId
+    )
+      return false;
+    // Tombstones keep their scope, so forgetting a memory neither grants nor
+    // revokes access to a conversation; current membership and audience do.
+    const records = await core.recordScopes(
+      actor,
+      recorded.materials
+        .filter(({ source }) => source.part !== 'entry')
+        .map(({ source }) => source.id)
+    );
+    const entries =
+      privateTask && recorded.materials.some(({ source }) => source.part === 'entry')
+        ? await personalMemoryMaterials(core, actor, scopes)
+        : [];
+    request.signal?.throwIfAborted();
+    return recorded.materials.every((item) => {
+      if (item.source.part === 'entry') return ownsCurrentMemoryEntry(item, entries);
+      const record = records.find((row) => row.id === item.source.id);
+      return (
+        item.source.provider === 'keeco.memory' &&
+        item.source.part === 'body' &&
+        !!record &&
+        record.scope.kind === item.source.resourceType &&
+        scopes.some((scope) => scope.kind === record.scope.kind && scope.id === record.scope.id) &&
+        (!(record.private || item.visibility === 'private') || privateTask)
+      );
+    });
+  }
+}

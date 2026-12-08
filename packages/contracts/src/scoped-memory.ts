@@ -22,6 +22,51 @@ export const memoryScopeViewSchema = memoryScopeRefSchema.extend({
   writable: z.boolean()
 });
 export type MemoryScopeView = z.infer<typeof memoryScopeViewSchema>;
+
+export const memoryEntryKindSchema = z.enum([
+  'fact',
+  'preference',
+  'decision',
+  'workflow',
+  'summary',
+  'experience',
+  'skill'
+]);
+const memoryEntryContent = z.object({
+  kind: memoryEntryKindSchema,
+  text: z.string().trim().min(1).max(8000)
+});
+const memoryEntryVersion = z.object({
+  id: z.uuidv7(),
+  revision: z.number().int().positive()
+});
+export const personalMemoryEntrySchema = memoryEntryVersion
+  .extend(memoryEntryContent.shape)
+  .extend({
+    sourceSessionId: z.string().min(1).nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime()
+  });
+export type PersonalMemoryEntry = z.infer<typeof personalMemoryEntrySchema>;
+
+const memoryEntryTarget = { id: z.uuidv7(), expectedRevision: z.number().int().positive() };
+export const memoryEntryChangeSchema = z.discriminatedUnion('operation', [
+  z.strictObject({ operation: z.literal('create'), ...memoryEntryContent.shape }),
+  z.strictObject({
+    operation: z.literal('correct'),
+    ...memoryEntryTarget,
+    ...memoryEntryContent.shape
+  }),
+  z.strictObject({ operation: z.literal('revoke'), ...memoryEntryTarget })
+]);
+export type MemoryEntryChange = z.infer<typeof memoryEntryChangeSchema>;
+export const personalMemoryEntryCommandSchema = z.strictObject({
+  commandId: z.string().min(1).max(256),
+  change: memoryEntryChangeSchema
+});
+export type PersonalMemoryEntryCommand = z.infer<typeof personalMemoryEntryCommandSchema>;
+export const memoryEntryReceiptSchema = memoryEntryVersion.extend({ replayed: z.boolean() });
+
 export const saveScopedMemorySchema = z.strictObject({
   commandId: z.string().min(1).max(256),
   id: z.string().min(1).max(256).optional(),

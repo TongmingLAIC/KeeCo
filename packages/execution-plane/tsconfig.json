@@ -32,6 +32,9 @@
       "path": "../identity"
     },
     {
+      "path": "../highlights"
+    },
+    {
       "path": "../model-gateway"
     },
     {
