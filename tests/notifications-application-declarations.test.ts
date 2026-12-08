@@ -1,4 +1,4 @@
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
 import { notificationTools } from '@keeco/plugins/notifications';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -60,7 +60,7 @@ it.each([false, true])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -414,7 +414,7 @@ it.each([false, true])(
         access.invocation
       );
       // Real isolated store fixture; production exposes no public creation endpoint.
-      const seed = new NotificationService(await SqliteNotificationStore.open(db));
+      const seed = new NotificationService(await openSqliteNotificationStore(db));
       const event = await seed.create({
         tenantId: owner.tenantId,
         userId: owner.userId,

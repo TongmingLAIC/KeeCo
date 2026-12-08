@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['desktop', 'mobile'] as const)(
@@ -65,7 +65,7 @@ it.each(['desktop', 'mobile'] as const)(
       const db = host.runtime.context.sqliteDatabase;
       await get('/api/v1/notifications');
       await get('/api/self/v1/notifications');
-      const seed = new NotificationService(await SqliteNotificationStore.open(db));
+      const seed = new NotificationService(await openSqliteNotificationStore(db));
       const notification = await seed.create({
         tenantId: boot.owner.tenantId,
         userId: boot.owner.userId,

@@ -4,7 +4,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { SecretsBox } from '@keeco/secrets';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
@@ -67,7 +67,7 @@ if (process.argv.includes('app-server')) {
   let legacyAccount: string | undefined;
   let legacyCiphertext: string | undefined;
   if (legacy) {
-    const accounts = await SqliteAccountIdentityStore.open(db, {
+    const accounts = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000
     });

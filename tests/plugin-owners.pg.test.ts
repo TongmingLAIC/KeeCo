@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
-  PgPluginOwnerStore,
-  PgPluginPlatformStore,
+  SqlPluginOwnerStore,
+  pgPluginPlatformStore,
   PluginPlatformService,
   type PluginActivator
 } from '@keeco/plugin-platform';
@@ -26,8 +26,8 @@ it.skipIf(!existsSync(configPath))(
     const schema = `plugin_owner_${randomUUID().replaceAll('-', '')}`;
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
-    const owners = new PgPluginOwnerStore(pool);
-    const installations = new PgPluginPlatformStore(pool);
+    const owners = new SqlPluginOwnerStore(postgresEngine(pool, { detached: true }));
+    const installations = pgPluginPlatformStore(pool);
     let now = new Date();
     let live = 0;
     let activationNumber = 0;

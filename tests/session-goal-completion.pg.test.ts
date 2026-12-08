@@ -7,10 +7,10 @@ import { createPool, migrate } from '@keeco/storage';
 import { nativeToolEvidence } from '@keeco/agent-runtime';
 import type { SessionGoalCompletionReport } from '@keeco/contracts';
 import {
-  PgSessionStore,
   PgSessionAdmission,
   SessionService,
-  SessionGoalContinuation
+  SessionGoalContinuation,
+  pgSessionStore
 } from '@keeco/session';
 import type { RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
@@ -31,7 +31,7 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       const admission = new PgSessionAdmission(pool);
       const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };
       const actor = { type: 'human' as const, id: newEntityId() };
@@ -161,7 +161,7 @@ it.skipIf(!existsSync(configPath))(
         run: facts,
         now: new Date()
       });
-      const completed = await new PgSessionStore(pool).getGoal(scope, sessionId, goal.id);
+      const completed = await pgSessionStore(pool).getGoal(scope, sessionId, goal.id);
       expect(completed).toMatchObject({ status: 'complete', completion: { report, evidence } });
       await expect(preflight(running, report)).rejects.toThrow('goal_completion_context_required');
       await reconcileSessionGoalCompletion({

@@ -6,13 +6,13 @@ import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreCredentialReferences
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreCredentialReferences
 } from '@keeco/plugin-platform/resources';
 import {
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
@@ -22,7 +22,7 @@ import type { Principal } from '@keeco/contracts';
 import { feishuProviderDefinition } from '../../packages/plugins/dist/modules/feishu/provider/provider.js';
 import { LocalPluginCredentialAuthority } from '../../apps/api/src/plugin-credential-authority.js';
 import { ExternalAppData } from '../../apps/api/src/external-app-data.js';
-import { SqliteExternalAppDataStorage } from '../../apps/api/src/external-app-data-storage.js';
+import { openSqliteExternalAppDataStorage } from '../../apps/api/src/external-app-data-storage.js';
 import { openTestLocalOwner } from './local-owner.js';
 
 // Real identity/core/reference/crypto stores. Platform authentication is seeded
@@ -44,15 +44,14 @@ export async function credentialConsumptionFixture() {
       scope: { tenantId: local.tenantId, userId: local.userId },
       proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
     };
-    const core = new SqliteConnectionCoreStore(db);
-    await core.migrate();
-    const catalog = await SqliteAppStoreCatalog.open(db);
+    const core = await openSqliteConnectionCoreStore(db);
+    const catalog = await openSqliteAppStoreCatalog(db);
     await new FeishuCalendarSource(catalog).ensure(owner);
     const item = (await catalog.reserveSource(owner, feishuAppDescription())).item;
-    const references = await SqliteAppStoreCredentialReferences.open(db);
+    const references = await openSqliteAppStoreCredentialReferences(db);
     const box = new SecretsBox({ masterKey: generateMasterKey() });
     let beforeCommit: (() => Promise<void>) | undefined;
-    const credentials = await SqliteCredentialStore.open(db, async () => {
+    const credentials = await openSqliteCredentialStore(db, async () => {
       const change = beforeCommit;
       beforeCommit = undefined;
       if (change) await outside.runInAsyncScope(change);
@@ -140,11 +139,17 @@ export async function credentialConsumptionFixture() {
     };
     const data = new ExternalAppData(
       credentials,
-      await SqliteExternalAppDataStorage.open(db),
-      async () => {
-        await authority.resolve(owner, use);
+      await openSqliteExternalAppDataStorage(db),
+      async (_binding, _action, _scope, reader) => {
+        if (!reader) await authority.resolve(owner, use);
       },
-      (_binding, _action, _scope, _reader, task) => consume(task)
+      (_binding, _action, _scope, reader, task) =>
+        reader
+          ? task()
+          : consume(async () => {
+              await authority.resolve(owner, use);
+              return task();
+            })
     );
     const key = credentialKey('external-app-data-key', binding.installationId);
     return {

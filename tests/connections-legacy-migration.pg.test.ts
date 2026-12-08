@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgConnectionCoreStore } from '@keeco/connections';
-import { PgCredentialStore } from '@keeco/credentials';
+import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
+import { SqlConnectionCoreStore } from '@keeco/connections';
+import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { assertLegacyMigrationContract } from './helpers/connection-legacy-migration-contract.js';
@@ -25,9 +25,9 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     try {
       await migrate(pool, resolve('migrations'), schema);
       await assertLegacyMigrationContract({
-        core: new PgConnectionCoreStore(pool, schema),
-        credentials: new PgCredentialStore(
-          pool,
+        core: new SqlConnectionCoreStore(postgresIsolatedEngine(pool)),
+        credentials: new SqlCredentialStore(
+          postgresIsolatedEngine(pool),
           new SecretsBox({ masterKey: generateMasterKey() })
         ),
         query: (sql, params = []) => {
@@ -50,7 +50,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
         }
       });
       await expect(
-        new PgConnectionCoreStore(pool, `${schema}_other`).migrateLegacyConnection(
+        new SqlConnectionCoreStore(postgresIsolatedEngine(pool)).migrateLegacyConnection(
           {
             tenantId: newEntityId(),
             userId: newEntityId(),

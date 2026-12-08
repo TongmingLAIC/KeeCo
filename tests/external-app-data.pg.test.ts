@@ -2,20 +2,20 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import {
-  PgExternalAppDataStorage,
+  SqlExternalAppDataStorage,
   EXTERNAL_APP_DATA_TABLE_SQL
 } from '../apps/api/src/external-app-data-storage.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const path = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(path) ? it : it.skip;
-test('reuses a single PG connection and rolls back ciphertext when authority changes before commit', async () => {
+test('commits on a single PG connection and rolls back ciphertext when authority changes before commit', async () => {
   const config = await loadConfig(path);
   if (!config.database) throw new Error('isolated database required');
   const schema = `external_data_${randomBytes(6).toString('hex')}`;
@@ -27,14 +27,15 @@ test('reuses a single PG connection and rolls back ciphertext when authority cha
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query(`CREATE TABLE credential_records (
       tenant_id TEXT NOT NULL, scope TEXT NOT NULL, record_id TEXT NOT NULL,
-      sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
+      sealed_payload TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL,
       PRIMARY KEY(tenant_id,scope,record_id))`);
     await pool.query(EXTERNAL_APP_DATA_TABLE_SQL);
-    const credentials = new PgCredentialStore(
-      pool,
+    const credentials = new SqlCredentialStore(
+      postgresIsolatedEngine(pool),
       new SecretsBox({ masterKey: generateMasterKey() })
     );
-    const storage = new PgExternalAppDataStorage(pool);
+    const storage = new SqlExternalAppDataStorage(postgresIsolatedEngine(pool));
     let permitted = true,
       revokeAfterWrite = false,
       revokeAfterReplace = false;
@@ -107,7 +108,7 @@ test('reuses a single PG connection and rolls back ciphertext when authority cha
 }, 20_000);
 
 test.each(['provision', 'destroy'] as const)(
-  'rolls back %s keys on the original PG authority reader and permits an authorized retry',
+  'rolls back %s keys on the transaction that holds the authority and permits an authorized retry',
   async (action) => {
     const config = await loadConfig(path);
     if (!config.database) throw new Error('isolated database required');
@@ -120,16 +121,17 @@ test.each(['provision', 'destroy'] as const)(
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(`CREATE TABLE credential_records (
         tenant_id TEXT NOT NULL, scope TEXT NOT NULL, record_id TEXT NOT NULL,
-        sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
+        sealed_payload TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL,
         PRIMARY KEY(tenant_id,scope,record_id))`);
       await pool.query(EXTERNAL_APP_DATA_TABLE_SQL);
-      await pool.query('CREATE TABLE key_policy (allowed BOOLEAN NOT NULL)');
-      await pool.query('INSERT INTO key_policy VALUES (TRUE)');
-      const credentials = new PgCredentialStore(
-        pool,
+      await pool.query('CREATE TABLE key_policy (allowed INTEGER NOT NULL)');
+      await pool.query('INSERT INTO key_policy VALUES (1)');
+      const credentials = new SqlCredentialStore(
+        postgresIsolatedEngine(pool),
         new SecretsBox({ masterKey: generateMasterKey() })
       );
-      const storage = new PgExternalAppDataStorage(pool);
+      const storage = new SqlExternalAppDataStorage(postgresIsolatedEngine(pool));
       const binding = {
         installationId: newEntityId(),
         tenantId: newEntityId(),
@@ -149,7 +151,7 @@ test.each(['provision', 'destroy'] as const)(
             authorized.push(currentAction);
           }
           const policy = await (reader ?? pool).query('SELECT allowed FROM key_policy', []);
-          if (policy.rows[0]?.['allowed'] !== true) throw new Error('authority revoked');
+          if (policy.rows[0]?.['allowed'] !== 1) throw new Error('authority revoked');
         },
         async (_binding, currentAction, _scope, reader, task) => {
           if (!reader) {
@@ -159,15 +161,14 @@ test.each(['provision', 'destroy'] as const)(
             return task();
           }
           if (currentAction === action) guarded.push('inner');
-          // This locks and checks on the credential transaction's connection.
           // A second pool borrow deadlocks with maxConnections:1.
           const before = await reader.query('SELECT allowed FROM key_policy FOR UPDATE', []);
-          if (before.rows[0]?.['allowed'] !== true) throw new Error('authority revoked');
+          if (before.rows[0]?.['allowed'] !== 1) throw new Error('authority revoked');
           const result = await task();
           if (revokeBeforeCommit && currentAction === action)
-            await reader.query('UPDATE key_policy SET allowed=FALSE', []);
+            await reader.query('UPDATE key_policy SET allowed=0', []);
           const after = await reader.query('SELECT allowed FROM key_policy', []);
-          if (after.rows[0]?.['allowed'] !== true) throw new Error('authority revoked');
+          if (after.rows[0]?.['allowed'] !== 1) throw new Error('authority revoked');
           return result;
         }
       );
@@ -190,9 +191,7 @@ test.each(['provision', 'destroy'] as const)(
         beforeContent
       );
       // The policy mutation was on the same transaction and rolls back too.
-      expect((await pool.query('SELECT allowed FROM key_policy')).rows).toEqual([
-        { allowed: true }
-      ]);
+      expect((await pool.query('SELECT allowed FROM key_policy')).rows).toEqual([{ allowed: 1 }]);
       revokeBeforeCommit = false;
       if (action === 'destroy')
         expect(await data.read(binding, '', 'original')).toEqual(new Uint8Array([7]));

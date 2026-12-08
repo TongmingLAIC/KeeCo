@@ -1,4 +1,4 @@
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import {
   DataPublications,
@@ -28,8 +28,7 @@ async function world(content = '{"format":"keeco-data-bundle","version":1,"sourc
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   cleanup.push(() => db.close());
   await ensureTestLocalOwner(db);
-  const metadata = new SqliteArtifactMetaStore(db);
-  await metadata.initialize();
+  const metadata = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(metadata, new FsBlobStore(join(root, 'blobs')));
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const saved = await artifacts.put({
@@ -135,15 +134,15 @@ it.each(['deleted', 'creator', 'digest'] as const)(
           await outside.runInAsyncScope(async () => {
             if (change === 'deleted') await w.artifacts.remove(w.actor.tenantId, w.artifactId);
             else if (change === 'creator')
-              await w.db.query(
-                "UPDATE artifacts SET record=json_set(record,'$.createdBy',?) WHERE id=?",
-                [newEntityId(), w.artifactId]
-              );
+              await w.db.query('UPDATE artifacts SET created_by=? WHERE id=?', [
+                newEntityId(),
+                w.artifactId
+              ]);
             else
-              await w.db.query(
-                "UPDATE artifacts SET record=json_set(record,'$.digest',?) WHERE id=?",
-                ['sha256:' + '0'.repeat(64), w.artifactId]
-              );
+              await w.db.query('UPDATE artifacts SET digest=? WHERE id=?', [
+                'sha256:' + '0'.repeat(64),
+                w.artifactId
+              ]);
           });
         })
       ).rejects.toThrow();
@@ -184,7 +183,7 @@ it('rolls back a consuming SQL transaction when its original archive is revoked 
   await w.db.query('CREATE TABLE archive_selection_probe(value TEXT)');
   await w.db
     .query(`CREATE TEMP TRIGGER revoke_archive_after_write AFTER INSERT ON archive_selection_probe BEGIN
-    UPDATE artifacts SET status='deleted', record=json_set(record,'$.status','deleted') WHERE id='${w.artifactId}'; END`);
+    UPDATE artifacts SET status='deleted' WHERE id='${w.artifactId}'; END`);
   await expect(
     selected.withRead(() =>
       w.db.query("INSERT INTO archive_selection_probe VALUES('should rollback')")

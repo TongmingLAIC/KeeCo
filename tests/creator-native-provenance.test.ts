@@ -6,17 +6,17 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { SqliteSessionStore, SqliteRunBindingPort } from '@keeco/session';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteSessionStore } from '@keeco/session';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { createCreatorNativeTools, creatorMcpTools } from '@keeco/plugins/authoring';
 import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { openTestLocalOwner } from './helpers/local-owner.js';
-import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
+import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { seedToolCreationDispatch } from './helpers/agent-creation-provenance.js';
 import { creatorNativeHost } from './helpers/creator-native-host.js';
 
@@ -29,8 +29,7 @@ async function fixture(legacy = false, local = false) {
   close.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   close.push(() => db.close());
-  const sessions = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(db);
   const store = await SqliteRunStore.open(db, {
     sessions: new PgMirroringSessionLedgerQueries(db)
   });
@@ -39,7 +38,7 @@ async function fixture(legacy = false, local = false) {
   if (owners) {
     const owner = await owners.ensure();
     const ceiling = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -54,8 +53,8 @@ async function fixture(legacy = false, local = false) {
       localOwnerAuthentication: ceiling.facts.localOwnerAuthentication
     };
   }
-  const jobs = await SqliteCreatorStore.open(db);
-  const agents = await SqliteAgentPlatformStore.open(db);
+  const jobs = (await openSqliteCreatorStore(db)).jobs;
+  const agents = await openSqliteAgentPlatformStore(db);
   const host = creatorNativeHost(jobs, agents);
   const capability = 'agent_creator_create';
   const { schema } = creatorMcpTools(host, 'agent-creator').find(

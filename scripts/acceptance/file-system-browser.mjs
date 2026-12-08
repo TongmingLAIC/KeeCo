@@ -5,12 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { buildApp } from '../../apps/api/dist/app.js';
-import { PgFileCatalog } from '../../apps/api/dist/files.js';
+import { SqlFileCatalog } from '@keeco/files';
+import { SqlDocumentStore } from '@keeco/document';
 const port = 4319;
 const schema = `files_browser_${randomBytes(8).toString('hex')}`;
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-files-browser-'));
@@ -65,7 +66,7 @@ try {
     rows: [user]
   } = await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]);
   const actor = { tenantId: user.tenant_id, userId: user.id };
-  const meta = new PgArtifactMetaStore(pool);
+  const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
   const host = new DocumentHostAttachments(
     new ArtifactService(meta, new FsBlobStore(directory)),
     meta
@@ -95,7 +96,14 @@ try {
       mediaType,
       content: Buffer.from(content)
     });
-  const catalog = new PgFileCatalog(pool);
+  const catalog = new SqlFileCatalog(
+    postgresEngine(pool),
+    new SqlDocumentStore(postgresEngine(pool)),
+    {
+      attachmentIds: 'publication',
+      directoryIndex: false
+    }
+  );
   const folder = await catalog.operate(actor, {
     action: 'create-folder',
     parentId: null,

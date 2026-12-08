@@ -3,15 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
   isBindingIntact,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { SqliteSessionPeerAccess } from '@keeco/session';
-import { SqliteRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals-sqlite.js';
+import { peerAccessGuard, SqliteSessionPeerAccess } from '@keeco/session';
+import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
 
 // Storage-only verification: no model implementation or model response substitutes.
@@ -181,7 +181,7 @@ it('binds mobile peer approval to its run and rechecks grant revision in the wri
       now: new Date()
     });
     await db.query("UPDATE agent_runs SET status='running' WHERE id=?", [runId]);
-    const approvals = new SqliteRunToolApprovalPort(db);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
     await approvals.recordPendingApproval({
       runId,
       runtimeSessionId: newEntityId(),
@@ -205,21 +205,78 @@ it('binds mobile peer approval to its run and rechecks grant revision in the wri
     expect((await approvals.decideApproval({ ...intent, runId: newEntityId() })).outcome).toBe(
       'refused'
     );
-    await db.query('UPDATE identity_peer_grants SET revision=2 WHERE id=?', [binding.grantId]);
+    const peer = new SqliteSessionPeerAccess(db);
     await expect(
-      approvals.decideApproval(intent, [
-        SqliteSessionPeerAccess.commitGuard(binding, 'approval.respond')
-      ])
+      peer.guard(binding, 'approval.respond', async () => {
+        await db.query('UPDATE identity_peer_grants SET revision=2 WHERE id=?', [binding.grantId]);
+        return approvals.decideApproval(intent);
+      })
     ).rejects.toThrow();
     expect((await approvals.listApprovals(runId))[0]?.status).toBe('pending');
+    await expect(
+      peer.guard(binding, 'approval.respond', () => approvals.decideApproval(intent))
+    ).rejects.toThrow('peer_session_authorization_revoked');
     expect(
       (
-        await approvals.decideApproval(intent, [
-          SqliteSessionPeerAccess.commitGuard({ ...binding, revision: 2 }, 'approval.respond')
-        ])
+        await peer.guard({ ...binding, revision: 2 }, 'approval.respond', () =>
+          approvals.decideApproval(intent)
+        )
       ).outcome
     ).toBe('decided');
     expect((await approvals.listApprovals(runId))[0]?.decidedBy).toBe(decidingUserId);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('decides peer session access inside the committing transaction', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-peer-guard-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+  try {
+    await db.query(
+      'CREATE TABLE identity_peer_pairings(id TEXT PRIMARY KEY, peer_device_id TEXT, state TEXT, acknowledged INTEGER, revocation_pending INTEGER, use_owner_sessions INTEGER)'
+    );
+    await db.query(
+      'CREATE TABLE identity_peer_grants(id TEXT PRIMARY KEY, pairing_id TEXT, revision INTEGER, revoked_at TEXT, expires_at TEXT, action TEXT, scope_json TEXT)'
+    );
+    const binding = {
+      pairingId: newEntityId(),
+      grantId: newEntityId(),
+      deviceId: newEntityId(),
+      sessionId: newEntityId(),
+      revision: 1
+    };
+    await db.query("INSERT INTO identity_peer_pairings VALUES(?,?,'paired',1,0,1)", [
+      binding.pairingId,
+      binding.deviceId
+    ]);
+    await db.query("INSERT INTO identity_peer_grants VALUES(?,?,1,NULL,?,'session.access',?)", [
+      binding.grantId,
+      binding.pairingId,
+      new Date(Date.now() + 600000).toISOString(),
+      JSON.stringify({ session: { sessionIds: [binding.sessionId], actions: ['input.submit'] } })
+    ]);
+    const engine = sqliteEngine(db);
+    const allowed = (candidate: typeof binding, action = 'input.submit') =>
+      engine.transact((tx) => peerAccessGuard(tx, candidate, action));
+    expect(await allowed(binding)).toBe(true);
+    expect(await allowed(binding, 'approval.respond')).toBe(false);
+    expect(await allowed({ ...binding, sessionId: newEntityId() })).toBe(false);
+    const owner = { ...binding, grantId: binding.pairingId };
+    expect(await allowed(owner)).toBe(true);
+    expect(await allowed({ ...owner, revision: 2 })).toBe(false);
+    await db.query('UPDATE identity_peer_grants SET expires_at=?', [
+      new Date(Date.now() - 1000).toISOString()
+    ]);
+    expect(await allowed(binding)).toBe(false);
+    await db.query('UPDATE identity_peer_grants SET expires_at=?, revision=2, revoked_at=?', [
+      new Date(Date.now() + 600000).toISOString(),
+      new Date().toISOString()
+    ]);
+    expect(await allowed({ ...binding, revision: 2 })).toBe(false);
+    await db.query('UPDATE identity_peer_pairings SET revocation_pending=1');
+    expect(await allowed(owner)).toBe(false);
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });

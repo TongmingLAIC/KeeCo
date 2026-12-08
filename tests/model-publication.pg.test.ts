@@ -10,23 +10,23 @@ import type { AddressInfo } from 'node:net';
 import { enterpriseModelAccessAllowed } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { SkillService, PgSkillStore, PgSkillPublicationStore } from '@keeco/skills';
+import { SkillService, SqlSkillStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentLifecycleService,
   parseAgentSpec,
   isGraphAgentSpec,
   CandidateConfigurationService,
-  PgAgentPlatformStore
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   createModelProviderFetch,
   ModelPublicationRevisionService,
-  PgModelCatalogStore,
-  PgModelPublicationRevisionStore,
-  TenantScopeModelAccessPolicy
+  SqlModelPublicationRevisionStore,
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   agentPinAuthorityOf,
@@ -65,8 +65,10 @@ async function world() {
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   cleanup.push(() => app.close());
-  const catalog = new PgModelCatalogStore(pool);
-  const revisions = new PgModelPublicationRevisionStore(pool);
+  const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
+  const revisions = new SqlModelPublicationRevisionStore(postgresEngine(pool, { detached: true }));
   const service = new ModelPublicationRevisionService(
     catalog,
     new TenantScopeModelAccessPolicy(catalog, undefined, undefined, (principal, model) =>
@@ -81,7 +83,9 @@ async function world() {
     ),
     revisions
   );
-  const platform = new PgAgentPlatformStore(pool);
+  const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const lifecycle = new AgentLifecycleService(platform);
   const configurations = new CandidateConfigurationService(platform, {
     models: modelPublicationResolver(service)
@@ -264,7 +268,9 @@ describePg('personal model publication revisions', () => {
         { id: 'chat', kind: 'model', revisionDigest: digest }
       )
     ).rejects.toMatchObject({ code: 'candidate_configuration_resolvers_unavailable' });
-    const skillDomain = new SkillService(new PgSkillStore(pool));
+    const skillDomain = new SkillService(
+      new SqlSkillStore(postgresEngine(pool, { detached: true }))
+    );
     const skill = await skillDomain.createSkill({
       tenantId: team.id,
       key: 'shared-instruction',
@@ -748,7 +754,9 @@ describePg('personal model publication revisions', () => {
       );
       expect(pending.outcome).toBe('created');
       if (pending.outcome !== 'created') throw new Error('Run refused');
-      await new SkillService(new PgSkillStore(pool)).revokeRevision({
+      await new SkillService(
+        new SqlSkillStore(postgresEngine(pool, { detached: true }))
+      ).revokeRevision({
         tenantId: person.actor.tenantId,
         revisionId: skillRevision.json().id,
         actor: person.actor.userId,
@@ -790,7 +798,10 @@ describePg('personal model publication revisions', () => {
         [`sha256:${'f'.repeat(64)}`, person.actor.tenantId]
       );
       await expect(
-        new PgSkillPublicationStore(pool).read(person.actor.tenantId, skillPin.revisionDigest)
+        new SqlSkillPublicationStore(postgresEngine(pool, { detached: true })).read(
+          person.actor.tenantId,
+          skillPin.revisionDigest
+        )
       ).rejects.toThrow('integrity failure');
 
       const updateProvider = (payload: Record<string, unknown>) =>

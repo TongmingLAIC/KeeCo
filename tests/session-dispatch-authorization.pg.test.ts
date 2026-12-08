@@ -6,7 +6,7 @@ import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { revalidateSessionRun } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture(): Promise<{ pool: Pool; store: PgSessionStore; sessionId: string }> {
+async function fixture(): Promise<{ pool: Pool; store: SqlSessionStore; sessionId: string }> {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `session_auth_${randomBytes(8).toString('hex')}`;
@@ -30,7 +30,7 @@ async function fixture(): Promise<{ pool: Pool; store: PgSessionStore; sessionId
     }
   });
   await migrate(pool, resolve('migrations'), schema);
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const session = await store.createSession({
     sessionId: 'session-auth',
     tenantId: 'tenant-auth',

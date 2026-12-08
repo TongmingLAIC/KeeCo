@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { PgIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 import { migrateLegacyIdentity } from '../packages/identity/src/legacy-migration.js';
 import { migrateProductionIdentity } from '../packages/identity/src/production-migration.js';
@@ -223,7 +223,7 @@ suite('identity authentication mainline: isolated full application', () => {
     // The existing enterprise identity remains the same restricted historical
     // account. A new login method does not invent a personal owner or role.
     const legacyUser = newEntityId();
-    await new PgIdentityStore(pool).createUser({
+    await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
       id: legacyUser,
       tenantId: config.runtime.tenantId,
       email: 'legacy@example.test',

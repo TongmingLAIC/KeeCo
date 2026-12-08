@@ -9,16 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { Context, type Fiber } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, type StorageEngine } from '@keeco/storage';
 import {
-  PgAutomationStore,
+  SqlAutomationStore,
   createAutomationPlugin,
   type AutomationActor,
   type AutomationExecutionPort,
   type AutomationRun,
   type TaskCommand
 } from '@keeco/automation';
-import { NativeAutomationExecution } from '@keeco/execution-plane';
+import {
+  BoundSessionEntry,
+  NativeAutomationExecution,
+  SqlAutomationExecutionRecords
+} from '@keeco/execution-plane';
 import type { AgentRunService, RunRecord } from '@keeco/agent-runtime';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -70,7 +74,7 @@ function portWithoutCancel(): AutomationExecutionPort {
 describePg('automation pause/delete cancels in-flight admitted occurrences (B08/G2)', () => {
   let pool: Pool;
   let schema: string;
-  let store: PgAutomationStore;
+  let store: SqlAutomationStore;
   let now: Date;
   const fibers: Fiber[] = [];
   const actor: AutomationActor = { tenantId: 'p13-automation-tenant', userId: 'owner' };
@@ -101,7 +105,7 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
     now = new Date('2026-09-22T00:00:00Z');
-    store = new PgAutomationStore(pool, () => now);
+    store = new SqlAutomationStore(postgresEngine(pool), { now: () => now });
   });
   afterEach(async () => {
     for (const fiber of fibers.splice(0)) await fiber.dispose();
@@ -360,13 +364,14 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
   const make = (
     rows: { native_run_id: string | null }[],
     rowCount: number,
-    cancel: ReturnType<typeof vi.fn>
+    cancel: ReturnType<typeof vi.fn>,
+    entry?: { sessionEntry: () => BoundSessionEntry; nativeRun: RunRecord }
   ) => {
     const query = vi.fn().mockResolvedValue({
       rows: rows.map((row) => ({
         id: 'exe_x',
         tenant_id: 'tenant',
-        created_by: 'owner',
+        owner_user_id: 'owner',
         workspace_id: 'ws',
         ...row
       })),
@@ -374,12 +379,13 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
     });
     return {
       execution: new NativeAutomationExecution({
-        pool: { query } as unknown as Pool,
-        ledger: { getRun: async () => nativeRun } as never,
+        records: new SqlAutomationExecutionRecords({ query } as unknown as StorageEngine),
+        ledger: { getRun: async () => entry?.nativeRun ?? nativeRun } as never,
         runs: { cancel } as unknown as AgentRunService,
         resolver: null as never,
         lifecycle: null as never,
-        workspaceId: 'ws'
+        workspaceId: 'ws',
+        ...(entry ? { sessionEntry: entry.sessionEntry } : {})
       }),
       query
     };
@@ -415,24 +421,49 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
     await expect(canceling.execution.cancel(run)).resolves.toBe('canceling');
   });
 
+  it('stops only the automation Run when it used an existing Session', async () => {
+    const control = vi.fn();
+    const resolveAlias = vi.fn().mockResolvedValue(null);
+    const entry = new BoundSessionEntry({
+      sessions: { control } as never,
+      store: { resolveAlias } as never,
+      admission: null as never,
+      ledger: null as never,
+      questions: null as never
+    });
+    const adopted = {
+      ...nativeRun,
+      input: { ...nativeRun.input, sessionContext: { sessionId: 'existing-session' } }
+    } as RunRecord;
+    const cancel = vi.fn().mockResolvedValue({ outcome: 'canceled', run: adopted });
+    const { execution } = make([{ native_run_id: adopted.id }], 1, cancel, {
+      sessionEntry: () => entry,
+      nativeRun: adopted
+    });
+    await expect(execution.cancel(run)).resolves.toBe('canceled');
+    expect(resolveAlias).toHaveBeenCalledWith('tenant', 'agent-execution', run.id);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(adopted.id);
+    expect(control).not.toHaveBeenCalled();
+  });
+
   it('routes graph cancellation to the graph execution owner', async () => {
     const plainCancel = vi.fn();
     const graphCancel = vi.fn(async () => ({ outcome: 'canceled', run: nativeRun }));
     const execution = new NativeAutomationExecution({
-      pool: {
+      records: new SqlAutomationExecutionRecords({
         query: async () => ({
           rows: [
             {
               id: 'exe_x',
               tenant_id: 'tenant',
-              created_by: 'owner',
+              owner_user_id: 'owner',
               workspace_id: 'ws',
               native_run_id: 'run_native'
             }
           ],
           rowCount: 1
         })
-      } as never,
+      } as never),
       ledger: { getRun: async () => ({ ...nativeRun, binding: { graph: {} } }) } as never,
       runs: { cancel: plainCancel } as never,
       graphRuns: { cancel: graphCancel } as never,

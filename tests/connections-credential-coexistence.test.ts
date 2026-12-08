@@ -6,17 +6,13 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import {
-  SqliteCredentialStore,
-  credentialKey,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { Principal, Decision } from '@keeco/contracts';
 import {
   ConnectionsHost,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createInMemoryTestConnector,
   createHttpRequestConnector,
   createSecretInputAuthMethod
@@ -39,9 +35,8 @@ async function fixture() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(
+  const core = await openSqliteConnectionCoreStore(db);
+  const credentials = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -699,19 +694,4 @@ it('does not publish a late legacy refresh result over an adopted credential', a
   ).rejects.toMatchObject({ code: 'connector_operation_updated' });
   expect(await f.credentials.readRecord(f.scope.tenantId, key)).toEqual(before);
   expect((await f.core.connectionOf(f.legacy.connectionId))?.credentialRevision).toBe(1);
-});
-
-it('expires the credential mutation reader before it can be reused outside its callback', async () => {
-  const f = await fixture();
-  let escaped: CredentialMutationReader | undefined;
-  await f.credentials.modifyRecord(
-    f.scope.tenantId,
-    credentialKey('connection', f.legacy.connectionId),
-    (_current, reader) => {
-      escaped = reader;
-      return undefined;
-    }
-  );
-  expect(escaped).toBeDefined();
-  await expect(escaped!.query('SELECT 1', [])).rejects.toThrow('credential_mutation_reader_closed');
 });

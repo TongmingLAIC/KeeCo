@@ -1,36 +1,25 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-// Pending A01 export requests (same note as the other personal-local
-// suites): deep-src imports until the sessions service index exports land.
-import {
-  SqliteSessionStore,
-  type SessionRunBindingRequest
-} from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-run-binding-port-sqlite.js';
-import { SessionError } from '../packages/plugins/src/modules/sessions/service/src/domain.js';
+import {
+  SessionError,
+  type RunBindingInput
+} from '../packages/plugins/src/modules/sessions/service/src/domain.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
 
-/**
- * A2: the REAL SessionRunBindingPort over the single-owner SQLite ledger —
- * every outcome back-checked against the PG twin (pg.ts bindSessionRun:
- * stamp-once sessionContext, no agent_runs.updated_at touch, unique-violation
- * → live_root_exists) and against the new agent-runtime v1 partial unique
- * index that actually enforces the one-live-root invariant. The consumer
- * integration cases run the port wired INTO SqliteSessionStore — the wiring
- * request 9 asks A01 to make in the composition.
- */
-describe('sqlite run binding port (A2 real ledger)', () => {
+describe('session run binding over the SQLite run ledger', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let port: SqliteRunBindingPort;
-  let sessions: SqliteSessionStore;
+  let sessions: SqlSessionStore;
   let clock: number;
 
   /** Strictly increasing ISO timestamps — lexicographic == chronological. */
@@ -77,26 +66,31 @@ describe('sqlite run binding port (A2 real ledger)', () => {
     );
   };
 
-  const bindReq = (
-    overrides: Partial<SessionRunBindingRequest> = {}
-  ): SessionRunBindingRequest => ({
-    tenantId: 'tenant-a',
-    sessionId: 'sess_p',
-    runId: 'run_x',
-    runRole: 'root',
-    parentRunId: null,
-    sealedStrategy: null,
-    stopEpoch: null,
-    bindContext: {
+  const bind = async (overrides: Partial<RunBindingInput> = {}) => {
+    try {
+      return await sessions.bindRun(
+        SCOPE,
+        { sessionId: 'sess_p', runId: 'run_x', runRole: 'root', ...overrides },
+        new Date(clock)
+      );
+    } catch (error) {
+      if (error instanceof SessionError) return { error: error.code };
+      throw error;
+    }
+  };
+
+  const bindContext = async () => {
+    const row = (
+      await database.query(`SELECT policy_revision, next_input_seq FROM sessions WHERE id='sess_p'`)
+    ).rows[0] as { policy_revision: number; next_input_seq: number };
+    return {
       sessionId: 'sess_p',
-      policyRevision: 3,
-      digest: 'a'.repeat(64),
-      sourceInputSeq: 2,
+      policyRevision: row.policy_revision,
+      digest: createHash('sha256').update('[]').digest('hex'),
+      sourceInputSeq: row.next_input_seq,
       sections: []
-    },
-    now: new Date(clock),
-    ...overrides
-  });
+    };
+  };
 
   const readRun = async (id: string) => {
     const row = (
@@ -130,9 +124,7 @@ describe('sqlite run binding port (A2 real ledger)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-binding-port-'));
     database = await SqliteDatabase.open(join(directory, 'ledger.db'));
-    const realBinding = new SqliteRunBindingPort(database);
-    sessions = new SqliteSessionStore(database, realBinding);
-    await sessions.initialize();
+    sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_p',
       tenantId: 'tenant-a',
@@ -146,7 +138,6 @@ describe('sqlite run binding port (A2 real ledger)', () => {
     // the v1 DDL carries the one-live-root partial index this suite relies on.
     await new SqliteSessionDelegationStore(database).initialize();
     await SqliteRunStore.open(database);
-    port = realBinding;
     clock = T0.getTime();
   });
 
@@ -157,20 +148,20 @@ describe('sqlite run binding port (A2 real ledger)', () => {
 
   it('binds an unbound run and stamps the bind-time sessionContext exactly once', async () => {
     await seedRun({ id: 'run_x' });
-    expect(await port.bindSessionRun(bindReq())).toEqual({ outcome: 'bound' });
-    const request = bindReq();
+    expect(await bind()).toEqual({ outcome: 'bound', runId: 'run_x' });
+    const stamped = await bindContext();
     expect(await readRun('run_x')).toEqual({
       sessionId: 'sess_p',
       runRole: 'root',
       parentRunId: null,
       sealedStrategy: null,
       stopEpoch: null,
-      sessionContext: request.bindContext
+      sessionContext: stamped
     });
     // Re-binding the SAME session is idempotent — and never re-stamps.
-    const second = await port.bindSessionRun(bindReq());
-    expect(second).toEqual({ outcome: 'bound' });
-    expect(await readRun('run_x')).toMatchObject({ sessionContext: request.bindContext });
+    const second = await bind();
+    expect(second).toEqual({ outcome: 'bound', runId: 'run_x' });
+    expect(await readRun('run_x')).toMatchObject({ sessionContext: stamped });
   });
 
   it('stamps binding columns but never rewrites a submit-time sessionContext', async () => {
@@ -184,15 +175,13 @@ describe('sqlite run binding port (A2 real ledger)', () => {
     await seedRun({ id: 'run_rich', inputJson: JSON.stringify({ sessionContext: richContext }) });
 
     expect(
-      await port.bindSessionRun(
-        bindReq({
-          runId: 'run_rich',
-          runRole: 'continuation',
-          sealedStrategy: 'agent',
-          stopEpoch: 4
-        })
-      )
-    ).toEqual({ outcome: 'bound' });
+      await bind({
+        runId: 'run_rich',
+        runRole: 'continuation',
+        sealedStrategy: 'agent',
+        stopEpoch: 4
+      })
+    ).toEqual({ outcome: 'bound', runId: 'run_rich' });
     expect(await readRun('run_rich')).toEqual({
       sessionId: 'sess_p',
       runRole: 'continuation',
@@ -206,21 +195,15 @@ describe('sqlite run binding port (A2 real ledger)', () => {
   it('refuses to steal a run already bound to another session', async () => {
     await seedRun({ id: 'run_other', sessionId: 'sess_other', runRole: 'root' });
 
-    expect(await port.bindSessionRun(bindReq({ runId: 'run_other' }))).toEqual({
-      outcome: 'run_already_bound',
-      sessionId: 'sess_other'
-    });
+    expect(await bind({ runId: 'run_other' })).toEqual({ error: 'run_already_bound' });
     expect(await readRun('run_other')).toMatchObject({ sessionId: 'sess_other', runRole: 'root' });
   });
 
-  it('reports run_not_found for missing and cross-tenant runs', async () => {
-    expect(await port.bindSessionRun(bindReq({ runId: 'run_missing' }))).toEqual({
-      outcome: 'run_not_found'
-    });
+  it('refuses missing and cross-tenant runs', async () => {
+    expect(await bind({ runId: 'run_missing' })).toEqual({ error: 'run_not_bound' });
     await seedRun({ id: 'run_b', tenantId: 'tenant-b' });
-    expect(await port.bindSessionRun(bindReq({ runId: 'run_b' }))).toEqual({
-      outcome: 'run_not_found'
-    });
+    expect(await bind({ runId: 'run_b' })).toEqual({ error: 'run_not_bound' });
+    expect(await readRun('run_b')).toBeNull();
   });
 
   it('enforces the one-live-root invariant through the partial index', async () => {
@@ -228,17 +211,18 @@ describe('sqlite run binding port (A2 real ledger)', () => {
     await seedRun({ id: 'run_live', sessionId: 'sess_p', runRole: 'root', status: 'running' });
     await seedRun({ id: 'run_x' });
 
-    expect(await port.bindSessionRun(bindReq())).toEqual({ outcome: 'live_root_exists' });
+    expect(await bind()).toEqual({ outcome: 'live_root_exists', runId: 'run_x' });
     expect(await readRun('run_x')).toMatchObject({ sessionId: null });
 
     // …children never compete for it.
-    expect(await port.bindSessionRun(bindReq({ runRole: 'child' }))).toEqual({ outcome: 'bound' });
+    expect(await bind({ runRole: 'child' })).toEqual({ outcome: 'bound', runId: 'run_x' });
 
     // A continuation is the next root: it competes while the root is live…
     await seedRun({ id: 'run_cont' });
-    expect(
-      await port.bindSessionRun(bindReq({ runId: 'run_cont', runRole: 'continuation' }))
-    ).toEqual({ outcome: 'live_root_exists' });
+    expect(await bind({ runId: 'run_cont', runRole: 'continuation' })).toEqual({
+      outcome: 'live_root_exists',
+      runId: 'run_cont'
+    });
     expect(await readRun('run_cont')).toMatchObject({ sessionId: null });
 
     // …and binds once the previous mainline run goes terminal.
@@ -246,16 +230,16 @@ describe('sqlite run binding port (A2 real ledger)', () => {
       `UPDATE agent_runs SET status='succeeded', updated_at=? WHERE id='run_live'`,
       [tick()]
     );
-    expect(
-      await port.bindSessionRun(bindReq({ runId: 'run_cont', runRole: 'continuation' }))
-    ).toEqual({ outcome: 'bound' });
+    expect(await bind({ runId: 'run_cont', runRole: 'continuation' })).toEqual({
+      outcome: 'bound',
+      runId: 'run_cont'
+    });
   });
 
-  it('maps every outcome through the consumer bindRun', async () => {
+  it('touches the session and reports every refusal as a session error', async () => {
     await seedRun({ id: 'run_z' });
-    const sessionBefore = (
-      await database.query(`SELECT updated_at FROM sessions WHERE id='sess_p'`)
-    ).rows[0] as { updated_at: number };
+    const stale = '2000-01-01T00:00:00.000Z';
+    await database.query(`UPDATE sessions SET updated_at=? WHERE id='sess_p'`, [stale]);
     const later = new Date(clock + 5_000);
 
     expect(
@@ -264,11 +248,10 @@ describe('sqlite run binding port (A2 real ledger)', () => {
       outcome: 'bound',
       runId: 'run_z'
     });
-    // The CONSUMER owns the sessions.updated_at touch (pg.ts parity).
+    // The session's updated_at comes from the storage clock, not the caller.
     const sessionAfter = (await database.query(`SELECT updated_at FROM sessions WHERE id='sess_p'`))
-      .rows[0] as { updated_at: number };
-    expect(sessionAfter.updated_at).toBe(later.getTime());
-    expect(sessionAfter.updated_at).not.toBe(sessionBefore.updated_at);
+      .rows[0] as { updated_at: string };
+    expect(sessionAfter.updated_at > stale).toBe(true);
 
     // Consumer taxonomy: missing run, foreign-bound run, missing session.
     await assertSessionError('run_not_bound', () =>

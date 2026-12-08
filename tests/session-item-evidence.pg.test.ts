@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore, contentSourceInputSeq } from '@keeco/session';
+import { contentSourceInputSeq, pgSessionStore } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath))(
@@ -16,7 +16,7 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool),
+      const store = pgSessionStore(pool),
         scope = { tenantId: 'tenant' };
       await store.createSession({
         ...scope,

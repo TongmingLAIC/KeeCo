@@ -6,14 +6,14 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AppStoreManagementService,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import type { AppStoreOperation, AppStoreOwner } from '@keeco/contracts';
 import { appStoreManifestV1Schema } from '@keeco/contracts';
-import { isolatedAppStorePg } from './helpers/app-store-pg.js';
+import { isolatedAppStorePg, pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { digest } from '../packages/plugin-platform/dist/resources/installation-planning.js';
 
 for (const adapter of ['sqlite', 'postgres'] as const) {
@@ -48,16 +48,13 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
           );
         };
         restart = async () => {
-          store = new (await import('@keeco/plugin-platform/resources')).PgAppStoreInstallations(
-            fixture.peer,
-            fixture.options
-          );
+          store = pgAppStoreInstallations(fixture.peer, fixture.options);
         };
       } else {
         const directory = await mkdtemp(join(tmpdir(), 'keeco-store-host-'));
         let db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-        catalog = await SqliteAppStoreCatalog.open(db);
-        store = await SqliteAppStoreInstallations.open(db, { now: () => now });
+        catalog = await openSqliteAppStoreCatalog(db);
+        store = await openSqliteAppStoreInstallations(db, { now: () => now });
         setNow = (value) => {
           now = value;
         };
@@ -65,8 +62,8 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
         restart = async () => {
           await db.close();
           db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-          catalog = await SqliteAppStoreCatalog.open(db);
-          store = await SqliteAppStoreInstallations.open(db, { now: () => now });
+          catalog = await openSqliteAppStoreCatalog(db);
+          store = await openSqliteAppStoreInstallations(db, { now: () => now });
         };
         close = async () => {
           await db.close();

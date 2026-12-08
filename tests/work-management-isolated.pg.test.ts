@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { PgSessionStore, PgProjects } from '@keeco/session';
+import { pgProjects, pgSessionStore } from '@keeco/session';
 import {
   CapabilityPermissions,
   callBuiltinMcp,
@@ -78,7 +78,7 @@ suite('project/session management through real permissions and MCP in an isolate
       const owner = await register('management-owner@example.test');
       const other = await register('management-other@example.test');
       const actor = { tenantId: owner.tenant_id, userId: owner.id };
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       const sourceId = newEntityId();
       await store.createSession({
         sessionId: sourceId,
@@ -341,7 +341,7 @@ suite('project/session management through real permissions and MCP in an isolate
       });
       expect(detached).toMatchObject({ session: { projectId: null } });
 
-      const foreign = await new PgProjects(pool).create(
+      const foreign = await pgProjects(pool).create(
         { tenantId: other.tenant_id, userId: other.id },
         { name: '他人的项目', description: '不能泄露', commandKey: 'foreign' }
       );
@@ -470,7 +470,7 @@ suite('project/session management through real permissions and MCP in an isolate
           session: { id: sourceId, title: sourceSession.title, revision: sourceSession.revision }
         });
       }
-      await new PgProjects(pool).assign(actor, sourceId, project.id, sourceSession.revision);
+      await pgProjects(pool).assign(actor, sourceId, project.id, sourceSession.revision);
       expect(await call('session.current')).toMatchObject({
         project: { id: project.id },
         projectState: 'attached'

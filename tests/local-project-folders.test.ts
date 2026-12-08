@@ -26,7 +26,7 @@ import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
-import { SqliteProjectFiles } from '@keeco/plugins/sessions';
+import { sqliteProjectFiles } from '@keeco/plugins/sessions';
 import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
@@ -1041,7 +1041,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
       now: new Date(),
       management: { commandKey: 'binding-session', projectId: id }
     });
-    const storedFiles = new SqliteProjectFiles(context.sqliteDatabase);
+    const storedFiles = sqliteProjectFiles(context.sqliteDatabase);
     const toolFiles = createProjectFileToolsAccess({
       files: context.workspaceFiles,
       target: (who, sessionId) => storedFiles.target(who, sessionId)
@@ -1062,7 +1062,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     const questionId = newEntityId();
     await context.sqliteDatabase.query(
       "INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,status,created_at) VALUES(?,?,?,?,?,'asked',?)",
-      [actor.tenantId, session.id, questionId, '等待答复', 'run', Date.now()]
+      [actor.tenantId, session.id, questionId, '等待答复', 'run', new Date().toISOString()]
     );
     expect(
       (

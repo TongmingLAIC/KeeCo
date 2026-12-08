@@ -1,15 +1,28 @@
-import { SqliteMonthlyReconciliation } from '../apps/api/src/storage/reconciliation-store-sqlite.js';
-import { UsageMeter, MonthlyQuotaReconciler } from '@keeco/usage';
+import { UsageMeter, MonthlyQuotaReconciler, SqlMonthlyReconciliation } from '@keeco/usage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { MonthlyBudgetEngine } from '@keeco/usage';
 import { seedLegacyLocalAccount } from './helpers/local-owner.js';
-import { SqliteBudgetStorage } from '../apps/api/src/storage/budget-store-sqlite.js';
-import { SqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
+import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
+import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
+
+async function setTenantLimits(
+  db: SqliteDatabase,
+  tenantId: string,
+  limits: { tokens: number; cost: string; memberTokens: number; memberCost: string }
+) {
+  const now = new Date().toISOString();
+  await db.query(
+    `INSERT INTO tenant_quotas(tenant_id,max_users,max_instances,max_running_instances,billing_cycle_day,
+      monthly_token_limit,monthly_cost_limit_cents,monthly_cost_limit,member_monthly_token_limit,
+      member_monthly_cost_limit_cents,member_monthly_cost_limit,created_at,updated_at)
+     VALUES (?,0,0,0,1,?,0,?,?,0,?,?,?)`,
+    [tenantId, limits.tokens, limits.cost, limits.memberTokens, limits.memberCost, now, now]
+  );
+}
 
 it('enforces the shared monthly budget engine atomically and preserves unknown holds on restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-sqlite-'));
@@ -25,20 +38,14 @@ it('enforces the shared monthly budget engine atomically and preserves unknown h
     ).rows[0]!;
     const tenantId = String(member.tenant_id),
       userId = String(member.user_id);
-    let storage = await SqliteBudgetStorage.open(db);
-    await SqliteUsageStore.open(db);
-    await storage.transaction(tenantId, async (tx) => {
-      tx.save('tenant', tenantId, {
-        tenant_id: tenantId,
-        billing_cycle_day: 1,
-        monthly_token_limit: '150',
-        monthly_cost_limit: '1',
-        member_monthly_token_limit: '120',
-        member_monthly_cost_limit: '0.8'
-      });
-    });
     const now = () => new Date('2026-11-11T08:00:00Z');
-    let service = new MonthlyBudgetEngine(storage, now);
+    let { service } = await openSqliteMonthlyBudget(db, now);
+    await setTenantLimits(db, tenantId, {
+      tokens: 150,
+      cost: '1.000000000000',
+      memberTokens: 120,
+      memberCost: '0.800000000000'
+    });
     const input = {
       tenantId,
       userId,
@@ -68,8 +75,7 @@ it('enforces the shared monthly budget engine atomically and preserves unknown h
     await service.settle(tenantId, reserved.value.id, null);
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
-    storage = await SqliteBudgetStorage.open(db);
-    service = new MonthlyBudgetEngine(storage, now);
+    ({ service } = await openSqliteMonthlyBudget(db, now));
     expect(await service.userView(tenantId, userId)).toMatchObject({ reservedTokens: '100' });
     await service.settle(tenantId, reserved.value.id, { tokens: 60n, cost: '0.123456789123' });
     await service.settle(tenantId, reserved.value.id, { tokens: 60n, cost: '0.123456789123' });
@@ -105,17 +111,13 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
     ).rows[0]!;
     const tenantId = String(member.tenant_id),
       userId = String(member.user_id);
-    let storage = await SqliteBudgetStorage.open(db),
-      ledger = await SqliteUsageStore.open(db, storage);
-    await storage.transaction(tenantId, async (tx) => {
-      tx.save('tenant', tenantId, {
-        tenant_id: tenantId,
-        billing_cycle_day: 1,
-        monthly_token_limit: '1000',
-        monthly_cost_limit: '10',
-        member_monthly_token_limit: '1000',
-        member_monthly_cost_limit: '10'
-      });
+    let budget = await openSqliteMonthlyBudget(db),
+      ledger = await openSqliteUsageStore(db, budget);
+    await setTenantLimits(db, tenantId, {
+      tokens: 1000,
+      cost: '10.000000000000',
+      memberTokens: 1000,
+      memberCost: '10.000000000000'
     });
     const event = {
       id: newEntityId(),
@@ -127,7 +129,7 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
       status: 'succeeded' as const,
       usage: { promptTokens: 4, completionTokens: 6, totalTokens: 10 }
     };
-    await storage.service.reserve({
+    await budget.service.reserve({
       tenantId,
       userId,
       requestId: event.requestId,
@@ -138,7 +140,7 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
       reconciliation: { event, providerTenantId: tenantId, upstreamModel: event.modelId }
     });
     await ledger.record({ ...event, costMicros: null, costDecimal: null, currency: 'CNY' });
-    expect(await storage.service.userView(tenantId, userId)).toMatchObject({
+    expect(await budget.service.userView(tenantId, userId)).toMatchObject({
       reservedTokens: '100',
       usedTokens: 0
     });
@@ -158,7 +160,7 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
       costDecimal: '0.123456789123',
       currency: 'CNY'
     });
-    expect(await storage.service.userView(tenantId, userId)).toMatchObject({
+    expect(await budget.service.userView(tenantId, userId)).toMatchObject({
       reservedTokens: '0',
       usedTokens: 10,
       usedCost: '0.123456789123'
@@ -176,7 +178,7 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
       ledger.record({ ...event, costMicros: 100n, costDecimal: '0.2', currency: 'CNY' })
     ).rejects.toMatchObject({ code: 'billing_receipt_conflict' });
     const recoveryEvent = { ...event, id: newEntityId(), requestId: newEntityId() };
-    await storage.service.reserve({
+    await budget.service.reserve({
       tenantId,
       userId,
       requestId: recoveryEvent.requestId,
@@ -190,35 +192,237 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
         upstreamModel: event.modelId
       }
     });
-    let recovery = new SqliteMonthlyReconciliation(storage);
+    let recovery = new SqlMonthlyReconciliation(budget.storage.engine);
     await recovery.markDispatched(tenantId, recoveryEvent.requestId);
     await recovery.saveReceipt(recoveryEvent);
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
-    storage = await SqliteBudgetStorage.open(db);
-    ledger = await SqliteUsageStore.open(db, storage);
-    recovery = new SqliteMonthlyReconciliation(storage);
+    budget = await openSqliteMonthlyBudget(db);
+    ledger = await openSqliteUsageStore(db, budget);
+    recovery = new SqlMonthlyReconciliation(budget.storage.engine);
     const claim = (await recovery.claim())[0]!;
     expect(claim.request_id).toBe(recoveryEvent.requestId);
     expect(await recovery.claim()).toEqual([]);
     expect(await recovery.finish(claim.id, newEntityId(), 'manual', 'stale', 1)).toBeUndefined();
     // Expire the claimed lease to simulate a worker crash before receipt delivery.
-    await storage.transaction(tenantId, async (tx) => {
-      const key = JSON.stringify([tenantId, recoveryEvent.requestId]);
-      const row = tx.get('reservation', key)!;
-      tx.save('reservation', key, { ...row, reconciliation_lease_until: '2000-01-01T00:00:00Z' });
-    });
-    const meter = new UsageMeter(ledger, { pricingFor: async () => null }, storage.service);
-    const reconciler = new MonthlyQuotaReconciler(recovery, storage.service, meter);
+    await db.query(
+      'UPDATE monthly_quota_reservations SET reconciliation_lease_until=? WHERE tenant_id=? AND request_id=?',
+      ['2000-01-01T00:00:00.000Z', tenantId, recoveryEvent.requestId]
+    );
+    const meter = new UsageMeter(ledger, { pricingFor: async () => null }, budget.service);
+    const reconciler = new MonthlyQuotaReconciler(recovery, budget.service, meter);
     await reconciler.flushOnce();
     await reconciler.close();
     expect(
       (await ledger.list(tenantId)).find((row) => row.requestId === recoveryEvent.requestId)
     ).toMatchObject({ usage: { totalTokens: 10 }, costDecimal: '0.010000000000' });
-    expect(await storage.service.userView(tenantId, userId)).toMatchObject({
+    expect(await budget.service.userView(tenantId, userId)).toMatchObject({
       reservedTokens: '0',
       usedTokens: 20,
       usedCost: '0.133456789123'
+    });
+  } finally {
+    await db?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('moves every legacy JSON budget record into the relational ledger and reopens', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-legacy-'));
+  let db: SqliteDatabase | undefined;
+  try {
+    db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+    const accountId = await seedLegacyLocalAccount(db);
+    const member = (
+      await db.query(
+        'SELECT tenant_id,user_id FROM identity_account_memberships WHERE account_id=?',
+        [accountId]
+      )
+    ).rows[0]!;
+    const tenantId = String(member.tenant_id),
+      userId = String(member.user_id);
+    const legacy = db;
+    const beforeRelational = new Proxy(legacy, {
+      get(target, key) {
+        if (key === 'migrate')
+          return (domain: string, version: number, statements: never[]) =>
+            domain === 'monthly-budget' && version >= 3
+              ? Promise.resolve()
+              : target.migrate(domain, version, statements);
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    });
+    await openSqliteMonthlyBudget(beforeRelational);
+    const at = '2026-11-01T00:00:00.000Z';
+    const teamId = newEntityId(),
+      periodId = newEntityId(),
+      reservationId = newEntityId(),
+      requestId = newEntityId(),
+      policyId = newEntityId();
+    const records: [string, string, Record<string, unknown>][] = [
+      [
+        'tenant',
+        tenantId,
+        {
+          tenant_id: tenantId,
+          billing_cycle_day: 1,
+          monthly_token_limit: '1000',
+          monthly_cost_limit: '10',
+          member_monthly_token_limit: '500',
+          member_monthly_cost_limit: '5'
+        }
+      ],
+      [
+        'team',
+        teamId,
+        {
+          id: teamId,
+          tenant_id: tenantId,
+          name: 'Research',
+          created_by: userId,
+          parent_team_id: null,
+          status: 'active',
+          deleted: false,
+          description: '',
+          monthly_token_limit: '0',
+          monthly_cost_limit: '0',
+          member_monthly_token_limit: '0',
+          member_monthly_cost_limit: '0',
+          created_at: at,
+          updated_at: at
+        }
+      ],
+      [
+        'member',
+        JSON.stringify([teamId, userId]),
+        {
+          tenant_id: tenantId,
+          team_id: teamId,
+          user_id: userId,
+          role: 'owner',
+          added_by: userId,
+          is_primary: true,
+          created_at: at
+        }
+      ],
+      [
+        'policy',
+        JSON.stringify([tenantId, 'team', teamId]),
+        {
+          id: policyId,
+          tenant_id: tenantId,
+          subject_type: 'team',
+          subject_id: teamId,
+          token_limit: '0',
+          cost_limit: '0',
+          warning_thresholds: [70, 95],
+          overage_policy: 'notify',
+          temporary_allowance_tokens: '0',
+          temporary_allowance_cost: '0',
+          status: 'active',
+          updated_by: userId,
+          created_at: at,
+          updated_at: at
+        }
+      ],
+      [
+        'period',
+        JSON.stringify([tenantId, 'account', accountId, '2026-11']),
+        {
+          id: periodId,
+          tenant_id: tenantId,
+          subject_type: 'account',
+          subject_id: accountId,
+          month: '2026-11',
+          token_limit: '500',
+          cost_limit: '5.000000000000',
+          used_tokens: '40',
+          used_cost: '0.25',
+          reserved_tokens: '100',
+          reserved_cost: '0.500000000000',
+          created_at: at,
+          updated_at: at
+        }
+      ],
+      [
+        'reservation',
+        JSON.stringify([tenantId, requestId]),
+        {
+          id: reservationId,
+          tenant_id: tenantId,
+          user_id: userId,
+          request_id: requestId,
+          state: 'reserved',
+          currency: 'CNY',
+          exchange_rate: '1.000000000000',
+          estimated_tokens: '100',
+          estimated_cost: '0.500000000000',
+          pricing_snapshot: { currency: 'CNY', inputPer1k: '1', outputPer1k: '1' },
+          model_catalog_id: null,
+          account_id: accountId,
+          funding_kind: 'account',
+          funding_owner_id: accountId,
+          quota_ids: [periodId, periodId],
+          dispatch_state: 'untracked',
+          reconciliation_state: 'pending',
+          reconciliation_attempts: 0,
+          reconciliation_next_at: at,
+          created_at: at,
+          updated_at: at
+        }
+      ],
+      [
+        'rate',
+        JSON.stringify(['USD', 'CNY', '2026-11-01']),
+        {
+          base_currency: 'USD',
+          quote_currency: 'CNY',
+          rate_date: '2026-11-01',
+          rate: '7.1',
+          source: 'manual'
+        }
+      ]
+    ];
+    for (const [entity, key, record] of records)
+      await legacy.query(
+        'INSERT INTO monthly_budget_records(entity,key,tenant_id,record) VALUES(?,?,?,?)',
+        [entity, key, tenantId, JSON.stringify(record)]
+      );
+    const now = () => new Date('2026-11-11T08:00:00Z');
+    await openSqliteMonthlyBudget(db, now);
+    await db.close();
+    db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+    const { service } = await openSqliteMonthlyBudget(db, now);
+    expect(
+      (await db.query("SELECT name FROM sqlite_master WHERE name='monthly_budget_records'")).rows
+    ).toEqual([]);
+    expect((await db.query('SELECT * FROM teams')).rows).toMatchObject([
+      { id: teamId, name: 'Research', deleted: 0, monthly_cost_limit: '0.000000000000' }
+    ]);
+    expect((await db.query('SELECT * FROM team_members')).rows).toMatchObject([
+      { team_id: teamId, user_id: userId, role: 'owner', is_primary: 1, added_at: at }
+    ]);
+    expect(
+      (await db.query('SELECT warning_levels,overage_policy FROM monthly_quota_policies')).rows
+    ).toEqual([{ warning_levels: '[70,95]', overage_policy: 'notify' }]);
+    expect(
+      (await db.query('SELECT quota_id FROM monthly_quota_reservation_subjects')).rows
+    ).toEqual([{ quota_id: periodId }]);
+    expect((await db.query('SELECT rate FROM billing_currency_rates')).rows).toEqual([
+      { rate: '7.100000000000' }
+    ]);
+    expect(await service.userView(tenantId, userId)).toMatchObject({
+      tokenLimit: 500,
+      usedTokens: 40,
+      usedCost: '0.250000000000',
+      reservedTokens: '100'
+    });
+    await service.settle(tenantId, reservationId, { tokens: 60n, cost: '0.1' });
+    expect(await service.userView(tenantId, userId)).toMatchObject({
+      usedTokens: 100,
+      usedCost: '0.350000000000',
+      reservedTokens: '0'
     });
   } finally {
     await db?.close();

@@ -3,10 +3,15 @@ import { AsyncResource } from 'node:async_hooks';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import {
+  ArtifactService,
+  FsBlobStore,
+  SqlArtifactMetaStore,
+  openSqliteArtifactMetaStore
+} from '@keeco/artifacts';
 import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import { documentResources } from '../packages/plugins/src/modules/data/adapters/documents.js';
 import {
@@ -38,7 +43,7 @@ async function world() {
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  await new SqliteArtifactMetaStore(db).initialize();
+  await openSqliteArtifactMetaStore(db);
   const catalog = await SqliteFileCatalog.open(db, documents);
   const created = await catalog.command(actor, {
     commandId: 'create',
@@ -560,7 +565,7 @@ it('keeps a prepared build live and rejects forged retained digests and outside 
 it('consumes original export and restored-build evidence while retaining the real archive owner', async () => {
   const w = await world();
   const artifacts = new ArtifactService(
-    new SqliteArtifactMetaStore(w.db),
+    new SqlArtifactMetaStore(sqliteEngine(w.db)),
     new FsBlobStore(join(w.root, 'blobs'))
   );
   const archives = localDataArchives({

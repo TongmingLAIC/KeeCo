@@ -11,9 +11,9 @@ import {
 } from './helpers/connection-auth-commit-contract.js';
 import { assertRefreshContract } from './helpers/connection-refresh-contract.js';
 import { assertExternalAccountBinding } from './helpers/connection-external-account-contract.js';
-import { createPool, migrate } from '@keeco/storage';
-import { PgConnectionCoreStore, type ProviderAppOwner } from '@keeco/connections';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
+import { SqlConnectionCoreStore, type ProviderAppOwner } from '@keeco/connections';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -34,7 +34,7 @@ test('PostgreSQL connections core store matches the SQLite contract', async () =
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
     await migrate(pool, resolve('migrations'), schema);
-    const store = new PgConnectionCoreStore(pool, schema);
+    const store = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     await assertExternalAccountBinding(
       store,
       async (id) =>
@@ -45,8 +45,8 @@ test('PostgreSQL connections core store matches the SQLite contract', async () =
         ).rows[0]!
     );
     await assertRevocationContract(store);
-    const credentials = new PgCredentialStore(
-      pool,
+    const credentials = new SqlCredentialStore(
+      postgresIsolatedEngine(pool),
       new SecretsBox({ masterKey: generateMasterKey() })
     );
     const key = credentialKey('connection', newEntityId());
@@ -279,7 +279,9 @@ test('PostgreSQL connections core store matches the SQLite contract', async () =
     expect(await store.tryAcquireAttemptLease(attemptIds[1], 'owner-b', future)).toBe(true);
 
     await store.updateAttempt(attemptIds[0], { status: 'cancelled' });
-    const recovered = await new PgConnectionCoreStore(pool, schema).listPendingAttempts();
+    const recovered = await new SqlConnectionCoreStore(
+      postgresIsolatedEngine(pool)
+    ).listPendingAttempts();
     expect(recovered.map((row) => row.attemptId)).toEqual([attemptIds[1]]);
 
     const expired = await store.markExpiredAttempts(new Date().toISOString());
@@ -344,7 +346,7 @@ test('PostgreSQL personal provider app owners: 0336 migration and class isolatio
       [newEntityId(), newEntityId(), newEntityId()]
     );
     await migrate(pool, resolve('migrations'), schema);
-    const store = new PgConnectionCoreStore(pool, schema);
+    const store = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     const ownerA: ProviderAppOwner = { kind: 'account', id: newEntityId() };
     const ownerB: ProviderAppOwner = { kind: 'local-owner', id: newEntityId() };
 

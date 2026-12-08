@@ -5,15 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   DocumentSyncDomain,
-  SqliteSessionStore,
-  SqliteRunBindingPort,
   SessionSyncDomain,
   assertCursorBound,
   cursorFor,
   decodeCursor,
   normalizeSyncSelection,
   type SyncAuthorizationSnapshot,
-  type SyncScope
+  type SyncScope,
+  openSqliteSessionStore
 } from '@keeco/session';
 
 /**
@@ -56,7 +55,7 @@ const authorization = (projection: string): SyncAuthorizationSnapshot => ({
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-selection-'));
   db = await SqliteDatabase.open(join(dir, 'selection.db'));
-  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
+  await openSqliteSessionStore(db);
   await db.transaction([
     {
       sql: `CREATE TABLE document_revisions (
@@ -69,9 +68,9 @@ beforeAll(async () => {
   await db.transaction([
     {
       sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES
-        ('s-old','t1','w1','u1','old',1000,1000),
-        ('s-new','t1','w1','u1','new',3000,3000),
-        ('s-other','t1','w2','u1','other',4000,4000)`
+        ('s-old','t1','w1','u1','old','1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.000Z'),
+        ('s-new','t1','w1','u1','new','1970-01-01T00:00:03.000Z','1970-01-01T00:00:03.000Z'),
+        ('s-other','t1','w2','u1','other','1970-01-01T00:00:04.000Z','1970-01-01T00:00:04.000Z')`
     },
     {
       sql: `INSERT INTO document_revisions VALUES

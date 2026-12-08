@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { configSchema, loadConfig } from '@keeco/config';
 import {
   apiBundle,
@@ -16,11 +16,11 @@ import {
   cordisHost,
   executionCompositionScope,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   platformBundle,
   resolveProfile
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 import { stageFirstPartyApiPublication } from '../apps/api/src/stage-publication.js';
 
@@ -58,10 +58,12 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
     try {
       await migrate(pool, resolve('migrations'), schema);
       const artifacts = new ArtifactService(
-        new PgArtifactMetaStore(pool),
+        new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
         new FsBlobStore(config.artifacts!.directory!)
       );
-      const publications = new PgCompositionPublicationStore(pool);
+      const publications = new SqlCompositionPublicationStore(
+        postgresEngine(pool, { detached: true })
+      );
       const profile = await stageFirstPartyApiPublication({
         config,
         artifacts,

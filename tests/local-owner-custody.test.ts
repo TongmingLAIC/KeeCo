@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBoxOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
@@ -31,7 +31,7 @@ async function fixture() {
   };
 }
 
-it.each(['peer', 'outbound', 'credential', 'speech', 'provider'] as const)(
+it.each(['peer', 'outbound', 'credential', 'speech', 'provider', 'provider-row'] as const)(
   'refuses a wrong master key before first adoption, then recovers using the original %s ciphertext',
   async (kind) => {
     const f = await fixture();
@@ -90,8 +90,14 @@ it.each(['peer', 'outbound', 'credential', 'speech', 'provider'] as const)(
             JSON.stringify({ credentialRef: await seal() })
           ]);
           break;
+        case 'provider-row':
+          await db.query(
+            'CREATE TABLE model_providers(credential_ref TEXT NOT NULL, deleted INTEGER NOT NULL)'
+          );
+          await db.query('INSERT INTO model_providers VALUES(?,0)', [await seal()]);
+          break;
       }
-      const denied = await SqliteLocalOwnerStore.open(db, f.foreign);
+      const denied = await openSqliteLocalOwnerStore(db, f.foreign);
       await expect(denied.bootstrap({ ip: null, userAgent: null })).rejects.toThrow(
         'local_owner_legacy_key_unverified'
       );
@@ -105,7 +111,7 @@ it.each(['peer', 'outbound', 'credential', 'speech', 'provider'] as const)(
       expect((await db.query('SELECT account_id FROM identity_local_defaults')).rows).toEqual([
         { account_id: accountId }
       ]);
-      const store = await SqliteLocalOwnerStore.open(db, options);
+      const store = await openSqliteLocalOwnerStore(db, options);
       const owner = await store.ensure();
       if (kind === 'peer') expect(owner.deviceId).toBe(id);
       const login = await store.bootstrap({ ip: null, userAgent: null });
@@ -154,13 +160,13 @@ it('rejects malformed generated and stored device keys even when their hashes ma
   try {
     const weak = 'A'.repeat(42) + 'B'; // 43 URL-safe characters with non-zero padding bits
     const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
-    const store = await SqliteLocalOwnerStore.open(f.db, {
+    const store = await openSqliteLocalOwnerStore(f.db, {
       ...f.options,
       crypto: { sha256Hex, randomUrlSafeToken: () => weak }
     });
     await expect(store.ensure()).rejects.toThrow('local_owner_device_key_invalid');
     expect((await f.db.query('SELECT * FROM host_owners')).rows).toEqual([]);
-    const valid = await SqliteLocalOwnerStore.open(f.db, f.options);
+    const valid = await openSqliteLocalOwnerStore(f.db, f.options);
     const { owner, token } = await valid.bootstrap({ ip: null, userAgent: null });
     const original = (await f.db.query('SELECT key_hash,sealed_key FROM host_device_keys'))
       .rows[0]!;
@@ -217,7 +223,7 @@ it('adopts the original device and all retained accounts beyond the sixteenth hi
       ids.at(-1)!,
       await f.options.sealer.seal('peer key', new TextEncoder().encode('identity-peer:' + deviceId))
     ]);
-    const owner = await (await SqliteLocalOwnerStore.open(f.db, f.options)).ensure();
+    const owner = await (await openSqliteLocalOwnerStore(f.db, f.options)).ensure();
     expect(owner.deviceId).toBe(deviceId);
     const aliases = await f.db.query(
       'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=?',
@@ -242,7 +248,7 @@ it.each(['cycle', 'over-limit'] as const)(
           newEntityId(),
           '2026-02-01'
         ]);
-      const store = await SqliteLocalOwnerStore.open(f.db, f.options);
+      const store = await openSqliteLocalOwnerStore(f.db, f.options);
       await expect(store.ensure()).rejects.toThrow('local_owner_legacy_history_invalid');
       expect((await f.db.query('SELECT * FROM host_owners')).rows).toEqual([]);
       expect((await f.db.query('SELECT * FROM host_owner_legacy_accounts')).rows).toEqual([]);
@@ -257,7 +263,7 @@ it('repairs an authenticated truncated mapping without adding newer merges or ov
   try {
     const ids = await legacyChain(f.db, 18);
     const past = ids.at(-1)!;
-    const store = await SqliteLocalOwnerStore.open(f.db, f.options);
+    const store = await openSqliteLocalOwnerStore(f.db, f.options);
     const owner = await store.ensure();
     await f.db.query('DELETE FROM host_owner_legacy_accounts WHERE account_id=?', [past]);
     const later = newEntityId();
@@ -271,8 +277,8 @@ it('repairs an authenticated truncated mapping without adding newer merges or ov
       newEntityId(),
       '2999-01-01'
     ]);
-    const returned = await SqliteLocalOwnerStore.open(f.db, f.options);
-    const foreign = await SqliteLocalOwnerStore.open(f.db, f.foreign);
+    const returned = await openSqliteLocalOwnerStore(f.db, f.options);
+    const foreign = await openSqliteLocalOwnerStore(f.db, f.foreign);
     await expect(foreign.ensure()).rejects.toThrow();
     expect(
       (await f.db.query('SELECT 1 FROM host_owner_legacy_accounts WHERE account_id=?', [past])).rows
@@ -326,7 +332,7 @@ it('reads past damaged rows and recognizes the original credential under a retir
     await f.db.query("INSERT INTO credential_records VALUES('old','service','retained',?)", [
       original
     ]);
-    const store = await SqliteLocalOwnerStore.open(f.db, {
+    const store = await openSqliteLocalOwnerStore(f.db, {
       ...f.options,
       sealer: new SecretsBoxOutboundSealer(current)
     });

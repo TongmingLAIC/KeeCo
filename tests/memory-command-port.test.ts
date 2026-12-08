@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
-import type { Pool, PoolClient } from 'pg';
-import type { MemoryCommands, MemoryScopeAuthority, ResourceMemoryProvider } from '@keeco/memory';
-import { CoreMemory } from '@keeco/memory';
+import type {
+  CoreMemoryPort,
+  MemoryCommands,
+  MemoryScopeAuthority,
+  ResourceMemoryProvider
+} from '@keeco/memory';
+import { CallGate, CoreMemory } from '@keeco/memory';
+import type { StorageEngine } from '@keeco/storage';
 import { CoreMemoryHost, createMemoryPlugin } from '@keeco/plugins/memory';
-import { NativeAgentTools, PgCoreMemoryProvider } from '@keeco/execution-plane';
+import {
+  CoreMemoryProvider,
+  NativeAgentTools,
+  PgCoreMemoryProvider,
+  type MemoryAuthorityPolicy,
+  type ScopedMemoryActor
+} from '@keeco/execution-plane';
 import { InMemoryRunStore, type RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { evidenceFixture } from './fixtures/session-evidence.js';
@@ -67,22 +78,28 @@ it('keeps the PG memory implementation behind the neutral read and write ports',
 });
 
 it('does not overwrite disabled Markdown that was withheld from model context', async () => {
-  const query = vi.fn(async (_statement: string) => ({ rows: [] }));
-  const release = vi.fn();
-  const client = { query, release } as unknown as PoolClient;
-  const pool = { connect: async () => client } as unknown as Pool;
-  const provider = new PgCoreMemoryProvider(pool);
-  vi.spyOn(provider, 'writePolicy').mockResolvedValue({
-    scopes: [{ kind: 'personal', id: 'account', enabled: false }]
+  const scope = { kind: 'personal' as const, id: 'account', label: '个人记忆', writable: true };
+  const core = {
+    document: vi.fn(async () => ({
+      memory: { text: 'Existing text withheld from the model' },
+      revision: 1,
+      enabled: false,
+      private: false,
+      updatedAt: null
+    })),
+    saveDocument: vi.fn()
+  } as unknown as CoreMemoryPort<ScopedMemoryActor>;
+  const write = vi.fn(async () => {
+    throw new Error('unreachable');
   });
-  vi.spyOn(provider.core, 'document').mockResolvedValue({
-    memory: { text: 'Existing text withheld from the model' },
-    revision: 1,
-    enabled: false,
-    private: false,
-    updatedAt: null
+  const provider = new CoreMemoryProvider(core, {
+    destination: async () => ({
+      actor: { user: { id: 'owner', tenantId: 'tenant' } },
+      scopes: [scope],
+      privateTask: true
+    }),
+    write: write as MemoryAuthorityPolicy['write']
   });
-  const save = vi.spyOn(provider.core, 'saveDocument');
   await expect(
     provider.command(
       { tenantId: 'tenant', userId: 'owner', sessionId: 'session', runId: 'run' },
@@ -90,11 +107,8 @@ it('does not overwrite disabled Markdown that was withheld from model context', 
       'disabled-write'
     )
   ).rejects.toThrow('memory_document_disabled');
-  expect(save).not.toHaveBeenCalled();
-  expect(query.mock.calls.map(([statement]) => statement)).toEqual(['BEGIN', 'ROLLBACK']);
-  expect(release).toHaveBeenCalledOnce();
-  provider.close();
-  await provider.drain();
+  expect(write).not.toHaveBeenCalled();
+  expect(core.saveDocument).not.toHaveBeenCalled();
 });
 
 it('accepts a replacement implementation of the narrow write port', async () => {
@@ -142,7 +156,7 @@ describe('single-instance memory lifecycle (four-module separation M-1)', () => 
     });
     let held = false;
     const authority: MemoryScopeAuthority<{ userId: string }> = {
-      async scopes(_db, actor) {
+      async scopes(actor) {
         if (!held) {
           held = true;
           await gate;
@@ -159,12 +173,8 @@ describe('single-instance memory lifecycle (four-module separation M-1)', () => 
         ];
       }
     };
-    const client: PoolClient = {
-      query: async () => ({ rows: [] }),
-      release: () => undefined
-    } as unknown as PoolClient;
-    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
-    return { core: new CoreMemory(pool, authority), open };
+    const engine = { query: async () => ({ rows: [], changes: 0 }) } as unknown as StorageEngine;
+    return { core: new CoreMemory(engine, authority, new CallGate()), open };
   }
 
   const viewOf = (userId: string) => [

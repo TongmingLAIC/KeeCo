@@ -4,12 +4,11 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AccountMergeError,
-  LoginThrottle,
-  PgAccountIdentityStore,
-  PgAccountMergeStore,
+  SqlAccountIdentityStore,
+  AccountMergeStore,
   hashSessionToken,
   type AccountMergeTokenResolver
 } from '@keeco/identity';
@@ -58,31 +57,30 @@ async function world(): Promise<{ pool: Pool; schema: string }> {
 
 interface Authority {
   pool: Pool;
-  accounts: PgAccountIdentityStore;
-  merges: PgAccountMergeStore;
+  accounts: SqlAccountIdentityStore;
+  merges: AccountMergeStore;
   seed: (deviceKey: string) => Promise<{ accountId: string; token: string; deviceId: string }>;
 }
 
 async function authority(): Promise<Authority> {
   const { pool } = await world();
-  const accounts = new PgAccountIdentityStore(pool, {
+  const accounts = new SqlAccountIdentityStore(postgresEngine(pool, { detached: true }), {
     sessionTtlMs: 10 * 60_000,
-    rememberMeTtlMs: 60 * 60_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+    rememberMeTtlMs: 60 * 60_000
   });
   // The merge store resolves identity ONLY through the account authority.
   const resolver: AccountMergeTokenResolver = async (token) => {
     const principal = await accounts.resolve(token);
     return principal ? { accountId: principal.authentication.accountId } : null;
   };
-  const merges = new PgAccountMergeStore(pool, resolver);
+  const merges = new AccountMergeStore(postgresEngine(pool, { detached: true }), resolver);
   return { pool, accounts, merges, seed: (deviceKey: string) => seedAccount(pool, deviceKey) };
 }
 
 /**
  * Seeds a complete account (rows + device + generation + live session) — the
  * shape a migrated/claimed identity arrives with. `account` mode is what
- * `PgAccountIdentityStore.resolve` requires; `'legacy'` is the honest
+ * `SqlAccountIdentityStore.resolve` requires; `'legacy'` is the honest
  * provenance for a pre-existing session (the twin `'claim-import'` value is
  * asserted separately against the widened CHECK).
  */

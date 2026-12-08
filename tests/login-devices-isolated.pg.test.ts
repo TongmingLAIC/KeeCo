@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
@@ -15,7 +15,7 @@ import {
   hashPassword,
   hashSessionToken,
   LoginDeviceService,
-  PgIdentityStore,
+  SqlIdentityStore,
   describeLoginDevice
 } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
@@ -240,14 +240,21 @@ describePg('isolated device login and concurrent WebSockets', () => {
       "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Historical team','organization')",
       [tenantId]
     );
-    await new PgIdentityStore(pool).createUser({
-      id: userId,
-      tenantId,
-      email: 'historical@example.test',
-      displayName: 'Historical',
-      roles: ['member'],
-      passwordHash: 'unusable:historical-test'
-    });
+    // A pre-0242 password user, in the shape that schema stores it.
+    const historicalAccount = newEntityId();
+    await pool.query(
+      `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,password_change_required,created_at,updated_at)
+       VALUES($1,$2,'historical@example.test','Historical','active','["member"]','unusable:historical-test',false,now(),now())`,
+      [userId, tenantId]
+    );
+    await pool.query(
+      "INSERT INTO identity_accounts(id,authentication_mode,owner_user_id) VALUES($1,'account',$2)",
+      [historicalAccount, userId]
+    );
+    await pool.query(
+      'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+      [userId, historicalAccount, tenantId]
+    );
     const accountId = (
       await pool.query('SELECT account_id FROM identity_account_memberships WHERE user_id=$1', [
         userId
@@ -406,7 +413,7 @@ describePg('isolated device login and concurrent WebSockets', () => {
 
   it('enforces the same device policy for managed/OAuth sessions', async () => {
     const { pool, app, password, connect } = await world();
-    const store = new PgIdentityStore(pool);
+    const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
     const tenantId = configSchema.parse({}).runtime.tenantId,
       userId = newEntityId();
     await store.createUser({

@@ -6,13 +6,13 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   ConnectionAuthService,
   ConnectorRegistry,
   EgressService,
   createSecretInputAuthMethod
 } from '@keeco/connections';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { assertLegacyMigrationContract } from './helpers/connection-legacy-migration-contract.js';
 import { httpRequestProviderDefinition } from './helpers/http-request-connector.js';
@@ -21,9 +21,8 @@ it('SQLite legacy migration atomically retains ciphertext, identity, restricted 
   const root = await mkdtemp(join(tmpdir(), 'keeco-legacy-migration-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   try {
-    const core = new SqliteConnectionCoreStore(db);
-    await core.migrate();
-    const credentials = await SqliteCredentialStore.open(
+    const core = await openSqliteConnectionCoreStore(db);
+    const credentials = await openSqliteCredentialStore(
       db,
       new SecretsBox({ masterKey: generateMasterKey() })
     );

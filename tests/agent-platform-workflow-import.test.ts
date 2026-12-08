@@ -3,14 +3,14 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   canonicalizeWorkflowSpec,
-  externalWorkflowNativeNodeId
+  externalWorkflowNativeNodeId,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -385,7 +385,13 @@ describePg('workflow import (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return { authoring: new WorkflowAuthoringService(new PgAgentPlatformStore(pool)) };
+    return {
+      authoring: new WorkflowAuthoringService(
+        new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        })
+      )
+    };
   }
 
   contractSuite('pg', makePg);

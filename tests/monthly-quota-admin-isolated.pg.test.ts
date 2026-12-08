@@ -1,15 +1,32 @@
-import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
+import { SqlMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store.js';
+import {
+  SqlCostGovernanceStore,
+  webCostGovernanceHost
+} from '../apps/api/src/storage/cost-governance-store.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import Fastify from 'fastify';
+import type { Pool } from 'pg';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerMonthlyQuotaAdmin } from '../apps/api/src/monthly-quota-admin.js';
+
+function pgMonthlyQuotaAdmin(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlMonthlyQuotaAdmin(
+    budget.ledger,
+    budget,
+    new SqlCostGovernanceStore(
+      postgresEngine(pool, { detached: true }),
+      webCostGovernanceHost(pool, async () => new Map())
+    )
+  );
+}
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 
@@ -53,7 +70,7 @@ run('monthly quota administration on an isolated real ledger', () => {
       );
       let manage = false;
       registerMonthlyQuotaAdmin(app, {
-        monthly: new PgMonthlyQuotaAdmin(pool),
+        monthly: pgMonthlyQuotaAdmin(pool),
         resolveActor: () => ({ tenantId: tenant, userId: user }),
         authorize: async (_actor, permission) => permission === 'workspace.access' || manage
       });

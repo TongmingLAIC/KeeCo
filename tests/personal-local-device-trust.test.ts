@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAccountIdentityStore,
-  SqliteDeviceTrustStore,
-  SqliteIdentityExitFacts,
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceTrustStore,
+  openSqliteIdentityExitFacts,
   applyIdentitySqliteMigrations,
   hashSessionToken,
   type AccountUseCaseMetadata
@@ -36,14 +36,14 @@ async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-device-trust-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
   let clock = new Date('2026-10-17T10:00:00.000Z');
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 10 * 60_000,
     rememberMeTtlMs: 60 * 60_000,
     // The account authority shares the scriptable clock so sessions stay
     // comparable against the trust store's view of time.
     now: () => clock
   });
-  const trust = await SqliteDeviceTrustStore.open(db, { now: () => clock });
+  const trust = await openSqliteDeviceTrustStore(db, { now: () => clock });
   const cleanup = async () => {
     try {
       await db.close();
@@ -684,12 +684,82 @@ describe('data: personal local device trust clock hardening (H14)', () => {
       await ctx.cleanup();
     }
   });
+
+  it('the persisted floor alone keeps a lagging handle from reviving expired trust', async () => {
+    const ctx = await openAuthority();
+    try {
+      const issuer = await ctx.accounts.localDefault(metadata('h14-lagging-key'));
+      const issued = await ctx.trust.createPairingInvitation({
+        token: issuer.login.token,
+        purpose: 'device-connect',
+        ttlMs: 60_000
+      });
+      const seeded = await ctx.trust.cacheAuthorization({
+        deviceKey: 'h14-lagging-key',
+        scopeKey: 'scope:lagging',
+        decision: { allowed: true, reason: 'granted' },
+        authorityTtlMs: 60_000
+      });
+      expect(seeded).toMatchObject({ stored: true, expiresAt: '2026-10-17T10:01:00.000Z' });
+      ctx.advance(5 * 60_000);
+      expect(
+        await ctx.trust.leaseDeviceConnection({ token: issuer.login.token, connectionId: 'h14-d' })
+      ).toBe(true);
+      // A new handle has no in-memory samples: only the persisted floor stands between it and 10:00:30.
+      const lagging = await openSqliteDeviceTrustStore(ctx.db, {
+        now: () => new Date('2026-10-17T10:00:30.000Z')
+      });
+      await expect(
+        lagging.consumePairingInvitation({
+          code: issued.code,
+          deviceKey: 'lagging-key',
+          metadata: metadata('lagging-key')
+        })
+      ).rejects.toMatchObject({ code: 'PAIRING_EXPIRED' });
+      expect(
+        await lagging.cachedAuthorization({
+          deviceKey: 'h14-lagging-key',
+          scopeKey: 'scope:lagging'
+        })
+      ).toEqual({ hit: false, cause: 'entry_expired' });
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('a write from a lagging handle never moves the floor backward', async () => {
+    const ctx = await openAuthority();
+    try {
+      const issuer = await ctx.accounts.localDefault(metadata('h14-forward-key'));
+      ctx.advance(5 * 60_000);
+      expect(
+        await ctx.trust.leaseDeviceConnection({ token: issuer.login.token, connectionId: 'h14-e' })
+      ).toBe(true);
+      const lagging = await openSqliteDeviceTrustStore(ctx.db, {
+        now: () => new Date('2026-10-17T10:01:00.000Z')
+      });
+      const issued = await lagging.createPairingInvitation({
+        token: issuer.login.token,
+        purpose: 'device-connect',
+        ttlMs: 60_000
+      });
+      expect(issued.expiresAt).toBe('2026-10-17T10:06:00.000Z');
+      expect(
+        await lagging.leaseDeviceConnection({ token: issuer.login.token, connectionId: 'h14-f' })
+      ).toBe(true);
+      const floor = (await ctx.db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1'))
+        .rows[0];
+      expect(String(floor?.['floor'])).toBe('2026-10-17T10:05:00.000Z');
+    } finally {
+      await ctx.cleanup();
+    }
+  });
 });
 
 describe('data: personal local identity exit facts (EC-05c/EC-08, I08)', () => {
   it('derives governance from tenant kind, follows enterprise exit, keeps personal data alive', async () => {
     const ctx = await openAuthority();
-    const facts = await SqliteIdentityExitFacts.open(ctx.db);
+    const facts = await openSqliteIdentityExitFacts(ctx.db);
     try {
       const issuer = await ctx.accounts.localDefault(metadata('exit-key'));
       const accountId = issuer.login.principal.authentication.accountId;
@@ -774,12 +844,12 @@ describe('data: personal local device connection view (A05 read-only listDevices
     const directory = await mkdtemp(join(tmpdir(), 'keeco-device-view-'));
     const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
     let clock = new Date('2026-10-17T10:00:00.000Z');
-    const accounts = await SqliteAccountIdentityStore.open(db, {
+    const accounts = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 10 * 60_000,
       rememberMeTtlMs: 60 * 60_000,
       now: () => clock
     });
-    const trust = await SqliteDeviceTrustStore.open(db, {
+    const trust = await openSqliteDeviceTrustStore(db, {
       now: () => clock,
       presenceWindowMs: 5_000
     });
@@ -1214,7 +1284,7 @@ describe('data: personal local identity migration re-entrancy (owner double-open
       );
       const next = Number(version.rows[0]?.version) + 1;
       await ctx.db.migrate('identity', next, [{ sql: 'CREATE TABLE future_identity(id INTEGER)' }]);
-      await expect(SqliteDeviceTrustStore.open(ctx.db)).rejects.toMatchObject({
+      await expect(openSqliteDeviceTrustStore(ctx.db)).rejects.toMatchObject({
         code: 'sqlite_domain_schema_newer_than_runtime'
       });
       expect(
@@ -1257,7 +1327,7 @@ describe('data: personal local identity migration re-entrancy (owner double-open
 
       // A second STORE open over the same owner (the shape local-entry and
       // desktop-lite use) keeps working after the direct re-run.
-      const trustAgain = await SqliteDeviceTrustStore.open(ctx.db, {
+      const trustAgain = await openSqliteDeviceTrustStore(ctx.db, {
         now: () => new Date('2026-10-17T10:00:00.000Z')
       });
       expect(await trustAgain.listDevices({ token: issuer.login.token })).toHaveLength(1);

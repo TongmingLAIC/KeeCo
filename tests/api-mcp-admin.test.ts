@@ -7,16 +7,16 @@ import { join, resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
   IdentityService,
-  PgIdentityStore,
+  SqlIdentityStore,
   AccountIdentityService,
   LoginThrottle
 } from '@keeco/identity';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import {
-  PgPluginPlatformStore,
+  pgPluginPlatformStore,
   PluginPlatformService,
   StandardPluginService
 } from '@keeco/plugin-platform';
@@ -98,7 +98,7 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 
   const database = await pgDatabaseOnce();
   const accountPool = createPool(database, () => {});
   cleanup.push(() => accountPool.end());
-  const identityStore = new PgIdentityStore(accountPool);
+  const identityStore = new SqlIdentityStore(postgresEngine(accountPool, { detached: true }));
   const accounts = new AccountIdentityService(accountPool, {
     sessionTtlMs: 3_600_000,
     rememberMeTtlMs: 86_400_000,
@@ -166,9 +166,12 @@ async function seedInstalledMcpPackage(
 ) {
   const pool = createPool({ ...database, maxConnections: 2 }, () => {});
   cleanup.push(() => pool.end());
-  const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new FsBlobStore(blobDir));
+  const artifacts = new ArtifactService(
+    new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+    new FsBlobStore(blobDir)
+  );
   const service = new StandardPluginService(
-    new PgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
+    pgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
     {
       artifacts,
       authority: { authorize: () => Promise.resolve(true) }

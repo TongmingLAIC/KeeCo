@@ -7,7 +7,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   InMemoryUsageStore,
-  PgUsageStore,
+  WebUsageLedger,
   UsageMeter,
   computeCostMicros,
   formatMicros,
@@ -227,6 +227,6 @@ if (existsSync(databaseConfig)) {
     const pool = createPool({ ...config.database, schema }, () => {});
     pools.set(pool, schema);
     await migrate(pool, resolve('migrations'), schema);
-    return new PgUsageStore(pool);
+    return new WebUsageLedger(pool);
   });
 }

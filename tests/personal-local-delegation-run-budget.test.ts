@@ -5,13 +5,15 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
 import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // A03's real quota ledger — admit-time verification needs the sealed
@@ -20,9 +22,6 @@ import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 
 /**
  * EC-06b R08 (运行中预算划拨, 十四轮): a renewal applied to an ACCEPTED
@@ -31,7 +30,7 @@ const BINDING: SessionRunBindingPort = {
  * event, never the idempotency-digest-covered input), the binding's
  * order-anchored derivation, the facade's best-effort call, converge()'s
  * crash-window re-assertion, and the absent-capability 06b ruling. All
- * real twins (SqliteRunStore, SqliteDelegationInboxStore, the agentrun
+ * real twins (SqliteRunStore, SqlDelegationInboxStore, the agentrun
  * binding); the only seam replaced is a one-shot failing extendBudget
  * wrapper in the crash-window case.
  */
@@ -40,7 +39,7 @@ describe('in-flight delegation run budget extension (R08, SQLite)', () => {
   let database: SqliteDatabase;
   let runs: SqliteRunStore;
   let service: AgentRunService;
-  let inbox: SqliteDelegationInboxStore;
+  let inbox: SqlDelegationInboxStore;
   let target: RemoteDelegationService;
   let budget: MemoryBudgetReservations;
   let nowMs: number;
@@ -84,8 +83,7 @@ describe('in-flight delegation run budget extension (R08, SQLite)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-r08-'));
     database = await SqliteDatabase.open(join(directory, 'loop.db'));
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_r08',
       tenantId: 'tenant-a',
@@ -108,8 +106,7 @@ describe('in-flight delegation run budget extension (R08, SQLite)', () => {
       scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
       now: () => new Date(nowMs)
     });
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
     // Every order seals 'resv-08' — reserved by the initiator side under
     // the deterministic identity before the wire.
     budget = new MemoryBudgetReservations();

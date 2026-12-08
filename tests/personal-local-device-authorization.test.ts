@@ -3,17 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   AuthorizationUnavailableError,
   DeviceSubjectAuthorizer,
   IdentityAuthorizationService,
-  SqliteAccountIdentityStore,
-  SqliteDeviceAuthorizationStore,
-  SqliteDeviceTrustStore,
-  SqliteIdentityAuditWriter,
-  SqliteIdentityStore,
-  SqliteIdentityTransactor,
-  SqliteRoleDirectoryStore,
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceAuthorizationStore,
+  openSqliteDeviceTrustStore,
+  SqlIdentityAuditWriter,
+  openSqliteIdentityStore,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
   hashSessionToken,
   type AccountUseCaseMetadata,
   type DeviceAuthorizationPort
@@ -42,25 +43,25 @@ async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-device-auth-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
   let clock = new Date('2026-10-17T10:00:00.000Z');
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 30 * 60_000,
     rememberMeTtlMs: 30 * 60_000,
     now: () => clock
   });
-  const trust = await SqliteDeviceTrustStore.open(db, { now: () => clock });
-  const authorization = await SqliteDeviceAuthorizationStore.open(db, {
+  const trust = await openSqliteDeviceTrustStore(db, { now: () => clock });
+  const authorization = await openSqliteDeviceAuthorizationStore(db, {
     now: () => clock,
     cacheTtlMs: 10 * 60_000
   });
   // The same owner database backs the directory authority the device-subject
   // face delegates to (second/third domain consumers of the identity owner).
-  const users = await SqliteIdentityStore.open(db);
-  const roles = new SqliteRoleDirectoryStore(db);
+  const users = await openSqliteIdentityStore(db);
+  const roles = new SqlRoleDirectoryStore(sqliteEngine(db));
   const judge = new IdentityAuthorizationService({
     users,
     directory: roles,
-    transactor: new SqliteIdentityTransactor(db),
-    audit: new SqliteIdentityAuditWriter()
+    transactor: new SqlIdentityTransactor(sqliteEngine(db)),
+    audit: new SqlIdentityAuditWriter()
   });
   const subjects = new DeviceSubjectAuthorizer({ devices: authorization, authorization: judge });
   const cleanup = async () => {

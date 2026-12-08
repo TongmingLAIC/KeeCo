@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { sqliteEngine } from '@keeco/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { shippedDeclaration } from '@keeco/plugins/composition';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
+import { SqlConnectionCoreStore } from '@keeco/connections';
 import { credentialKey } from '@keeco/credentials';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
@@ -79,7 +80,7 @@ it(
             cookie: 'isolated_permissions=' + boot.token
           }
         });
-      const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+      const core = new SqlConnectionCoreStore(sqliteEngine(host.runtime.context.sqliteDatabase));
       const app = await core.saveApp({
         providerId: 'feishu',
         appType: 'personal',
@@ -414,7 +415,7 @@ it(
       expect((await post(poll)).json()).toEqual(complete.json());
       expect((await post({ action: 'start' })).json()).toEqual(complete.json());
       expect(provider).toHaveBeenCalledTimes(2);
-      const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+      const core = new SqlConnectionCoreStore(sqliteEngine(host.runtime.context.sqliteDatabase));
       expect(await core.appOf(complete.json().appId)).toMatchObject({
         providerId: 'feishu',
         clientType: 'confidential',

@@ -3,9 +3,10 @@ import { expect } from 'vitest';
 import { PgSessionAdmission } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, type ExecutionPrincipal } from '@keeco/agent-runtime';
-import { PgRunLedgerPort, PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { AccountAuthentication } from '@keeco/identity';
 import type { cloudCredentialWorld } from './cloud-credentials.js';
+import { postgresEngine } from '@keeco/storage';
 
 export async function bindResourceRun(
   w: Awaited<ReturnType<typeof cloudCredentialWorld>>,
@@ -142,7 +143,7 @@ export async function bindResourceRun(
         intent
       })
     ).toMatchObject({ state: 'new' });
-    const approvals = new PgRunToolApprovalPort(w.pool);
+    const approvals = new SqlRunToolApprovalPort(postgresEngine(w.pool));
     const argumentsDigest = createHash('sha256').update(JSON.stringify(args)).digest('hex');
     await approvals.recordPendingApproval({
       runId,

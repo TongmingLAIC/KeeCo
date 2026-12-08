@@ -3,12 +3,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   OutboundService,
-  PgOutboundStore,
-  PgRunCompletionRouteStore,
+  SqlOutboundStore,
+  SqlRunCompletionRouteStore,
   migrateChannelAccounts,
   channelRoutingIdentity,
   outboundAad,
@@ -45,7 +45,7 @@ it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
     };
     try {
       await migrate(pool, resolve('migrations'), schema);
-      await new PgRunCompletionRouteStore(pool).register({
+      await new SqlRunCompletionRouteStore(postgresEngine(pool, { detached: true })).register({
         runId: 'run',
         tenantId: 'tenant',
         userId: 'user',
@@ -61,7 +61,10 @@ it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
         updatedAt: now,
         completedAt: null
       });
-      await new OutboundService(new PgOutboundStore(pool), cipher).enqueue(request);
+      await new OutboundService(
+        new SqlOutboundStore(postgresEngine(pool, { detached: true })),
+        cipher
+      ).enqueue(request);
       const before = (await pool.query('SELECT * FROM channel_outbound_messages')).rows[0];
       const migrations = [{ provider: 'telegram', canonicalize: canonicalTelegramAccount }];
       await migrateChannelAccounts(pool, cipher, migrations);
@@ -121,14 +124,21 @@ it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
         })
       ).toBe(safe);
       expect(
-        await new OutboundService(new PgOutboundStore(pool), cipher, {
-          routingIdentity: identity
-        }).enqueue({ ...request, accountId: safe })
+        await new OutboundService(
+          new SqlOutboundStore(postgresEngine(pool, { detached: true })),
+          cipher,
+          {
+            routingIdentity: identity
+          }
+        ).enqueue({ ...request, accountId: safe })
       ).toBe(false);
       expect(canonicalTelegramAccount('12345:rotated')).toBe(safe);
       // New applications persist through the same host protocol; the database has no brand enum.
       expect(
-        await new OutboundService(new PgOutboundStore(pool), cipher).enqueue({
+        await new OutboundService(
+          new SqlOutboundStore(postgresEngine(pool, { detached: true })),
+          cipher
+        ).enqueue({
           ...request,
           runId: 'new-run',
           provider: 'example-chat',

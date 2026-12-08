@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteSyncStateStore,
+  openSqliteSyncStateStore,
+  type SqlSyncStateStore,
   type SyncPrincipal,
   type SyncResourceKind,
   type SyncScope
@@ -22,7 +23,7 @@ import {
 
 let dir: string;
 let db: SqliteDatabase;
-let state: SqliteSyncStateStore;
+let state: SqlSyncStateStore;
 
 const alice: SyncPrincipal = { type: 'user', id: 'alice' };
 const bob: SyncPrincipal = { type: 'user', id: 'bob' };
@@ -53,8 +54,7 @@ const commit = async (
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-cursors-'));
   db = await SqliteDatabase.open(join(dir, 'cursors.db'));
-  state = new SqliteSyncStateStore(db);
-  await state.initialize();
+  state = await openSqliteSyncStateStore(db);
 
   await commit(alice, 'session', 's-2', 'cp-a', new Date('2026-10-18T00:00:01.000Z'));
   await commit(alice, 'session', 's-1', 'cp-b', new Date('2026-10-18T00:00:02.000Z'));

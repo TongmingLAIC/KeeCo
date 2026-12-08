@@ -9,15 +9,16 @@ import { appStorePlanInputSchema, type AppStoreItemInput } from '@keeco/contract
 import {
   AppStoreError,
   descriptionDigest,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  SqlAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   AppStoreManagementService
 } from '@keeco/plugin-platform/resources';
 let checkEvidence: (
   binding: AppStorePublicationBinding
 ) => AppStorePublicationEvidence | Promise<AppStorePublicationEvidence>;
 let directory: string, db: SqliteDatabase;
-let catalog: SqliteAppStoreCatalog, service: AppStoreManagementService;
+let catalog: SqlAppStoreCatalog, service: AppStoreManagementService;
 const owner = { kind: 'account' as const, id: newEntityId() };
 const itemInput = {
   kind: 'skill' as const,
@@ -40,8 +41,8 @@ beforeEach(async () => {
   checkEvidence = policyEvidence;
   directory = await mkdtemp(join(tmpdir(), 'store-management-'));
   db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
-  catalog = await SqliteAppStoreCatalog.open(db);
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {});
+  catalog = await openSqliteAppStoreCatalog(db);
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {});
 });
 afterEach(async () => {
   await db?.close();
@@ -96,7 +97,7 @@ it('projects the current supported host without assuming desktop on mobile', asy
     host: 'mobile' as const,
     hostId: testHost.hostId
   };
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {
     host: {
       resolve: async (_owner, host) => (available && host === 'mobile' ? target : null),
       requireSupported: async (_owner, input, resolved) => {
@@ -125,7 +126,7 @@ it('projects the current supported host without assuming desktop on mobile', asy
 it('checks host support independently of required installation configuration', async () => {
   let supported = true;
   const supportInput = appStorePlanInputSchema.pick({ itemId: true, versionId: true, host: true });
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {
     host: {
       resolve: async () => testHost,
       requireSupported: async (_owner, input) => {
@@ -194,7 +195,7 @@ it('publishes bound durable proof and keeps draft management private', async () 
   expect(proof?.evidence.binding.versionId).toBe(version.id);
   await db.close();
   db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
-  catalog = await SqliteAppStoreCatalog.open(db);
+  catalog = await openSqliteAppStoreCatalog(db);
   expect(await catalog.getAdmission(owner, item.id, 1)).toEqual(proof);
   await expect(
     catalog.getAdmission({ ...owner, kind: 'local-owner' }, item.id, 1)
@@ -348,7 +349,7 @@ it('rolls head and evidence back together when insertion fails', async () => {
 it('secret references fail closed and accepted commands replay without new authorization work', async () => {
   let allowed = true;
   const secretChecks: unknown[][] = [];
-  const store = await SqliteAppStoreInstallations.open(db);
+  const store = await openSqliteAppStoreInstallations(db);
   service = new AppStoreManagementService(catalog, store, {
     secrets: {
       authorize: async (...args: unknown[]) => {
@@ -407,7 +408,7 @@ it('secret references fail closed and accepted commands replay without new autho
 it('enterprise authorizer requires live account membership for every request', async () => {
   let allowed = true;
   const enterpriseId = newEntityId();
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {
     enterprise: { authorize: async () => allowed }
   });
   expect(await service.resolveOwner({ owner }, enterpriseId)).toEqual({
@@ -476,7 +477,7 @@ it('requires an available enterprise management adapter', async () => {
   await expect(service.resolveOwner({ owner }, newEntityId())).rejects.toMatchObject({
     code: 'app_store_unavailable'
   });
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {
     enterprise: {
       authorize: async () => {
         throw new Error('private adapter failure');

@@ -5,13 +5,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AccountIdentityService,
   AccountParticipationService,
   IdentityService,
   LoginThrottle,
-  PgIdentityStore
+  SqlIdentityStore,
+  purgePersonalHostData
 } from '@keeco/identity';
 import { buildApp } from '../../apps/api/src/app.js';
 import type { FastifyInstance } from 'fastify';
@@ -50,7 +51,9 @@ export async function accountWorld(
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
   });
   cleanup.push(async () => accounts.close());
-  const store = new PgIdentityStore(pool);
+  const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
+    purgeHost: purgePersonalHostData
+  });
   const config = configSchema.parse({
     ...settings,
     database,

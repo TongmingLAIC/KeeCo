@@ -4,33 +4,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
-  SqliteIdentityAuditWriter,
-  SqliteIdentityStore,
-  SqliteIdentityTransactor,
-  SqliteRoleDirectoryStore,
-  SqliteServiceAccountStore,
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
+  SqlServiceAccountStore,
+  openSqliteIdentityStore,
   serviceAccountAuthorityOf,
   type ServiceAccountWriteInput
 } from '@keeco/identity';
 
 /**
- * EC-03 "resolve account/device/workload" — the workload half on the local
- * SQLite owner: SqliteServiceAccountStore (owner-joined staged writes,
- * fail-closed authorize, composite principal read) plus its role as the
- * `subjectKind:'service'` facts dependency of the authorization service.
- * Sources only, never executed during development.
+ * The service-account store on a throwaway SQLite database: owner-checked
+ * writes, fail-closed authorize, composite principal read, and its role as
+ * the `subjectKind:'service'` facts dependency of the authorization service.
  */
 
 async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-local-service-accounts-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
-  const store = await SqliteServiceAccountStore.open(db);
-  const transactor = new SqliteIdentityTransactor(db);
-  const users = await SqliteIdentityStore.open(db);
-  const roles = new SqliteRoleDirectoryStore(db);
+  const users = await openSqliteIdentityStore(db);
+  const engine = sqliteEngine(db);
+  const store = new SqlServiceAccountStore(engine);
+  const transactor = new SqlIdentityTransactor(engine);
+  const roles = new SqlRoleDirectoryStore(engine);
   const now = new Date().toISOString();
   const seedTenant = async (id: string, name: string) => {
     await db.transaction([
@@ -63,7 +63,7 @@ async function openAuthority() {
     transactor,
     users,
     roles,
-    audit: new SqliteIdentityAuditWriter(),
+    audit: new SqlIdentityAuditWriter(),
     seedTenant,
     seedUser,
     cleanup
@@ -119,7 +119,7 @@ describe('data: personal local service accounts store', () => {
     }
   });
 
-  it('mutations require this backend’s staged handle', async () => {
+  it('mutations require a directory transaction', async () => {
     const ctx = await openAuthority();
     try {
       await ctx.seedTenant('tenant-a', 'a');

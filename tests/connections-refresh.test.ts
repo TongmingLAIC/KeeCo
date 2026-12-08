@@ -9,11 +9,12 @@ import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   ConnectionRefreshService,
   createConnectionsPlugin
 } from '@keeco/connections';
@@ -21,8 +22,8 @@ import {
 // Isolated real SQLite/encryption/HTTP protocol fixture; no external account or model acceptance.
 let root: string;
 let db: SqliteDatabase;
-let store: SqliteConnectionCoreStore;
-let credentials: SqliteCredentialStore;
+let store: SqlConnectionCoreStore;
+let credentials: SqlCredentialStore;
 let server: Server;
 let origin: string;
 let calls: number;
@@ -47,9 +48,8 @@ function barrier() {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-refresh-'));
   db = await SqliteDatabase.open(join(root, 'store.sqlite'));
-  store = new SqliteConnectionCoreStore(db);
-  await store.migrate();
-  credentials = await SqliteCredentialStore.open(
+  store = await openSqliteConnectionCoreStore(db);
+  credentials = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

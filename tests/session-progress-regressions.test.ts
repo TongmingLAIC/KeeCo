@@ -14,7 +14,6 @@ import {
   createMemorySessionCore,
   InMemorySessionStore,
   InMemorySessionAdmission,
-  PgSessionStore,
   PgSessionAdmission,
   SessionService,
   SessionParticipants,
@@ -22,7 +21,8 @@ import {
   SessionItemProjection,
   SessionContextService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -52,7 +52,7 @@ async function fixture(mode: 'memory' | 'pg') {
     });
     await migrate(pool, resolve('migrations'), schema);
   }
-  const store = pool ? new PgSessionStore(pool) : new InMemorySessionStore(core);
+  const store = pool ? new PgSessionDelegationStore(pool) : new InMemorySessionStore(core);
   const admission = pool ? new PgSessionAdmission(pool) : new InMemorySessionAdmission(core);
   const execution: SessionExecutionPort = {
     preflight: async () => ({ ok: true }),

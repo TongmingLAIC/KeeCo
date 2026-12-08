@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import {
-  SqliteDataRepository,
+  openSqliteDataRepository,
   DataSemanticIndex,
   DataSettingsStore,
   textDigest
@@ -19,7 +19,7 @@ it('preserves generation parts, vectors and settings across owner migration and 
   const path = join(root, 'data.sqlite');
   let db = await SqliteDatabase.open(path);
   try {
-    const old = await SqliteAccountIdentityStore.open(db, {
+    const old = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000
     });
@@ -72,7 +72,7 @@ it('preserves generation parts, vectors and settings across owner migration and 
     const modelId = newEntityId();
     await db.query('INSERT INTO data_settings VALUES(?,?,7)', [accountId, modelId]);
     const owner = await ensureTestLocalOwner(db);
-    let repository = await SqliteDataRepository.open(db);
+    let repository = await openSqliteDataRepository(db);
     await DataSemanticIndex.open(db);
     expect(await repository.readGeneration(owner.ownerId, value.id)).toEqual(value);
     expect(await repository.readGeneration(accountId, value.id)).toBeUndefined();
@@ -85,7 +85,7 @@ it('preserves generation parts, vectors and settings across owner migration and 
     });
     await db.close();
     db = await SqliteDatabase.open(path);
-    repository = await SqliteDataRepository.open(db);
+    repository = await openSqliteDataRepository(db);
     await DataSemanticIndex.open(db);
     expect(await repository.readGeneration(owner.ownerId, value.id)).toEqual(value);
     expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);

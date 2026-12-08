@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAdmissionService,
   AgentAuthoringService,
@@ -14,9 +14,9 @@ import {
   CandidateEvidenceService,
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
-  PgAgentPlatformStore,
   AgentPlatformError,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -237,7 +237,12 @@ async function database() {
   return { pool, config };
 }
 pg('server admission (PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
   it('rechecks a real account disabled by the database after the last report', async () => {
     const { pool, config } = await database();
     const { app } = await buildApp(

@@ -165,11 +165,12 @@ it('skips SQLite writes and revision bumps for unchanged, archived or user-owned
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { SqliteDatabase } = await import('@keeco/storage/local');
-  const { SqliteSkillStore, SkillError, upsertInstructionSkill } = await import('@keeco/skills');
+  const { openSqliteSkillStore, SkillError, upsertInstructionSkill } =
+    await import('@keeco/skills');
   const root = await mkdtemp(join(tmpdir(), 'keeco-builtin-skill-rev-'));
   const db = await SqliteDatabase.open(join(root, 'skills.sqlite'));
   try {
-    const service = new SkillService(await SqliteSkillStore.open(db));
+    const service = new SkillService(await openSqliteSkillStore(db));
     const tenantId = newEntityId();
     const revisionOf = async () =>
       Number(

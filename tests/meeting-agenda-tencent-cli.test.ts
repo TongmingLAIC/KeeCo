@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/modules/tencent-meeting/index.js';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
 import { createTencentCliAuth } from '@keeco/plugins/tencent-meeting';
@@ -18,7 +18,7 @@ import {
   type TencentCliDriver
 } from '@keeco/plugins/tencent-meeting';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
-import { createAgendaService, createSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createAgendaService, openSqliteAgendaStore } from '@keeco/plugins/agenda';
 import { mountTencentMeetingConnection } from '../apps/api/src/tencent-meeting-connection.js';
 import { createCaldavAuth } from '../packages/plugins/src/modules/tencent-meeting/caldav-auth.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
@@ -57,7 +57,7 @@ async function world() {
   const actor = await ensureTestLocalOwner(db);
   let active = true,
     openId = 'provider_user';
-  const store = await SqliteCredentialStore.open(
+  const store = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -91,7 +91,7 @@ async function world() {
   });
   cleanup.push(() => auth.dispose());
   connections.registerAdapter(auth.adapter);
-  const agendaStore = await createSqliteAgendaStore(db);
+  const agendaStore = await openSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
     tencentCli: auth,

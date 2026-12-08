@@ -5,7 +5,10 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
@@ -53,7 +56,7 @@ function executionMock(overrides: Partial<RemoteDelegationExecutionPort> = {}) {
 describe('remote delegation inbox (SQLite target)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
+  let inbox: SqlDelegationInboxStore;
   let nowMs: number;
   let exec: ReturnType<typeof executionMock>;
   let budget: MemoryBudgetReservations;
@@ -83,8 +86,7 @@ describe('remote delegation inbox (SQLite target)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-inbox-'));
     database = await SqliteDatabase.open(join(directory, 'target.db'));
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
     nowMs = T0.getTime();
     exec = executionMock();
     // The default payload seals budgetReference 'resv-1'; the initiator side
@@ -122,8 +124,7 @@ describe('remote delegation inbox (SQLite target)', () => {
     exec.port.submit = async () => ({ outcome: 'waiting', reason: 'materials' });
     await service.receiveOrder('tenant-a', identity(), payload());
     await inbox.initialize();
-    const reopened = new SqliteDelegationInboxStore(database);
-    await reopened.initialize();
+    const reopened = await openSqliteDelegationInboxStore(database);
     expect(await reopened.getOrder('tenant-a', identity().orderKey)).toMatchObject({
       state: 'received',
       runId: null,

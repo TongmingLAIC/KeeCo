@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { ModuleResolver } from '@keeco/harness';
-import { createPool } from '@keeco/storage';
-import { createPgSessionPersistencePlugin, PgRunLedgerPort } from '@keeco/plugin-platform';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { createSessionPersistencePlugin, PgRunLedgerPort } from '@keeco/plugin-platform';
 import { HarnessBootstrap, scanBridgeRecoverableRuns } from '@keeco/execution-plane';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
@@ -84,7 +84,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const worker = new HarnessBootstrap({
       role: 'worker',
       ownerId: 'successor',
-      sessionPersistence: createPgSessionPersistencePlugin({ pool: workerPool })
+      sessionPersistence: createSessionPersistencePlugin({
+        engine: postgresEngine(workerPool, { detached: true }),
+        ownership: 'mapping-lease'
+      })
     });
     cleanup.push(() => worker.close());
     const current = await worker.mount({

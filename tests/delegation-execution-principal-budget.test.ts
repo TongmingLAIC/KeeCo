@@ -1,7 +1,6 @@
 /**
- * EC-06b: the cloud/PG execution twin of the target-side delegation
- * port. What this suite pins (no database needed — the twin is store-agnostic
- * and the PG store shape is the same structural interface):
+ * EC-06b: the target-side delegation execution port with a subject source
+ * and a quota ledger wired. What this suite pins:
  *
  * - the personal binding stays byte-identical when no subject source is
  *   configured (submit carries principal:null, the original service default);
@@ -23,7 +22,6 @@ import { describe, expect, it } from 'vitest';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import {
   createAgentRunDelegationExecution,
-  createPgDelegationExecution,
   type DelegationBudgetLedgerPort,
   type RemoteDelegationExecutionPort
 } from '@keeco/session';
@@ -108,7 +106,7 @@ function scriptedBudget(answer: () => Promise<'funded' | 'unprepared'>) {
   return { budget, lookups };
 }
 
-describe('EC-06b cloud/PG delegation execution twin', () => {
+describe('EC-06b delegation execution with subject and quota ledger', () => {
   it('keeps the personal binding principal-free when no subject source is wired', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'run-local' } });
     const port = createAgentRunDelegationExecution({
@@ -128,7 +126,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
     const resolved = principal();
     const seen: string[] = [];
     const { budget } = scriptedBudget(async () => 'funded');
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async (orderFacts) => {
@@ -152,7 +150,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
   it('refuses durably when no subject exists — never a fabricated run', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'never' } });
     const { budget, lookups } = scriptedBudget(async () => 'funded');
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async () => null,
@@ -168,7 +166,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
   it('reports a subject authority that cannot answer as transient', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'never' } });
     const { budget } = scriptedBudget(async () => 'funded');
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async () => {
@@ -184,7 +182,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
   it('never executes a tenant order under another tenant subject', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'never' } });
     const { budget } = scriptedBudget(async () => 'funded');
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async () => principal({ tenantId: 'tenant-b' }),
@@ -198,7 +196,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
   it('verifies a referenced order against the quota ledger before submitting', async () => {
     const funded = scriptedService({ outcome: 'created', run: { id: 'run-funded' } });
     const fundedBudget = scriptedBudget(async () => 'funded');
-    const fundedPort = createPgDelegationExecution({
+    const fundedPort = createAgentRunDelegationExecution({
       service: funded.service,
       store,
       principalFor: async () => principal(),
@@ -210,7 +208,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
     expect(fundedBudget.lookups).toEqual([{ id: 'delrs:tenant-a:delegation%3Ad-remote' }]);
 
     const unprepared = scriptedService({ outcome: 'created', run: { id: 'never' } });
-    const unpreparedPort = createPgDelegationExecution({
+    const unpreparedPort = createAgentRunDelegationExecution({
       service: unprepared.service,
       store,
       principalFor: async () => principal(),
@@ -224,7 +222,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
 
   it('reports an unreadable ledger as transient, never as a durable verdict', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'never' } });
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async () => principal(),
@@ -240,7 +238,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
   it('does not probe the ledger for an unreferenced order', async () => {
     const scripted = scriptedService({ outcome: 'created', run: { id: 'run-noref' } });
     const { budget, lookups } = scriptedBudget(async () => 'unprepared');
-    const port = createPgDelegationExecution({
+    const port = createAgentRunDelegationExecution({
       service: scripted.service,
       store,
       principalFor: async () => principal(),
@@ -254,7 +252,7 @@ describe('EC-06b cloud/PG delegation execution twin', () => {
     const { budget } = scriptedBudget(async () => 'funded');
     const build = (outcome: unknown) => {
       const scripted = scriptedService(outcome);
-      return createPgDelegationExecution({
+      return createAgentRunDelegationExecution({
         service: scripted.service,
         store,
         principalFor: async () => principal(),

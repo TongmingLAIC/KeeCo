@@ -1,27 +1,23 @@
-import { SqliteCoreMemory } from '@keeco/memory';
-import {
-  openSqliteInteractionStore,
-  InMemoryInteractionStore,
-  LeaseManager
-} from '@keeco/interaction-runtime';
+import { openSqliteCoreMemory } from '@keeco/memory';
+import { openSqliteInteractionStore } from '@keeco/interaction-runtime';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { saveScopedMemorySchema } from '@keeco/contracts';
-import { SqliteAsrStore } from '@keeco/asr';
+import { openSqliteAsrStore } from '@keeco/asr';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import Fastify from 'fastify';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/session';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { registerLocalHostAuth, LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { createLocalHttpApp } from '../apps/api/src/app-core.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAccountIdentityStore,
-  SqliteAccountConnections,
-  SqliteLocalOwnerStore,
+  openSqliteAccountIdentityStore,
+  openSqliteAccountConnections,
+  openSqliteLocalOwnerStore,
   migrateLocalOwnerTables,
   type OutboundCredentialSealer
 } from '@keeco/identity';
@@ -65,8 +61,8 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('persists encrypted speech preferences by owner while retaining real tenant/user scope', async () => {
-    const owner = await (await SqliteLocalOwnerStore.open(db, options())).ensure();
-    const speech = await SqliteAsrStore.open(db, sealer);
+    const owner = await (await openSqliteLocalOwnerStore(db, options())).ensure();
+    const speech = await openSqliteAsrStore(db, sealer);
     const preference = {
       tenantId: owner.tenantId,
       userId: owner.userId,
@@ -77,19 +73,19 @@ describe('local owner authority (isolated SQLite)', () => {
     await speech.upsertPreference(owner.tenantId, owner.userId, preference);
     expect(await speech.getPreference(owner.tenantId, owner.userId)).toEqual(preference);
     expect(
-      await (await SqliteAsrStore.open(db, sealer)).getPreference(owner.tenantId, owner.userId)
+      await (await openSqliteAsrStore(db, sealer)).getPreference(owner.tenantId, owner.userId)
     ).toEqual(preference);
-    const saved = (await db.query('SELECT * FROM host_speech_preferences')).rows[0]!;
-    expect(saved.owner_id).toBe(owner.ownerId);
-    expect(saved.sealed_config).not.toContain('isolated-secret');
+    const saved = (await db.query('SELECT * FROM asr_user_preferences')).rows[0]!;
+    expect(saved.account_id).toBe(owner.ownerId);
+    expect(JSON.stringify(saved)).not.toContain('isolated-secret');
     await expect(speech.getPreference(owner.tenantId, owner.ownerId)).rejects.toThrow();
-    await db.query("UPDATE host_speech_preferences SET provider='tampered'");
+    await db.query("UPDATE asr_user_preferences SET provider='tampered'");
     await expect(speech.getPreference(owner.tenantId, owner.userId)).rejects.toThrow('无法解密');
     expect((await db.query('SELECT * FROM identity_accounts')).rows).toEqual([]);
   });
 
   it('migrates memory scopes and history without changing records or replaying old commands', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
@@ -153,11 +149,11 @@ describe('local owner authority (isolated SQLite)', () => {
         ]
       }
     ]);
-    const owner = await (await SqliteLocalOwnerStore.open(db, options())).ensure();
+    const owner = await (await openSqliteLocalOwnerStore(db, options())).ensure();
     const nextScope = { ...scope, id: owner.ownerId };
     let permitted = true;
     const open = () =>
-      SqliteCoreMemory.open(db, async () =>
+      openSqliteCoreMemory(db, async () =>
         permitted ? [{ ...nextScope, label: '个人记忆', writable: true }] : []
       );
     let memory = await open();
@@ -185,7 +181,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('creates an owner and sealed device key without any account, credential, membership or placeholder identity', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const login = await store.bootstrap({ ip: null, userAgent: 'KeeCo test host' });
     expect(login.owner.ownerId).toMatch(/^[a-f0-9-]{14}7[a-f0-9-]{21}$/);
     expect(login.owner.ownerId).not.toBe(login.owner.userId);
@@ -217,9 +213,9 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('projects remote account links without changing or exposing a local account', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const owner = await store.ensure();
-    const links = new SqliteAccountConnections(db, sealer);
+    const links = openSqliteAccountConnections(db, sealer);
     const remoteAccount = newEntityId();
     const link = await links.begin({
       ownerId: owner.ownerId,
@@ -251,7 +247,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('preserves legacy identities and business references, migrates known cookies, and reopens with the same owner', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
@@ -268,7 +264,7 @@ describe('local owner authority (isolated SQLite)', () => {
       'preserved'
     ]);
     const before = (await db.query('SELECT * FROM identity_accounts')).rows;
-    let store = await SqliteLocalOwnerStore.open(db, options());
+    let store = await openSqliteLocalOwnerStore(db, options());
     const owner = await store.ensure();
     expect(owner.userId).toBe(oldUser!.userId);
     expect(owner.tenantId).toBe(oldUser!.tenantId);
@@ -284,13 +280,13 @@ describe('local owner authority (isolated SQLite)', () => {
     );
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'owner.sqlite'));
-    store = await SqliteLocalOwnerStore.open(db, options());
+    store = await openSqliteLocalOwnerStore(db, options());
     expect(await store.ensure()).toEqual(owner);
     expect((await db.query('SELECT * FROM host_owner_legacy_accounts')).rows).toHaveLength(1);
   });
 
   it('rolls back the whole bootstrap on persistence failure and can retry without losing the legacy owner', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     await db.query(
       "CREATE TRIGGER fail_owner_audit BEFORE INSERT ON identity_audit_log BEGIN SELECT RAISE(ABORT,'test interruption'); END"
     );
@@ -302,7 +298,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('fails closed when the keyring is unavailable, with no partially initialized owner', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, {
+    const store = await openSqliteLocalOwnerStore(db, {
       ...options(),
       sealer: {
         ...sealer,
@@ -316,7 +312,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('does not resume revoked sessions or recreate an inactive owner', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const login = await store.bootstrap({ ip: null, userAgent: null });
     await db.query('UPDATE host_access_sessions SET revoked_at=?', [new Date().toISOString()]);
     expect(await store.resolve(login.token)).toBeNull();
@@ -327,9 +323,9 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('refuses a copied database without its device key, without changing owner or session', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const login = await store.bootstrap({ ip: null, userAgent: null });
-    const copied = await SqliteLocalOwnerStore.open(db, {
+    const copied = await openSqliteLocalOwnerStore(db, {
       ...options(),
       sealer: {
         ...sealer,
@@ -345,14 +341,14 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('keeps one owner across simultaneous bootstrap attempts', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const owners = await Promise.all([store.ensure(), store.ensure(), store.ensure()]);
     expect(new Set(owners.map((owner) => owner.ownerId)).size).toBe(1);
     expect((await db.query('SELECT * FROM host_device_keys')).rows).toHaveLength(1);
   });
 
   it('enforces local HTTP boundaries and issues only host sessions, including the old route alias', async () => {
-    const owners = await SqliteLocalOwnerStore.open(db, options());
+    const owners = await openSqliteLocalOwnerStore(db, options());
     await owners.ensure();
     const app = Fastify();
     const bootstrapProofs = new LocalBootstrapProofs();
@@ -433,7 +429,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('authenticates business requests with a host cookie and never supplies an account principal', async () => {
-    const owners = await SqliteLocalOwnerStore.open(db, options());
+    const owners = await openSqliteLocalOwnerStore(db, options());
     await owners.ensure();
     const bootstrapProofs = new LocalBootstrapProofs();
     const app = createLocalHttpApp({
@@ -490,27 +486,22 @@ describe('local owner authority (isolated SQLite)', () => {
     async (mode) => {
       let legacyActor: { tenantId: string; userId: string } | undefined;
       if (mode === 'upgrade') {
-        const accounts = await SqliteAccountIdentityStore.open(db, {
+        const accounts = await openSqliteAccountIdentityStore(db, {
           sessionTtlMs: 60_000,
           rememberMeTtlMs: 60_000
         });
         const login = await accounts.localDefault({ ip: null, userAgent: null });
         legacyActor = (await accounts.ownerUser(login.login.principal.authentication.accountId))!;
       }
-      const sessions = new SqliteSessionStore(db, {
-        bindSessionRun: async () => {
-          throw new Error('model execution is outside this migration test');
-        }
-      });
-      await sessions.initialize();
-      const projects = await SqliteProjects.open(db);
+      const sessions = await openSqliteSessionStore(db);
+      const projects = await openSqliteProjects(db);
       const input = {
         name: '保留项目',
         description: '原有描述',
         commandKey: 'owner-migration-create'
       };
       const before = legacyActor ? await projects.create(legacyActor, input) : null;
-      const owners = await SqliteLocalOwnerStore.open(db, options());
+      const owners = await openSqliteLocalOwnerStore(db, options());
       const actor = await owners.ensure();
       const project = await projects.create(actor, input);
       if (before) expect(project).toEqual(before);
@@ -528,7 +519,7 @@ describe('local owner authority (isolated SQLite)', () => {
         management: { commandKey: 'owner-session-create', projectId: project.id }
       });
       expect((await projects.sessionProjects(actor, [session.id]))[session.id]).toBe(project.id);
-      await SqliteProjects.open(db);
+      await openSqliteProjects(db);
       expect((await projects.get(actor, project.id)).id).toBe(project.id);
       await expect(projects.list({ ...actor, userId: newEntityId() })).rejects.toThrow();
       expect((await db.query('SELECT owner_id FROM projects')).rows).toEqual([
@@ -542,7 +533,7 @@ describe('local owner authority (isolated SQLite)', () => {
   );
 
   it('migrates account-keyed resources with dependent foreign keys and preserves their IDs, values and child rows', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
@@ -567,7 +558,7 @@ describe('local owner authority (isolated SQLite)', () => {
       },
       { sql: "INSERT INTO owner_example_references VALUES('reference','resource')" }
     ]);
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     const owner = await store.ensure();
     const tables = [
       { table: 'owner_example_resources', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
@@ -595,12 +586,12 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('rebuilds an account-keyed table that an authority trigger on another table still names', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
     await legacy.localDefault({ ip: null, userAgent: null });
-    const owner = await (await SqliteLocalOwnerStore.open(db, options())).ensure();
+    const owner = await (await openSqliteLocalOwnerStore(db, options())).ensure();
     await db.transaction([
       {
         script: true,
@@ -638,7 +629,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('preserves reviewed cascading leaf rows and rejects unreviewed cascades', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
@@ -656,7 +647,7 @@ describe('local owner authority (isolated SQLite)', () => {
       7,
       new Uint8Array([0, 255, 12])
     ]);
-    const owner = await (await SqliteLocalOwnerStore.open(db, options())).ensure();
+    const owner = await (await openSqliteLocalOwnerStore(db, options())).ensure();
     const table = { table: 'owner_parent', legacyColumn: 'account_id', ownerColumn: 'owner_id' };
     await expect(migrateLocalOwnerTables(db, 'cascade', [table])).rejects.toThrow(
       'cascading_child'
@@ -675,53 +666,164 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('migrates interaction resources and controller leases atomically, preserving original receipts', async () => {
-    const legacy = await SqliteAccountIdentityStore.open(db, {
+    const legacy = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 60_000
     });
     const login = await legacy.localDefault({ ip: null, userAgent: null });
     const accountId = login.login.principal.authentication.accountId;
-    const owner = await (await SqliteLocalOwnerStore.open(db, options())).ensure();
-    const state = new InMemoryInteractionStore();
+    const owner = await (await openSqliteLocalOwnerStore(db, options())).ensure();
     const resourceId = newEntityId(),
-      nodeId = newEntityId();
-    await state.openResource({
+      nodeId = newEntityId(),
+      activationId = newEntityId(),
+      leaseId = newEntityId(),
+      operationId = newEntityId(),
+      callId = newEntityId(),
+      attachmentId = newEntityId(),
+      sessionId = newEntityId();
+    const at = '2026-10-01T00:00:00.000Z',
+      later = '2026-10-01T00:00:01.000Z';
+    const launchSpec = {
       resourceId,
-      scope: { tenantId: owner.tenantId, workspaceId: newEntityId() },
-      ownerSubjectId: accountId,
-      nodeId,
       kind: 'browser',
-      exclusivityKey: null,
-      now: new Date(),
-      launchSpec: {
+      nodeId,
+      providerId: 'playwright',
+      providerVersion: '1.0.0',
+      launchMode: 'attach',
+      attachEndpointId: 'endpoint-1'
+    };
+    const receipt = { execution: 'confirmed', steps: [1, 2] };
+    const delivery = (id: string, filename: string, createdAt: string) => [
+      id,
+      {
+        id,
+        callId,
         resourceId,
-        kind: 'browser',
-        nodeId,
-        providerId: 'playwright',
-        providerVersion: '1.0.0',
-        launchMode: 'isolated'
+        ownerAccountId: accountId,
+        attachmentId,
+        filename,
+        byteSize: 3,
+        createdAt
       }
-    });
-    const resource = (await state.getResource(resourceId))!;
-    await state.transitionResource(resourceId, resource.version, { status: 'ready' }, new Date());
-    const activationId = newEntityId();
-    await state.startActivation({ activationId, resourceId, now: new Date() });
-    await state.updateActivationStatus(activationId, 'ready', new Date());
-    await new LeaseManager({ store: state }).takeover({
-      resourceId,
-      subjectId: accountId,
-      ttlMs: 60_000
-    });
-    const snapshot = JSON.parse(state.exportState());
-    delete snapshot.schemaVersion;
-    for (const [, record] of snapshot.resources) {
-      record.ownerAccountId = record.ownerSubjectId;
-      delete record.ownerSubjectId;
-    }
-    for (const [, lease] of snapshot.leases) {
-      lease.holder.accountId = lease.holder.subjectId;
-      delete lease.holder.subjectId;
-    }
+    ];
+    const snapshot = {
+      resources: [
+        [
+          resourceId,
+          {
+            id: resourceId,
+            scope: { tenantId: owner.tenantId, workspaceId: newEntityId() },
+            ownerAccountId: accountId,
+            nodeId,
+            kind: 'browser',
+            exclusivityKey: null,
+            launchSpec,
+            status: 'active',
+            statusReason: null,
+            fence: '2',
+            quiescentPending: false,
+            version: 4,
+            createdAt: at,
+            updatedAt: later
+          }
+        ]
+      ],
+      activations: [
+        [
+          activationId,
+          {
+            id: activationId,
+            resourceId,
+            generation: 1,
+            hostLaunchGeneration: 1,
+            status: 'ready',
+            createdAt: at,
+            closedAt: null
+          }
+        ]
+      ],
+      leases: [
+        [
+          leaseId,
+          {
+            id: leaseId,
+            resourceId,
+            activationId,
+            holder: { kind: 'controller', accountId },
+            mode: 'human',
+            fence: '2',
+            deadlineAt: '2099-01-01T00:00:00.000Z',
+            status: 'active',
+            revokedReason: null,
+            createdAt: at,
+            releasedAt: null,
+            revokedAt: null
+          }
+        ]
+      ],
+      operations: [
+        [
+          operationId,
+          {
+            id: operationId,
+            authorityDomain: 'local',
+            nodeId,
+            invocationId: newEntityId(),
+            runId: newEntityId(),
+            resourceId,
+            leaseId,
+            fence: '2',
+            argsDigest: 'digest',
+            kind: 'action',
+            state: 'settled',
+            stateReason: null,
+            deadlineAt: later,
+            enqueuedAt: at,
+            dispatchedAt: at,
+            executingAt: at,
+            settledAt: later,
+            receipt
+          }
+        ]
+      ],
+      tombstones: [
+        {
+          id: newEntityId(),
+          operationId: null,
+          resourceId,
+          leaseId: null,
+          resourceFence: '1',
+          reason: 'stop',
+          createdAt: at
+        }
+      ],
+      events: [
+        [
+          resourceId,
+          [
+            {
+              resourceId,
+              seq: 1,
+              type: 'resource.ready',
+              payload: { accountId },
+              occurredAt: at
+            }
+          ]
+        ]
+      ],
+      annotations: [],
+      deliveries: [
+        delivery(newEntityId(), 'first.txt', at),
+        delivery(newEntityId(), 'replayed.txt', later)
+      ],
+      sessionLinks: [
+        [
+          `${sessionId}:${resourceId}`,
+          { sessionId, resourceId, ownerAccountId: accountId, associatedAt: at }
+        ]
+      ],
+      queueSeq: 1
+    };
     const original = JSON.stringify(snapshot);
     await db.migrate('interaction', 1, [
       {
@@ -730,17 +832,28 @@ describe('local owner authority (isolated SQLite)', () => {
     ]);
     await db.query('INSERT INTO interaction_state VALUES(1,1,?)', [original]);
     const migrated = await openSqliteInteractionStore(db);
-    expect((await migrated.getResource(resourceId))?.ownerSubjectId).toBe(owner.ownerId);
+    const resource = await migrated.getResource(resourceId);
+    expect(resource).toMatchObject({ ownerSubjectId: owner.ownerId, fence: 2n, launchSpec });
+    expect(await migrated.listResourcesByAttachEndpoint('endpoint-1')).toHaveLength(1);
     expect((await migrated.listActiveLeases())[0]?.holder).toEqual({
       kind: 'controller',
       subjectId: owner.ownerId
     });
+    expect((await migrated.getOperation(operationId))?.receipt).toEqual(receipt);
+    expect(await migrated.listResourceEvents(resourceId)).toEqual([
+      expect.objectContaining({ seq: 1, payload: { accountId } })
+    ]);
+    expect((await migrated.listTombstones({ resourceId }))[0]?.resourceFence).toBe(1n);
+    expect(await migrated.deliveriesForCall({ callId, ownerSubjectId: owner.ownerId })).toEqual([
+      expect.objectContaining({ filename: 'replayed.txt', createdAt: later })
+    ]);
+    expect(await migrated.listResourceSessions(owner.ownerId, resourceId)).toEqual([sessionId]);
     expect(
       (await db.query('SELECT state FROM interaction_owner_legacy_state')).rows[0]?.state
     ).toBe(original);
-    expect((await (await openSqliteInteractionStore(db)).getResource(resourceId))?.id).toBe(
-      resourceId
-    );
+    const reopened = await openSqliteInteractionStore(db);
+    expect((await reopened.getResource(resourceId))?.version).toBe(4);
+    expect(await reopened.listResourceEvents(resourceId)).toHaveLength(1);
     expect(
       JSON.parse(String((await db.query('SELECT state FROM interaction_state')).rows[0]?.state))
         .events
@@ -748,7 +861,7 @@ describe('local owner authority (isolated SQLite)', () => {
   });
 
   it('refuses unmapped resource ownership and rolls back every table without weakening foreign keys', async () => {
-    const store = await SqliteLocalOwnerStore.open(db, options());
+    const store = await openSqliteLocalOwnerStore(db, options());
     await store.ensure();
     await db.query(
       'CREATE TABLE owner_unmapped(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,body TEXT)'

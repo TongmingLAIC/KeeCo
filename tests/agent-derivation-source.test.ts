@@ -6,9 +6,9 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   AgentAuthoringService,
   InMemoryAgentPlatformStore,
-  SqliteAgentPlatformStore,
   readCandidateSourceChain,
-  authorityDigest
+  authorityDigest,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import { agentDerivationContract, seedDerivation } from './helpers/agent-derivation-source.js';
@@ -24,7 +24,7 @@ describe('derivation in isolated SQLite', () =>
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
     cleanup.push(() => db.close());
-    return SqliteAgentPlatformStore.open(db);
+    return openSqliteAgentPlatformStore(db);
   }));
 it('preserves missing upstream history instead of upgrading a historical candidate to a new origin', async () => {
   const store = new InMemoryAgentPlatformStore(),
@@ -63,7 +63,7 @@ it('resolves the same upstream after SQLite close and reopen', async () => {
   const path = join(root, 'data.sqlite');
   let db = await SqliteDatabase.open(path);
   cleanup.push(() => db.close());
-  const store = await SqliteAgentPlatformStore.open(db),
+  const store = await openSqliteAgentPlatformStore(db),
     h = await seedDerivation(store);
   const result = await h.author.createAgent(h.input, h.principal);
   const built = await h.builder.build(h.actor, {
@@ -75,7 +75,7 @@ it('resolves the same upstream after SQLite close and reopen', async () => {
   db = await SqliteDatabase.open(path);
   expect(
     await readCandidateSourceChain(
-      await SqliteAgentPlatformStore.open(db),
+      await openSqliteAgentPlatformStore(db),
       h.scope.tenantId,
       built.candidate.id
     )

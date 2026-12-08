@@ -7,15 +7,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
-  PgAgentPlatformStore,
   verifyNativeCandidate,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -191,7 +191,12 @@ describe('native construction (memory)', () =>
   contract(async () => new InMemoryAgentPlatformStore()));
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('native construction (isolated PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
 
   it('preserves old source bindings on upgrade while allowing repeated construction of the same content', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-native-construction-'));
@@ -222,7 +227,11 @@ describePg('native construction (isolated PostgreSQL)', () => {
 
   it('rolls back every record on a late write failure, then survives new connections and services', async () => {
     const { pool, config } = await database();
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     await pool.query(`CREATE FUNCTION fail_native_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected completion failure'; END $$;
       CREATE TRIGGER fail_native_completion BEFORE INSERT ON agent_construction_step_evidence FOR EACH ROW EXECUTE FUNCTION fail_native_completion()`);
     await expect(h.builder.construct(actor, h.input)).rejects.toThrow(
@@ -246,7 +255,9 @@ describePg('native construction (isolated PostgreSQL)', () => {
     const newPool = createPool(config, () => {});
     cleanup.push(() => newPool.end());
     const restarted = new NativeAgentBuildService(
-      new PgAgentPlatformStore(newPool),
+      new SqlAgentPlatformStore(postgresEngine(newPool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
       async () => true
     );
     expect(await restarted.construct(actor, h.input)).toEqual({ ...first, replayed: true });

@@ -7,11 +7,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ConnectionsService } from '@keeco/connections';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
-  LoginThrottle,
-  PgAccountIdentityStore,
-  PgAccountMergeStore,
+  SqlAccountIdentityStore,
+  AccountMergeStore,
   hashSessionToken,
   type AccountMergeTokenResolver,
   type AccountPrincipal
@@ -54,16 +53,15 @@ const connectionsStub = {
 
 async function world(): Promise<World> {
   const { pool } = await worldSchema();
-  const accounts = new PgAccountIdentityStore(pool, {
+  const accounts = new SqlAccountIdentityStore(postgresEngine(pool, { detached: true }), {
     sessionTtlMs: 10 * 60_000,
-    rememberMeTtlMs: 60 * 60_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+    rememberMeTtlMs: 60 * 60_000
   });
   const resolver: AccountMergeTokenResolver = async (token) => {
     const principal: AccountPrincipal | null = await accounts.resolve(token);
     return principal ? { accountId: principal.authentication.accountId } : null;
   };
-  const merges = new PgAccountMergeStore(pool, resolver);
+  const merges = new AccountMergeStore(postgresEngine(pool, { detached: true }), resolver);
   const app = Fastify();
   cleanup.push(() => app.close());
   registerConnectionTransportRoutes(app, {

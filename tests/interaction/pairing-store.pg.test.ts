@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import {
   PairingAuthority,
-  PgControlPlaneSettlements,
-  PgPairingStore,
+  SqlControlPlaneSettlements,
+  SqlPairingStore,
   computeHelloProof
 } from '@keeco/interaction-node';
 import { NODE_PROTOCOL_VERSION, nodeHelloMaterial } from '@keeco/interaction-contracts';
@@ -41,13 +42,16 @@ const AUTHORITY_DOMAIN = 'keeco-pairing-test';
 
 describeInteractionPg('WP10 pg pairing store: durability across processes', () => {
   let db: InteractionPgDatabase;
-  let storeA: PgPairingStore;
-  let storeB: PgPairingStore;
+  let storeA: SqlPairingStore;
+  let storeB: SqlPairingStore;
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    storeA = new PgPairingStore(db.pool, sealOf(MASTER_KEY));
-    storeB = new PgPairingStore(await db.secondPool(), sealOf(MASTER_KEY));
+    storeA = new SqlPairingStore(postgresEngine(db.pool, { detached: true }), sealOf(MASTER_KEY));
+    storeB = new SqlPairingStore(
+      postgresEngine(await db.secondPool(), { detached: true }),
+      sealOf(MASTER_KEY)
+    );
   });
 
   afterAll(async () => {
@@ -219,8 +223,14 @@ describeInteractionPg('WP10 pg pairing store: durability across processes', () =
   });
 
   it('settlements are per-authority-domain and idempotent', async () => {
-    const a = new PgControlPlaneSettlements(db.pool, 'authority-a');
-    const b = new PgControlPlaneSettlements(db.pool, 'authority-b');
+    const a = new SqlControlPlaneSettlements(
+      postgresEngine(db.pool, { detached: true }),
+      'authority-a'
+    );
+    const b = new SqlControlPlaneSettlements(
+      postgresEngine(db.pool, { detached: true }),
+      'authority-b'
+    );
     const invocationId = newEntityId();
     await a.markSettled(invocationId);
     await a.markSettled(invocationId); // replay is a no-op

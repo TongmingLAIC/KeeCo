@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgConnectionCoreStore } from '@keeco/connections';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
+import { SqlConnectionCoreStore } from '@keeco/connections';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -20,7 +20,7 @@ test('0354 backfills only bound public account/archive labels and preserves cred
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
     await migrate(pool, resolve('migrations'), schema, { throughVersion: '0353' });
-    const store = new PgConnectionCoreStore(pool, schema);
+    const store = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     const app = await store.saveApp({
       providerId: 'github',
       appType: 'product',
@@ -51,8 +51,8 @@ test('0354 backfills only bound public account/archive labels and preserves cred
       VALUES ($1,$2,'tenant','user','github','account',$3,'sealed-connection-v1','archived-opaque',now(),now(),'active',1,'Original service','[]',now())`,
       [ids[0], newEntityId(), newEntityId()]
     );
-    const credentials = new PgCredentialStore(
-      pool,
+    const credentials = new SqlCredentialStore(
+      postgresIsolatedEngine(pool),
       new SecretsBox({ masterKey: generateMasterKey() })
     );
     const key = credentialKey('connection', ids[0]!);

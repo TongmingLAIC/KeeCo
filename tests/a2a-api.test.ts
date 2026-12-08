@@ -1,4 +1,5 @@
 import { accountAuthority } from './helpers/account-world.js';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
 import Fastify from 'fastify';
 import { agentCardPath } from '@keeco/contracts';
 import {
@@ -26,9 +27,7 @@ import {
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
 import type { Client } from '@a2a-js/sdk/client';
 import {
-  InMemoryIdentityStore,
-  InMemoryServiceAccountStore,
-  MemoryDirectoryTx,
+  type SqlServiceAccountStore,
   type ServiceAccountRecord,
   type ServiceAccountWriteInput
 } from '@keeco/identity';
@@ -351,7 +350,7 @@ interface ProductionHarness {
   readonly releaseId: string;
   readonly cordis: Context;
   /** REAL service-account store + authority (identity C1) behind machine auth. */
-  readonly serviceAccounts: InMemoryServiceAccountStore;
+  readonly serviceAccounts: SqlServiceAccountStore;
   /** REAL gateway key authority (model-gateway C2) behind machine auth. */
   readonly gatewayKeys: GatewayKeyService;
   readonly gatewayKeyStore: InMemoryGatewayApiKeyStore;
@@ -383,7 +382,8 @@ async function startProductionHarness(
     guard
   } = await accountAuthority(authCleanup, SCOPE.tenantId);
   const identity = { resolveSession: guard.resolve };
-  const identityStore = new InMemoryIdentityStore();
+  const identityDirectory = await openIdentityDirectory();
+  authCleanup.push(() => identityDirectory.close());
   const owner = await directory.createUser({
     email: 'owner@example.com',
     displayName: 'Owner',
@@ -394,9 +394,9 @@ async function startProductionHarness(
     displayName: 'Peer User',
     password: 'peer-user-password-1'
   });
-  await identityStore.createUser(owner);
-  await identityStore.createUser(peerUser);
-  const serviceAccounts = new InMemoryServiceAccountStore(identityStore);
+  for (const user of [owner, peerUser])
+    await identityDirectory.seedUser({ id: user.id, tenantId: SCOPE.tenantId, email: user.email });
+  const serviceAccounts = identityDirectory.serviceAccounts;
   const serviceAccountAuthority = {
     read: (query: {
       readonly tenantId: string;
@@ -651,20 +651,13 @@ async function startProductionHarness(
     serviceAccounts,
     gatewayKeys,
     gatewayKeyStore,
-    async createServiceAccount(input) {
-      const tx = new MemoryDirectoryTx(() => undefined);
-      const record = await serviceAccounts.create(
-        { tenantId: SCOPE.tenantId, ownerUserId: owner.id, ...input },
-        tx
+    createServiceAccount(input) {
+      return identityDirectory.transactor.within((tx) =>
+        serviceAccounts.create({ tenantId: SCOPE.tenantId, ownerUserId: owner.id, ...input }, tx)
       );
-      tx.commit();
-      return record;
     },
-    async updateServiceAccount(id, input) {
-      const tx = new MemoryDirectoryTx(() => undefined);
-      const record = await serviceAccounts.update(id, input, tx);
-      tx.commit();
-      return record;
+    updateServiceAccount(id, input) {
+      return identityDirectory.transactor.within((tx) => serviceAccounts.update(id, input, tx));
     },
     async login(email, password) {
       const login = await accounts.login({ email, password, ip: null, userAgent: null });

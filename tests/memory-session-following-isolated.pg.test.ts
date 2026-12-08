@@ -1,5 +1,5 @@
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { PgIdentityStore } from '@keeco/identity';
+import { SqlIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import type { AgentReferenceRequest } from '@keeco/agent-runtime';
@@ -16,7 +16,7 @@ import { parseResourceMemoryMaterials } from '@keeco/memory';
 import { PgCoreMemoryProvider, registerReferenceComposer } from '@keeco/execution-plane';
 import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/memory';
 import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime/context';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 
@@ -71,7 +71,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         )
       ).rows[0]!;
       const platformUserId = newEntityId();
-      await new PgIdentityStore(pool).createUser({
+      await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
         id: platformUserId,
         tenantId: '',
         email: 'platform@example.test',
@@ -119,7 +119,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           text: '隔离上下文'
         })
       ).sessionId;
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       const createSession = async (user: typeof owner) => {
         const sessionId = newEntityId();
         await sessions.createSession({

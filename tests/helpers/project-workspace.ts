@@ -17,7 +17,7 @@ import {
   projectWorkspaceDirectory,
   workspaceGitAvailable
 } from '@keeco/execution-plane';
-import { PgProjectFiles } from '@keeco/plugins/sessions';
+import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../../apps/api/src/app.js';
 import { mkDockerMountableDir } from './docker-mountable.js';
@@ -156,7 +156,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
             }
           }
 
-          const fileOwner = new PgProjectFiles(pool);
+          const fileOwner = pgProjectFiles(pool);
           const recoveryUrl = `/api/v1/projects/${project.id}/workspace/recovery`;
           async function recoveryReview() {
             const response = await app.inject({ url: recoveryUrl, headers: owner.headers });
@@ -602,7 +602,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
 
             // Workspace facts: AGENTS.md index is bounded and ordered; the last
             // command fact records the most recent recorded invocation.
-            const facts = await projectWorkspaceFacts(pool, owner.actor, sessionId);
+            const facts = await projectWorkspaceFacts(pgProjects(pool), owner.actor, sessionId);
             expect(facts).not.toBeNull();
             expect(facts && !('unavailable' in facts)).toBe(true);
             if (facts && !('unavailable' in facts)) {

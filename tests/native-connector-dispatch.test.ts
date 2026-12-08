@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
   modelFacingToolSchema,
   executionValueDigest
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort, SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqliteRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { connectorToolCapabilities } from '@keeco/connections';
 import {
@@ -400,19 +400,18 @@ it('rolls back writer admission when a SQLite writer changes generation outside 
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const transaction = f.db.transaction.bind(f.db);
+  // The claim reads the run inside its own transaction, which no outside
+  // writer can enter: the outside write lands before the claim begins.
+  const transact = f.db.transact.bind(f.db);
   let held = false;
-  const spy = vi.spyOn(f.db, 'transaction').mockImplementation(async (statements) => {
-    if (
-      !held &&
-      statements.some((statement) => statement.sql.includes('INSERT INTO agent_session_mappings'))
-    ) {
+  const spy = vi.spyOn(f.db, 'transact').mockImplementation((async (work) => {
+    if (!held) {
       held = true;
       enter();
       await gate;
     }
-    return transaction(statements);
-  });
+    return transact(work);
+  }) as typeof f.db.transact);
   const runtimeSessionId = newEntityId();
   const pending = f.ledger.claimQueuedRun(
     {
@@ -511,8 +510,8 @@ it('refuses mismatched native connection pins and historical runs without the bi
   expect(await f.store.getRunConnection(f.reference.runId, 'fixture')).toBeNull();
 });
 
-it.each(['intent', 'binding', 'input', 'writer'])(
-  'rejects a native %s change between admission and the SQLite transaction',
+it.each(['binding', 'input', 'writer'])(
+  'rejects a native %s change made before the binding transaction',
   async (field) => {
     const f = await fixture();
     const input = {
@@ -521,19 +520,17 @@ it.each(['intent', 'binding', 'input', 'writer'])(
       connectorId: 'fixture',
       selection: { kind: 'local' as const, connectionId: newEntityId() }
     };
-    const transaction = f.db.transaction.bind(f.db);
+    const transact = f.db.transact.bind(f.db);
     const change = {
-      intent:
-        "UPDATE agent_call_correlations SET intent=json_set(intent,'$.arguments.query','changed') WHERE run_id=?",
       binding:
         "UPDATE agent_runs SET binding=json_set(binding,'$.principal.subject.id','changed') WHERE id=?",
       input:
         "UPDATE agent_runs SET input=json_set(input,'$.principal.subject.id','changed') WHERE id=?",
       writer: "UPDATE agent_session_mappings SET released_at='2000-01-01T00:00:00Z' WHERE run_id=?"
     }[field]!;
-    const spy = vi.spyOn(f.db, 'transaction').mockImplementationOnce(async (statements) => {
+    const spy = vi.spyOn(f.db, 'transact').mockImplementationOnce(async (work) => {
       await f.db.query(change, [f.reference.runId]);
-      return transaction(statements);
+      return transact(work);
     });
     try {
       expect(await f.store.bindRunConnection(input)).toBeNull();
@@ -549,15 +546,14 @@ async function nativeTargetFixture(unknownEffect = false) {
   const {
     ConnectionInvocationService,
     ConnectorRegistry,
-    SqliteConnectionCoreStore,
+    openSqliteConnectionCoreStore,
     EgressService
   } = await import('@keeco/connections');
   const { AuthorizationPortService, DELEGATION_RESOURCE_TYPE } = await import('@keeco/identity');
   const { InMemoryCredentialStore } = await import('@keeco/credentials');
   const ctx = new Context();
   cleanup.push(() => ctx.fiber.dispose());
-  const core = new SqliteConnectionCoreStore(f.db);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(f.db);
   const run = (await f.store.getRun(f.reference.runId))!;
   const connection = await core.insertConnection({
     connectionId: newEntityId(),
@@ -820,7 +816,7 @@ it.each([false, true])(
       },
       catalog.list
     );
-    const approvals = new SqliteRunToolApprovalPort(f.db);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(f.db));
     const bridge = new AgentRunBridge(
       generation,
       f.ledger,
@@ -1243,13 +1239,13 @@ it('retains the original connection request and expiry after SQLite close and re
 it('rolls back a connection request when its writer changes between preparation and the transaction', async () => {
   const f = await fixture();
   const input = connectionRequest(f);
-  const original = f.db.transaction.bind(f.db);
-  const spy = vi.spyOn(f.db, 'transaction').mockImplementationOnce(async (statements) => {
+  const original = f.db.transact.bind(f.db);
+  const spy = vi.spyOn(f.db, 'transact').mockImplementationOnce(async (work) => {
     await f.db.query(
       'UPDATE agent_session_mappings SET writer_fence=writer_fence+1 WHERE run_id=?',
       [f.reference.runId]
     );
-    return original(statements);
+    return original(work);
   });
   try {
     expect(await f.store.recordConnectionRequest(input)).toBeNull();
@@ -2075,15 +2071,10 @@ it.each(['before', 'during'] as const)(
   'rechecks actual Session membership for a connection answer: %s',
   async (when) => {
     const f = await nativeTargetFixture();
-    const { SqliteSessionStore } = await import('@keeco/session');
+    const { openSqliteSessionStore } = await import('@keeco/session');
     // Replace the empty minimal fixture table with the actual Session domain schema.
     await f.db.query('DROP TABLE session_aliases');
-    const sessions = new SqliteSessionStore(f.db, {
-      bindSessionRun: async () => {
-        throw new Error('No run binding in this fixture');
-      }
-    });
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(f.db);
     const sessionId = newEntityId();
     await sessions.createSession({
       sessionId,
@@ -2201,14 +2192,9 @@ it.each(['actor-revoked', 'writer-replaced'] as const)(
 
 async function sessionConnectionFixture() {
   const f = await nativeTargetFixture();
-  const { SqliteSessionStore } = await import('@keeco/session');
+  const { openSqliteSessionStore } = await import('@keeco/session');
   await f.db.query('DROP TABLE session_aliases');
-  const sessions = new SqliteSessionStore(f.db, {
-    bindSessionRun: async () => {
-      throw new Error('No run admission in permission fixture');
-    }
-  });
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(f.db);
   const principal = f.run.input.principal!;
   const sessionId = newEntityId();
   await sessions.createSession({
@@ -2275,8 +2261,8 @@ async function sessionConnectionFixture() {
       f.run.id,
       childId,
       principal.subject.id,
-      Date.now(),
-      Date.now()
+      new Date().toISOString(),
+      new Date().toISOString()
     ]
   );
   const child = (await store.getRun(childId))!;

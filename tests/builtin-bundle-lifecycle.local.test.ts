@@ -94,17 +94,17 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
       installed.revision.components.find((row) => row.id === 'host')!.assetPaths.includes(row.path)
     )!;
     const database = host.runtime.context.sqliteDatabase;
-    await database.query(
-      "UPDATE artifacts SET status='deleted',record=json_set(record,'$.status','deleted') WHERE tenant_id=? AND id=?",
-      [actor.tenantId, asset.artifactId]
-    );
+    await database.query("UPDATE artifacts SET status='deleted' WHERE tenant_id=? AND id=?", [
+      actor.tenantId,
+      asset.artifactId
+    ]);
     try {
       await expect(authority.resolve(actor)).rejects.toMatchObject({ code: 'asset_unavailable' });
     } finally {
-      await database.query(
-        "UPDATE artifacts SET status='available',record=json_set(record,'$.status','available') WHERE tenant_id=? AND id=?",
-        [actor.tenantId, asset.artifactId]
-      );
+      await database.query("UPDATE artifacts SET status='available' WHERE tenant_id=? AND id=?", [
+        actor.tenantId,
+        asset.artifactId
+      ]);
     }
     expect(await authority.resolve(actor)).toEqual(original);
     const components = localPluginComponents({

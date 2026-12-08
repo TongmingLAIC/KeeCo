@@ -5,12 +5,12 @@ import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import {
   AutomationDispatcher,
   automationCreatorTools,
-  PgAutomationStore,
+  SqlAutomationStore,
   createAutomationPlugin,
   type AutomationExecutionPort
 } from '@keeco/automation';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { NativeAutomationExecution } from '@keeco/execution-plane';
+import { NativeAutomationExecution, SqlAutomationExecutionRecords } from '@keeco/execution-plane';
 import { createSessionAutomationTools } from '@keeco/automation';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -22,12 +22,12 @@ import { Pool } from 'pg';
 import { Context, type Fiber } from '@keeco/cordis';
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
-  PgAgentPlatformStore,
-  newCandidateConfigurationResolution
+  newCandidateConfigurationResolution,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
@@ -53,7 +53,11 @@ describePg('published automation through API and independent worker', () => {
     mountedExecution = execution;
     const context = new Context();
     const fiber = context.plugin(
-      createAutomationPlugin({ store: new PgAutomationStore(pool), execution, autoPoll: false })
+      createAutomationPlugin({
+        store: new SqlAutomationStore(postgresEngine(pool)),
+        execution,
+        autoPoll: false
+      })
     );
     fibers.push(fiber);
     await fiber;
@@ -247,7 +251,9 @@ describePg('published automation through API and independent worker', () => {
       payload: { modelScope: 'personal', defaultModelId: 'automation-model' }
     });
     expect(preference.statusCode, preference.body).toBe(200);
-    const platform = new PgAgentPlatformStore(pool);
+    const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const lifecycle = new AgentLifecycleService(platform);
     const { agent } = await new AgentAuthoringService(platform).createAgent({
       tenantId,
@@ -667,7 +673,11 @@ describePg('published automation through API and independent worker', () => {
     const host = built!.runtime.context.automation;
     const tools = createSessionAutomationTools({
       service: () => host,
-      lifecycle: new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+      lifecycle: new AgentLifecycleService(
+        new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        })
+      ),
       resolver: built!.runtime.context.executionBinding,
       workspaceId: 'default'
     });
@@ -765,6 +775,8 @@ describePg('published automation through API and independent worker', () => {
     expect(response.statusCode, response.body).toBeLessThan(300);
     const sessionId = response.json().sessionId;
     let creationConfirmations = 0;
+    const conversationTasks = () =>
+      pool.query("SELECT id FROM automation_tasks WHERE definition->>'source'='conversation'");
     await until(async () => {
       const session = await built!.app.inject({ url: '/api/v1/sessions/' + sessionId, headers });
       const runId = session.json().session.mainRunId;
@@ -778,7 +790,7 @@ describePg('published automation through API and independent worker', () => {
         .approvals.filter((item: { actionable: boolean }) => item.actionable)) {
         if (approval.capabilityId === 'automation.create') {
           creationConfirmations++;
-          expect((await pool.query('SELECT id FROM automation_tasks')).rowCount).toBe(0);
+          expect((await conversationTasks()).rowCount).toBe(0);
         }
         const decided = await built!.app.inject({
           method: 'POST',
@@ -788,7 +800,7 @@ describePg('published automation through API and independent worker', () => {
         });
         expect(decided.statusCode, decided.body).toBe(200);
       }
-      return (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1;
+      return (await conversationTasks()).rowCount === 1;
     });
     expect(creationConfirmations).toBe(1);
     await until(
@@ -809,12 +821,14 @@ describePg('published automation through API and independent worker', () => {
       status: 'succeeded',
       approval: { status: 'approved' }
     });
-    const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers })).json()
-      .data;
+    const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers }))
+      .json()
+      .data.filter((task: { source: string }) => task.source === 'conversation');
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({
       name: '审批后的周报',
       source: 'conversation',
+      creationSession: { id: sessionId, title: expect.any(String) },
       enabled: true,
       schedule: { timezone: 'Asia/Shanghai', time: '09:00', weekdays: [1] }
     });
@@ -834,7 +848,7 @@ describePg('published automation through API and independent worker', () => {
     built = undefined;
     expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(0);
     const before = (await pool.query('SELECT id,binding FROM agent_runs')).rows[0]!;
-    await new PgAutomationStore(pool).write(
+    await new SqlAutomationStore(postgresEngine(pool)).write(
       { tenantId, userId },
       { prompt: 'LATER_TASK_EDIT', patchFields: ['prompt'] },
       task.id
@@ -895,12 +909,18 @@ describePg('published automation through API and independent worker', () => {
         mountAutomation,
         mountOffice: cordisOfficeMount()
       });
-      const store = new PgAutomationStore(pool, () => new Date(Date.now() + 2000));
+      const store = new SqlAutomationStore(postgresEngine(pool), {
+        now: () => new Date(Date.now() + 2000)
+      });
       const unsupported = new NativeAutomationExecution({
-        pool,
+        records: new SqlAutomationExecutionRecords(postgresEngine(pool, { detached: true })),
         ledger: new PgRunStore(pool),
         runs: worker.service,
-        lifecycle: new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+        lifecycle: new AgentLifecycleService(
+          new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          })
+        ),
         workspaceId: config.runtime.workspaceId,
         resolver: {
           resolveForSubmission: async () => ({

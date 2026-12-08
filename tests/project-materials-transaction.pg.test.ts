@@ -3,12 +3,12 @@ import { resolve } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
-import { PgDocumentStore, createDocumentContentStore, documentDigest } from '@keeco/document';
+import { SqlDocumentStore, createDocumentContentStore, documentDigest } from '@keeco/document';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { PgProjects, PgProjectMaterials } from '@keeco/session';
+import { pgProjects, pgProjectMaterials } from '@keeco/session';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -51,13 +51,16 @@ async function world(maxConnections: number) {
     [registered.login.principal.authentication.accountId]
   );
   const actor = { tenantId: registered.tenantId, userId: row.rows[0]!.owner_user_id };
-  const projects = new PgProjects(pool);
+  const projects = pgProjects(pool);
   const project = await projects.create(actor, {
     name: 'Materials',
     description: '',
     commandKey: 'original'
   });
-  const documents = new PgDocumentStore(pool, createDocumentContentStore({ directory, s3: null }));
+  const documents = new SqlDocumentStore(
+    postgresEngine(pool),
+    createDocumentContentStore({ directory, s3: null })
+  );
   const documentId = newEntityId();
   const commit = async (content: string, key: string) => {
     const bytes = Buffer.from(content);
@@ -81,7 +84,7 @@ async function world(maxConnections: number) {
     documentId,
     commit,
     documents,
-    materials: new PgProjectMaterials(pool),
+    materials: pgProjectMaterials(pool),
     resolveDocument: (id: string) => documents.readDocument(actor, id, 0)
   };
 }

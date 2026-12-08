@@ -31,17 +31,20 @@ run('production model mapping in isolated schemas', () => {
       await pool.query(`CREATE SCHEMA ${source};
         CREATE TABLE ${source}.model_providers (LIKE model_providers INCLUDING DEFAULTS);
         CREATE TABLE ${source}.models (LIKE models INCLUDING DEFAULTS);
-        ALTER TABLE ${source}.models DROP COLUMN name, ADD COLUMN display_name text NOT NULL;
+        ALTER TABLE ${source}.models DROP COLUMN name, ADD COLUMN display_name text NOT NULL,
+          ADD legacy_model_ids text[] NOT NULL DEFAULT '{}', ADD model_types text[] NOT NULL DEFAULT '{}',
+          ADD model_features text[] NOT NULL DEFAULT '{}';
         ALTER TABLE ${source}.models ADD model_spec_id text, ADD price_currency text, ADD input_price_currency text, ADD output_price_currency text, ADD cache_price_currency text,
           ADD inference_pricing jsonb, ADD input_price_per_1k numeric, ADD output_price_per_1k numeric, ADD cache_price_cents_per_1k numeric,
           ADD implicit_cache_hit_price_per_1k numeric, ADD explicit_cache_read_price_per_1k numeric, ADD cache_creation_price_per_1k numeric,
           ADD reasoning_output_price_per_1k numeric, ADD image_output_price_per_1k numeric;
         CREATE TABLE ${source}.model_routes (LIKE model_routes INCLUDING DEFAULTS);
+        ALTER TABLE ${source}.model_routes ADD compliance_tags text[] NOT NULL DEFAULT '{}';
         CREATE TABLE ${source}.model_grants (LIKE model_grants INCLUDING DEFAULTS);
         INSERT INTO ${source}.model_providers(id,tenant_id,provider_key,name,base_url,credential_ref,status,created_at,updated_at)
           VALUES ('old-provider','old-tenant','provider','Provider','https://provider.example.test','sealed-fixture','active',now(),now());
-        INSERT INTO ${source}.models(id,tenant_id,provider_id,model_id,upstream_model_id,display_name,status,price_currency,input_price_per_1k,output_price_per_1k,parameter_policy,model_spec_id,created_at,updated_at)
-          VALUES ('old-model','old-tenant','old-provider','unchanged-client-name','upstream-name','Model','enabled','CNY',0.123456789,0.3,'{"rules":[{"protocol":"openai_chat","drop":["top_p"]}]}','old-spec',now(),now());
+        INSERT INTO ${source}.models(id,tenant_id,provider_id,model_id,legacy_model_ids,model_types,upstream_model_id,display_name,status,price_currency,input_price_per_1k,output_price_per_1k,parameter_policy,model_spec_id,created_at,updated_at)
+          VALUES ('old-model','old-tenant','old-provider','unchanged-client-name','{old-client-name}','{chat}','upstream-name','Model','enabled','CNY',0.123456789,0.3,'{"rules":[{"protocol":"openai_chat","drop":["top_p"]}]}','old-spec',now(),now());
         INSERT INTO ${source}.model_routes(id,tenant_id,provider_id,model_catalog_id,upstream_model_id,route_kind,parameter_policy,created_at,updated_at)
           VALUES ('old-route','old-tenant','old-provider','old-model','upstream-name','catalog_default','{"rules":[]}',now(),now());
         INSERT INTO ${source}.model_grants(id,tenant_id,model_catalog_id,scope,subject_id,created_at)
@@ -71,6 +74,17 @@ run('production model mapping in isolated schemas', () => {
         pricing: { inputPer1k: '0.123456789' }
       });
       expect(model.parameter_policy.rules[0].drop).toEqual(['top_p']);
+      expect(
+        (
+          await pool.query(
+            'SELECT field, value FROM model_list_values WHERE model_id=$1 ORDER BY field, position',
+            [model.id]
+          )
+        ).rows
+      ).toEqual([
+        { field: 'legacy_model_id', value: 'old-client-name' },
+        { field: 'model_type', value: 'chat' }
+      ]);
       expect(provider.credential_ref).toBe('sealed-fixture');
       expect(route).toMatchObject({ model_catalog_id: model.id, provider_id: provider.id });
       expect(grant).toMatchObject({ model_catalog_id: model.id, subject_id: tenantId });

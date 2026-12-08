@@ -9,13 +9,14 @@ import {
   OptimizationService,
   budgetSchema,
   optimizationDigest as digest,
+  optimizationHoldoutDigest,
   optimizationModelView,
   type OptimizationPorts,
   type OptimizationSuite
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { SqliteOptimizationStore } from '../apps/api/src/local-optimization-store.js';
+import { openSqliteOptimizationStore } from '../apps/api/src/local-optimization-store.js';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -28,7 +29,7 @@ async function setup(kind: 'skill' | 'agent' = 'skill') {
     await db.close();
     await rm(root, { recursive: true, force: true });
   });
-  const store = await SqliteOptimizationStore.open(db),
+  const store = await openSqliteOptimizationStore(db),
     registry = new OptimizationRegistry();
   const dispose = registry.register(
     kind === 'skill' ? skillOptimizerContribution() : agentOptimizerContribution()
@@ -177,7 +178,7 @@ it('keeps cancellation visible during external work and marks interrupted model 
   const root = await mkdtemp(join(tmpdir(), 'keeco-optimizer-crash-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   try {
-    let store = await SqliteOptimizationStore.open(db);
+    let store = await openSqliteOptimizationStore(db);
     const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
     const registry = new OptimizationRegistry();
     registry.register(skillOptimizerContribution());
@@ -221,7 +222,7 @@ it('keeps cancellation visible during external work and marks interrupted model 
     });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    store = await SqliteOptimizationStore.open(db);
+    store = await openSqliteOptimizationStore(db);
     await store.recoverInterrupted(actor, job.id);
     await store.recoverInterrupted(actor, job.id);
     const recovered = await store.get(actor, job.id);
@@ -232,6 +233,74 @@ it('keeps cancellation visible during external work and marks interrupted model 
       activeStep: { outcomeUnknown: true }
     });
     expect(await store.get({ ...actor, userId: newEntityId() }, job.id)).toBeNull();
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps optimization jobs and holdout claims recorded before the timestamp columns', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-optimizer-legacy-'));
+  const path = join(root, 'isolated.sqlite');
+  let db = await SqliteDatabase.open(path);
+  try {
+    await db.migrate('session-optimizations', 1, [
+      {
+        script: true,
+        sql: `CREATE TABLE session_optimizations(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,session_id TEXT NOT NULL,input_id TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),cancel_requested INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,UNIQUE(tenant_id,owner_user_id,session_id,input_id));
+      CREATE TABLE optimization_holdout_uses(tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,suite_digest TEXT NOT NULL,job_id TEXT NOT NULL,PRIMARY KEY(tenant_id,owner_user_id,suite_digest));`
+      }
+    ]);
+    const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
+    const job = {
+      ...actor,
+      id: newEntityId(),
+      kind: 'skill' as const,
+      version: 0,
+      state: 'collecting' as const,
+      pin: skillOptimizerContribution().pin,
+      origin: { inputId: newEntityId(), inputSeq: 1, requirement: 'optimize' },
+      budget: budgetSchema.parse({}),
+      candidates: [],
+      usage: { calls: 0, tokens: 0, reservedTokens: 0, unknownCalls: 0 },
+      cancelRequested: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      suite: {
+        id: newEntityId(),
+        digest: digest('suite'),
+        repeats: 1,
+        minGain: 0.05,
+        development: [],
+        holdout: []
+      }
+    };
+    await db.query('INSERT INTO session_optimizations VALUES(?,?,?,?,?,?,?,?)', [
+      job.id,
+      ...Object.values(actor),
+      job.origin.inputId,
+      JSON.stringify(job),
+      1,
+      job.createdAt
+    ]);
+    await db.query('INSERT INTO optimization_holdout_uses VALUES(?,?,?,?)', [
+      actor.tenantId,
+      actor.userId,
+      optimizationHoldoutDigest(job),
+      job.id
+    ]);
+    for (const _open of ['upgraded', 'reopened']) {
+      const store = await openSqliteOptimizationStore(db);
+      expect(await store.get(actor, job.id)).toEqual({ ...job, cancelRequested: true });
+      await expect(store.claimHoldout(job)).rejects.toThrow('optimization_holdout_already_used');
+      await db.close();
+      db = await SqliteDatabase.open(path);
+    }
+    expect(
+      (await db.query('SELECT updated_at FROM session_optimizations')).rows[0]?.['updated_at']
+    ).toBe(job.createdAt);
+    expect(
+      (await db.query('SELECT created_at FROM optimization_holdout_uses')).rows[0]?.['created_at']
+    ).toBe(job.createdAt);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity';
+import { openSqliteAccountConnections, openSqliteDeviceTrustStore } from '@keeco/identity';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 
@@ -104,7 +104,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
     ]);
     const db = host.runtime.context.sqliteDatabase;
     const sealer = new SecretsAccessOutboundSealer(host.secrets!);
-    const links = new SqliteAccountConnections(db, sealer);
+    const links = openSqliteAccountConnections(db, sealer);
     const connection = await links.begin({
       ownerId: login.owner.ownerId,
       accountId,
@@ -114,7 +114,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
     });
     await links.suspend(connection, 'isolated-device-key');
     await links.activate(connection);
-    const trust = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
+    const trust = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
     await trust.recordOutboundCredential({
       targetScope: connection.targetScope,
       deviceKey: 'isolated-device-key',

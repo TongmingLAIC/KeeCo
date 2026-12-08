@@ -1,3 +1,4 @@
+import { sqliteEngine } from '@keeco/storage';
 import { setHostPluginEnabled, hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { SqliteDocumentStore } from '@keeco/document';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -22,7 +23,7 @@ import {
   createRunPrincipalReader,
   SessionEvidenceReader,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   nativeSessionHistoryContext,
   officeRunEvidenceAuthorizer,
   officeEvidenceAuthorizer
@@ -75,7 +76,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -491,7 +492,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       ).toBe(true);
       const sessions = host.runtime.context.personalLocalSessions;
       const messages = new SessionModelMessages(
-        new SqliteSessionMessageEvidenceSource(db, store),
+        new SqlSessionMessageEvidenceSource(sqliteEngine(db)),
         ledger,
         sessions.store
       );

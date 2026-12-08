@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { SqliteRunStore, ExecutionCapacity } from '@keeco/agent-runtime';
 import {
   HarnessHost,
@@ -24,9 +24,10 @@ import {
   type GenerateOptions
 } from '@keeco/harness/runtime/types';
 import {
-  SqliteHumanDecisions,
+  HumanDecisions,
   SqliteRunLedgerPort,
-  createSqliteSessionPersistencePlugin
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
 } from '@keeco/plugin-platform';
 import {
   AgentRunOrchestrator,
@@ -168,7 +169,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
       'fixture-fence'
     ]
   );
-  let decisions = new SqliteHumanDecisions(db, authority);
+  let decisions = new HumanDecisions(sqliteEngine(db), authority, undefined, 'local-owner', db);
   await decisions.initialize();
   await decisions.setPreferences(sessionId, actor, {
     completion: failure ? 'automatic' : 'human',
@@ -184,7 +185,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
       publicationId,
       entries: [],
       moduleResolver: new ModuleResolver({ mode: 'release' }),
-      sessionPersistence: createSqliteSessionPersistencePlugin(db)
+      sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
     });
     const ctx = generation.internalContext();
     historicalLoopDecisions(ctx);
@@ -256,7 +257,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     await db.close();
     db = await SqliteDatabase.open(dbPath);
     runs = await SqliteRunStore.open(db);
-    decisions = new SqliteHumanDecisions(db, authority);
+    decisions = new HumanDecisions(sqliteEngine(db), authority, undefined, 'local-owner', db);
     await decisions.initialize();
     host = new HarnessHost();
     ctx = await mount();

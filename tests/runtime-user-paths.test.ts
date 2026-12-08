@@ -6,10 +6,10 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { SqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/memory';
+import { openSqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/memory';
 import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
-import { SqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
+import { openSqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
 import Fastify from 'fastify';
 import {
   openComposition,
@@ -39,7 +39,7 @@ it('reviews organization without writing; CAS protects drafts and history surviv
   const db = await fixture();
   const scope = { kind: 'personal' as const, id: newEntityId() };
   let authorized = true;
-  const core = await SqliteCoreMemory.open(db, async () =>
+  const core = await openSqliteCoreMemory(db, async () =>
     authorized ? [{ ...scope, label: 'Personal', writable: true }] : []
   );
   const ctx = new Context();
@@ -411,7 +411,7 @@ it('persists model routing, honors observation/explicit modes, deduplicates and 
 
 it('persists change cursors, coalesces while running, pauses and resumes without duplicate occurrences', async () => {
   const db = await fixture();
-  const store = await SqliteAutomationStore.open(db);
+  const store = await openSqliteAutomationStore(db);
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const task = await store.write(actor, {
     name: 'Watch',
@@ -435,7 +435,7 @@ it('persists change cursors, coalesces while running, pauses and resumes without
     )
   ).toHaveLength(1);
   expect(await store.observeChange(task, '3')).toBe(false);
-  const restarted = await SqliteAutomationStore.open(db);
+  const restarted = await openSqliteAutomationStore(db);
   expect(await restarted.observeChange(task, '2')).toBe(false);
   const paused = await store.setEnabled(actor, task.id, false);
   expect(await restarted.observeChange(paused, '3')).toBe(false);
@@ -447,7 +447,7 @@ it('persists change cursors, coalesces while running, pauses and resumes without
 
 it('unloads change sources and still permits pausing a task whose source was revoked', async () => {
   const db = await fixture();
-  const store = await SqliteAutomationStore.open(db);
+  const store = await openSqliteAutomationStore(db);
   const ctx = new Context();
   const fiber = ctx.plugin(
     createAutomationPlugin({

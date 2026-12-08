@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { DocumentHostAttachments, PgSessionResourceAuthority } from '@keeco/execution-plane';
+import {
+  DocumentHostAttachments,
+  SessionResourceAuthority,
+  SqlDocumentRevisionSource
+} from '@keeco/execution-plane';
 import { isEntityId } from '@keeco/ids';
 
 describe('Session attachment canonical resource identity', () => {
@@ -39,14 +43,14 @@ describe('Session attachment canonical resource identity', () => {
     await expect(
       attachments.metadata({ ...actor, tenantId: 'other' }, read.artifactId!)
     ).rejects.toMatchObject({ code: 'document_not_found' });
-    const authority = new PgSessionResourceAuthority(
-      {
+    const authority = new SessionResourceAuthority({
+      documents: new SqlDocumentRevisionSource({
         query: () => {
           throw new Error('Artifact reads must not query document revisions');
         }
-      } as unknown as Pool,
+      } as unknown as StorageEngine),
       artifacts
-    );
+    });
     const input = {
       tenantId: actor.tenantId,
       actor: { type: 'human' as const, id: actor.userId },

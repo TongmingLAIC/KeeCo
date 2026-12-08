@@ -2,14 +2,14 @@ import { itWithExternalScanner as it } from './helpers/real-external-scanner.js'
 import { expect, vi } from 'vitest';
 import {
   SkillService,
-  SqliteSkillStore,
-  SqliteSkillPublicationStore,
+  openSqliteSkillStore,
+  openSqliteSkillPublicationStore,
   SkillPublicationService
 } from '@keeco/skills';
 import * as composition from '@keeco/plugins/composition';
 import { ExecutionBindingAuthority, buildExecutionBinding } from '@keeco/agent-runtime';
 import { skillAuthorityOf } from '@keeco/execution-plane';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
 
@@ -59,7 +59,7 @@ it('imports the full scanned encrypted package idempotently and reads its origin
       scope: w.actor.scope
     }));
     const open = async () =>
-      new SkillService(await SqliteSkillStore.open(w.db!), undefined, undefined, port);
+      new SkillService(await openSqliteSkillStore(w.db!), undefined, undefined, port);
     const skills = await open();
     const principal = {
       kind: 'local-owner' as const,
@@ -72,8 +72,8 @@ it('imports the full scanned encrypted package idempotently and reads its origin
         verifiedAt: new Date().toISOString()
       }
     };
-    const installations = await SqliteAppStoreInstallations.open(w.db!);
-    const pins = new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(w.db!));
+    const installations = await openSqliteAppStoreInstallations(w.db!);
+    const pins = new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!));
     const native = new composition.SkillPublicationSource(w.catalog, skills, pins, {
       authorize: async () => false,
       owner: async () => null
@@ -212,11 +212,18 @@ it('imports the full scanned encrypted package idempotently and reads its origin
     expect((first.revision.manifest as { assets: unknown[] }).assets).toHaveLength(
       input.files.length
     );
-    const state = (
-      await w.db!.query('SELECT state FROM skill_owner_state WHERE tenant_id=?', [
-        w.actor.scope.tenantId
-      ])
-    ).rows[0]!.state;
+    const state = JSON.stringify(
+      await Promise.all(
+        ['skills', 'skill_revisions', 'skill_drafts'].map(
+          async (table) =>
+            (
+              await w.db!.query(`SELECT * FROM ${table} WHERE tenant_id=?`, [
+                w.actor.scope.tenantId
+              ])
+            ).rows
+        )
+      )
+    );
     expect(String(state)).not.toContain('Keep the original meaning.');
     expect(String(state)).not.toContain('Summarize the supplied text using');
     const adapter = skillAuthorityOf(reopened);
@@ -261,7 +268,7 @@ it('imports the full scanned encrypted package idempotently and reads its origin
     const hold = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const delayed = new SkillService(await SqliteSkillStore.open(w.db!), undefined, undefined, {
+    const delayed = new SkillService(await openSqliteSkillStore(w.db!), undefined, undefined, {
       ...port,
       read: async (...args) => {
         await hold;

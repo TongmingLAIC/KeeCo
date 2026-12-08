@@ -8,9 +8,9 @@ import { createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import {
   PluginPlatformService,
   archiveFromEntries,
-  createPgSessionPersistencePlugin
+  createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import Fastify from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -76,7 +76,12 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     runtime.harness.useInstallationServices(async (request) =>
       nativeHostServices(request, 'local', () => null)
     );
-    runtime.harness.useSessionPersistence(createPgSessionPersistencePlugin({ pool }));
+    runtime.harness.useSessionPersistence(
+      createSessionPersistencePlugin({
+        engine: postgresEngine(pool, { detached: true }),
+        ownership: 'mapping-lease'
+      })
+    );
     const lifecycle = createInstallationLifecycleSurface({
       pool,
       bootstrap: runtime.harness,

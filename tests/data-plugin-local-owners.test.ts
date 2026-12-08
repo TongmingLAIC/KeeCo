@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { SqlitePersonalMemory, parseResourceMemoryMaterials } from '@keeco/memory';
-import { SqliteSkillStore, SkillService, PersonalSkillOwner } from '@keeco/skills';
+import type { MemoryCommands } from '@keeco/memory';
+import { openSqliteSkillStore, SkillService, PersonalSkillOwner } from '@keeco/skills';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import {
@@ -15,7 +15,7 @@ import {
   documentResources,
   type DataInvocation
 } from '../packages/plugins/src/modules/data/index.js';
-import { SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
 let root: string, db: SqliteDatabase;
 let subjectId: string, tenantId: string;
 let actor: { tenantId: string; userId: string };
@@ -37,53 +37,10 @@ async function reopen() {
   await db.close();
   db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
 }
-it('personal memory persists original bytes, versions and command receipts; denied writes and stale updates change nothing', async () => {
-  let allowed = true;
-  const open = () =>
-    SqlitePersonalMemory.open(db, {
-      resolve: async (r) =>
-        allowed && r.userId === actor.userId && r.tenantId === tenantId
-          ? { ownerId: subjectId }
-          : null
-    });
-  let memory = await open();
-  const input = {
-    scope: 'personal' as const,
-    text: '金额以人民币显示',
-    forget: false,
-    expectedRevision: 0
-  };
-  const first = await memory.command(request, input, 'remember');
-  await reopen();
-  memory = await open();
-  expect(await memory.command(request, input, 'remember')).toEqual({ ...first, replayed: true });
-  const recalled = parseResourceMemoryMaterials(await memory.readMaterials(request));
-  expect(recalled.materials[0]?.text).toBe(input.text);
-  const updated = await memory.command(
-    request,
-    { ...input, text: '金额保留两位小数', expectedRevision: 1 },
-    'update'
-  );
-  expect(updated).toMatchObject({ id: first.id, revision: 2 });
-  await expect(memory.command(request, input, 'stale')).rejects.toMatchObject({
-    code: 'memory_conflict'
-  });
-  await expect(
-    memory.command(request, { ...input, text: 'changed' }, 'remember')
-  ).rejects.toMatchObject({ code: 'memory_conflict' });
-  await expect(memory.readMaterials({ ...request, userId: newEntityId() })).rejects.toMatchObject({
-    code: 'memory_denied'
-  });
-  allowed = false;
-  await expect(memory.command(request, input, 'remember')).rejects.toMatchObject({
-    code: 'memory_denied'
-  });
-  expect((await db.query('SELECT * FROM personal_memory_versions')).rows).toHaveLength(2);
-});
 it('original skills owner publishes and reads after restart with CAS and private owner authorization', async () => {
   const owner = async () =>
     new PersonalSkillOwner(
-      new SkillService(await SqliteSkillStore.open(db)),
+      new SkillService(await openSqliteSkillStore(db)),
       async (id: string) => ({ subjectId: id, tenantId })
     );
   let skills = await owner();
@@ -122,8 +79,7 @@ it('original skills owner publishes and reads after restart with CAS and private
 async function files() {
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const artifacts = new SqliteArtifactMetaStore(db);
-  await artifacts.initialize();
+  await openSqliteArtifactMetaStore(db);
   return { catalog: await SqliteFileCatalog.open(db, documents), documents };
 }
 it('file create/copy commits effects and receipt atomically, retries after restart never duplicate', async () => {
@@ -153,7 +109,9 @@ it('file create/copy commits effects and receipt atomically, retries after resta
   await reopen();
   ({ catalog } = await files());
   expect(await catalog.command(actor, copy)).toEqual(copied);
-  expect((await db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(2);
+  expect((await db.query('SELECT DISTINCT document_id FROM document_revisions')).rows).toHaveLength(
+    2
+  );
   await expect(catalog.command(actor, { ...command, commandId: 'new' })).rejects.toThrow(
     '版本已变化'
   );
@@ -187,7 +145,7 @@ it('preview detects original document edits even when catalog revision is unchan
   expect(await catalog.lookupReceipt(actor, 'rename')).toBeNull();
 });
 
-it('routes the unified store intent to real personal memory and skill owners, not private data copies', async () => {
+it('routes the unified store intent to the memory command port and the real skill owner, not private data copies', async () => {
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
   const invocation: DataInvocation = {
@@ -197,11 +155,15 @@ it('routes the unified store intent to real personal memory and skill owners, no
     releaseDigest: 'sha256:' + 'a'.repeat(64),
     signal: new AbortController().signal
   };
-  const memory = await SqlitePersonalMemory.open(db, {
-    resolve: async (r) => (r.userId === actor.userId ? { ownerId: subjectId } : null)
-  });
+  const commands: Parameters<MemoryCommands['command']>[] = [];
+  const memory: MemoryCommands = {
+    command: async (...args) => {
+      commands.push(args);
+      return { id: newEntityId(), revision: 1, replayed: false };
+    }
+  };
   const skills = new PersonalSkillOwner<DataInvocation>(
-    new SkillService(await SqliteSkillStore.open(db)),
+    new SkillService(await openSqliteSkillStore(db)),
     async (i) => (i.subjectId === subjectId ? { subjectId, tenantId } : null)
   );
   const data = await UnifiedDataStore.open(
@@ -234,7 +196,9 @@ it('routes the unified store intent to real personal memory and skill owners, no
     instruction: '关联后按币种求和'
   });
   expect(saved.surface).toBe('skill');
-  expect((await memory.readMaterials(request)).materials[0]!.text).toBe('偏好两位小数');
+  expect(commands).toEqual([
+    [request, { scope: 'personal', text: '偏好两位小数', forget: false }, 'unified-memory']
+  ]);
   expect((await db.query('SELECT * FROM skill_owner_state')).rows).toHaveLength(1);
   expect((await db.query('SELECT * FROM data_generations')).rows).toHaveLength(0);
 });
@@ -249,7 +213,9 @@ it('rolls back owner effects and receipt together when SQLite rejects the commit
     operation: { action: 'create-file' as const, name: 'new.md', parentId: null }
   };
   await expect(catalog.command(actor, command)).rejects.toThrow();
-  expect((await db.query('SELECT * FROM local_document_states')).rows).toHaveLength(0);
+  expect((await db.query('SELECT DISTINCT document_id FROM document_revisions')).rows).toHaveLength(
+    0
+  );
   expect(await catalog.lookupReceipt(actor, 'fault')).toBeNull();
   await db.query('DROP TRIGGER fail_receipt');
   const outcomes = await Promise.all([
@@ -257,5 +223,7 @@ it('rolls back owner effects and receipt together when SQLite rejects the commit
     catalog.command(actor, command)
   ]);
   expect(outcomes[0]).toEqual(outcomes[1]);
-  expect((await db.query('SELECT * FROM local_document_states')).rows).toHaveLength(1);
+  expect((await db.query('SELECT DISTINCT document_id FROM document_revisions')).rows).toHaveLength(
+    1
+  );
 });

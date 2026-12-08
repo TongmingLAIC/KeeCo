@@ -1,7 +1,7 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { SqliteDatabase, postgresEngine } from '@keeco/storage';
+import { SqlAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -16,7 +16,6 @@ import {
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
-  PgAgentPlatformStore,
   NATIVE_ARTIFACT_DEPENDENCY,
   NATIVE_VALIDATION_SUITES,
   verifyNativeCandidate,
@@ -256,7 +255,12 @@ describe('native Agent build (memory)', () =>
   contract(async () => new InMemoryAgentPlatformStore()));
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('native Agent build (PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
 
   it('preserves historical external artifact columns while adding native byte storage', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'native-build-upgrade-'));
@@ -299,7 +303,11 @@ describePg('native Agent build (PostgreSQL)', () => {
 
   it('rolls back all build records when candidate binding fails and survives a new service instance', async () => {
     const { pool } = await database();
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     await pool.query(`CREATE FUNCTION fail_native_binding() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected binding failure'; END $$;
       CREATE TRIGGER fail_native_binding BEFORE INSERT ON agent_candidate_artifacts FOR EACH ROW EXECUTE FUNCTION fail_native_binding()`);
     await expect(h.builder.build(actor, h.input)).rejects.toThrow('injected binding failure');
@@ -311,7 +319,12 @@ describePg('native Agent build (PostgreSQL)', () => {
       expect((await pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n).toBe(0);
     await pool.query('DROP TRIGGER fail_native_binding ON agent_candidate_artifacts');
     const built = await h.builder.build(actor, h.input);
-    const restarted = new NativeAgentBuildService(new PgAgentPlatformStore(pool), async () => true);
+    const restarted = new NativeAgentBuildService(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
+      async () => true
+    );
     expect(await restarted.build(actor, h.input)).toEqual({ ...built, replayed: true });
     await pool.query(
       "UPDATE agent_artifact_revisions SET native_bundle=replace(native_bundle,'Help with','Tamper with') WHERE id=$1",
@@ -362,10 +375,9 @@ describePg('native Agent build (PostgreSQL)', () => {
       payload: { expectedDraftVersion: 1, tenantId: 'forged', actor: 'forged', requiredSuites: [] }
     });
     expect(result.statusCode, result.body).toBe(201);
-    const candidate = await new PgAgentPlatformStore(pool).getCandidate(
-      me.tenantId,
-      result.json().candidate.id
-    );
+    const candidate = await new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    }).getCandidate(me.tenantId, result.json().candidate.id);
     expect(candidate).toMatchObject({ tenantId: me.tenantId, createdBy: me.id });
     expect(candidate!.requiredSuites).toContain('artifact-supply-chain');
     const replay = await app.inject({
@@ -391,6 +403,6 @@ describe('SQLite native publication authority', () => {
         await rm(root, { recursive: true, force: true });
       }
     });
-    return SqliteAgentPlatformStore.open(db);
+    return openSqliteAgentPlatformStore(db);
   });
 });

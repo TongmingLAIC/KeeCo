@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   CapabilityPermissions,
   permissionDigest,
@@ -89,7 +89,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         accountAuthentication: auth
       };
       const store = new PgRunStore(pool);
-      const approvals = new PgRunToolApprovalPort(pool);
+      const approvals = new SqlRunToolApprovalPort(postgresEngine(pool));
       const runId = newEntityId();
       const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
       const candidate = { kind: 'skill' as const, id: newEntityId(), digest: '1'.repeat(64) };

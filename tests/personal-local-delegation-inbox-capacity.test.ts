@@ -2,13 +2,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationInboxStore,
@@ -20,12 +23,8 @@ import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modu
 import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 const SCOPE = { tenantId: 'tenant-a' };
 const NOW_MS = T0.getTime();
 
@@ -75,15 +74,14 @@ const executionStub = (): RemoteDelegationExecutionPort & { submits: number } =>
 describe('delegation inbox capacity (R13, SQLite)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
+  let inbox: SqlDelegationInboxStore;
   let facade: RemoteDelegationService;
   let execution: ReturnType<typeof executionStub>;
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-r13-'));
     database = await SqliteDatabase.open(join(directory, 'loop.db'));
-    inbox = new SqliteDelegationInboxStore(database, { maxLiveOrders: 2 });
-    await inbox.initialize();
+    inbox = await openSqliteDelegationInboxStore(database, { maxLiveOrders: 2 });
     execution = executionStub();
     facade = new RemoteDelegationService({
       inbox,
@@ -98,11 +96,15 @@ describe('delegation inbox capacity (R13, SQLite)', () => {
   });
 
   it('rejects non-positive or fractional caps at construction, never at intake', () => {
-    expect(() => new SqliteDelegationInboxStore(database, { maxLiveOrders: 0 })).toThrow(TypeError);
-    expect(() => new SqliteDelegationInboxStore(database, { maxLiveOrders: 1.5 })).toThrow(
+    expect(() => new SqlDelegationInboxStore(sqliteEngine(database), { maxLiveOrders: 0 })).toThrow(
       TypeError
     );
-    expect(() => new SqliteDelegationInboxStore(database, { maxLiveOrders: 2 })).not.toThrow();
+    expect(
+      () => new SqlDelegationInboxStore(sqliteEngine(database), { maxLiveOrders: 1.5 })
+    ).toThrow(TypeError);
+    expect(
+      () => new SqlDelegationInboxStore(sqliteEngine(database), { maxLiveOrders: 2 })
+    ).not.toThrow();
   });
 
   it('pauses the third fresh key with zero durable trace, and the pause is transient', async () => {
@@ -214,8 +216,7 @@ describe('delegation inbox capacity (R13, SQLite)', () => {
   });
 
   it('absent cap = unbounded (06a ruling preserved): five orders all land', async () => {
-    const unbounded = new SqliteDelegationInboxStore(database);
-    await unbounded.initialize();
+    const unbounded = await openSqliteDelegationInboxStore(database);
     const openFacade = new RemoteDelegationService({
       inbox: unbounded,
       execution,
@@ -234,8 +235,7 @@ describe('delegation inbox capacity (R13, SQLite)', () => {
 
   it('initiator maps a paused wire answer to retry-later, never a verdict', async () => {
     // Sessions + delegations + outbox domains for the real initiator.
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_c',
       tenantId: 'tenant-a',
@@ -247,8 +247,7 @@ describe('delegation inbox capacity (R13, SQLite)', () => {
     });
     const delegations = new SqliteSessionDelegationStore(database);
     await delegations.initialize();
-    const outbox = new SqliteDelegationOutboxStore(database);
-    await outbox.initialize();
+    const outbox = await openSqliteDelegationOutboxStore(database);
     const transport: DelegationTransportPort = {
       // Alive and full: the pause is distinguishable from unreachable on the
       // wire, but recovery has the same shape — the outbox row stays.

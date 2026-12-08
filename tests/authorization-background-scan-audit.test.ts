@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import type { AuthorizationRequest, Decision, Principal } from '@keeco/contracts';
 import {
   AuthorizationPortService,
-  SqliteAuthorizationAuditStore,
+  openSqliteAuthorizationAuditStore,
   type AuthorizationAuditEntry
 } from '@keeco/identity';
 
@@ -44,7 +44,7 @@ async function world() {
   dirs.push(root);
   const db = await SqliteDatabase.open(join(root, 'audit.sqlite'));
   databases.push(db);
-  const store = await SqliteAuthorizationAuditStore.open(db);
+  const store = await openSqliteAuthorizationAuditStore(db);
   const ctx = new Context();
   contexts.push(ctx);
   const port = new AuthorizationPortService(ctx, {

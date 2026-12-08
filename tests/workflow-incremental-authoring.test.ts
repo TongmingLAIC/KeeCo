@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import {
   InMemoryAgentPlatformStore,
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   emptyGraphWorkflow,
   applyWorkflowPatch,
   isGraphWorkflowSpec,
   workflowEditingCatalog,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
@@ -298,7 +298,7 @@ describe('workflow incremental authoring', () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-authoring-'));
     let db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
-      const { service, workflow } = await setup(await SqliteAgentPlatformStore.open(db));
+      const { service, workflow } = await setup(await openSqliteAgentPlatformStore(db));
       await service.patchDraft({
         tenantId,
         actor,
@@ -309,7 +309,7 @@ describe('workflow incremental authoring', () => {
       const expected = await service.getDraft(tenantId, workflow.id);
       await db.close();
       db = await SqliteDatabase.open(join(root, 'test.sqlite'));
-      const restored = new WorkflowAuthoringService(await SqliteAgentPlatformStore.open(db));
+      const restored = new WorkflowAuthoringService(await openSqliteAgentPlatformStore(db));
       expect(await restored.getDraft(tenantId, workflow.id)).toEqual(expected);
       await expect(restored.getDraft(newEntityId(), workflow.id)).rejects.toMatchObject({
         code: 'workflow_not_found'

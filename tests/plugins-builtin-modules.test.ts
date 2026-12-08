@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import type { SessionCatalogItem } from '@keeco/contracts';
 import {
@@ -259,6 +260,7 @@ describe('builtin module catalogue', () => {
       'projects',
       'office',
       'project-files',
+      'shell',
       'workflows',
       'skills',
       'agents',
@@ -310,9 +312,9 @@ describe('builtin knowledge tools', () => {
       get: vi.fn(),
       retrieve: vi.fn()
     } as never;
-    const pool = { query: vi.fn() } as unknown as Pool;
+    const engine = { query: vi.fn() } as unknown as StorageEngine;
     const tool = knowledgeTools({
-      pool,
+      engine,
       permissions: permissions({ kind: 'resources', contextIds: ['user-1'] }),
       knowledge
     }).find((entry) => entry.id === 'knowledge.search')!;
@@ -321,7 +323,7 @@ describe('builtin knowledge tools', () => {
         callId: 'call-1'
       })
     ).rejects.toThrow('knowledge_query_required');
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(engine.query).not.toHaveBeenCalled();
   });
 });
 

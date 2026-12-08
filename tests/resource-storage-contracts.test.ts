@@ -3,23 +3,29 @@ import { deferred } from './helpers/resource-deferred.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
-import { SqliteDatabase, createPool } from '@keeco/storage';
+import {
+  SqliteDatabase,
+  createPool,
+  postgresEngine,
+  postgresIsolatedEngine,
+  sqliteEngine
+} from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import {
   MemoryBudgetReservations,
-  PgBudgetReservations,
-  SqliteBudgetReservations,
+  SqlBudgetReservations,
+  openSqliteBudgetReservations,
   type BudgetReservationStore
 } from '@keeco/quota';
 import {
   ArtifactService,
   FsBlobStore,
   InMemoryArtifactMetaStore,
-  PgArtifactMetaStore,
-  SqliteArtifactMetaStore,
-  type ArtifactMetaStore
+  type ArtifactMetaStore,
+  SqlArtifactMetaStore,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 
 for (const backend of ['memory', 'sqlite', 'pg'] as const)
@@ -40,14 +46,12 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
         budget = otherBudget = new MemoryBudgetReservations();
       } else if (backend === 'sqlite') {
         sqlite = await SqliteDatabase.open(join(directory, 'authority.db'));
-        const artifacts = new SqliteArtifactMetaStore(sqlite);
-        await artifacts.initialize();
-        const reservations = new SqliteBudgetReservations(sqlite);
-        await reservations.initialize();
+        const artifacts = await openSqliteArtifactMetaStore(sqlite);
+        const reservations = await openSqliteBudgetReservations(sqlite);
         meta = artifacts;
-        otherMeta = new SqliteArtifactMetaStore(sqlite);
+        otherMeta = new SqlArtifactMetaStore(sqliteEngine(sqlite));
         budget = reservations;
-        otherBudget = new SqliteBudgetReservations(sqlite);
+        otherBudget = await openSqliteBudgetReservations(sqlite);
       } else {
         const config = await loadConfig(resolve('.local/test-database.yaml'));
         if (!config.database) throw new Error('Dedicated test database required');
@@ -64,10 +68,13 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
           '0292_goal_budget_lifetime.sql'
         ])
           await pool.query(await readFile(resolve('migrations', file), 'utf8'));
-        meta = new PgArtifactMetaStore(pool);
-        otherMeta = new PgArtifactMetaStore(secondPool);
-        budget = new PgBudgetReservations(pool);
-        otherBudget = new PgBudgetReservations(secondPool);
+        meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
+        otherMeta = new SqlArtifactMetaStore(
+          postgresEngine(secondPool),
+          postgresIsolatedEngine(secondPool)
+        );
+        budget = new SqlBudgetReservations(postgresEngine(pool, { detached: true }));
+        otherBudget = new SqlBudgetReservations(postgresEngine(secondPool, { detached: true }));
       }
     });
     afterAll(async () => {
@@ -127,8 +134,7 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       expect(await budget.reserve(request)).toBe(true);
       await budget.settle(request.id, 40);
       await otherBudget.settle(request.id, 40);
-      const maintenance = budget as
-        MemoryBudgetReservations | PgBudgetReservations | SqliteBudgetReservations;
+      const maintenance = budget as MemoryBudgetReservations | SqlBudgetReservations;
       await maintenance.collectExpired();
       expect(await otherBudget.reserve(request)).toBe(true);
       expect(await otherBudget.reserve({ ...request, id: newEntityId(), amount: 61 })).toBe(false);
@@ -144,8 +150,7 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       );
       expect(results.filter(Boolean)).toHaveLength(2);
       if (sqlite) {
-        const reopened = new SqliteBudgetReservations(sqlite);
-        await reopened.initialize();
+        const reopened = await openSqliteBudgetReservations(sqlite);
         expect(await reopened.reserve({ ...request, id: newEntityId(), amount: 1 })).toBe(false);
         expect(
           (
@@ -303,8 +308,7 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       await service.close();
     });
     it('correlates crash holds and conservatively confirms recovery before expiry', async () => {
-      const store = budget as
-        MemoryBudgetReservations | PgBudgetReservations | SqliteBudgetReservations;
+      const store = budget as MemoryBudgetReservations | SqlBudgetReservations;
       const id = newEntityId(),
         requestId = newEntityId(),
         tenantId = newEntityId();
@@ -335,8 +339,7 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
     // page; a stateless re-call returns the same rows. The lookup is the
     // only sound way to answer "is this reference funded?".
     it('answers the funded probe by exact reservation identity', async () => {
-      const store = budget as
-        MemoryBudgetReservations | PgBudgetReservations | SqliteBudgetReservations;
+      const store = budget as MemoryBudgetReservations | SqlBudgetReservations;
       const id = newEntityId(),
         tenantId = newEntityId();
       const input = {

@@ -9,25 +9,24 @@ import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteModelCatalogStore } from '@keeco/model-gateway';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import {
-  SqliteAgentPlatformStore,
   AgentAuthoringService,
   NativeAgentBuildService,
   CandidateConfigurationService,
   AgentAdmissionService,
-  AgentLifecycleService
+  AgentLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   SkillService,
-  SqliteSkillStore,
+  openSqliteSkillStore,
   SkillPublicationService,
-  SqliteSkillPublicationStore
+  openSqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
   AgentRunService,
@@ -41,7 +40,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   createAgentRunSessionExecutionPort,
   createSessionAgentResolver,
   skillPublicationResolver,
@@ -58,13 +57,14 @@ import {
 import { AgentPublicationSource, SkillPublicationSource } from '@keeco/plugins/composition';
 import {
   SessionService,
-  SqliteSessionStore,
   SqliteSessionAdmission,
-  type SessionActorRef
+  type SessionActorRef,
+  openSqliteSessionStore
 } from '@keeco/session';
-import { SqliteRunBindingPort, SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SqliteAdmissionRunPort } from '@keeco/session/portable';
 import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
+import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -76,13 +76,13 @@ async function fixture(withSkill = false) {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const store = await SqliteAgentPlatformStore.open(db);
-  const catalog = await SqliteAppStoreCatalog.open(db);
-  const installations = await SqliteAppStoreInstallations.open(db);
-  const service = new SkillService(await SqliteSkillStore.open(db));
+  const store = await openSqliteAgentPlatformStore(db);
+  const catalog = await openSqliteAppStoreCatalog(db);
+  const installations = await openSqliteAppStoreInstallations(db);
+  const service = new SkillService(await openSqliteSkillStore(db));
   const publications = new SkillPublicationService(
     service,
-    await SqliteSkillPublicationStore.open(db)
+    await openSqliteSkillPublicationStore(db)
   );
   const owner = { kind: 'local-owner' as const, id: newEntityId() };
   const target = { kind: 'local-device' as const, host: 'desktop' as const, hostId: newEntityId() };
@@ -312,8 +312,7 @@ async function fixture(withSkill = false) {
 async function executionFixture() {
   const w = await fixture(true);
   const id = await w.prepare();
-  const models = new SqliteModelCatalogStore(w.db);
-  await models.initialize();
+  const models = await openSqliteModelCatalogStore(w.db);
   const pins = new WorkflowAgentPinAuthority({
     store: w.store,
     models,
@@ -1017,7 +1016,7 @@ it('refuses a newly resolved stale admission while preserving an already recorde
       { ...w.request, idempotencyKey: newEntityId() },
       { ...w.context, existingBinding: first.run.binding }
     )
-  ).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
+  ).rejects.toMatchObject({ code: 'engine_expectation_failed' });
   expect((await w.db.query('SELECT id FROM agent_runs')).rows).toHaveLength(2);
   expect((await runs.getRun(first.run.id))?.binding).toEqual(first.run.binding);
   await w.db.query('DROP TRIGGER invalidate_binding_proof');
@@ -1264,7 +1263,10 @@ it.each(['agent', 'skill', 'installation', 'version'] as const)(
     const id = await w.prepare();
     const statement =
       change === 'agent'
-        ? { sql: 'UPDATE agent_platform_state SET revision=revision+1 WHERE singleton=1' }
+        ? {
+            sql: 'UPDATE agent_publication_revisions SET revision=revision+1 WHERE tenant_id=?',
+            params: [w.scope.tenantId]
+          }
         : change === 'skill'
           ? {
               sql: 'UPDATE skill_owner_state SET revision=revision+1 WHERE tenant_id=?',
@@ -1392,8 +1394,7 @@ it('carries the selected store instance through actual Session admission and Run
   const runs = await SqliteRunStore.open(w.db, {
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
-  const sessions = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(w.db);
   const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
   const runService = new AgentRunService({
     store: runs,
@@ -1484,7 +1485,10 @@ it('carries the selected store instance through actual Session admission and Run
   );
   await w.installations.commit(w.owner, followPlan.id, followPlan.id);
   await w.host.tick();
-  const followed = await submit(service, selected, selectedRevision);
+  await expect(submit(service, selected, selectedRevision)).resolves.toMatchObject({
+    ok: false
+  });
+  const followed = await submit(service, selected);
   expect(followed).toMatchObject({ ok: true });
   if (!followed.ok) throw new Error('Following submission failed');
   const followedSession = (await sessions.getSession(scope, followed.sessionId))!;
@@ -1493,8 +1497,7 @@ it('carries the selected store instance through actual Session admission and Run
   );
   await expect(submit(service, w.id, selectedRevision)).resolves.toMatchObject({ ok: false });
   const before = (await w.db.query('SELECT id FROM agent_runs')).rows.length;
-  const restoredStore = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
-  await restoredStore.initialize();
+  const restoredStore = await openSqliteSessionStore(w.db);
   const restarted = new SessionService({ store: restoredStore, admission, execution });
   const current = (await w.installations.get(w.owner, selected))!;
   await w.installations.control(w.owner, selected, {
@@ -1515,8 +1518,7 @@ it('commissions one signed statement through the native named Agent, and stops q
   const ledger = await SqliteRunStore.open(w.db, {
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
-  const store = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
-  await store.initialize();
+  const store = await openSqliteSessionStore(w.db);
   const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
   const scope = { tenantId: w.scope.tenantId, workspaceId: w.execution.workspaceId };
   const actor: SessionActorRef = {
@@ -1539,7 +1541,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     nativeTools: [],
     resolveAgent: createSessionAgentResolver(w.lifecycle, w.pins),
     messages: new SessionModelMessages(
-      new SqliteSessionMessageEvidenceSource(w.db, ledger),
+      new SqlSessionMessageEvidenceSource(sqliteEngine(w.db)),
       new SqliteRunLedgerPort(w.db),
       store
     ),
@@ -1786,8 +1788,7 @@ it.each([
     const runs = await SqliteRunStore.open(w.db, {
       sessions: new PgMirroringSessionLedgerQueries(w.db)
     });
-    const sessions = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(w.db);
     const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
     const runService = new AgentRunService({
       store: runs,
@@ -1914,7 +1915,7 @@ it.each([
         });
       else
         await expect(childPromise).rejects.toMatchObject({
-          code: 'sqlite_compare_and_swap_failed'
+          code: 'engine_expectation_failed'
         });
       expect((await w.db.query('SELECT id FROM agent_runs')).rows).toHaveLength(1);
       expect((await runs.getRun(original.id))?.binding).toEqual(original.binding);

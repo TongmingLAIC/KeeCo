@@ -12,12 +12,13 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 import {
   ModelCatalogService,
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { accountCookie, accountWorld } from '../../tests/helpers/account-world.js';
+import { postgresEngine } from '@keeco/storage';
 
 const args = process.argv.slice(2);
 const option = (key: string) => {
@@ -110,7 +111,9 @@ try {
     "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",
     [userId]
   );
-  const store = new PgModelCatalogStore(cloud.pool);
+  const store = new SqlModelCatalogStore(postgresEngine(cloud.pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   const credentials = new ProviderCredentialResolver(new SecretsBox({ masterKey }));
   const catalog = new ModelCatalogService(
     store,

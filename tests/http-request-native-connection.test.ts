@@ -8,7 +8,7 @@ import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { ConnectorToolTarget } from '@keeco/execution-plane';
 import { SystemCapabilityCatalog } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionsHost,
@@ -17,7 +17,7 @@ import {
   ConnectorRegistry,
   connectorToolCapabilities,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createSecretInputAuthMethod
 } from '@keeco/connections';
 import type { HostFacts, Principal, Decision } from '@keeco/contracts';
@@ -38,9 +38,8 @@ async function fixture(grantedScopes = ['http.request']) {
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   const database = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => database.close());
-  const core = new SqliteConnectionCoreStore(database);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(
+  const core = await openSqliteConnectionCoreStore(database);
+  const credentials = await openSqliteCredentialStore(
     database,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

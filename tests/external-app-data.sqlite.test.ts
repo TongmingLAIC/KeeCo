@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
-import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 
 it('persists only sealed content and isolated keys across restart, then retains the revocation tombstone', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-external-data-'));
@@ -24,8 +24,8 @@ it('persists only sealed content and isolated keys across restart, then retains 
   const second = { ...binding, installationId: newEntityId() };
   const open = async () =>
     new ExternalAppData(
-      await SqliteCredentialStore.open(db, new SecretsBox({ masterKey })),
-      await SqliteExternalAppDataStorage.open(db),
+      await openSqliteCredentialStore(db, new SecretsBox({ masterKey })),
+      await openSqliteExternalAppDataStorage(db),
       async () => {},
       async (_binding, _action, _scope, _reader, task) =>
         db.withCommitGuard([{ sql: 'SELECT 1', expectRows: 1 }], task)
@@ -67,11 +67,11 @@ it('fences a queued SQLite write against permission revocation without publishin
   try {
     await db.query('CREATE TABLE test_policy (allowed INTEGER NOT NULL)', []);
     await db.query('INSERT INTO test_policy VALUES(1)', []);
-    const credentials = await SqliteCredentialStore.open(
+    const credentials = await openSqliteCredentialStore(
       db,
       new SecretsBox({ masterKey: generateMasterKey() })
     );
-    const storage = await SqliteExternalAppDataStorage.open(db);
+    const storage = await openSqliteExternalAppDataStorage(db);
     const binding = {
       installationId: newEntityId(),
       tenantId: newEntityId(),
@@ -121,11 +121,11 @@ it.each(['provision', 'destroy'] as const)(
     try {
       await db.query('CREATE TABLE key_policy (allowed INTEGER NOT NULL)', []);
       await db.query('INSERT INTO key_policy VALUES(1)', []);
-      const credentials = await SqliteCredentialStore.open(
+      const credentials = await openSqliteCredentialStore(
         db,
         new SecretsBox({ masterKey: generateMasterKey() })
       );
-      const storage = await SqliteExternalAppDataStorage.open(db);
+      const storage = await openSqliteExternalAppDataStorage(db);
       const binding = {
         installationId: newEntityId(),
         tenantId: newEntityId(),
@@ -154,19 +154,17 @@ it.each(['provision', 'destroy'] as const)(
       });
       // Created outside the guard so this represents an independent authority change.
       const revoked = request.then(() => db.query('UPDATE key_policy SET allowed=0', []));
-      const modify = credentials.modifyRecord.bind(credentials);
-      credentials.modifyRecord = (tenant, key, mutate) =>
-        modify(tenant, key, async (current, reader) => {
-          const next = await mutate(current, reader);
-          revoke();
-          await revoked;
-          return next;
-        });
+      const transact = credentials.transactRecord.bind(credentials);
+      credentials.transactRecord = async (tenant, key, work) => {
+        revoke();
+        await revoked;
+        return transact(tenant, key, work);
+      };
       await expect(data[action](binding)).rejects.toThrow();
       expect((await db.query('SELECT sealed_payload FROM credential_records', [])).rows).toEqual(
         before
       );
-      credentials.modifyRecord = modify;
+      credentials.transactRecord = transact;
       await db.query('UPDATE key_policy SET allowed=1', []);
       if (action === 'destroy')
         expect(await data.read(binding, '', 'original')).toEqual(new Uint8Array([7]));

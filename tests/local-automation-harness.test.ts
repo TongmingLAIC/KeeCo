@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAutomationStore } from '@keeco/automation';
-import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
-import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
+import { openSqliteAutomationStore } from '@keeco/automation';
+import { AgentLifecycleService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['loop', 'graph', 'plugin'])(
@@ -459,7 +459,7 @@ it.each(['loop', 'graph', 'plugin'])(
       await scheduler.close();
       const now = new Date();
       const past = new Date(now.getTime() - 60_000);
-      const store = await SqliteAutomationStore.open(host.runtime.context.sqliteDatabase, {
+      const store = await openSqliteAutomationStore(host.runtime.context.sqliteDatabase, {
         now: () => past
       });
       const task = await store.write(actor, {
@@ -493,7 +493,7 @@ it.each(['loop', 'graph', 'plugin'])(
       expect(
         (await call('GET', `/api/v1/sessions/${runs[0]!.sessionId}/items`)).items.length
       ).toBeGreaterThan(0);
-      const agents = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+      const agents = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
       const lifecycle = new AgentLifecycleService(agents);
       expect(
         (
@@ -518,7 +518,7 @@ it.each(['loop', 'graph', 'plugin'])(
         })
       ).rejects.toMatchObject({ code: 'agent_release_revoked' });
       await service.close();
-      const due = await SqliteAutomationStore.open(host.runtime.context.sqliteDatabase, {
+      const due = await openSqliteAutomationStore(host.runtime.context.sqliteDatabase, {
         now: () => past
       });
       const revoked = await due.write(actor, {

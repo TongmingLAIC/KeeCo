@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 // Actual Web composition and isolated PostgreSQL. The ledger is seeded directly
@@ -21,7 +21,7 @@ it('mounts the Office history guard in the Web root and refuses an unverifiable 
       source: 'http-session' as const,
       delegatedBy: null
     };
-    await new PgSessionStore(world.pool).createSession({
+    await pgSessionStore(world.pool).createSession({
       sessionId,
       tenantId,
       workspaceId,

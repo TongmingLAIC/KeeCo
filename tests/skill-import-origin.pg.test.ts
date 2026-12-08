@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSkillStore, SkillImportService, SkillService } from '@keeco/skills';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlSkillStore, SkillImportService, SkillService } from '@keeco/skills';
 import type { Pool } from 'pg';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -33,14 +33,14 @@ describePg('skill import origin (pg)', () => {
     });
     await migrate(pool, resolve('migrations'), schema);
 
-    const service = new SkillService(new PgSkillStore(pool));
+    const service = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
     const importer = new SkillImportService(service, async () => importedBody);
     const registered = await importer.import(tenantId, 'author', {
       owner: 'example',
       slug: 'pg-import'
     });
 
-    const reopened = new SkillService(new PgSkillStore(pool));
+    const reopened = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
     const revision = await reopened.getRevision(tenantId, registered.revisionId);
     expect(revision.importedSource).toMatchObject({
       schemaVersion: 1,

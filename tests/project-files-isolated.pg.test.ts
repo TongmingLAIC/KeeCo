@@ -1,4 +1,4 @@
-import { PgProjectFiles } from '@keeco/session';
+import { pgProjectFiles } from '@keeco/session';
 import { checkProjectFileStore } from './helpers/project-file-store-contract.js';
 import { checkSharedProjectFile } from '../scripts/acceptance/project-file-contract.mjs';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -424,7 +424,7 @@ describePg('project file workspace: conditional writes, search and tool access',
       // Tools: session-scoped access, honest conflicts, no cross-identity reach.
       const tools = createProjectFileToolsAccess(pgProjectFileToolStorage(pool));
       await checkProjectFileStore(
-        new PgProjectFiles(pool),
+        pgProjectFiles(pool),
         tools,
         owner.actor,
         project.id,

@@ -11,9 +11,9 @@ import { PgRunStore, revalidateSessionRun, type SubmitRunInput } from '@keeco/ag
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   type AcceptSubmissionInput,
-  type SessionInputRecord
+  type SessionInputRecord,
+  PgSessionDelegationStore
 } from '@keeco/session';
 import {
   queueRunAdmissionCases,
@@ -58,7 +58,7 @@ const textOf = (input: SessionInputRecord) => String((input.content as { text: s
 
 describePg('queue order agreed by the scheduler and the Run store (PostgreSQL)', () => {
   let pool: Pool;
-  let sessions: PgSessionStore;
+  let sessions: PgSessionDelegationStore;
   let admission: PgSessionAdmission;
   let runs: PgRunStore;
   let tokens = 0;
@@ -265,7 +265,7 @@ describePg('queue order agreed by the scheduler and the Run store (PostgreSQL)',
 
   beforeEach(async () => {
     pool = await freshSchema();
-    sessions = new PgSessionStore(pool);
+    sessions = new PgSessionDelegationStore(pool);
     admission = new PgSessionAdmission(pool);
     runs = new PgRunStore(pool);
     tokens = 0;

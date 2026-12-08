@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import {
   NotificationService,
-  PgNotificationStore,
+  SqlNotificationStore,
   type NotificationAdmission,
   type NotificationInvocation
 } from '@keeco/plugins/notifications';
@@ -81,7 +81,7 @@ async function world(maxConnections: number) {
       return result;
     });
   };
-  const store = new PgNotificationStore(pool);
+  const store = new SqlNotificationStore(postgresEngine(pool));
   const { service, producer } = NotificationService.managed(store, admission, async () => {});
   cleanup.push(async () => service.dispose());
   return {

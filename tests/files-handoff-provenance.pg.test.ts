@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -34,7 +34,7 @@ it('persists verified staged personal provenance through the original PostgreSQL
       const staging = migration.match(/CREATE TABLE artifact_handoff_staging \([\s\S]*?\n\);/)?.[0];
       if (!staging) throw new Error('original staging migration missing');
       await pool.query(staging);
-      const meta = new PgArtifactMetaStore(pool);
+      const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
       domains.push({
         meta,
         service: new ArtifactService(meta, new FsBlobStore(join(root, String(index)))),

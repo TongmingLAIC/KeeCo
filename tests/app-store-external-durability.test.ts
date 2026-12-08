@@ -1,3 +1,4 @@
+import { pgAppStoreInstallations, pgExternalPublicationStore } from './helpers/app-store-pg.js';
 import { itWithExternalScanner as test } from './helpers/real-external-scanner.js';
 import { testHost } from './helpers/app-store-preparation.js';
 import { createHash } from 'node:crypto';
@@ -5,19 +6,17 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   AppStoreManagementService,
-  PgAppStoreInstallations,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreInstallations,
   publicationBinding,
   ExternalPublicationService,
-  PgExternalPublicationStore,
-  SqliteExternalPublicationStore
+  openSqliteExternalPublicationStore
 } from '@keeco/plugin-platform/resources';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 const reopen = async (w: Awaited<ReturnType<typeof externalWorld>>) => {
   const state = w.db
-    ? await SqliteExternalPublicationStore.open(w.db)
-    : new PgExternalPublicationStore(w.pool!);
+    ? await openSqliteExternalPublicationStore(w.db)
+    : pgExternalPublicationStore(w.pool!);
   return new ExternalPublicationService(w.catalog, state, w.artifacts, undefined, {
     cipher: w.cipher,
     authorize: async () => true
@@ -41,8 +40,8 @@ for (const kind of ['sqlite', 'pg'] as const) {
         component.versionId!
       );
       const installations = w.db
-        ? await SqliteAppStoreInstallations.open(w.db)
-        : new PgAppStoreInstallations(w.pool!);
+        ? await openSqliteAppStoreInstallations(w.db)
+        : pgAppStoreInstallations(w.pool!);
       const management = new AppStoreManagementService(w.catalog, installations, {
         source: w.service.source
       });

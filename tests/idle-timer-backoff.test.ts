@@ -7,16 +7,16 @@ import { Context } from '@keeco/cordis';
 import { createAutomationPlugin, type AutomationExecutionPort } from '@keeco/automation';
 import {
   ExternalPublicationService,
-  SqliteAppStoreCatalog,
-  SqliteExternalPublicationStore
+  openSqliteAppStoreCatalog,
+  openSqliteExternalPublicationStore
 } from '@keeco/plugin-platform/resources';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { registerHumanDecisionRoutes } from '../apps/api/src/human-decisions.js';
-import type { SqliteHumanDecisions } from '@keeco/plugin-platform';
-import { SqliteAutomationStore } from '@keeco/automation';
+import type { HumanDecisions } from '@keeco/plugin-platform';
+import { openSqliteAutomationStore } from '@keeco/automation';
 import {
-  SqliteVideoJobStore,
+  openSqliteVideoJobStore,
   VideoGateway,
   startVideoGatewayPump,
   type VideoJob,
@@ -142,10 +142,9 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-ext-pub-backoff-'));
     const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
     try {
-      const catalog = await SqliteAppStoreCatalog.open(db);
-      const store = await SqliteExternalPublicationStore.open(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const catalog = await openSqliteAppStoreCatalog(db);
+      const store = await openSqliteExternalPublicationStore(db);
+      const meta = await openSqliteArtifactMetaStore(db);
       const artifacts = new ArtifactService(
         meta,
         new InMemoryBlobStore(),
@@ -185,7 +184,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       readyRunIds,
       nextExpiryAt,
       answer: vi.fn(async () => ({ runId: 'run-1', duplicate: false }))
-    } as unknown as SqliteHumanDecisions;
+    } as unknown as HumanDecisions;
     const wake = vi.fn(async () => 'routed' as unknown);
     const app = Fastify();
     registerHumanDecisionRoutes(app, {
@@ -409,7 +408,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       readyRunIds,
       nextExpiryAt,
       answer: vi.fn(async () => ({ runId: 'run-wake', duplicate: false }))
-    } as unknown as SqliteHumanDecisions;
+    } as unknown as HumanDecisions;
     const wake = vi.fn(async () => 'unrouted' as unknown);
     const app = Fastify();
     registerHumanDecisionRoutes(app, {
@@ -442,7 +441,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
     try {
       const now = 10_000;
-      const videoStore = await SqliteVideoJobStore.open(db);
+      const videoStore = await openSqliteVideoJobStore(db, async () => []);
       const job: VideoJob = {
         id: '01900000-0000-7000-8000-000000000099',
         principal: { tenantId: 't1', userId: 'u1' },
@@ -471,7 +470,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
         idempotencyKey: 'k-lease'
       };
       await db.query(
-        'INSERT INTO model_video_jobs(id, tenant_id, user_id, model_identifier, idempotency_key, record, version, next_poll_at, lease_token, lease_until, cancel_requested) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO model_video_jobs(id, tenant_id, user_id, model_identifier, idempotency_key, record, version, next_poll_at, lease_token, lease_until, cancel_requested, state, reservation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [
           job.id,
           job.principal.tenantId,
@@ -483,66 +482,26 @@ describe('Idle timer exponential backoff and immediate wake', () => {
           job.nextPollAt,
           job.leaseToken,
           now + 8_000,
-          0
+          0,
+          job.state,
+          job.reservationId
         ]
       );
       expect(await videoStore.nextPollAt(now)).toBe(now + 8_000);
 
-      const autoStore = await SqliteAutomationStore.open(db, { now: () => new Date(now) });
-      // Corrupt legacy nextDueAt must be ignored (not coerced to now); run without availableAt ignored; leased run uses max(availableAt, leaseUntil).
+      const autoStore = await openSqliteAutomationStore(db, { now: () => new Date(now) });
+      // A leased run wakes the dispatcher when its lease ends, not when it became available.
+      const at = (offset: number) => new Date(now + offset).toISOString();
       await db.query(
-        'INSERT INTO automation_tasks(id, tenant_id, owner_user_id, facts) VALUES(?,?,?,?)',
-        [
-          'task-bad-due',
-          't1',
-          'u1',
-          JSON.stringify({
-            id: 'task-bad-due',
-            enabled: true,
-            deleted: false,
-            nextDueAt: 'not-a-date'
-          })
-        ]
+        `INSERT INTO automation_tasks(id, tenant_id, owner_user_id, definition, definition_digest,
+          version, enabled, created_at, updated_at) VALUES('task-leased','t1','u1','{}','',1,1,?,?)`,
+        [at(0), at(0)]
       );
       await db.query(
-        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
-        [
-          'run-null-avail',
-          'task-bad-due',
-          't1',
-          'u1',
-          new Date(now).toISOString(),
-          JSON.stringify({ run: { id: 'run-null-avail', status: 'pending' }, leaseUntil: null })
-        ]
-      );
-      await db.query(
-        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
-        [
-          'run-missing-lease',
-          'task-bad-due',
-          't1',
-          'u1',
-          new Date(now + 1).toISOString(),
-          JSON.stringify({
-            run: { id: 'run-missing-lease', status: 'pending' },
-            availableAt: now - 10
-          })
-        ]
-      );
-      await db.query(
-        'INSERT INTO automation_runs(id, task_id, tenant_id, owner_user_id, scheduled_at, facts) VALUES(?,?,?,?,?,?)',
-        [
-          'run-leased',
-          'task-bad-due',
-          't1',
-          'u1',
-          new Date(now + 2).toISOString(),
-          JSON.stringify({
-            run: { id: 'run-leased', status: 'running' },
-            availableAt: now + 1000,
-            leaseUntil: now + 6000
-          })
-        ]
+        `INSERT INTO automation_runs(id, tenant_id, owner_user_id, task_id, status, scheduled_at,
+          input, fence, attempts, lease_until, available_at, created_at)
+          VALUES('run-leased','t1','u1','task-leased','running',?,'{}',1,1,?,?,?)`,
+        [at(0), at(6000), at(1000), at(0)]
       );
       expect(await autoStore.claim()).toBeNull();
       expect(await autoStore.nextWorkAt()).toBe(now + 6000);
@@ -559,7 +518,7 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     const decisions = {
       readyRunIds,
       nextExpiryAt: vi.fn(async () => null)
-    } as unknown as SqliteHumanDecisions;
+    } as unknown as HumanDecisions;
     const app = Fastify();
     registerHumanDecisionRoutes(app, {
       decisions,

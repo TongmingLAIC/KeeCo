@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
-import { createPgMeetingStore } from '@keeco/plugins/meeting';
-import { createPgAgendaStore } from '@keeco/plugins/agenda';
+import { createMeetingStore } from '@keeco/plugins/meeting';
+import { createAgendaStore } from '@keeco/plugins/agenda';
+import { postgresEngine } from '@keeco/storage';
 
 it('keeps online agenda, projects and shared meeting sessions in the authenticated account', async () => {
   const w = await cloudCredentialWorld();
@@ -75,10 +76,10 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
       headers: { cookie: w.cookieOf(other) }
     });
     expect(hidden.json()).toEqual({ event: null, nativeLaunch: false });
-    const saved = await createPgAgendaStore(w.pool).events(owner.json().accountId);
+    const saved = await createAgendaStore(postgresEngine(w.pool)).events(owner.json().accountId);
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ id: eventId, meetingBinding: { sessionId, state: 'ready' } });
-    const store = createPgAgendaStore(w.pool);
+    const store = createAgendaStore(postgresEngine(w.pool));
     const accountId = owner.json().accountId;
     const sourceBefore = (await store.sources(accountId))[0]!;
     await expect(
@@ -132,7 +133,7 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
       }
     };
     expect((await command(stop)).json().event.status).toBe('cancelled');
-    const meetings = createPgMeetingStore(w.pool);
+    const meetings = createMeetingStore(postgresEngine(w.pool), { failAbandonedAnalysis: true });
     const nestedReads = await Promise.all(
       Array.from({ length: 24 }, () =>
         meetings.coordinate(

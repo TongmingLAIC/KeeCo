@@ -4,12 +4,12 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   GatewayKeyError,
   GatewayKeyService,
   InMemoryGatewayApiKeyStore,
-  PgGatewayApiKeyStore,
+  SqlGatewayApiKeyStore,
   hashGatewayToken,
   type GatewayApiKeyStore
 } from '@keeco/model-gateway';
@@ -146,6 +146,6 @@ if (existsSync(databaseConfig)) {
   };
   accessContract('PostgreSQL', async () => {
     await reset();
-    return new PgGatewayApiKeyStore(pool!);
+    return new SqlGatewayApiKeyStore(postgresEngine(pool!, { detached: true }));
   });
 }

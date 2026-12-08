@@ -6,8 +6,8 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { appStoreSettingsSchema, appStoreManifestSchema } from '@keeco/contracts';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import { testHost } from './helpers/app-store-preparation.js';
 
@@ -16,8 +16,8 @@ it('persists explicit multiple resources in the original immutable installation 
   const db = await SqliteDatabase.open(join(dir, 'data.sqlite'));
   try {
     const owner = { kind: 'local-owner' as const, id: newEntityId() };
-    const catalog = await SqliteAppStoreCatalog.open(db);
-    const installations = await SqliteAppStoreInstallations.open(db);
+    const catalog = await openSqliteAppStoreCatalog(db);
+    const installations = await openSqliteAppStoreInstallations(db);
     const item = await catalog.createItem(owner, {
       kind: 'external-app',
       name: 'Calendar source',
@@ -58,7 +58,7 @@ it('persists explicit multiple resources in the original immutable installation 
       calendarIds: ['calendar-a', 'calendar-b'],
       credential: { secretRef }
     });
-    const reopened = await SqliteAppStoreInstallations.open(db);
+    const reopened = await openSqliteAppStoreInstallations(db);
     expect((await reopened.getPlan(owner, plan.id))!.graph).toEqual(plan.graph);
     const committed = await reopened.commit(owner, plan.id, 'explicit-calendars');
     expect(committed.installation.effectiveRevisionId).toBeNull();

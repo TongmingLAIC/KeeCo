@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
+import { postgresEngine } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import {
   InMemoryImportStore,
-  PgImportStore,
+  SqlImportStore,
   inspectImport,
   manifestDigest,
   type ImportManifest,
@@ -186,7 +187,7 @@ importStoreContract(
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(config.database, cleanup);
-    return { store: new PgImportStore(pool) };
+    return { store: new SqlImportStore(postgresEngine(pool, { detached: true })) };
   },
   existsSync(databaseConfig)
 );

@@ -11,7 +11,7 @@ import {
   AgentLifecycleService,
   CandidateConfigurationService,
   CandidatePluginResolutionService,
-  PgAgentPlatformStore
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
@@ -22,11 +22,11 @@ import {
 import { configSchema, loadConfig } from '@keeco/config';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { composeExecutionWorker } from '@keeco/execution-plane';
-import { PgPluginPlatformStore } from '@keeco/plugin-platform';
-import { PgInstalledMcpStore } from '@keeco/protocol-mcp';
+import { pgPluginPlatformStore } from '@keeco/plugin-platform';
+import { SqlInstalledMcpStore } from '@keeco/protocol-mcp';
 import { StandardMcpPluginCatalog } from '../apps/api/src/standard-mcp-catalog.js';
 import { pgPluginOwner } from '@keeco/identity';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
@@ -207,7 +207,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
           (p: { installationHandle: string }) => p.installationHandle === installation.id
         )
       ).toBe(false);
-      const installedStore = new PgInstalledMcpStore(pool);
+      const installedStore = new SqlInstalledMcpStore(postgresEngine(pool, { detached: true }));
       // enable above awaited activation by this API instance; capture only
       // those ready bindings, never infer ownership for arbitrary DB rows.
       const activated = await installedStore.transact(me.tenantId, (state) =>
@@ -220,7 +220,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       );
       expect(activated).toHaveLength(1);
       const legacyCatalog = new StandardMcpPluginCatalog({
-        standard: new PgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
+        standard: pgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId)),
         installed: installedStore,
         isOwnedReady: (id) => activated.includes(id)
       });
@@ -295,10 +295,15 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         }
       );
       const candidateId = construction.candidateId as string;
-      await new CandidatePluginResolutionService(new PgAgentPlatformStore(pool), {
-        packageSources: legacyCatalog,
-        binder: legacyCatalog
-      }).resolveCandidatePlugins(
+      await new CandidatePluginResolutionService(
+        new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        {
+          packageSources: legacyCatalog,
+          binder: legacyCatalog
+        }
+      ).resolveCandidatePlugins(
         { tenantId: me.tenantId, userId: me.id },
         {
           agentId: agent.id,
@@ -369,8 +374,16 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         runLedger: runs,
         scope: { tenantId: me.tenantId, workspaceId: config.runtime.workspaceId },
         publishedAgents: publishedAgentResolverOf(
-          new AgentLifecycleService(new PgAgentPlatformStore(pool)),
-          new CandidateConfigurationService(new PgAgentPlatformStore(pool))
+          new AgentLifecycleService(
+            new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+              personalDataOwner: 'accountId'
+            })
+          ),
+          new CandidateConfigurationService(
+            new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+              personalDataOwner: 'accountId'
+            })
+          )
         )
       });
       // Retryable provider failures have durable retry timestamps; convergence
@@ -489,8 +502,16 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         runLedger: runs,
         scope: { tenantId: me.tenantId, workspaceId: config.runtime.workspaceId },
         publishedAgents: publishedAgentResolverOf(
-          new AgentLifecycleService(new PgAgentPlatformStore(pool)),
-          new CandidateConfigurationService(new PgAgentPlatformStore(pool))
+          new AgentLifecycleService(
+            new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+              personalDataOwner: 'accountId'
+            })
+          ),
+          new CandidateConfigurationService(
+            new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+              personalDataOwner: 'accountId'
+            })
+          )
         )
       });
 

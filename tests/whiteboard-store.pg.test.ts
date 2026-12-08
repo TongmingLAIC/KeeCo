@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
+import type { Pool } from 'pg';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import * as whiteboard from '@keeco/plugins/whiteboard';
 import type { BoardActor } from '@keeco/plugins/whiteboard';
@@ -14,6 +15,38 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
+/** A registered account in the shape a pinned schema stores it; today's account store needs a later schema. */
+async function seedPinnedAccount(pool: Pool, email: string): Promise<string> {
+  const accountId = newEntityId(),
+    tenantId = newEntityId(),
+    userId = newEntityId();
+  await pool.query("INSERT INTO identity_accounts(id,authentication_mode) VALUES ($1,'account')", [
+    accountId
+  ]);
+  await pool.query(
+    "INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES ($1,$2,$2,'unusable:whiteboard-test')",
+    [accountId, email]
+  );
+  await pool.query("INSERT INTO identity_tenants(id,name,kind) VALUES ($1,$2,'personal')", [
+    tenantId,
+    email
+  ]);
+  await pool.query(
+    `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,password_change_required,created_at,updated_at)
+     VALUES ($1,$2,$3,$3,'active','["tenant_admin"]','unusable:account',false,now(),now())`,
+    [userId, tenantId, email]
+  );
+  await pool.query(
+    'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
+    [userId, accountId, tenantId]
+  );
+  await pool.query('UPDATE identity_accounts SET owner_user_id=$1 WHERE id=$2', [
+    userId,
+    accountId
+  ]);
+  return accountId;
+}
+
 async function world(throughVersion?: string) {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw Error('Independent test database required');
@@ -36,6 +69,10 @@ async function world(throughVersion?: string) {
   cleanup.push(async () => accounts.close());
   const owners: string[] = [];
   for (const email of ['owner', 'other']) {
+    if (throughVersion) {
+      owners.push(await seedPinnedAccount(pool, `${email}@whiteboard.example.test`));
+      continue;
+    }
     const account = await accounts.register({
       email: `${email}@whiteboard.example.test`,
       password: 'Whiteboard-Isolated-2026',
@@ -44,7 +81,7 @@ async function world(throughVersion?: string) {
     });
     owners.push(account.login.principal.authentication.accountId);
   }
-  const createStore = whiteboard.createPgWhiteboardStore;
+  const createStore = (target: Pool) => whiteboard.createWhiteboardStore(postgresEngine(target));
   const store = createStore(pool);
   let denied = false;
   // Original transaction boundary with a deterministic final-policy rejection;
@@ -123,11 +160,12 @@ it('upgrades existing accounts with a recoverable forward migration and preserve
   ).toEqual(['0381_whiteboards.sql']);
   expect(await identities()).toEqual(beforeIdentities);
   expect(await credentials()).toEqual(beforeCredentials);
+  await migrate(w.pool, resolve('migrations'), w.schema, { throughVersion: '0440' });
   const board = await w.service.create(w.actor, 'Migrated original board');
   const edited = await w.service.command(w.actor, board.id, command);
   const migratedHistory = await history();
   expect(
-    await migrate(w.pool, resolve('migrations'), w.schema, { throughVersion: '0381' })
+    await migrate(w.pool, resolve('migrations'), w.schema, { throughVersion: '0440' })
   ).toEqual([]);
   expect(await w.service.read(w.actor, board.id)).toEqual(edited);
   expect(await history()).toEqual(migratedHistory);
@@ -178,8 +216,8 @@ it('persists original account, board, object and operation IDs across a new pool
   expect(await reopened.list(w.actor)).toEqual([
     { id: board.id, title: board.title, updatedAt: edited.updatedAt }
   ]);
-  expect((await second.query('SELECT account_id,version FROM whiteboards')).rows).toEqual([
-    { account_id: w.actor.ownerId, version: edited.version }
+  expect((await second.query('SELECT owner_id,version FROM whiteboards')).rows).toEqual([
+    { owner_id: w.actor.ownerId, version: edited.version }
   ]);
 }, 30000);
 

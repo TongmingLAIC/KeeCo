@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { startAgendaReminderPump } from '@keeco/plugins/agenda';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
@@ -81,7 +81,7 @@ it('prepares the current agenda Bundle automatically and preserves its owner per
     expect(
       initial.json().capabilities.every((item: { mode: string }) => item.mode === 'unset')
     ).toBe(true);
-    const ceiling = await SqliteAuthorityCeilingSource.open(host.runtime.context.sqliteDatabase);
+    const ceiling = await openSqliteAuthorityCeilingSource(host.runtime.context.sqliteDatabase);
     const batches: import('@keeco/contracts').AgendaReminderBatch[] = [];
     const startPump = () =>
       startAgendaReminderPump(

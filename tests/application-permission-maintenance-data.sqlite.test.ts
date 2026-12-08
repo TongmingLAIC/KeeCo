@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { nativeSessionHistoryContext } from '@keeco/execution-plane';
 import { SessionEvidenceReader } from '@keeco/execution-plane';
 import { createLocalSessionMaintenanceSourceValidator } from '../apps/api/src/local-session-compaction.js';
@@ -55,7 +55,7 @@ it.each([
         reader: () => reader,
         principal: async (owner) => {
           const result = await (
-            await SqliteAuthorityCeilingSource.open(f.db)
+            await openSqliteAuthorityCeilingSource(f.db)
           ).ceiling({
             subject: { kind: 'local-owner', ownerId: owner.ownerId },
             workspaceId: 'personal'

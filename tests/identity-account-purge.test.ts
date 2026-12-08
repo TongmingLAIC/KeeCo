@@ -1,10 +1,16 @@
+import { postgresEngine } from '@keeco/storage';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ACCOUNT_ERRORS, NotPersonalSpaceError, PgIdentityStore } from '@keeco/identity';
+import {
+  ACCOUNT_ERRORS,
+  NotPersonalSpaceError,
+  SqlIdentityStore,
+  purgePersonalHostData
+} from '@keeco/identity';
 
 /**
  * D7 account deletion (slice E): the consumer deletion right — one atomic
@@ -211,7 +217,9 @@ describePg('account purge (PostgreSQL)', () => {
       org,
       `Org ${runId}`
     ]);
-    const store = new PgIdentityStore(pool);
+    const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
+      purgeHost: purgePersonalHostData
+    });
     const user = await store.createUser({
       id: `usr_it_e_${runId}`,
       tenantId: org,

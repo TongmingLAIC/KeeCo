@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
 import {
   LeaseManager,
-  PgInteractionStore,
+  SqlInteractionStore,
   RecoveryService,
   ResourceManager
 } from '@keeco/interaction-runtime';
@@ -40,7 +41,7 @@ import { makeSpec, testScope } from './helpers/fixtures.js';
  */
 describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', () => {
   let db: InteractionPgDatabase;
-  let store: PgInteractionStore;
+  let store: SqlInteractionStore;
   const provider = new DeterministicProvider();
   const ACCOUNT = newEntityId();
   const NODE = newEntityId();
@@ -113,7 +114,7 @@ describeInteractionPg('WP12 step 4 pg: backup/restore keeps interaction truth', 
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    store = new PgInteractionStore(db.pool);
+    store = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
   });
 
   afterAll(async () => {

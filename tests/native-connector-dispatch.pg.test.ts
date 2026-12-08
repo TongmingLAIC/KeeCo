@@ -178,9 +178,9 @@ test('observes a native dispatch through a separate PostgreSQL pool and refuses 
       })
     ).toEqual(request);
     expect(await observed.listConnectionRequests(runId)).toEqual([request]);
-    const { PgSessionStore } = await import('@keeco/session');
+    const { pgSessionStore } = await import('@keeco/session');
     const sessionId = newEntityId();
-    await new PgSessionStore(pool).createSession({
+    await pgSessionStore(pool).createSession({
       sessionId,
       tenantId: principal.tenantId,
       workspaceId: principal.workspaceId,

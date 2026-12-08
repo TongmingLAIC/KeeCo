@@ -8,14 +8,14 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { loadConfig } from '@keeco/config';
 import { artifactsSkillAccess } from '@keeco/execution-plane';
 import { PLUGIN_SCHEMA, parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
-import { PgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import { pgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
 import {
-  PgSkillPublicationStore,
-  PgSkillStore,
+  SqlSkillPublicationStore,
+  SqlSkillStore,
   SkillPublicationService,
   SkillService
 } from '@keeco/skills';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { StandardSkillOwner } from '../apps/api/src/standard-skill-owner.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
 
@@ -38,12 +38,12 @@ it.skipIf(!existsSync(configPath))(
         new InMemoryBlobStore()
       );
       const skills = new SkillService(
-        new PgSkillStore(pool),
+        new SqlSkillStore(postgresEngine(pool, { detached: true })),
         undefined,
         artifactsSkillAccess(artifacts)
       );
       const owner = new StandardSkillOwner(pool, artifacts, skills);
-      const standard = new StandardPluginService(new PgPluginPlatformStore(pool), {
+      const standard = new StandardPluginService(pgPluginPlatformStore(pool), {
         artifacts,
         authority: { authorize: async () => true },
         owners: { 'agent-skill': owner }
@@ -123,7 +123,10 @@ it.skipIf(!existsSync(configPath))(
         revisionId: ownerRow.revision_id,
         publicationDigest: expect.stringMatching(/^sha256:/)
       });
-      const publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
+      const publications = new SkillPublicationService(
+        skills,
+        new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
+      );
       expect(
         await publications.resolve(actor.tenantId, catalog.json().data[0].publicationDigest)
       ).toMatchObject({ revisionId: ownerRow.revision_id });
@@ -194,7 +197,7 @@ it.skipIf(!existsSync(configPath))(
       await expect(pool.query(insertBoundRunSql, runValues(randomUUID()))).rejects.toThrow(
         'not accepting new runs'
       );
-      const recoveringStore = new PgPluginPlatformStore(pool);
+      const recoveringStore = pgPluginPlatformStore(pool);
       const resumedStandard = new StandardPluginService(recoveringStore, {
         artifacts,
         // Recovery completes an already authorized cleanup, even after the
@@ -217,7 +220,7 @@ it.skipIf(!existsSync(configPath))(
       );
       expect(drainAudits).toHaveLength(1);
       await pool.query("UPDATE agent_runs SET status = 'succeeded' WHERE id = $1", [runId]);
-      const competingStandard = new StandardPluginService(new PgPluginPlatformStore(pool), {
+      const competingStandard = new StandardPluginService(pgPluginPlatformStore(pool), {
         artifacts,
         authority: { authorize: async () => false },
         owners: { 'agent-skill': replayOwner }

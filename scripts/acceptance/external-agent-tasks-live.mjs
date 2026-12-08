@@ -4,6 +4,7 @@ import { acceptancePath } from './acceptance-location.mjs';
 import assert from 'node:assert/strict';
 import { acceptanceHostCookie } from './desktop-owner.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
@@ -187,7 +188,9 @@ try {
     const runId = await until(async () => {
       const current = (await request(`/api/v1/sessions/${accepted.sessionId}`)).session.mainRunId;
       if (current) return current;
-      const check = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
+      const check = new DatabaseSync(resolvePersonalDataRoot(dataRoot).databaseFile, {
+        readOnly: true
+      });
       try {
         return check
           .prepare(
@@ -285,7 +288,7 @@ try {
     if (run.status === 'failed')
       task.failure = { error: run.error, failure: run.failure, errorMessage: run.errorMessage };
     task.nativeResume = nativeResume;
-    const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
+    const db = new DatabaseSync(resolvePersonalDataRoot(dataRoot).databaseFile, { readOnly: true });
     const receipts = db
       .prepare('SELECT state,output,thread_id FROM external_agent_calls WHERE run_id=?')
       .all(runId);

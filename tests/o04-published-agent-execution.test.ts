@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -21,8 +21,8 @@ import {
 import {
   AgentAuthoringService,
   AgentLifecycleService,
-  PgAgentPlatformStore,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 
@@ -141,7 +141,9 @@ async function makeStack(): Promise<Stack> {
     }
   });
   await migrate(legacyPool, resolve('migrations'), legacySchema, { throughVersion: '0202' });
-  const platformStore = new PgAgentPlatformStore(pool);
+  const platformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const platform: Platform = {
     authoring: new AgentAuthoringService(platformStore),
     lifecycle: new AgentLifecycleService(platformStore),

@@ -23,10 +23,11 @@ import {
 } from '@keeco/execution-plane';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -106,7 +107,7 @@ class ScriptablePort implements SessionExecutionPort {
 interface Ctx {
   pool: Pool;
   port: ScriptablePort;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   service: SessionService;
   scheduler: SessionScheduler;
@@ -114,7 +115,7 @@ interface Ctx {
 }
 
 function ctx(pool: Pool): Ctx {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const port = new ScriptablePort(pool);
   const service = new SessionService({ store, admission, execution: port });

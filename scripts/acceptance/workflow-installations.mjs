@@ -10,9 +10,9 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/plugins/agents';
 import {
   definition,
@@ -73,7 +73,7 @@ try {
     return response.json();
   };
   const actor = await api('/api/v1/me');
-  const platform = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+  const platform = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
   const authoring = new WorkflowAuthoringService(platform),
     lifecycle = new WorkflowLifecycleService(platform);
   const spec = (text) => definition([start(), end(literal(text))], [edge('start', 'end')]);

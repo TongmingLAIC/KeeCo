@@ -14,12 +14,12 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgOwnsPersonalPluginPartition, pgPluginOwner } from '@keeco/identity';
 import {
   HighlightsDiscovery,
-  PgHighlights,
+  SqlHighlights,
   type HighlightsSemanticAnalyzer
 } from '@keeco/highlights';
 import { buildApp } from '../apps/api/src/app.js';
@@ -66,7 +66,9 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ).highlights;
       await wired?.discovery?.stop();
 
-      const highlights = new PgHighlights(pool);
+      const highlights = new SqlHighlights(postgresEngine(pool, { detached: true }), {
+        owner: 'account'
+      });
       let analyzerMode: 'ok' | 'throw' = 'ok';
       const analyzer: HighlightsSemanticAnalyzer = {
         analyze: async (input) => {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import { appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
@@ -111,7 +111,7 @@ it('publishes, installs and selects an actual native skill through the isolated 
     const owner = (await host.owners.current())!;
     const db = host.runtime.context.sqliteDatabase;
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

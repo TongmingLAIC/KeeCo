@@ -584,19 +584,20 @@ describe('S25 no direct business-table access and no forged authorization', () =
   const sources = readdirSync(directory).filter((file) => file.endsWith('.ts'));
 
   it('keeps PG/SQLite connections inside the storage adapters', () => {
-    const pgAllowed = new Set([
-      'pg.ts',
-      'handoff-pg.ts',
-      'account-claim-pg.ts',
-      'selection-authority-pg.ts'
+    const pgAllowed = new Set<string>();
+    const storageAdapters = new Set([
+      'handoff-store.ts',
+      'replicas-store.ts',
+      'account-claim-store.ts',
+      'sync-state-store.ts',
+      'selection-authority-store.ts'
     ]);
 
     for (const file of sources) {
       const source = readFileSync(join(directory, file), 'utf8');
       if (!pgAllowed.has(file)) expect(source, file).not.toMatch(/from ['"]pg['"]/);
       expect(source, file).not.toMatch(/createPool|new Pool/);
-      if (file !== 'handoff-pg.ts' && file !== 'replicas-sqlite.ts')
-        expect(source, file).not.toMatch(/@keeco\/storage/);
+      if (!storageAdapters.has(file)) expect(source, file).not.toMatch(/@keeco\/storage/);
     }
   });
 
@@ -617,7 +618,7 @@ describe('S25 no direct business-table access and no forged authorization', () =
       if (businessReaders.has(file)) continue;
       const source = readFileSync(join(directory, file), 'utf8');
       expect(source, file).not.toMatch(
-        /\bFROM\s+(sessions|artifacts|document_revisions|memory_records|model_catalog_entries)\b/
+        /\bFROM\s+(sessions|artifacts|document_revisions|memory_records|model_providers|models|model_routes|model_grants|provider_protocol_checks)\b/
       );
     }
   });

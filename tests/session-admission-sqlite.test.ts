@@ -3,14 +3,17 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import { newEntityId } from '@keeco/ids';
 import {
   SessionGoalContinuation,
   SessionService,
   SqliteSessionAdmission,
-  SqliteSessionStore,
   type AcceptSubmissionInput,
-  type SessionAdmissionRunPort
+  type SessionAdmissionRunPort,
+  openSqliteSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 
 /**
@@ -60,7 +63,7 @@ const runPort = (script: RunScript) => {
 
 let directory: string;
 let database: SqliteDatabase;
-let sessions: SqliteSessionStore;
+let sessions: SqlSessionStore;
 let script: RunScript;
 let admission: SqliteSessionAdmission;
 let tokens = 0;
@@ -90,10 +93,8 @@ const accept = (overrides: Partial<AcceptSubmissionInput> = {}) =>
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-admission-sqlite-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
-  sessions = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await sessions.initialize();
+  sessions = await openSqliteSessionStore(database);
+  await SqliteRunStore.open(database);
   script = { owns: true, liveRoot: false };
   admission = new SqliteSessionAdmission(database, runPort(script));
 });
@@ -829,9 +830,11 @@ describe('goal idle admission', () => {
       now: () => now,
       execution: {
         preflight: async () => ({ ok: true }),
-        submitRun: async () => {
+        submitRun: async (input) => {
           runs += 1;
-          return { outcome: 'created', runId: newEntityId() };
+          const runId = newEntityId();
+          await insertLedgerRun(database, input.sessionId, runId);
+          return { outcome: 'created', runId };
         },
         cancelRun: async () => true
       }
@@ -863,9 +866,7 @@ describe('goal idle admission', () => {
     // Reopen the actual SQLite file: the waiting state is not in the engine's memory.
     await database.close();
     database = await SqliteDatabase.open(join(directory, 'owner.db'));
-    sessions = new SqliteSessionStore(database, {
-      bindSessionRun: async () => ({ outcome: 'bound' })
-    });
+    sessions = await openSqliteSessionStore(database);
     admission = new SqliteSessionAdmission(database, runPort(script));
     const resumedService = new SessionService({
       store: sessions,
@@ -873,9 +874,11 @@ describe('goal idle admission', () => {
       now: () => now,
       execution: {
         preflight: async () => ({ ok: true }),
-        submitRun: async () => {
+        submitRun: async (input) => {
           runs += 1;
-          return { outcome: 'created', runId: newEntityId() };
+          const runId = newEntityId();
+          await insertLedgerRun(database, input.sessionId, runId);
+          return { outcome: 'created', runId };
         },
         cancelRun: async () => true
       }

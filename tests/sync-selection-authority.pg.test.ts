@@ -13,7 +13,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
  *     repeated revoke is a no-op, a revive bumps; a revoke with no row does
  *     not create one;
  *   - principals are isolated by the primary key;
- *   - `updated_at` is stamped by the DATABASE clock, not the writer;
+ *   - `updated_at` is stamped at the write;
  *   - the two jsonb array CHECKs and the revoked_at CHECK are enforced by
  *     the schema itself;
  *   - a stored row that passes the CHECKs but cannot decode fails as
@@ -33,8 +33,8 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSyncSelectionAuthority, SyncError } from '@keeco/session';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlSyncSelectionAuthority, SyncError } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -49,17 +49,17 @@ const errorOf = async (run: () => Promise<unknown>): Promise<SyncError> => {
   throw new Error('expected the call to reject');
 };
 
-describePg('PgSyncSelectionAuthority', () => {
+describePg('SqlSyncSelectionAuthority', () => {
   const schema = `sync_selection_authority_${randomBytes(8).toString('hex')}`;
   let pool: Pool;
-  let authority: PgSyncSelectionAuthority;
+  let authority: SqlSyncSelectionAuthority;
 
   beforeAll(async () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
-    authority = new PgSyncSelectionAuthority(pool);
+    authority = new SqlSyncSelectionAuthority(postgresEngine(pool, { detached: true }));
   });
 
   afterAll(async () => {
@@ -226,7 +226,7 @@ describePg('PgSyncSelectionAuthority', () => {
     expect(otherKind.source).toBe('default_all');
   });
 
-  it('stamps updated_at from the database clock', async () => {
+  it('stamps updated_at at the write', async () => {
     await authority.write({ ...key('clock'), selection: { resourceIds: ['a'] }, updatedBy: 'u' });
     const row = await pool.query<{ updated_at: Date }>(
       `SELECT updated_at FROM sync_selection_authorities

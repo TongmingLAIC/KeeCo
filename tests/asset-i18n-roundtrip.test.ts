@@ -111,7 +111,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import { registerAgentPlatformRoutes } from '../apps/api/src/agent-platform.js';
 import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
@@ -122,7 +122,7 @@ it('round-trips HTTP create and draft saves through SQLite reopen, including ide
   let app = Fastify();
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const register = async () => {
-    const store = await SqliteAgentPlatformStore.open(db);
+    const store = await openSqliteAgentPlatformStore(db);
     registerAgentPlatformRoutes(app, {
       service: new AgentAuthoringService(store),
       resolveActor: () => actor

@@ -2,19 +2,21 @@
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   PgRunLedgerPort,
-  PgRunToolApprovalPort,
-  createPgSessionPersistencePlugin
+  SqlRunToolApprovalPort,
+  createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import {
   HarnessBootstrap,
   AgentRunOrchestrator,
-  createPgSessionApprovalPolicy,
-  createRunToolApprovalPolicy
+  CapabilityPermissions,
+  createRunToolApprovalPolicy,
+  createSessionToolApprovalPolicy
 } from '@keeco/execution-plane';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 import { ModuleResolver } from '@keeco/harness';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
@@ -71,20 +73,28 @@ let cancellation: Promise<unknown> | undefined;
 const bootstrap = new HarnessBootstrap({
   role: 'api',
   ownerId: newEntityId(),
-  sessionPersistence: createPgSessionPersistencePlugin({ pool })
+  sessionPersistence: createSessionPersistencePlugin({
+    engine: postgresEngine(pool, { detached: true }),
+    ownership: 'mapping-lease'
+  })
 });
 const orchestrator = new AgentRunOrchestrator({
   bootstrap,
   ledger,
   approvals: {
-    port: new PgRunToolApprovalPort(pool),
+    port: new SqlRunToolApprovalPort(postgresEngine(pool)),
     // Only the isolated run's own evidence table is a session-owned effect.
     ...(s.fault === 'approval-policy-unavailable'
       ? {}
       : {
           policy: createRunToolApprovalPolicy(
             runStore,
-            createPgSessionApprovalPolicy(pool, () => ['record_check'])
+            createSessionToolApprovalPolicy({
+              runs: runStore,
+              officeUse: (invocation) => authorizeOfficeUse(pool, invocation),
+              sessionOwnedTools: () => ['record_check'],
+              permissions: new CapabilityPermissions(pool)
+            })
           )
         })
   }

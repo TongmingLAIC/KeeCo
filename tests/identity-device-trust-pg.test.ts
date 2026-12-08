@@ -5,8 +5,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgDeviceTrustStore, type OutboundCredentialSealer } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { DeviceTrustStore, type OutboundCredentialSealer } from '@keeco/identity';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -206,7 +206,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('consumes one invitation, binds the device to the inviting account, learns the endpoint, and refuses replay', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'consume');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     const invitation = await store.createPairingInvitation({
       token: worldFacts.token,
@@ -256,7 +256,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('burns one attempt on a failed bind and exhausts attempts across hostile confirmations (H07)', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'burn');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     const invitation = await store.createPairingInvitation({
       token: worldFacts.token,
@@ -297,7 +297,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('validates the endpoint hint before the attempt burn (a malformed hint costs nothing)', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'hint');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
     const invitation = await store.createPairingInvitation({
       token: worldFacts.token,
       purpose: 'device-connect'
@@ -321,7 +321,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('rotates atomically: the old generation is retired, the new one is eligible, and sessions survive (I15)', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'rotate');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     const rotated = await store.rotateDeviceCredential({
       token: worldFacts.token,
@@ -369,7 +369,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
     );
     const secondaryToken = 'acs_device_lease_secondary';
     await seedSession(pool, worldFacts.accountId, secondaryId, secondaryToken);
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
     const connectionId = newEntityId();
 
     await expect(
@@ -409,7 +409,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
     const { pool } = await world();
     const accountA = await seedAccountWorld(pool, 'owner_a');
     const accountB = await seedAccountWorld(pool, 'owner_b');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     await expect(
       store.setDeviceEndpoint({
@@ -445,7 +445,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('returns a total null from endpointOf for blocked devices and devices whose generations all expired', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'dead_endpoint');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     const blockedDevice = await seedDevice(pool, worldFacts.accountId, 'devkey_blocked', false);
     const expiredDevice = await seedDevice(pool, worldFacts.accountId, 'devkey_expired', false);
@@ -478,7 +478,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('resolves device principals from the presented credential and explains refusals', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'principal');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     await expect(
       store.resolveDevicePrincipal({ deviceKey: worldFacts.deviceKey })
@@ -517,7 +517,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('caches decisions only behind an eligible credential, and revocation beats the cache', async () => {
     const { pool } = await world();
     const worldFacts = await seedAccountWorld(pool, 'cache');
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     const seeded = await store.cacheAuthorization({
       deviceKey: worldFacts.deviceKey,
@@ -575,7 +575,7 @@ describePg('data: identity device trust cloud twin (PG)', () => {
 
   it('refuses outbound reads and writes without a host keyring, and never falls back to plaintext', async () => {
     const { pool } = await world();
-    const store = new PgDeviceTrustStore(pool);
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }));
 
     await expect(
       store.recordOutboundCredential({
@@ -594,7 +594,9 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('records, reads, rotates and forgets a sealed outbound credential, preserving enrollment facts', async () => {
     const { pool } = await world();
     const sealer = new FakeOutboundSealer();
-    const store = new PgDeviceTrustStore(pool, { outboundSealer: sealer });
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer: sealer
+    });
 
     const recorded = await store.recordOutboundCredential({
       targetScope: 'cloud:t_target',
@@ -660,7 +662,9 @@ describePg('data: identity device trust cloud twin (PG)', () => {
 
   it('reports an expired outbound enrollment as unavailable while keeping the row on disk (H14)', async () => {
     const { pool } = await world();
-    const store = new PgDeviceTrustStore(pool, { outboundSealer: new FakeOutboundSealer() });
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer: new FakeOutboundSealer()
+    });
     const expected = await store.recordOutboundCredential({
       targetScope: 'cloud:t_expired',
       deviceKey: 'outbound-expired',
@@ -695,7 +699,9 @@ describePg('data: identity device trust cloud twin (PG)', () => {
   it('refuses legacy plaintext rows, then seals them idempotently and re-seals on keyring rotation', async () => {
     const { pool } = await world();
     const sealer = new FakeOutboundSealer();
-    const store = new PgDeviceTrustStore(pool, { outboundSealer: sealer });
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer: sealer
+    });
     await pool.query(
       `INSERT INTO identity_outbound_target_credentials
          (target_scope, device_key, key_key_id, generation, expires_at, base_url, target_tenant_id, learned_at, updated_at)

@@ -9,8 +9,10 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AppStoreManagementService,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  SqlAppStoreCatalog,
+  openSqliteAppStoreInstallations,
+  type SqlAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import {
   registerPluginResourceRoutes,
@@ -21,9 +23,9 @@ import { policyEvidence, publishFixtureVersion } from './helpers/app-store-admis
 let dir: string,
   db: SqliteDatabase,
   app: FastifyInstance,
-  catalog: SqliteAppStoreCatalog,
+  catalog: SqlAppStoreCatalog,
   service: AppStoreManagementService,
-  store: SqliteAppStoreInstallations;
+  store: SqlAppStoreInstallations;
 const owner = { kind: 'account' as const, id: newEntityId() },
   other = { kind: 'account' as const, id: newEntityId() };
 let principal: PluginResourceRequestPrincipal | null, enterpriseAllowed: boolean;
@@ -43,8 +45,8 @@ const versionInput = {
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'store-http-'));
   db = await SqliteDatabase.open(join(dir, 'store.sqlite'));
-  catalog = await SqliteAppStoreCatalog.open(db);
-  store = await SqliteAppStoreInstallations.open(db);
+  catalog = await openSqliteAppStoreCatalog(db);
+  store = await openSqliteAppStoreInstallations(db);
   enterpriseAllowed = true;
   service = new AppStoreManagementService(catalog, store, {
     enterprise: { authorize: async () => enterpriseAllowed }
@@ -275,7 +277,7 @@ import { publicationBinding } from '@keeco/plugin-platform/resources';
 it('does not allow HTTP management to alter an accepted native item', async () => {
   const item = await draft();
   const version = await append(item.id);
-  const catalog = await SqliteAppStoreCatalog.open(db);
+  const catalog = await openSqliteAppStoreCatalog(db);
   const evidence = policyEvidence(await publicationBinding(catalog, owner, item.id, version.id));
   evidence.source = 'native-infrastructure';
   await catalog.publishAdmitted(owner, item.id, version.id, 0, {

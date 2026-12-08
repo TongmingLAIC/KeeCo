@@ -6,9 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding } from '@keeco/agent-runtime';
-import { SqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
+import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
 
 let root: string;
 let db: SqliteDatabase;
@@ -29,12 +29,7 @@ beforeEach(async () => {
   db = await SqliteDatabase.open(join(root, 'test.sqlite'));
   queries = new PgMirroringSessionLedgerQueries(db);
   runs = await SqliteRunStore.open(db, { sessions: queries });
-  const sessions = new SqliteSessionStore(db, {
-    async bindSessionRun() {
-      throw new Error('This fixture only reads authorization facts');
-    }
-  });
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(db);
   sessionId = newEntityId();
   runId = newEntityId();
   await sessions.createSession({
@@ -97,9 +92,9 @@ afterEach(async () => {
 });
 
 it('passes only current authorization facts to revalidation and retains full history for readers', async () => {
-  const validate = vi.spyOn(queries, 'revalidateStatements');
+  const validate = vi.spyOn(queries, 'revalidateRecord');
   expect(await runs.revalidateSessionRun(runId, sessionId)).toEqual({ ok: true });
-  const facts = validate.mock.calls[0]![0];
+  const facts = validate.mock.calls[0]![1];
   expect(facts.input.principal).toEqual(principal);
   expect(facts.input.sessionContext).toMatchObject({ sessionId, sourceInputSeq: 0 });
   expect(facts.input.sessionContext).not.toHaveProperty('sections');

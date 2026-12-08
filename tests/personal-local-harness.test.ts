@@ -12,7 +12,7 @@ import {
   type RunLedgerPort,
   type RunToolApprovalPort
 } from '@keeco/harness';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import type { SubmitRunInput } from '@keeco/agent-runtime';
 // The T09 SQLite ledger ports and the T08 store now resolve through the
 // package indexes (dist) like every other backend test; the earlier direct
@@ -20,14 +20,15 @@ import type { SubmitRunInput } from '@keeco/agent-runtime';
 // a source path moved (the T1259 H04/H11/H18/H19 signature).
 import {
   SqliteRunLedgerPort,
-  SqliteRunToolApprovalPort,
+  SqlRunToolApprovalPort,
   sqliteRunCoordinateKey
 } from '@keeco/plugin-platform';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
-import { SqliteSessionStore, SessionItemProjection } from '@keeco/session';
-import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
+import { SessionItemProjection, openSqliteSessionStore } from '@keeco/session';
+import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
+import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // The ledger port reads the owner-process clock (SQLite has no server now(),
@@ -40,9 +41,8 @@ const iso = (date: Date) => date.toISOString();
 /**
  * T09 assertion source: the SQLite RunLedger + tool-approval
  * ports against the single owner file, seeded through the real T08
- * SqliteRunStore. The runtime_sessions tables below are the verbatim DDL of
- * migrations-sqlite/0001_runtime_sessions.sql (A03's domain) so accept/ack
- * run against the true column contract. NOT executed during development —
+ * SqliteRunStore. The session-log tables come from the runtime-sessions
+ * domain migration, so accept/ack run against the true column contract. NOT executed during development —
  * A05 runs it in the unified isolated verification stage.
  */
 describe('personal-local harness ledger (SQLite owner)', () => {
@@ -50,7 +50,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
   let database: SqliteDatabase;
   let store: SqliteRunStore;
   let ledger: SqliteRunLedgerPort;
-  let approvals: SqliteRunToolApprovalPort;
+  let approvals: SqlRunToolApprovalPort;
 
   const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
     const submitted = await store.submitRun({
@@ -97,29 +97,13 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-harness-ledger-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (migrations-sqlite/0001, verbatim), plus the
+    // The session-log tables of the runtime-sessions domain, plus the
     // minimal projection of A03's session_aliases its agent-execution lookup reads. The
     // deployed owner file carries both domains; revalidateRun's EXISTS on
     // session_aliases resolves at prepare time even for non-session runs, so
     // the table must exist or the port fails closed (by design).
+    await migrateSessionLogs(database);
     await database.transaction([
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
-          id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),
-          event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),
-          materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,
-          checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT
-        )`,
-        script: false
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_session_events (
-          session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
-          seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,
-          PRIMARY KEY(session_id,seq)
-        )`,
-        script: false
-      },
       {
         sql: `CREATE TABLE IF NOT EXISTS session_aliases (
           session_id TEXT NOT NULL, source_kind TEXT NOT NULL
@@ -128,7 +112,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       }
     ]);
     ledger = new SqliteRunLedgerPort(database);
-    approvals = new SqliteRunToolApprovalPort(database, { pollMs: 20 });
+    approvals = new SqlRunToolApprovalPort(sqliteEngine(database), { pollMs: 20 });
   });
 
   afterEach(async () => {
@@ -530,7 +514,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       });
       const { ownership } = await claimRun(run.id, 'rs-in');
       await database.query(
-        "INSERT INTO runtime_sessions (id, header, inherited, materialized) VALUES ('rs-in', '{}', 0, 0)"
+        "INSERT INTO agent_session_logs (runtime_session_id, header, inherited_event_count, materialized) VALUES ('rs-in', '{}', 0, 0)"
       );
       const recorded = await ledger.recordRunInput({
         runId: run.id,
@@ -622,11 +606,11 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       // Durable turn completion proves processing (foldInputProcessing shape).
       await database.transaction([
         {
-          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 1, ?)",
+          sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 1, ?)",
           params: [JSON.stringify({ type: 'turn/start', seq: 1, data: { turn: 1 } })]
         },
         {
-          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 2, ?)",
+          sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 2, ?)",
           params: [
             JSON.stringify({
               type: 'agent/inbox/spliced',
@@ -641,7 +625,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
           ]
         },
         {
-          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 3, ?)",
+          sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 3, ?)",
           params: [
             JSON.stringify({
               type: 'agent/inbox/spliced',
@@ -651,7 +635,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
           ]
         },
         {
-          sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 4, ?)",
+          sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 4, ?)",
           params: [
             JSON.stringify({
               type: 'turn/end',
@@ -663,7 +647,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         {
           // Raw fixture inserts must advance the same authoritative cursor as
           // the real Session append transaction; readers page only committed events.
-          sql: "UPDATE runtime_sessions SET event_count=5 WHERE id='rs-in'"
+          sql: "UPDATE agent_session_logs SET event_count=5 WHERE runtime_session_id='rs-in'"
         }
       ]);
       expect(
@@ -759,15 +743,25 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     const entered = new Promise<void>((resolve) => {
       reached = resolve;
     });
-    const query = database.query.bind(database);
-    const spy = vi.spyOn(database, 'query').mockImplementation(async (sql, params) => {
-      const result = await query(sql, params);
-      if (sql.startsWith('SELECT released_at, lease_expires_at FROM agent_session_mappings')) {
-        reached();
-        await gate;
-      }
-      return result;
-    });
+    const transact = database.transact.bind(database);
+    const spy = vi.spyOn(database, 'transact').mockImplementation(((work) =>
+      transact((tx) =>
+        work({
+          run: async (statements) => {
+            const result = await tx.run(statements);
+            if (
+              statements.some(
+                ({ sql }) =>
+                  sql.includes('FROM agent_session_mappings') && sql.includes('writer_fence = ?')
+              )
+            ) {
+              reached();
+              await gate;
+            }
+            return result;
+          }
+        })
+      )) as typeof database.transact);
     const settlement = ledger.settleBridgedRun(run.id, {
       output: null,
       writerFence: ownership.writerFence
@@ -970,7 +964,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       for (const [id, tool, receipt] of [
         [
           'invalid',
-          'project.shell.run',
+          'shell.run',
           {
             outcome,
             result: {
@@ -983,7 +977,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         ],
         [
           'corrected',
-          'project.shell.run',
+          'shell.run',
           {
             outcome: 'succeeded',
             result: { isError: false, value: { status: 'completed', exitCode: 0 } }
@@ -1098,10 +1092,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
   it('recovers and hydrates a terminal control reply from SQLite exactly once', async () => {
     // This test needs the actual session schema rather than the ledger-only alias stub.
     await database.query('DROP TABLE session_aliases');
-    const sessions = new SqliteSessionStore(database, {
-      bindSessionRun: async () => ({ outcome: 'bound' })
-    });
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     const scope = { tenantId: 'tenant-a' },
       sessionId = 'session-final';
     await sessions.createSession({
@@ -1151,7 +1142,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         ]
       );
     }
-    const evidence = new SqliteSessionMessageEvidenceSource(database, store);
+    const evidence = new SqlSessionMessageEvidenceSource(sqliteEngine(database));
     const recovered = new SessionModelMessages(evidence, ledger, sessions);
     expect(await evidence.runsAwaitingProjection(scope, sessionId, '', 100)).toHaveLength(1);
     await recovered.reconcile(scope, sessionId);
@@ -1332,5 +1323,5 @@ export type PersonalLocalLedgerIsRunLedgerPort = SqliteRunLedgerPort extends Run
   : never;
 export const satisfiesRunLedgerPort: PersonalLocalLedgerIsRunLedgerPort = true;
 export type PersonalLocalApprovalsIsRunToolApprovalPort =
-  SqliteRunToolApprovalPort extends RunToolApprovalPort ? true : never;
+  SqlRunToolApprovalPort extends RunToolApprovalPort ? true : never;
 export const satisfiesRunToolApprovalPort: PersonalLocalApprovalsIsRunToolApprovalPort = true;

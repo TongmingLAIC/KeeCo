@@ -8,12 +8,13 @@ import {
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
-  PgVideoJobStore
+  SqlVideoJobStore
 } from '@keeco/model-gateway';
-import { ArtifactService, PgArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { createGovernedVideoGateway } from '@keeco/execution-plane';
-import { PgBudgetReservations, QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
-import { PgUsageStore, UsageMeter } from '@keeco/usage';
+import { SqlBudgetReservations, QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import { WebUsageLedger, UsageMeter } from '@keeco/usage';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -69,13 +70,18 @@ describe.skipIf(!configPath)('durable video on isolated PostgreSQL', () => {
       inferencePricing: { 'omniroute.video-job': { unit: 'video_second', pricePerUnit: '0.1' } }
     };
     await store.updateModel(actor.tenantId, model.id, { pricing });
-    const jobs = new PgVideoJobStore(pool),
-      ledger = new PgUsageStore(pool),
-      reservations = new PgBudgetReservations(pool);
+    const jobs = new SqlVideoJobStore(postgresEngine(pool, { detached: true }), (fact) =>
+        new SqlArtifactMetaStore(
+          postgresEngine(pool),
+          postgresIsolatedEngine(pool)
+        ).publicationOwners(fact)
+      ),
+      ledger = new WebUsageLedger(pool),
+      reservations = new SqlBudgetReservations(postgresEngine(pool, { detached: true }));
     let clock = Date.now();
     let sends = 0;
     const artifacts = new ArtifactService(
-      new PgArtifactMetaStore(pool),
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       new FsBlobStore(directory)
     );
     const options = {
@@ -113,7 +119,7 @@ describe.skipIf(!configPath)('durable video on isolated PostgreSQL', () => {
     clock += 2000;
     await gateway.tick();
     expect(sends).toBe(1);
-    gateway = createGovernedVideoGateway({ ...options, jobs: new PgVideoJobStore(pool) });
+    gateway = createGovernedVideoGateway({ ...options, jobs });
     clock += 6000;
     await gateway.tick();
     const result = await gateway.get(actor, created[0]!.id);

@@ -143,7 +143,7 @@ describe('unified session domain rules', () => {
   }
 });
 
-describe('InMemorySessionStore (US02 twin of PgSessionStore)', () => {
+describe('InMemorySessionStore (US02 twin of SqlSessionStore)', () => {
   it('creates idempotently, registers aliases and seeds the owner membership', async () => {
     const store = new InMemorySessionStore();
     const sessionId = newEntityId();

@@ -180,7 +180,7 @@ describe('project context contributor', () => {
   it('wraps the shared PG reader without transforming its result', async () => {
     const source = pgProjectContextSource({
       query: vi.fn(async () => ({ rows: [] }))
-    } as unknown as Pick<Pool, 'query'>);
+    } as unknown as Pool);
     await expect(source({ tenantId: 't', userId: 'u' }, 'session')).resolves.toBeNull();
   });
 });

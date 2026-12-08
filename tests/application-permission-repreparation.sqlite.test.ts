@@ -7,8 +7,9 @@ import {
 } from './helpers/host-plugin.js';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { fixture, historicalFixture } from './helpers/application-permission-dependencies.js';
+import { sqliteEngine } from '@keeco/storage';
 
 it('retains original historical declarations after real builtin re-preparation without rewriting their scope', async () => {
   const f = await historicalFixture(async () => ({
@@ -144,7 +145,9 @@ it('ignores old operation settings when preparing an enabled package', async () 
     const offer = await f.permissions.offer(f.run, f.capability, f.args);
     expect(offer).toMatchObject({ providerEnabled: true, canRemember: false, canAllowTask: false });
     await f.prepare();
-    expect(await new SqliteRunToolApprovalPort(f.db).listApprovals(f.run.id)).toEqual([]);
+    expect(await new SqlRunToolApprovalPort(sqliteEngine(f.db)).listApprovals(f.run.id)).toEqual(
+      []
+    );
   } finally {
     await f.close();
   }

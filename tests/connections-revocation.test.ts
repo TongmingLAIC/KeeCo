@@ -7,13 +7,14 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { AuthorizationPortService } from '@keeco/identity';
 import type { Principal } from '@keeco/contracts';
 import {
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createConnectionsPlugin,
   type ConnectionsHost,
   type ProviderDefinition
@@ -27,8 +28,8 @@ let origin: string;
 let status: number;
 let received: Array<string | undefined>;
 let db: SqliteDatabase;
-let core: SqliteConnectionCoreStore;
-let credentials: SqliteCredentialStore;
+let core: SqlConnectionCoreStore;
+let credentials: SqlCredentialStore;
 let ctx: Context;
 let host: ConnectionsHost;
 let beforeRevoke: () => Promise<void>;
@@ -43,9 +44,8 @@ const principal: Extract<Principal, { kind: 'account' }> = {
 
 async function openHost() {
   db = await SqliteDatabase.open(join(root, 'connections.sqlite'));
-  core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  credentials = await SqliteCredentialStore.open(db, box);
+  core = await openSqliteConnectionCoreStore(db);
+  credentials = await openSqliteCredentialStore(db, box);
   ctx = new Context();
   const port = new AuthorizationPortService(ctx, { hostAuthority: 'account' });
   const registry = new ConnectorRegistry();

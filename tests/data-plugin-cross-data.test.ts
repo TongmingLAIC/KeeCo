@@ -15,10 +15,10 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy
 } from '@keeco/model-gateway';
-import { SqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
+import { openSqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
 import {
   UnifiedDataStore,
-  SqliteDataModelBudget,
+  openSqliteDataModelBudget,
   queryData,
   documentResources,
   createDataModels,
@@ -140,8 +140,7 @@ beforeEach(async () => {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const store = new SqliteModelCatalogStore(db);
-  await store.initialize();
+  const store = await openSqliteModelCatalogStore(db);
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -174,7 +173,7 @@ beforeEach(async () => {
     if (!authorized || context.subjectId !== subjectId)
       throw new Error('data_authorization_denied');
   };
-  const budget = await SqliteDataModelBudget.open(db);
+  const budget = await openSqliteDataModelBudget(db);
   const models = createDataModels({
     reserve: (context, kind) => budget.reserve(context, kind),
     gateway: {
@@ -325,11 +324,11 @@ it('a failed generation never replaces the previously readable head', async () =
 });
 
 it('retains operation call reservations across restart and refuses an over-budget model call', async () => {
-  const budget = await SqliteDataModelBudget.open(db, { generation: 1, embedding: 1 });
+  const budget = await openSqliteDataModelBudget(db, { generation: 1, embedding: 1 });
   await budget.reserve(inv, 'generation');
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-  const resumed = await SqliteDataModelBudget.open(db, { generation: 1, embedding: 1 });
+  const resumed = await openSqliteDataModelBudget(db, { generation: 1, embedding: 1 });
   await expect(resumed.reserve(inv, 'generation')).rejects.toThrow('budget_exhausted');
   expect(calls).toBe(0);
 });

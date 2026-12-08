@@ -6,14 +6,14 @@ import type { ApplicationInvocation } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { PersonalTodos } from '@keeco/plugins/todos';
 import { PersonalContacts } from '@keeco/plugins/directory';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
 import {
   createAgendaService,
   createAgendaMeetingPort,
-  createSqliteAgendaStore
+  openSqliteAgendaStore
 } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
@@ -90,7 +90,7 @@ it('does not create a todo when its host closes during admission', async () => {
 it('does not mark a notification read when its host closes during admission', async () => {
   const w = await world();
   const pending = gate();
-  const store = await SqliteNotificationStore.open(w.db);
+  const store = await openSqliteNotificationStore(w.db);
   const { service, producer } = NotificationService.managed(
     store,
     async (_invocation, _scope, _capability, _args, action) => {
@@ -127,7 +127,7 @@ it('does not mark a notification read when its host closes during admission', as
 it('does not disclose a completed agenda read after host disposal', async () => {
   const w = await world();
   const pending = gate();
-  const store = await createSqliteAgendaStore(w.db);
+  const store = await openSqliteAgendaStore(w.db);
   let defer = false;
   const service = createAgendaService({
     store: new Proxy(store, {
@@ -176,7 +176,7 @@ it.each(['todos', 'contacts', 'notifications'] as const)(
               async (_invocation, _ownerId, _capability, action) => action()
             )
           : NotificationService.managed(
-              await SqliteNotificationStore.open(w.db),
+              await openSqliteNotificationStore(w.db),
               async (_invocation, _owner, _capability, _args, action) => action(),
               async () => {
                 await w.db.query('SELECT * FROM app_notifications LIMIT 0');
@@ -236,7 +236,7 @@ it.each(['todos', 'contacts', 'notifications', 'agenda'] as const)(
       }
       if (domain === 'notifications') {
         const { service, producer } = NotificationService.managed(
-          await SqliteNotificationStore.open(w.db),
+          await openSqliteNotificationStore(w.db),
           async (_invocation, _scope, _capability, _args, action) => finalize(action),
           async () => {
             await w.db.query('SELECT id FROM app_notifications LIMIT 0');
@@ -255,11 +255,10 @@ it.each(['todos', 'contacts', 'notifications', 'agenda'] as const)(
         const access = service.forInvocation(w.invocation);
         return { service, read: () => access.list(w.owner.tenantId, w.owner.userId) };
       }
-      const store = await createSqliteAgendaStore(w.db);
+      const store = await openSqliteAgendaStore(w.db);
       await SqliteRunStore.open(w.db);
-      const sessions = new SqliteSessionStore(w.db, new SqliteRunBindingPort(w.db));
-      await sessions.initialize();
-      const projects = await SqliteProjects.open(w.db);
+      const sessions = await openSqliteSessionStore(w.db);
+      const projects = await openSqliteProjects(w.db);
       if (!(await store.sources(w.owner.ownerId)).length)
         await store.saveSource(w.owner.ownerId, {
           id: sourceId,

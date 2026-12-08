@@ -5,13 +5,13 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { creatorDigest, type CreatorJob } from '@keeco/creator-runtime';
-import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
+import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 it('keeps Creator checkpoints, cancellation and resumption under the same SQLite owner across services and restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-creator-store-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   try {
-    const first = await SqliteCreatorStore.open(db),
-      second = await SqliteCreatorStore.open(db);
+    const first = (await openSqliteCreatorStore(db)).jobs,
+      second = (await openSqliteCreatorStore(db)).jobs;
     const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
     const job: CreatorJob = {
       ...actor,
@@ -113,9 +113,76 @@ it('keeps Creator checkpoints, cancellation and resumption under the same SQLite
 
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    const reopened = await SqliteCreatorStore.open(db);
+    const reopened = (await openSqliteCreatorStore(db)).jobs;
     expect((await reopened.get(actor, job.id))?.state).toBe('cancelled');
     expect(await reopened.list({ ...actor, tenantId: newEntityId() })).toEqual([]);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps Creator jobs and test evidence recorded before the timestamp columns', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-creator-legacy-'));
+  const path = join(root, 'isolated.sqlite');
+  let db = await SqliteDatabase.open(path);
+  try {
+    await db.migrate('session-creations', 1, [
+      {
+        script: true,
+        sql: `CREATE TABLE session_creations(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,session_id TEXT NOT NULL,request_key TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),created_at TEXT NOT NULL,UNIQUE(tenant_id,owner_user_id,session_id,request_key));
+      CREATE TABLE session_creation_tests(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,session_id TEXT NOT NULL,operation_key TEXT NOT NULL,request_digest TEXT NOT NULL,evidence TEXT,UNIQUE(tenant_id,owner_user_id,session_id,operation_key));`
+      }
+    ]);
+    const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
+    const job: CreatorJob = {
+      ...actor,
+      id: newEntityId(),
+      requestKey: 'create',
+      requestDigest: creatorDigest('create'),
+      capability: 'skill.create',
+      command: 'skill-creator',
+      input: {},
+      generation: 1,
+      version: 0,
+      state: 'draft',
+      pins: {},
+      usedCapabilities: [],
+      artifacts: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z'
+    };
+    await db.query('INSERT INTO session_creations VALUES(?,?,?,?,?,?,?)', [
+      job.id,
+      ...Object.values(actor),
+      job.requestKey,
+      JSON.stringify(job),
+      job.createdAt
+    ]);
+    const evidence = { passed: true };
+    await db.query(
+      'INSERT INTO session_creation_tests(id,tenant_id,owner_user_id,session_id,operation_key,request_digest,evidence) VALUES(?,?,?,?,?,?,?)',
+      [newEntityId(), ...Object.values(actor), 'test', 'digest', JSON.stringify(evidence)]
+    );
+    for (const _open of ['upgraded', 'reopened']) {
+      const { jobs, tests } = await openSqliteCreatorStore(db);
+      expect(await jobs.get(actor, job.id)).toEqual(job);
+      expect(
+        await tests.run(actor, 'test', 'digest', async () => {
+          throw new Error('recorded evidence must not run again');
+        })
+      ).toEqual(evidence);
+      await db.close();
+      db = await SqliteDatabase.open(path);
+    }
+    expect(
+      (await db.query('SELECT updated_at FROM session_creations WHERE id=?', [job.id])).rows[0]
+    ).toEqual({ updated_at: job.updatedAt });
+    expect(
+      (await db.query('SELECT created_at, completed_at FROM session_creation_tests')).rows.map(
+        (row) => row['completed_at'] === row['created_at'] && String(row['created_at']).length > 0
+      )
+    ).toEqual([true]);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

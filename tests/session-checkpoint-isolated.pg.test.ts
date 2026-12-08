@@ -3,8 +3,8 @@ import { beforeAll, afterAll, it, expect } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionPersistence } from '@keeco/plugin-platform';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlSessionPersistence } from '@keeco/plugin-platform';
 import {
   Session,
   SessionId,
@@ -35,7 +35,10 @@ afterAll(async () => {
 function backend(connection: typeof pool) {
   const ctx = new Context();
   contexts.push(ctx);
-  return new PgSessionPersistence(ctx, { pool: connection });
+  return new SqlSessionPersistence(ctx, {
+    engine: postgresEngine(connection, { detached: true }),
+    ownership: 'mapping-lease'
+  });
 }
 it('persists full state, reads only the suffix from another owner, rejects old fences and ignores corrupt caches', async () => {
   const original = Session.create(SessionId(newEntityId()));

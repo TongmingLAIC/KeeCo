@@ -2,39 +2,34 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSkillStore, SqliteSkillPublicationStore } from '@keeco/skills';
+import { openSqliteSkillStore, openSqliteSkillPublicationStore } from '@keeco/skills';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 skillStoreSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-source-contract-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   return {
-    store: await SqliteSkillStore.open(db),
-    pins: await SqliteSkillPublicationStore.open(db),
-    catalog: await SqliteAppStoreCatalog.open(db),
-    installations: await SqliteAppStoreInstallations.open(db),
+    store: await openSqliteSkillStore(db),
+    pins: await openSqliteSkillPublicationStore(db),
+    catalog: await openSqliteAppStoreCatalog(db),
+    installations: await openSqliteAppStoreInstallations(db),
     async failRevision(enabled) {
       await db.query('DROP TRIGGER IF EXISTS fail_skill_revision');
       if (enabled)
         await db.query(
-          "CREATE TRIGGER fail_skill_revision BEFORE UPDATE ON skill_owner_state WHEN json_array_length(json_extract(NEW.state,'$.revisions')) > json_array_length(json_extract(OLD.state,'$.revisions')) BEGIN SELECT RAISE(ABORT,'isolated_revision_failure'); END"
+          "CREATE TRIGGER fail_skill_revision BEFORE INSERT ON skill_revisions BEGIN SELECT RAISE(ABORT,'isolated_revision_failure'); END"
         );
     },
     async tamper(tenantId, revisionId, author) {
-      const row = (
-        await db.query('SELECT state FROM skill_owner_state WHERE tenant_id=?', [tenantId])
-      ).rows[0]!;
-      const state = JSON.parse(String(row.state));
-      const revision = state.revisions.find(([id]: [string, unknown]) => id === revisionId)[1];
-      if (author) revision.nativeBuild.author.id = author;
-      else revision.manifest.instructionTemplate = 'Tampered instruction.';
-      await db.query('UPDATE skill_owner_state SET state=? WHERE tenant_id=?', [
-        JSON.stringify(state),
-        tenantId
-      ]);
+      await db.query(
+        author
+          ? "UPDATE skill_revisions SET native_build=json_set(native_build,'$.author.id',?) WHERE tenant_id=? AND id=?"
+          : "UPDATE skill_revisions SET manifest=json_set(manifest,'$.instructionTemplate','Tampered instruction.') WHERE tenant_id=? AND id=?",
+        author ? [author, tenantId, revisionId] : [tenantId, revisionId]
+      );
     },
     async failPublication(enabled) {
       await db.query('DROP TRIGGER IF EXISTS fail_skill_publication');

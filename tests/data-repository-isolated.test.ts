@@ -7,12 +7,12 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import {
   UnifiedDataStore,
-  SqliteDataRepository,
-  PgDataRepository,
+  SqlDataRepository,
+  openSqliteDataRepository,
   textDigest,
   encodeDataArchive,
   type DataRepository,
@@ -39,14 +39,14 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         cleanup.push(() => db.close());
         await ensureTestLocalOwner(db);
         const opened = await Promise.all([
-          SqliteDataRepository.open(db),
-          SqliteDataRepository.open(db)
+          openSqliteDataRepository(db),
+          openSqliteDataRepository(db)
         ]);
         repository = opened[0]!;
         reopen = async () => {
           await db.close();
           db = await SqliteDatabase.open(path);
-          return SqliteDataRepository.open(db);
+          return openSqliteDataRepository(db);
         };
         countGenerations = async () =>
           Number((await db.query('SELECT count(*) AS n FROM data_generations')).rows[0]?.n);
@@ -66,11 +66,11 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           }
         });
         await migrate(pool, resolve('migrations'), schema);
-        repository = new PgDataRepository(pool);
+        repository = new SqlDataRepository(postgresEngine(pool, { detached: true }));
         reopen = async () => {
           await pool.end();
           pool = createPool(database, () => {});
-          return new PgDataRepository(pool);
+          return new SqlDataRepository(postgresEngine(pool, { detached: true }));
         };
         countGenerations = async () =>
           Number((await pool.query('SELECT count(*) AS n FROM data_generations')).rows[0]?.n);

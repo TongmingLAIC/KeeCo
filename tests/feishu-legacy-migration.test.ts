@@ -5,13 +5,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { Decision, HostFacts, Principal } from '@keeco/contracts';
 import {
   ConnectionsHost,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   ConnectorRegistry,
   providerCatalog
 } from '@keeco/connections';
@@ -71,9 +71,8 @@ async function fixture(profile: HostFacts['profile'] | null = 'web') {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(
+  const core = await openSqliteConnectionCoreStore(db);
+  const credentials = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

@@ -5,15 +5,15 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAgentPlatformStore,
   NativeAgentBuildService,
   AgentAdmissionService,
   CandidateConfigurationService,
-  AgentLifecycleService
+  AgentLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   AppStoreManagementService
 } from '@keeco/plugin-platform/resources';
 import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
@@ -23,9 +23,9 @@ it('publishes real native evidence privately, retains accepted retry and rejects
   const root = await mkdtemp(join(tmpdir(), 'keeco-agent-source-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   try {
-    const store = await SqliteAgentPlatformStore.open(db);
-    const catalog = await SqliteAppStoreCatalog.open(db);
-    const installations = await SqliteAppStoreInstallations.open(db);
+    const store = await openSqliteAgentPlatformStore(db);
+    const catalog = await openSqliteAppStoreCatalog(db);
+    const installations = await openSqliteAppStoreInstallations(db);
     const { scope, agent } = await seedAgentSource(store);
     const owner = { kind: 'account' as const, id: scope.userId };
     const principal = {
@@ -116,9 +116,9 @@ agentStoreSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agent-source-contract-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   return {
-    store: await SqliteAgentPlatformStore.open(db),
-    catalog: await SqliteAppStoreCatalog.open(db),
-    installations: await SqliteAppStoreInstallations.open(db),
+    store: await openSqliteAgentPlatformStore(db),
+    catalog: await openSqliteAppStoreCatalog(db),
+    installations: await openSqliteAppStoreInstallations(db),
     async failPublication(enabled) {
       await db.query('DROP TRIGGER IF EXISTS fail_agent_publication');
       if (enabled)

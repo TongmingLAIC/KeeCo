@@ -3,10 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
-import { createMeetingService, createPgMeetingStore } from '@keeco/plugins/meeting';
+import {
+  createMeetingService,
+  createMeetingStore,
+  meetingResearchDueAt
+} from '@keeco/plugins/meeting';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -24,6 +28,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'CREATE TABLE session_meetings(session_id text PRIMARY KEY,account_id text NOT NULL,body jsonb NOT NULL)'
       );
       await pool.query(await readFile('migrations/0330_meeting_append_parts.sql', 'utf8'));
+      await pool.query(await readFile('migrations/0520_session_meeting_columns.sql', 'utf8'));
       await pool.query(
         'CREATE TABLE session_meeting_calls(session_id text,status text,finished_at timestamptz,created_at timestamptz)'
       );
@@ -54,17 +59,50 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         },
         research: { enabled: true, epoch: 1, modelId: 'model' }
       };
-      const store = createPgMeetingStore(pool);
+      const store = createMeetingStore(postgresEngine(pool), { failAbandonedAnalysis: true });
       await store.save(accountId, meeting, {
         actor,
         attempts: 0,
         nextAttemptAt: new Date(0).toISOString()
       });
+      const columns = async (id: string) =>
+        (
+          await pool.query(
+            'SELECT owner_id,account_id,research_enabled,created_at,research_due_at,body FROM session_meetings WHERE session_id=$1',
+            [id]
+          )
+        ).rows[0];
+      const saved = await columns(sessionId);
+      expect(saved).toMatchObject({
+        owner_id: accountId,
+        account_id: accountId,
+        research_enabled: true,
+        created_at: '',
+        research_due_at: new Date(0).toISOString()
+      });
+      expect(meetingResearchDueAt(saved.body)).toBe(saved.research_due_at);
+      // A process that writes only the account and the body stores the same row.
+      const older = newEntityId();
+      await pool.query(
+        'INSERT INTO session_meetings(session_id,account_id,body) VALUES($1,$2,$3)',
+        [older, accountId, JSON.stringify({ ...saved.body, sessionId: older })]
+      );
+      expect(await columns(older)).toMatchObject({ ...saved, body: { sessionId: older } });
+      await pool.query(
+        `UPDATE session_meetings SET body=jsonb_set(body,'{research,enabled}','false') WHERE session_id=$1`,
+        [older]
+      );
+      expect(await columns(older)).toMatchObject({
+        research_enabled: false,
+        research_due_at: null
+      });
+      expect(await store.pendingResearch(new Date().toISOString(), 20)).toEqual([sessionId]);
+      await pool.query('DELETE FROM session_meetings WHERE session_id=$1', [older]);
       const research = vi.fn(async () => newEntityId());
       for (let i = 0; i < 2; i++)
         services.push(
           await createMeetingService({
-            store: createPgMeetingStore(pool),
+            store: createMeetingStore(postgresEngine(pool), { failAbandonedAnalysis: true }),
             sessions: {
               getSession: async () => ({ id: sessionId, lifecycle: 'open', title: '会议' }),
               listMemberships: async () => [

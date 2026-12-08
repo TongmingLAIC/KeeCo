@@ -6,7 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   McpInputDecisionMailbox,
-  SqliteMcpInputDecisionStore,
+  openSqliteMcpInputDecisionStore,
   InMemoryMcpInputDecisionStore,
   type InvocationContext,
   type McpInputDecisionStore
@@ -24,7 +24,8 @@ it.each(['sqlite', 'memory'] as const)(
       cleanup.push(() => rm(root, { recursive: true, force: true }));
       const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
       cleanup.push(() => db.close());
-      store = await SqliteMcpInputDecisionStore.open(db);
+      await openSqliteMcpInputDecisionStore(db);
+      store = await openSqliteMcpInputDecisionStore(db);
     } else store = new InMemoryMcpInputDecisionStore();
     const owner = new McpInputDecisionMailbox(1, store),
       api = new McpInputDecisionMailbox(1, store);

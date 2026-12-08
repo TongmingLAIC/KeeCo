@@ -4,16 +4,16 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
-import { AuthorizationPortService, SqliteAuthorizationAuditStore } from '@keeco/identity';
+import { AuthorizationPortService, openSqliteAuthorizationAuditStore } from '@keeco/identity';
 import {
-  SqliteAgentPlatformStore,
   AgentAuthoringService,
   NativeAgentBuildService,
   AgentAdmissionService,
   CandidateConfigurationService,
   AgentPublicationPermissionEvaluator,
   AGENT_SERVICE_LICENSE_RESOURCE,
-  AgentServiceLicenseService
+  AgentServiceLicenseService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 
@@ -35,8 +35,8 @@ it('allows a real local owner to license and revoke without an account or admini
         verifiedAt: new Date().toISOString()
       }
     };
-    const store = await SqliteAgentPlatformStore.open(db),
-      audit = await SqliteAuthorizationAuditStore.open(db);
+    const store = await openSqliteAgentPlatformStore(db),
+      audit = await openSqliteAuthorizationAuditStore(db);
     const { agent } = await new AgentAuthoringService(store).createAgent(
       {
         tenantId: scope.tenantId,

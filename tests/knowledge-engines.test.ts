@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   EmbeddedKnowledgeEngine,
   FakeKnowledgeEngine,
@@ -285,7 +285,7 @@ describePg('embedded engine (PostgreSQL)', () => {
     const pool = createPool(fileConfig.database, () => {});
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     cleanup.push(() => pool.end());
-    return new EmbeddedKnowledgeEngine(pool);
+    return new EmbeddedKnowledgeEngine(postgresEngine(pool, { detached: true }));
   }
 
   it('covers the dataset/document lifecycle with synchronous indexing', async () => {

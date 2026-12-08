@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { applyIdentitySqliteMigrations, SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { applyIdentitySqliteMigrations, openSqliteAuthorityCeilingSource } from '@keeco/identity';
 
 /**
  * Trusted source for A03's SessionAcceptInput.authorityCeiling (EC-05 seam).
  * Identity derives the authority facts from the authenticated subject —
  * account, bound login device, or service account — with typed fail-closed
  * refusals, the offline hard deadline carried as a fact (enforced only in
- * strict mode), and the v5 workspace_scope as the one place workspace
+ * strict mode), and the service account's allowed_workspaces as the one place workspace
  * authority is actually validated. Sources only, never executed during
  * development; one temporary owner database per test.
  */
@@ -21,7 +21,7 @@ async function world(options: { enforceOfflineDeadline?: boolean; clock?: Date }
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
   await applyIdentitySqliteMigrations(db);
   let clock = options.clock ?? new Date('2026-10-17T12:00:00.000Z');
-  const source = await SqliteAuthorityCeilingSource.open(db, {
+  const source = await openSqliteAuthorityCeilingSource(db, {
     now: () => clock,
     ...(options.enforceOfflineDeadline === undefined
       ? {}
@@ -71,7 +71,7 @@ async function world(options: { enforceOfflineDeadline?: boolean; clock?: Date }
     return db
       .transaction([
         {
-          sql: "INSERT INTO identity_service_accounts(id,tenant_id,owner_user_id,name,workspace_scope,status,deleted,created_at,updated_at) VALUES (?,?,?,'ceil-workload',?,?,?,?,?)",
+          sql: "INSERT INTO identity_service_accounts(id,tenant_id,owner_user_id,name,allowed_workspaces,status,deleted,created_at,updated_at) VALUES (?,?,?,'ceil-workload',?,?,?,?,?)",
           params: [
             id,
             tenantId,
@@ -252,7 +252,7 @@ describe('data: personal local authority ceiling trusted source', () => {
     }
   });
 
-  it('scopes a service account workspace against its v5 workspace_scope', async () => {
+  it('scopes a service account workspace against its allowed workspaces', async () => {
     const ctx = await world();
     try {
       const scoped = await ctx.seedServiceAccount({

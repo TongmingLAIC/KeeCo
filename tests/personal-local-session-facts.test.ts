@@ -3,15 +3,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import type { SubmitRunInput } from '@keeco/agent-runtime';
 // Pending A01 export requests (same note as the T08/T09 suites): the SQLite
 // stores/ports below ship from their packages' src until the index exports
 // land; tests then resolve them through dist like every other backend suite.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
-import { SqliteRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals-sqlite.js';
-import { createSqliteRunFactsPort } from '../packages/execution-plane/dist/session-run-facts-sqlite.js';
+import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
+import { createLedgerRunFactsPort } from '../packages/execution-plane/dist/session-run-facts.js';
 import {
   describeSessionSkills,
   type RunFactsPort,
@@ -68,7 +68,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
 
   it('scopes facts to the owning tenant and mirrors the ledger row', async () => {
     const run = await seed();
-    const facts = await createSqliteRunFactsPort({
+    const facts = await createLedgerRunFactsPort({
       runs: store,
       ledger: new SqliteRunLedgerPort(database)
     }).getRun('tenant-a', run.id);
@@ -89,7 +89,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
     expect(facts && 'nativeApprovals' in facts).toBe(false);
     // Cross-tenant reads see nothing — facts never leak across tenants.
     expect(
-      await createSqliteRunFactsPort({
+      await createLedgerRunFactsPort({
         runs: store,
         ledger: new SqliteRunLedgerPort(database)
       }).getRun('tenant-b', run.id)
@@ -107,7 +107,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
               (?, 'in_plain', 2, 'user', 'supplement', NULL, ?, ?)`,
       [run.id, now, now, run.id, now, now]
     );
-    const facts = await createSqliteRunFactsPort({
+    const facts = await createLedgerRunFactsPort({
       runs: store,
       ledger: new SqliteRunLedgerPort(database)
     }).getRun('tenant-a', run.id);
@@ -117,7 +117,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
 
   it('surfaces correlations and durable approvals through the same facts read', async () => {
     const run = await seed();
-    const approvals = new SqliteRunToolApprovalPort(database);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(database));
     const recorded = await approvals.recordPendingApproval({
       runId: run.id,
       runtimeSessionId: 'sess-facts',
@@ -139,7 +139,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
                'f-facts-1', ?, ?)`,
       [run.id, JSON.stringify({ arguments: { path: 'a.txt' } }), now]
     );
-    const facts = await createSqliteRunFactsPort({
+    const facts = await createLedgerRunFactsPort({
       runs: store,
       ledger: new SqliteRunLedgerPort(database),
       approvals
@@ -160,8 +160,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
   });
 });
 
-/** The neutral skill-metadata seam: ports enrich pins, pools keep working,
- * unknown pins pass through unnamed — never an invented name. */
+/** Ports enrich pins; unknown pins pass through unnamed, never with an invented name. */
 describe('describeSessionSkills neutral seam (T11)', () => {
   const stub: SkillMetadataPort = {
     async describe(_tenantId, skillIds) {
@@ -185,28 +184,9 @@ describe('describeSessionSkills neutral seam (T11)', () => {
       { skillId: 'skill-unknown', revisionId: 'rev-2' }
     ]);
   });
-
-  it('still accepts a pool-shaped source (existing PG call sites keep compiling)', async () => {
-    const poolLike = {
-      query: async <Row extends Record<string, unknown>>(
-        _sql: string,
-        _values?: readonly unknown[]
-      ) => ({
-        rows: [
-          { id: 'skill-pg', name: 'PG Skill', description: 'from the pool' }
-        ] as unknown as Row[]
-      })
-    };
-    const described = await describeSessionSkills(poolLike, 'tenant-a', [
-      { skillId: 'skill-pg', revisionId: 'rev-3' }
-    ]);
-    expect(described).toEqual([
-      { skillId: 'skill-pg', revisionId: 'rev-3', name: 'PG Skill', description: 'from the pool' }
-    ]);
-  });
 });
 
 // Compile-time contract reminders.
 export type SqliteFactsIsRunFactsPort =
-  ReturnType<typeof createSqliteRunFactsPort> extends RunFactsPort ? true : never;
+  ReturnType<typeof createLedgerRunFactsPort> extends RunFactsPort ? true : never;
 export const satisfiesRunFactsPort: SqliteFactsIsRunFactsPort = true;

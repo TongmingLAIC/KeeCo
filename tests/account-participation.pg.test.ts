@@ -9,8 +9,8 @@ import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { AccountParticipationService, SqlIdentityStore, hashPassword } from '@keeco/identity';
 import { managementCookie } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
@@ -36,7 +36,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       await migrate(pool, resolve('migrations'), schema);
       const enterpriseId = newEntityId();
       const adminId = newEntityId();
-      const identities = new PgIdentityStore(pool);
+      const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
       await identities.createUser({
         id: adminId,
         tenantId: enterpriseId,

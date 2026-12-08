@@ -9,15 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DataChatTool, VersionRef } from '@keeco/plugins/data';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { LocalProjectFolders } from '@keeco/plugins/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteDocumentStore } from '@keeco/document';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import {
   SqliteRunStore,
   sessionToolEvidence,
@@ -82,8 +81,7 @@ async function world(
     );
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'attachments')));
   const attachments = new DocumentHostAttachments(artifacts, meta);
   const file = await artifacts.put({
@@ -106,9 +104,8 @@ async function world(
     const directory = join(root, 'repository');
     await mkdir(directory);
     await writeFile(join(directory, 'original.txt'), 'Original historical bytes');
-    const sessionStore = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-    await sessionStore.initialize();
-    const projects = await SqliteProjects.open(db);
+    await openSqliteSessionStore(db);
+    const projects = await openSqliteProjects(db);
     const folders = new LocalProjectFolders(projects, dataDirectory, async () => directory);
     cleanups.push(async () => folders.dispose());
     const actor = { tenantId: owner.tenantId, userId: owner.userId };
@@ -149,7 +146,7 @@ async function world(
     packageDigest: `sha256:${'b'.repeat(64)}`
   };
   const authority = await (
-    await SqliteAuthorityCeilingSource.open(db)
+    await openSqliteAuthorityCeilingSource(db)
   ).ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'personal'
@@ -695,11 +692,9 @@ it('fences detached SQL from the initial original binding check after the reader
 
 it('checks actual attachment ownership again and permits the original owner after restoration', async () => {
   const w = await world();
-  await w.db.query("UPDATE artifacts SET record=json_set(record,'$.createdBy',?)", [newEntityId()]);
+  await w.db.query('UPDATE artifacts SET created_by=?', [newEntityId()]);
   await expect(w.read()).rejects.toThrow();
-  await w.db.query("UPDATE artifacts SET record=json_set(record,'$.createdBy',?)", [
-    w.owner.userId
-  ]);
+  await w.db.query('UPDATE artifacts SET created_by=?', [w.owner.userId]);
   expect(await w.read()).toEqual([w.entry]);
 });
 
@@ -867,11 +862,9 @@ it('ends maintenance SQL access for detached continuations of the initial bindin
 
 it('rechecks original attachment ownership for maintenance after restoration', async () => {
   const w = await world('attachment', true);
-  await w.db.query("UPDATE artifacts SET record=json_set(record,'$.createdBy',?)", [newEntityId()]);
+  await w.db.query('UPDATE artifacts SET created_by=?', [newEntityId()]);
   await expect(w.readMaintenance()).rejects.toThrow();
-  await w.db.query("UPDATE artifacts SET record=json_set(record,'$.createdBy',?)", [
-    w.owner.userId
-  ]);
+  await w.db.query('UPDATE artifacts SET created_by=?', [w.owner.userId]);
   await expect(w.readMaintenance()).resolves.toBeUndefined();
 });
 

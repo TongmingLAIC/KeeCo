@@ -14,7 +14,7 @@ import type {
 import {
   ModelPublicationRevisionService,
   PersonalLocalModelAccessPolicy,
-  SqliteModelPublicationRevisionStore
+  openSqliteModelPublicationRevisionStore
 } from '@keeco/model-gateway';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
@@ -211,7 +211,7 @@ it.runIf(process.platform === 'darwin')(
       const pin = await new ModelPublicationRevisionService(
         catalog,
         new PersonalLocalModelAccessPolicy(catalog, async (subject) => [subject]),
-        new SqliteModelPublicationRevisionStore(context.sqliteDatabase)
+        await openSqliteModelPublicationRevisionStore(context.sqliteDatabase)
       ).capture(boot.owner, model.data.id);
       const filesFor = (version: string, instruction: string) =>
         nativeCreationFiles({

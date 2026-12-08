@@ -8,7 +8,7 @@ import {
   ExecutionPublicationService,
   isBindingIntact,
   modelSemanticDigest,
-  PgExecutionPublicationStore,
+  SqlExecutionPublicationStore,
   publicationApprovalDigest,
   type BoundTool,
   type ExecutionBinding,
@@ -18,7 +18,7 @@ import {
   type SubmissionResolver
 } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 
 /**
@@ -380,7 +380,7 @@ describePg('execution publications store (PostgreSQL)', () => {
     cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
     await migrate(pool, resolve('migrations'), schema);
 
-    const store = new PgExecutionPublicationStore(pool);
+    const store = new SqlExecutionPublicationStore(postgresEngine(pool, { detached: true }));
     const service = new ExecutionPublicationService({
       store,
       resolver: resolverOf([], 'tenant-a', 'owner-user')

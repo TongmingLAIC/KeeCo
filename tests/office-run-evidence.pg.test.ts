@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   buildExecutionBinding,
@@ -15,8 +15,8 @@ import {
   sessionContextTranscript,
   type DriverTranscriptEntry
 } from '@keeco/agent-runtime';
-import { PgDocumentStore, documentDigest } from '@keeco/document';
-import { PgSessionStore } from '@keeco/session';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
+import { pgSessionStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import {
   NativeAgentTools,
@@ -25,7 +25,8 @@ import {
   officeCombinedStrategy,
   officeEvidenceAuthorizer,
   SessionEvidenceReader,
-  PgSessionModelMessages,
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource,
   type NativeSessionCapabilities
 } from '@keeco/execution-plane';
 
@@ -39,7 +40,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     let target: NativeAgentTools | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       for (const kind of ['legacy', 'harness'])
         await sessions.createSession({
           sessionId: kind,
@@ -76,7 +77,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           sandboxProvider: null
         }
       });
-      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
+      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
       const digests: string[] = [];
       for (const version of [1, 2]) {
         const content = Buffer.from(`Document version ${version} 😀`);
@@ -150,7 +151,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           ({
             officeRunEvidence: officeRunEvidenceAuthorizer(
               pool,
-              new PgDocumentStore(pool, testDocumentContent(pool)),
+              new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
               new PgRunStore(pool)
             )
           }) as NativeSessionCapabilities
@@ -268,8 +269,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           SELECT $1,$2,task_id,kind,status,capability_id,capability_version,input,$1,generation,side_effect,result,created_at,updated_at FROM agent_calls WHERE id='canonical'`,
           [previousCall, previousRun]
         );
-        const messages = new PgSessionModelMessages(
-          pool,
+        const messages = new SessionModelMessages(
+          new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
           new PgRunLedgerPort(pool, { leaseMs: 30000 }),
           sessions
         );

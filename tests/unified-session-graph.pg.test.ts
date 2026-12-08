@@ -43,7 +43,6 @@ import {
 } from '@keeco/agent-runtime/graph';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionDelegation,
   SessionItemProjection,
   SessionRunProjection,
@@ -51,7 +50,8 @@ import {
   validateDelegationResult,
   type SessionActorRef,
   type SessionDelegationLimits,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
 
 // ---- Compile-lane fixtures (same frozen producer as tests/graph-plan.test.ts) ----------
@@ -380,14 +380,14 @@ class LedgerPort implements SessionExecutionPort {
 
 interface Ctx {
   pool: Pool;
-  store: PgSessionStore;
+  store: PgSessionDelegationStore;
   admission: PgSessionAdmission;
   service: SessionService;
   delegations: SessionDelegation;
 }
 
 function ctx(pool: Pool, limits?: Partial<SessionDelegationLimits>): Ctx {
-  const store = new PgSessionStore(pool);
+  const store = new PgSessionDelegationStore(pool);
   const admission = new PgSessionAdmission(pool);
   const execution = new LedgerPort(pool);
   const service = new SessionService({ store, admission, execution });

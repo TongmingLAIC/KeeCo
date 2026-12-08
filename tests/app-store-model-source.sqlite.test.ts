@@ -3,21 +3,20 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import { modelSourceContract } from './helpers/app-store-model-source.js';
+import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 modelSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-model-source-')),
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-  const store = new SqliteModelCatalogStore(db);
-  await store.initialize();
+  const store = await openSqliteModelCatalogStore(db);
   return {
     store,
-    catalog: await SqliteAppStoreCatalog.open(db),
-    installations: await SqliteAppStoreInstallations.open(db),
+    catalog: await openSqliteAppStoreCatalog(db),
+    installations: await openSqliteAppStoreInstallations(db),
     async failWrite(on) {
       await db.query('DROP TRIGGER IF EXISTS fail_model_source_write');
       if (on)

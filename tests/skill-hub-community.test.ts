@@ -11,17 +11,17 @@ import { artifactsSkillAccess } from '@keeco/execution-plane';
 import {
   SkillHubClient,
   SkillService,
-  SqliteSkillStore,
-  SqliteSkillPublicationStore,
+  openSqliteSkillStore,
+  openSqliteSkillPublicationStore,
   SkillPublicationService,
-  SqliteSkillHubStore,
+  openSqliteSkillHubStore,
   SkillHubAcquisitionService,
   hubArchiveDigest,
   communityI18n,
   hubCompatibility,
   hubVersionIsNewer,
   exportCommunitySkill,
-  SqliteHubContributionStore
+  openSqliteHubContributionStore
 } from '@keeco/skills';
 import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
@@ -212,7 +212,7 @@ describe('community Skill adapter', () => {
     });
     const open = async () => {
       const skills = new SkillService(
-        await SqliteSkillStore.open(db),
+        await openSqliteSkillStore(db),
         undefined,
         artifactsSkillAccess(artifacts)
       );
@@ -220,8 +220,8 @@ describe('community Skill adapter', () => {
         client,
         skills,
         artifacts,
-        new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(db)),
-        await SqliteSkillHubStore.open(db),
+        new SkillPublicationService(skills, await openSqliteSkillPublicationStore(db)),
+        await openSqliteSkillHubStore(db),
         { target: { operatingSystem: 'darwin', clientType: 'desktop' } }
       );
       return { skills, hub };
@@ -325,7 +325,7 @@ describe('community Skill adapter', () => {
       expect((await skills.getSkill(tenantId, { id: installed.localSkillId! })).status).toBe(
         'active'
       );
-      const contributions = await SqliteHubContributionStore.open(db);
+      const contributions = await openSqliteHubContributionStore(db);
       const receipt = await contributions.save({
         tenantId,
         accountId: actorUserId,

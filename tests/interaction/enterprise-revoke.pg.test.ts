@@ -7,12 +7,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgIdentityStore, enterpriseContextsOfAccount, hashPassword } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlIdentityStore, enterpriseContextsOfAccount, hashPassword } from '@keeco/identity';
 import {
   LeaseManager,
-  PgEnterpriseAttachEndpointStore,
-  PgInteractionStore,
+  SqlEnterpriseAttachEndpointStore,
+  SqlInteractionStore,
   ResourceManager
 } from '@keeco/interaction-runtime';
 import { CAPACITY_OCCUPYING_STATUSES } from '@keeco/browser-use';
@@ -55,8 +55,8 @@ const HOME = `entrev-home-${hex}`;
 
 describePg('enterprise resource revocation boundary (PG)', () => {
   let pool: Pool;
-  let registry: PgEnterpriseAttachEndpointStore;
-  let store: PgInteractionStore;
+  let registry: SqlEnterpriseAttachEndpointStore;
+  let store: SqlInteractionStore;
   let server: FastifyInstance;
   let memberAccount = '';
   let adminAccount = '';
@@ -74,7 +74,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     pool = createPool({ ...loaded.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
 
-    const identities = new PgIdentityStore(pool);
+    const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
     const passwordHash = await hashPassword('ent-revoke-password-123');
     await identities.createUser({
       id: ADMIN_USER,
@@ -120,8 +120,8 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     ]);
     await pool.query("UPDATE identity_tenants SET kind='personal' WHERE id=$1", [HOME]);
 
-    registry = new PgEnterpriseAttachEndpointStore(pool);
-    store = new PgInteractionStore(pool);
+    registry = new SqlEnterpriseAttachEndpointStore(postgresEngine(pool, { detached: true }));
+    store = new SqlInteractionStore(postgresEngine(pool, { detached: true }));
     server = Fastify({ logger: false });
     server.decorateRequest('sessionPrincipal', null);
     server.addHook('onRequest', async (request) => {

@@ -14,7 +14,7 @@ import { Context, type Fiber } from '@keeco/cordis';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
-import { PgSessionAdmission, PgSessionStore, SessionService } from '@keeco/session';
+import { PgSessionAdmission, SessionService, pgSessionStore } from '@keeco/session';
 import {
   AccountIdentityService,
   AccountParticipationService,
@@ -655,7 +655,7 @@ describePg('personal and shared Document execution through production assemblies
       // (createAgentRunSessionExecutionPort over this worker's own
       // AgentRunService), then this worker's dispatch pass converges the
       // session-bound run and its Office tool call.
-      const sessionStore = new PgSessionStore(pool);
+      const sessionStore = pgSessionStore(pool);
       const sessionAdmission = new PgSessionAdmission(pool);
       const sessions = new SessionService({
         store: sessionStore,

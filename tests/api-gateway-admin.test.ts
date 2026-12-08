@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
-import { UsageMeter, PgUsageStore } from '@keeco/usage';
+import { UsageMeter, WebUsageLedger } from '@keeco/usage';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -162,7 +162,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
     const adminCookie = await cookie('admin@example.com');
 
     // Seed the ledger through the real PG store (same pool config the app uses).
-    const meter = new UsageMeter(new PgUsageStore(pool), {
+    const meter = new UsageMeter(new WebUsageLedger(pool), {
       pricingFor: async () => ({ currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.01' })
     });
     await meter.record({

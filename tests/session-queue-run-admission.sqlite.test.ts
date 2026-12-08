@@ -7,16 +7,17 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   SqliteSessionAdmission,
-  SqliteSessionStore,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
-  type SessionInputRecord
+  type SessionInputRecord,
+  openSqliteSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { buildExecutionBinding, type SubmitRunInput } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
+import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   queueRunAdmissionCases,
@@ -35,7 +36,7 @@ const scope = { tenantId: 'tenant-a' };
 
 let directory: string;
 let database: SqliteDatabase;
-let sessions: SqliteSessionStore;
+let sessions: SqlSessionStore;
 let admission: SqliteSessionAdmission;
 let delegations: SqliteSessionDelegationStore;
 let runs: SqliteRunStore;
@@ -291,10 +292,7 @@ async function submitChildRun(
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-queue-run-admission-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
-  sessions = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await sessions.initialize();
+  sessions = await openSqliteSessionStore(database);
   delegations = new SqliteSessionDelegationStore(database);
   await delegations.initialize();
   admission = new SqliteSessionAdmission(database, port());

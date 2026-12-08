@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { PgProjects, PgProjectFiles } from '@keeco/session';
+import { pgProjects, pgProjectFiles } from '@keeco/session';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -47,8 +47,8 @@ async function world(maxConnections: number) {
   return {
     pool,
     actor: { tenantId: registered.tenantId, userId: row.rows[0]!.owner_user_id },
-    projects: new PgProjects(pool),
-    files: new PgProjectFiles(pool)
+    projects: pgProjects(pool),
+    files: pgProjectFiles(pool)
   };
 }
 

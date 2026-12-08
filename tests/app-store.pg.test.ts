@@ -2,14 +2,14 @@ import { testHost, testScope, testReceipt } from './helpers/app-store-preparatio
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner, AppStoreManifest } from '@keeco/contracts';
-import { pgTransaction, pgExecutor } from '@keeco/storage';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { pgTransaction, pgExecutor, postgresEngine } from '@keeco/storage';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { afterEach, beforeEach, describe } from 'vitest';
 import {
   appStoreCatalogConformance,
   appStoreConformance
 } from './helpers/app-store-conformance.js';
-import { isolatedAppStorePg } from './helpers/app-store-pg.js';
+import { isolatedAppStorePg, pgAppStoreInstallations } from './helpers/app-store-pg.js';
 describe('App Store shared conformance / real PostgreSQL', () => {
   let fixture: Awaited<ReturnType<typeof isolatedAppStorePg>>;
   beforeEach(async () => {
@@ -67,7 +67,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
     return { item, version, plan };
   }
   function peer() {
-    return new PgAppStoreInstallations(fixture.peer, fixture.options);
+    return pgAppStoreInstallations(fixture.peer, fixture.options);
   }
   async function refuse(table: string) {
     await fixture.pool.query(
@@ -174,7 +174,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
   });
   it('serializes independent pools for immutable version deduplication and head CAS', async () => {
     const { item } = await candidate();
-    const other = new PgAppStoreCatalog(fixture.peer);
+    const other = new SqlAppStoreCatalog(postgresEngine(fixture.peer));
     const input = { label: '2', artifactDigest: evidence.reference, manifest };
     const [a, b] = await Promise.all([
       fixture.catalog.appendVersion(publisher, item.id, input),
@@ -370,7 +370,9 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
     await expect(fixture.catalog.publish(publisher, item.id, next.id, 1)).rejects.toThrow(
       'isolated publish failure'
     );
-    expect((await new PgAppStoreCatalog(fixture.peer).getItem(publisher, item.id))?.head).toEqual({
+    expect(
+      (await new SqlAppStoreCatalog(postgresEngine(fixture.peer)).getItem(publisher, item.id))?.head
+    ).toEqual({
       versionId: version.id,
       revision: 1
     });
@@ -409,7 +411,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
   it('rejects a result and command that expire during validation', async () => {
     const { plan } = await candidate();
     let ticks = 0;
-    const crossing = new PgAppStoreInstallations(fixture.peer, {
+    const crossing = pgAppStoreInstallations(fixture.peer, {
       now: () => new Date(++ticks === 1 ? '2026-10-31T08:00:00Z' : '2026-10-31T08:05:00.001Z')
     });
     await expect(crossing.commit(owner, plan.id, 'late')).rejects.toMatchObject({
@@ -422,7 +424,7 @@ describe('App Store PostgreSQL transaction and process boundaries', () => {
       await testScope(fixture.store, owner)
     ))!;
     ticks = 0;
-    const leaseCrossing = new PgAppStoreInstallations(fixture.peer, {
+    const leaseCrossing = pgAppStoreInstallations(fixture.peer, {
       now: () => new Date(++ticks === 1 ? '2026-10-31T08:00:00Z' : '2026-10-31T08:00:01.001Z')
     });
     expect(

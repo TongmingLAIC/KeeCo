@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
+import { postgresIsolatedEngine } from '@keeco/storage';
 import { expect, it } from 'vitest';
 import { ConnectionsService, createHttpRequestConnector } from '@keeco/connections';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { readResourceUserAccount } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
@@ -33,7 +34,10 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const user = await store.getUser(userId);
       if (!user) throw new Error('Expected personal resource owner');
       const scope = { tenantId: user.tenantId, userId };
-      const credentials = new PgCredentialStore(pool, new SecretsBox({ masterKey }));
+      const credentials = new SqlCredentialStore(
+        postgresIsolatedEngine(pool),
+        new SecretsBox({ masterKey })
+      );
       const legacy = new ConnectionsService({
         store: credentials,
         adapters: [createHttpRequestConnector()],

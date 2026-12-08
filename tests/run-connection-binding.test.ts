@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, type SqliteStatement } from '@keeco/storage';
 import {
   InMemoryRunStore,
   SqliteRunStore,
@@ -291,20 +291,58 @@ it('upgrades the unchanged SQLite v1 ledger and preserves an in-flight run but r
   });
   await database.migrate('agent-runtime', 1, runStoreMigrateStatements());
   // Reproduce the v1 writer without the new protocol admission statement.
+  const v1 = (statements: readonly SqliteStatement[]) =>
+    statements
+      .filter((statement) => !statement.sql.includes('agent_run_connection_protocols'))
+      .map(({ params, ...statement }) => ({
+        ...statement,
+        ...(params ? { params: [...params] } : {})
+      }));
   const old = new SqliteRunStore({
     query: database.query.bind(database),
     coordinate: database.coordinate.bind(database),
-    transaction: (statements) =>
-      database.transaction(
-        statements
-          .filter((statement) => !statement.sql.includes('agent_run_connection_protocols'))
-          .map(({ params, ...statement }) => ({
-            ...statement,
-            ...(params ? { params: [...params] } : {})
-          }))
-      )
+    transact: (work) =>
+      database.transact((tx) =>
+        work({
+          run: async (statements) => {
+            const kept = v1(statements as readonly SqliteStatement[]);
+            return kept.length ? tx.run(kept) : statements.map(() => ({ rows: [], changes: 0 }));
+          }
+        })
+      ),
+    transaction: (statements) => database.transaction(v1(statements as readonly SqliteStatement[]))
   });
-  const claim = await dispatched(old);
+  // The v1 dispatcher's own claim: the current one reads columns v1 lacks.
+  const claim = await dispatched(old, async (call, now) => {
+    const attemptId = newEntityId();
+    await database.transaction([
+      {
+        sql: "UPDATE agent_outbox SET claimed = 1, claimed_by = 'fixture', claimed_at = ? WHERE call_id = ? AND claimed = 0",
+        params: [now.toISOString(), call.id],
+        expectRows: 1
+      },
+      {
+        sql: `INSERT INTO agent_attempts (id, call_id, run_id, generation, target_id, status, lease_expires_at, dispatched_at)
+          VALUES (?, ?, ?, ?, 'local-trusted', 'in-flight', ?, ?)`,
+        params: [
+          attemptId,
+          call.id,
+          call.runId,
+          call.generation,
+          new Date(now.getTime() + 30_000).toISOString(),
+          now.toISOString()
+        ]
+      },
+      {
+        sql: "UPDATE agent_calls SET status = 'dispatched', attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?",
+        params: [now.toISOString(), call.id]
+      }
+    ]);
+    const run = (await old.getRun(call.runId))!;
+    const attempt = (await old.getAttempt(attemptId))!;
+    const dispatchedCall = (await old.listCalls(call.runId)).find((item) => item.id === call.id)!;
+    return { run, attempt, call: dispatchedCall, command: null as never };
+  });
   const before = await old.getRun(claim.run.id);
   await database.close();
   database = await SqliteDatabase.open(join(dir, 'ledger.sqlite'));
@@ -325,5 +363,5 @@ it('upgrades the unchanged SQLite v1 ledger and preserves an in-flight run but r
   expect(
     (await database.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
       .rows[0]?.version
-  ).toBe(7);
+  ).toBe(10);
 });

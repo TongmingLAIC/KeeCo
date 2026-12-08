@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteLocalOwnerStore, SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteLocalOwnerStore, openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   SqliteRunStore,
@@ -346,13 +346,16 @@ it('binds both hosts to a Cordis-owned delegation evaluator and retracts the bri
   const { Context } = await import('@keeco/cordis');
   const { AuthorizationPortService } = await import('@keeco/identity');
   const { createConnectorRunAuthorityPlugin } = await import('@keeco/execution-plane');
-  const { ConnectorRegistry, EgressService, SqliteConnectionCoreStore, createConnectionsPlugin } =
-    await import('@keeco/connections');
+  const {
+    ConnectorRegistry,
+    EgressService,
+    openSqliteConnectionCoreStore,
+    createConnectionsPlugin
+  } = await import('@keeco/connections');
   const { InMemoryCredentialStore } = await import('@keeco/credentials');
   const ctx = new Context();
   const port = new AuthorizationPortService(ctx, { hostAuthority: 'account' });
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(db);
   const registry = new ConnectorRegistry();
   registry.provider({
     id: 'fixture',
@@ -470,7 +473,7 @@ it('refuses a run cancelled while the initiator resource evaluator was waiting',
 
 async function localOwnerAuthority() {
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const owners = await SqliteLocalOwnerStore.open(db, {
+  const owners = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 60000,
     deviceName: 'isolated-run-owner',
     sealer: {
@@ -480,7 +483,7 @@ async function localOwnerAuthority() {
     }
   });
   const owner = await owners.ensure();
-  const source = await SqliteAuthorityCeilingSource.open(db);
+  const source = await openSqliteAuthorityCeilingSource(db);
   const outcome = await source.ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'default'

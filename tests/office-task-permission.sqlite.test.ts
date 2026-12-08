@@ -3,17 +3,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   buildExecutionBinding,
   SqliteRunStore,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { SecretsAccess } from '@keeco/secrets';
 import { DOCUMENT_TASK_OPERATIONS } from '@keeco/office/task-policy';
 import { newEntityId } from '@keeco/ids';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -37,7 +37,7 @@ it('retains independent document decisions across SQLite close and reopen and se
   let db: SqliteDatabase | undefined;
   try {
     db = await SqliteDatabase.open(join(root, 'authority.sqlite'));
-    const owners = await SqliteLocalOwnerStore.open(db, {
+    const owners = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 600000,
       deviceName: 'isolated test',
       sealer: new SecretsAccessOutboundSealer(new SecretsAccess(options.hostKey))
@@ -114,6 +114,7 @@ it('retains independent document decisions across SQLite close and reopen and se
         {
           query: db.query.bind(db),
           transaction: db.transaction.bind(db),
+          transact: db.transact.bind(db),
           coordinate: db.coordinate.bind(db),
           migrate: async (domain, version, statements) => {
             if (domain === 'capability-permissions' && version === 7)
@@ -149,7 +150,7 @@ it('retains independent document decisions across SQLite close and reopen and se
     ).toEqual([{ id: legacyId, resource_key: '' }]);
     expect(await storage.taskGrant(runId, 'builtin:assistant', 'files.read')).not.toBeNull();
     let permissions = new CapabilityPermissions(storage, () => catalog);
-    const approvals = new SqliteRunToolApprovalPort(db);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
     const saved: {
       id: string;
       callId: string;

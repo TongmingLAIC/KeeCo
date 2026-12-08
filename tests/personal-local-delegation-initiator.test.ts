@@ -5,10 +5,17 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import {
+  openSqliteDelegationOutboxStore,
+  type SqlDelegationOutboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
 import {
@@ -33,7 +40,6 @@ import type {
   SessionExecutionPort,
   SessionService
 } from '../packages/plugins/src/modules/sessions/service/src/service.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
@@ -44,9 +50,6 @@ import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js'
 // SQLite has no server clock — the host epoch IS the ledger clock, so
 // the whole two-facade loop runs on one mutable epoch.
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 const SCOPE = { tenantId: 'tenant-a' };
 
 /**
@@ -79,13 +82,13 @@ class DelegationVersionRejection extends Error {
 describe('remote delegation initiator (SQLite, full loop)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let sessions: SqliteSessionStore;
+  let sessions: SqlSessionStore;
   let delegations: SqliteSessionDelegationStore;
   let runs: SqliteRunStore;
   let target: RemoteDelegationService;
-  let targetInbox: SqliteDelegationInboxStore;
+  let targetInbox: SqlDelegationInboxStore;
   let targetBudget: MemoryBudgetReservations;
-  let outbox: SqliteDelegationOutboxStore;
+  let outbox: SqlDelegationOutboxStore;
   let initiator: RemoteDelegationInitiator;
   let transport: DelegationTransportPort;
   let sentOrders: Array<{ orderKey: string; initiatorSeq: number; orderDigest: string }>;
@@ -132,8 +135,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-initiator-'));
     database = await SqliteDatabase.open(join(directory, 'loop.db'));
-    sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_i',
       tenantId: 'tenant-a',
@@ -154,8 +156,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
       now: () => new Date(nowMs)
     });
     // 'delegations' domain: v1 (inbox) MUST migrate before v2 (outbox).
-    targetInbox = new SqliteDelegationInboxStore(database);
-    await targetInbox.initialize();
+    targetInbox = await openSqliteDelegationInboxStore(database);
     // Every order this suite seals carries budgetReference 'resv-9' — the
     // initiator side reserves under that deterministic identity before the
     // wire, so the target's admit-time verification must find it funded.
@@ -181,8 +182,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
       retentionMs: 1000,
       now: () => new Date(nowMs)
     });
-    outbox = new SqliteDelegationOutboxStore(database);
-    await outbox.initialize();
+    outbox = await openSqliteDelegationOutboxStore(database);
     nowMs = T0.getTime();
     reachable = true;
     sentOrders = [];
@@ -766,7 +766,7 @@ describe('remote delegation initiator: per-target transport resolution', () => {
   let directory: string;
   let initiatorDb: SqliteDatabase;
   let delegations: SqliteSessionDelegationStore;
-  let outbox: SqliteDelegationOutboxStore;
+  let outbox: SqlDelegationOutboxStore;
   let initiator: RemoteDelegationInitiator;
   let resolvedScopes: string[];
   let nowMs: number;
@@ -783,8 +783,7 @@ describe('remote delegation initiator: per-target transport resolution', () => {
       scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
       now: () => new Date(nowMs)
     });
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database);
     const facade = new RemoteDelegationService({
       inbox,
       execution: createAgentRunDelegationExecution({
@@ -828,8 +827,7 @@ describe('remote delegation initiator: per-target transport resolution', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-multitarget-'));
     initiatorDb = await SqliteDatabase.open(join(directory, 'initiator.db'));
-    const sessions = new SqliteSessionStore(initiatorDb, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(initiatorDb);
     await sessions.createSession({
       sessionId: 'sess_m',
       tenantId: 'tenant-a',
@@ -844,10 +842,8 @@ describe('remote delegation initiator: per-target transport resolution', () => {
     // 'delegations' domain walks strictly +1: the outbox (v2) needs the inbox
     // (v1) applied on this owner first — same-DB discipline as the target
     // composition (sqlite_domain_migration_gap otherwise).
-    const inboxV1 = new SqliteDelegationInboxStore(initiatorDb);
-    await inboxV1.initialize();
-    outbox = new SqliteDelegationOutboxStore(initiatorDb);
-    await outbox.initialize();
+    await openSqliteDelegationInboxStore(initiatorDb);
+    outbox = await openSqliteDelegationOutboxStore(initiatorDb);
     nowMs = T0.getTime();
   });
 
@@ -973,7 +969,7 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
   let directory: string;
   let database: SqliteDatabase;
   let delegations: SqliteSessionDelegationStore;
-  let outbox: SqliteDelegationOutboxStore;
+  let outbox: SqlDelegationOutboxStore;
   let nowMs: number;
   let receiveOrderCalls: number;
   let readReceiptCalls: number;
@@ -1090,8 +1086,7 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-stall-'));
     database = await SqliteDatabase.open(join(directory, 'stall.db'));
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_s',
       tenantId: 'tenant-a',
@@ -1104,9 +1099,8 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
     delegations = new SqliteSessionDelegationStore(database);
     await delegations.initialize();
     // The outbox is domain v2; apply the inbox v1 as the production host does.
-    await new SqliteDelegationInboxStore(database).initialize();
-    outbox = new SqliteDelegationOutboxStore(database);
-    await outbox.initialize();
+    await openSqliteDelegationInboxStore(database);
+    outbox = await openSqliteDelegationOutboxStore(database);
     nowMs = T0.getTime();
     receiveOrderCalls = 0;
     readReceiptCalls = 0;

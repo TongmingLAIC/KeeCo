@@ -132,16 +132,16 @@ it('mounts personal ASR with encrypted account-owned persistence, masked reads a
   expect(response.statusCode, response.body).toBe(200);
   expect(response.body).not.toContain('isolated-private-asr-key');
   const db = w.runtime().runtime.context.sqliteDatabase;
-  const rows = (await db.query('SELECT * FROM host_speech_preferences')).rows;
+  const rows = (await db.query('SELECT * FROM asr_user_preferences')).rows;
   expect(rows).toHaveLength(1);
-  expect(rows[0]?.['owner_id']).toBe(me.ownerId);
+  expect(rows[0]?.['account_id']).toBe(me.ownerId);
   expect(JSON.stringify(rows)).not.toContain('isolated-private-asr-key');
-  await db.query('UPDATE host_speech_preferences SET provider=? WHERE owner_id=?', [
+  await db.query('UPDATE asr_user_preferences SET provider=? WHERE account_id=?', [
     'xfyun_rtasr',
     me.ownerId
   ]);
   expect((await w.get('/api/self/v1/asr-preference')).statusCode).toBe(500);
-  await db.query('UPDATE host_speech_preferences SET provider=? WHERE owner_id=?', [
+  await db.query('UPDATE asr_user_preferences SET provider=? WHERE account_id=?', [
     'aliyun_dashscope',
     me.ownerId
   ]);

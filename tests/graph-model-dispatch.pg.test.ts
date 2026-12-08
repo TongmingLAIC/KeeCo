@@ -6,10 +6,9 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ModelParameters } from '@keeco/contracts/graph-definition';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   InMemoryModelCatalogStore,
   ModelCatalogService,
   ProviderCredentialResolver,
@@ -17,7 +16,8 @@ import {
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
   type CatalogActor,
-  type ModelCatalogStore
+  type ModelCatalogStore,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   AgentRunService,
@@ -67,7 +67,9 @@ for (const backend of ['memory', 'pg'] as const) {
         cleanup.push(() => other.end());
         store = new PgRunStore(pool);
         resumed = new PgRunStore(other);
-        catalog = new PgModelCatalogStore(pool);
+        catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+          preferences: { owner: 'account' }
+        });
       }
       const requests: { model: string; auth: string | undefined }[] = [];
       const bodies: Record<string, unknown>[] = [];

@@ -3,10 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgOptimizationStore,
+  SqlOptimizationStore,
   OptimizationRegistry,
   optimizationDigest,
   budgetSchema
@@ -20,8 +20,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       pool = createPool({ ...config.database!, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const first = new PgOptimizationStore(pool),
-        second = new PgOptimizationStore(pool);
+      const first = new SqlOptimizationStore(postgresIsolatedEngine(pool)),
+        second = new SqlOptimizationStore(postgresIsolatedEngine(pool));
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
       const registry = new OptimizationRegistry();
       registry.register(skillOptimizerContribution());

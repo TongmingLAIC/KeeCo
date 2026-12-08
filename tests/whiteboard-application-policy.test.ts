@@ -8,7 +8,7 @@ import {
   WhiteboardService,
   type BoardActor
 } from '../packages/plugins/src/modules/whiteboard/service.js';
-import { createSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
+import { openSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ async function world() {
   cleanup.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
   const actor: BoardActor = { ownerId: owner.ownerId, source: 'human' };
-  const store = await createSqliteWhiteboardStore(db);
+  const store = await openSqliteWhiteboardStore(db);
   await db.query(
     'CREATE TABLE isolated_board_policy(permission TEXT PRIMARY KEY, enabled INTEGER NOT NULL)'
   );
