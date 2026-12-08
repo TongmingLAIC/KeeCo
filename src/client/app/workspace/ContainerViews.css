@@ -87,12 +87,6 @@
   display: none;
 }
 
-/* The panel handle sits above the strip, dragging up grows the terminal area. */
-.workspace-terminal-resize {
-  position: absolute;
-  inset: 0 0 auto 0;
-}
-
 /* Layered tab hierarchy: the session strip is the page-level structure bar —
    a rail one step deeper than bg-fill where inactive tabs melt away and the
    selected tab floats as a white block; container strips stay flat white
@@ -269,4 +263,3 @@
    hidden until the tree is collapsed or the window turns narrow. */
 .workspace-strip-tree-entry {
   display: none;
-}

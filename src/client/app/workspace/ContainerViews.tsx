@@ -351,7 +351,6 @@ export function EditorContainerView({
             )}
           </div>
           <SplitHandle
-            className="workspace-terminal-resize"
             aria-label={interfaceCopy('调整终端面板高度')}
             orientation="horizontal"
             aria-valuemin={PANEL_MIN_HEIGHT}
