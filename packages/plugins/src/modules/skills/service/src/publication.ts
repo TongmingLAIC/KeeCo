@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import { defineTable, type StorageEngine } from '@keeco/storage/driver';
 import { digestPattern, sha256Digest } from './manifest.js';
 import type { SkillService } from './service.js';
 import { SkillError } from './types.js';
@@ -44,16 +44,34 @@ export interface SkillPublicationStore {
   read(tenantId: string, digest: string): Promise<SkillPublicationRevision | null>;
 }
 
-export class PgSkillPublicationStore implements SkillPublicationStore {
-  constructor(private readonly pool: Pool) {}
+export const skillPublicationRevisionsTable = defineTable({
+  name: 'skill_publication_revisions',
+  columns: {
+    tenant_id: { type: 'text' },
+    revision_digest: { type: 'text' },
+    skill_id: { type: 'text' },
+    skill_revision_id: { type: 'text' },
+    source_digest: { type: 'text' },
+    manifest_digest: { type: 'text' },
+    entry_content_digest: { type: 'text' },
+    created_at: { type: 'timestamp' }
+  },
+  unique: [['tenant_id', 'revision_digest']]
+});
+
+const COLUMNS =
+  'tenant_id, revision_digest, skill_id, skill_revision_id, source_digest, manifest_digest, entry_content_digest';
+
+/** Immutable publication facts of every host; SkillPublicationService still verifies live revision bytes. */
+export class SqlSkillPublicationStore implements SkillPublicationStore {
+  constructor(private readonly engine: StorageEngine) {}
 
   async save(revision: SkillPublicationRevision): Promise<void> {
     if (skillPublicationDigest(revision) !== revision.revisionDigest)
       throw new SkillError('invalid_revision', 'Skill publication integrity failure');
-    await this.pool.query(
-      `INSERT INTO skill_publication_revisions
-       (tenant_id, revision_digest, skill_id, skill_revision_id, source_digest, manifest_digest, entry_content_digest)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (tenant_id,revision_digest) DO NOTHING`,
+    await this.engine.query(
+      `INSERT INTO skill_publication_revisions (${COLUMNS})
+       VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id,revision_digest) DO NOTHING`,
       [
         revision.tenantId,
         revision.revisionDigest,
@@ -67,28 +85,21 @@ export class PgSkillPublicationStore implements SkillPublicationStore {
   }
 
   async read(tenantId: string, digest: string): Promise<SkillPublicationRevision | null> {
-    const result = await this.pool.query<{
-      tenant_id: string;
-      revision_digest: string;
-      skill_id: string;
-      skill_revision_id: string;
-      source_digest: string;
-      manifest_digest: string;
-      entry_content_digest: string;
-    }>('SELECT * FROM skill_publication_revisions WHERE tenant_id=$1 AND revision_digest=$2', [
-      tenantId,
-      digest
-    ]);
-    const row = result.rows[0];
+    const row = (
+      await this.engine.query(
+        `SELECT ${COLUMNS} FROM skill_publication_revisions WHERE tenant_id=? AND revision_digest=?`,
+        [tenantId, digest]
+      )
+    ).rows[0];
     if (!row) return null;
     const revision = {
-      tenantId: row.tenant_id,
-      revisionDigest: row.revision_digest,
-      skillId: row.skill_id,
-      revisionId: row.skill_revision_id,
-      sourceDigest: row.source_digest,
-      manifestDigest: row.manifest_digest,
-      entryContentDigest: row.entry_content_digest
+      tenantId: String(row['tenant_id']),
+      revisionDigest: String(row['revision_digest']),
+      skillId: String(row['skill_id']),
+      revisionId: String(row['skill_revision_id']),
+      sourceDigest: String(row['source_digest']),
+      manifestDigest: String(row['manifest_digest']),
+      entryContentDigest: String(row['entry_content_digest'])
     };
     if (skillPublicationDigest(revision) !== digest)
       throw new SkillError('invalid_revision', 'Skill publication integrity failure');

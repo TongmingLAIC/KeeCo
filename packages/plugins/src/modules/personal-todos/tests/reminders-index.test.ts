@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyTodoDetails } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
 
 describe('PersonalTodos partial reminder index and view decoding', () => {
@@ -48,7 +48,7 @@ describe('PersonalTodos partial reminder index and view decoding', () => {
     cleanups.push(() => db.close());
 
     const owner = await (
-      await SqliteLocalOwnerStore.open(db, {
+      await openSqliteLocalOwnerStore(db, {
         deviceName: 'Test',
         sessionTtlMs: 60_000,
         sealer: {

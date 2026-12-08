@@ -19,7 +19,7 @@ import {
 import type {
   AccountConnection,
   OutboundCredentialPort,
-  SqliteAccountConnections
+  AccountConnections
 } from '@keeco/identity/portable';
 import type {
   CatalogActor,
@@ -92,7 +92,7 @@ export const connectedIdentifierOf = (connection: AccountConnection, model: Conn
 export class LocalConnectedModels {
   constructor(
     protected readonly deps: {
-      links: Pick<SqliteAccountConnections, 'list' | 'finish'>;
+      links: Pick<AccountConnections, 'list' | 'finish'>;
       credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
       actor(): Promise<(ConnectedPrincipal & { ownerId?: string }) | null>;
       fetchImpl?: typeof fetch;

@@ -1,8 +1,9 @@
 import type { Pool } from 'pg';
+import { postgresEngine } from '@keeco/storage';
 import {
   BenchmarkRegistry,
   EvaluationService,
-  PgEvaluationStore,
+  SqlEvaluationStore,
   createBenchmarkRegistryPlugin,
   createEvaluationPlugin
 } from '@keeco/evaluation';
@@ -14,7 +15,10 @@ import {
 /** Same assembly in API and worker. Configuration is host-owned, never a tool argument. */
 export function createSkillEvaluationComposition(pool: Pool, config?: { skillsbench?: unknown }) {
   const registry = new BenchmarkRegistry();
-  const service = new EvaluationService(registry, new PgEvaluationStore(pool));
+  const service = new EvaluationService(
+    registry,
+    new SqlEvaluationStore(postgresEngine(pool, { detached: true }))
+  );
   return {
     service,
     registrations: [

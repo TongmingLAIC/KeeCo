@@ -107,7 +107,7 @@ export interface FoldOutcome {
 
 /**
  * Item/offset persistence the projection needs. Implemented by the same
- * PgSessionStore / InMemorySessionStore that implements SessionStore, so one
+ * SqlSessionStore / InMemorySessionStore that implements SessionStore, so one
  * object wires the whole session package.
  */
 export interface SessionProjectionStore {

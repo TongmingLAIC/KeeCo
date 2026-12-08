@@ -3,7 +3,7 @@ import type { SqliteDatabase } from '@keeco/storage/local';
 import {
   AsrService,
   AsrError,
-  SqliteAsrStore,
+  openSqliteAsrStore,
   type AsrAccountCipher,
   type AsrStore,
   type AsrClientFactory,
@@ -104,7 +104,7 @@ export function createSpeechPlugin(options: {
     inject: ['sqliteDatabase'],
     provide: ['speech'],
     async apply(ctx) {
-      const store = await SqliteAsrStore.open(ctx.sqliteDatabase, options.secrets);
+      const store = await openSqliteAsrStore(ctx.sqliteDatabase, options.secrets);
       const service = new SpeechService(store, ctx.sqliteDatabase, options.dial);
       ctx.effect(() => () => service.dispose());
       ctx.provide('speech', service);

@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { ProjectContextSnapshot, ProjectWorkspaceFactsSnapshot } from '@keeco/contracts';
-import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/sessions';
+import { pgProjects, projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/sessions';
 import { isDeepStrictEqual } from 'node:util';
 
 /** Owner-scoped read of the bounded project context; PG in production, stubs in tests. */
@@ -17,14 +17,22 @@ export type ProjectContextSource = (
   sessionId: string,
   signal?: AbortSignal
 ) => Promise<
-  | ProjectContextSnapshot
-  | SessionFolderContext
-  | { format: 'keeco.project-context.v1'; projectId: null; instructions: string }
+  | ((
+      | ProjectContextSnapshot
+      | SessionFolderContext
+      | { format: 'keeco.project-context.v1'; projectId: null; instructions: string }
+    ) & {
+      grantedFolders?: {
+        folders: { path: string; access: 'read' | 'write' }[];
+        instructions: string;
+      };
+    })
   | null
 >;
 
-export function pgProjectContextSource(pool: Pick<Pool, 'query'>): ProjectContextSource {
-  return (actor, sessionId) => projectContextSnapshot(pool, actor, sessionId);
+export function pgProjectContextSource(pool: Pool): ProjectContextSource {
+  const projects = pgProjects(pool);
+  return (actor, sessionId) => projectContextSnapshot(projects, actor, sessionId);
 }
 
 /**
@@ -119,11 +127,10 @@ export type ProjectWorkspaceFactsSource = (
   signal?: AbortSignal
 ) => Promise<ProjectWorkspaceFactsSnapshot | null>;
 
-export function pgProjectWorkspaceFactsSource(
-  pool: Pick<Pool, 'query'>
-): ProjectWorkspaceFactsSource {
+export function pgProjectWorkspaceFactsSource(pool: Pool): ProjectWorkspaceFactsSource {
+  const projects = pgProjects(pool);
   return async (actor, sessionId) => {
-    const snapshot = await projectWorkspaceFacts(pool, actor, sessionId);
+    const snapshot = await projectWorkspaceFacts(projects, actor, sessionId);
     return snapshot && !('unavailable' in snapshot) ? snapshot : null;
   };
 }

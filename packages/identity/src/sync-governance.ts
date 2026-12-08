@@ -1,3 +1,4 @@
+import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import type { AccountIdentityStorePort } from './account-store.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
@@ -83,13 +84,13 @@ export interface AccountClaimProofPort {
  * (tenant, user) → account resolution every one of them needs.
  */
 class IdentityFacts {
-  constructor(private readonly db: SqliteOwnerDatabase) {}
+  constructor(private readonly engine: StorageEngine) {}
 
   async tenantKind(
     tenantId: string
   ): Promise<{ kind: 'personal' | 'organization'; status: string } | null> {
     const row = (
-      await this.db.query('SELECT kind,status FROM identity_tenants WHERE id=?', [tenantId])
+      await this.engine.query('SELECT kind,status FROM identity_tenants WHERE id=?', [tenantId])
     ).rows[0];
     if (!row) return null;
     return {
@@ -101,7 +102,7 @@ class IdentityFacts {
   /** Resolve the creator through the host authority, never an account alias. */
   async resolveOwnerId(tenantId: string, userId: string): Promise<string | null> {
     const row = (
-      await this.db.query(
+      await this.engine.query(
         `SELECT h.owner_id FROM host_owners h
       JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
       JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
@@ -109,7 +110,7 @@ class IdentityFacts {
         [tenantId, userId]
       )
     ).rows[0];
-    return row ? String(row.owner_id) : null;
+    return row ? String(row['owner_id']) : null;
   }
 
   /**
@@ -122,7 +123,7 @@ class IdentityFacts {
    */
   async policyRevision(tenantId: string): Promise<number> {
     const row = (
-      await this.db.query('SELECT count(*) AS n FROM identity_audit_log WHERE tenant_id=?', [
+      await this.engine.query('SELECT count(*) AS n FROM identity_audit_log WHERE tenant_id=?', [
         tenantId
       ])
     ).rows[0];
@@ -135,15 +136,11 @@ class IdentityFacts {
  * host-owner-scoped). Without a resolution the catalog fails closed
  * (`modelhub_unauthorized`); this adapter is that resolution.
  */
-export class SqliteCatalogOwnerResolver {
-  private constructor(private readonly db: SqliteOwnerDatabase) {}
-  static async open(db: SqliteOwnerDatabase): Promise<SqliteCatalogOwnerResolver> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteCatalogOwnerResolver(db);
-  }
+export class HostCatalogOwnerResolver {
+  constructor(private readonly engine: StorageEngine) {}
   async resolveOwnerId(tenantId: string, userId: string): Promise<string | null> {
     const row = (
-      await this.db.query(
+      await this.engine.query(
         `SELECT h.owner_id FROM host_owners h
       JOIN identity_users u ON u.id=h.owner_user_id AND u.status='active'
       JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
@@ -151,84 +148,38 @@ export class SqliteCatalogOwnerResolver {
         [tenantId, userId]
       )
     ).rows[0];
-    return row ? String(row.owner_id) : null;
+    return row ? String(row['owner_id']) : null;
   }
 }
 
-/**
- * A03 `HandoffGovernancePort` — re-verified at every authority-handoff
- * activation, never cached. Policy:
- * - unknown or suspended tenant → deny (fail-closed, revision still reported);
- * - personal tenant → allow: the owner may move their own resource authority;
- * - organization tenant → deny `enterprise_authority`: enterprise resources
- *   keep enterprise authority; an enterprise-approved transfer
- *   would arrive as an explicit enterprise surface, which does not exist yet.
- */
-export class SqliteHandoffGovernance {
-  private constructor(private readonly facts: IdentityFacts) {}
-
-  static async open(db: SqliteOwnerDatabase): Promise<SqliteHandoffGovernance> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteHandoffGovernance(new IdentityFacts(db));
-  }
-
-  async verify(input: {
-    tenantId: string;
-    resourceKind: string;
-    resourceId: string;
-    target: GovernanceAuthorityRef;
-    manifest: GovernanceManifestSlice;
-  }): Promise<HandoffGovernanceDecision> {
-    const tenant = await this.facts.tenantKind(input.tenantId);
-    const revision = await this.facts.policyRevision(input.tenantId);
-    if (!tenant) return { allowed: false, policyRevision: 0, reason: 'unknown_tenant' };
-    if (tenant.status === 'suspended') {
-      return { allowed: false, policyRevision: revision, reason: 'tenant_suspended' };
-    }
-    if (tenant.kind === 'organization') {
-      return { allowed: false, policyRevision: revision, reason: 'enterprise_authority' };
-    }
-    return { allowed: true, policyRevision: revision };
-  }
+export async function openSqliteCatalogOwnerResolver(
+  db: SqliteOwnerDatabase
+): Promise<HostCatalogOwnerResolver> {
+  await applyIdentitySqliteMigrations(db);
+  return new HostCatalogOwnerResolver(sqliteEngine(db));
 }
 
 /**
- * Query executor the cloud twin reads identity facts through. Structurally
- * satisfied by the storage PG pool (and any transaction-scoped client), so
- * business SQL stays inside the domain adapter while A01 composes the
- * executor — dialect is PostgreSQL ($n placeholders) by name and by truth.
- */
-export interface PgIdentityQueryExecutor {
-  query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
-}
-
-/**
- * Cloud twin of `SqliteHandoffGovernance` (A01 §10: 云端激活现在无治理门 —
- * this closes that gap for PG-hosted SyncService runtimes). Same decision
- * table, re-verified at every activation, never cached:
- * - unknown tenant → deny `unknown_tenant` (revision still reported);
- * - non-active tenant → deny `tenant_suspended` — PG statuses are the
- *   active/suspended pair today (0061 CHECK); the check is written as "only
- *   'active' allows" so any future status widening stays fail-closed;
- * - personal tenant → allow: the owner may move their own resource authority;
+ * The handoff governance of every host, re-verified at every authority-handoff
+ * activation and never cached. Only a proven active personal tenant may move
+ * its own resource authority:
+ * - unknown tenant → deny `unknown_tenant`;
+ * - any status other than active → deny `tenant_suspended`;
  * - organization tenant → deny `enterprise_authority`;
- * - any other kind ('team' is a live value per migration 0083; legacy NULLs
- *   may predate 0073) → deny `tenant_kind_not_governed`: activation authority
- *   is granted only to a PROVEN personal tenant, never by elimination.
+ * - any other kind → deny `tenant_kind_not_governed`.
  *
- * The monotone policy revision is the tenant's PG audit-row count (append-only
- * `identity_audit_log`, same invariant as the SQLite face): every identity
- * governance event moves a sealed handoff's re-verification strictly forward.
+ * The policy revision is the tenant's audit-row count. Audit rows only append,
+ * so every identity governance event moves a sealed handoff's re-verification
+ * strictly forward.
  */
-export class PgHandoffGovernance {
-  constructor(private readonly exec: PgIdentityQueryExecutor) {}
+export class SqlHandoffGovernance {
+  constructor(private readonly engine: StorageEngine) {}
 
   async policyRevision(tenantId: string): Promise<number> {
     const row = (
-      await this.exec.query(
-        'SELECT count(*)::int AS n FROM identity_audit_log WHERE tenant_id=$1',
-        [tenantId]
-      )
+      await this.engine.query('SELECT count(*) AS n FROM identity_audit_log WHERE tenant_id=?', [
+        tenantId
+      ])
     ).rows[0];
     return Number(row?.['n'] ?? 0);
   }
@@ -241,23 +192,27 @@ export class PgHandoffGovernance {
     manifest: GovernanceManifestSlice;
   }): Promise<HandoffGovernanceDecision> {
     const tenant = (
-      await this.exec.query('SELECT kind, status FROM identity_tenants WHERE id=$1', [
+      await this.engine.query('SELECT kind, status FROM identity_tenants WHERE id=?', [
         input.tenantId
       ])
     ).rows[0];
     const revision = await this.policyRevision(input.tenantId);
     if (!tenant) return { allowed: false, policyRevision: 0, reason: 'unknown_tenant' };
-    if (String(tenant['status']) !== 'active') {
+    if (tenant['status'] !== 'active')
       return { allowed: false, policyRevision: revision, reason: 'tenant_suspended' };
-    }
-    const kind =
-      tenant['kind'] === null || tenant['kind'] === undefined ? null : String(tenant['kind']);
-    if (kind === 'personal') return { allowed: true, policyRevision: revision };
-    if (kind === 'organization') {
+    if (tenant['kind'] === 'personal') return { allowed: true, policyRevision: revision };
+    if (tenant['kind'] === 'organization')
       return { allowed: false, policyRevision: revision, reason: 'enterprise_authority' };
-    }
     return { allowed: false, policyRevision: revision, reason: 'tenant_kind_not_governed' };
   }
+}
+
+/** A SQLite host creates the identity schema when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteHandoffGovernance(
+  db: SqliteOwnerDatabase
+): Promise<SqlHandoffGovernance> {
+  await applyIdentitySqliteMigrations(db);
+  return new SqlHandoffGovernance(sqliteEngine(db));
 }
 
 /**
@@ -271,18 +226,13 @@ export class PgHandoffGovernance {
  *   authority (that is EC-05c, governed above);
  * - organization tenant → deny `external-authority`.
  */
-export class SqliteMaterialPolicy {
-  private constructor(
-    private readonly facts: IdentityFacts,
-    private readonly now: () => Date
-  ) {}
+export class HostMaterialPolicy {
+  private readonly facts: IdentityFacts;
+  private readonly now: () => Date;
 
-  static async open(
-    db: SqliteOwnerDatabase,
-    options: { now?: () => Date } = {}
-  ): Promise<SqliteMaterialPolicy> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteMaterialPolicy(new IdentityFacts(db), options.now ?? (() => new Date()));
+  constructor(engine: StorageEngine, options: { now?: () => Date } = {}) {
+    this.facts = new IdentityFacts(engine);
+    this.now = options.now ?? (() => new Date());
   }
 
   async review(descriptor: MaterialReviewDescriptor): Promise<MaterialPolicyReview> {
@@ -305,145 +255,12 @@ export class SqliteMaterialPolicy {
   }
 }
 
-/**
- * The A02 judgment behind A03's `provenSameHuman` claim input (I14 first
- * cloud claim / dual-account conflict): A03 never decides identity itself.
- *
- * What this judgment IS: the caller presented a LIVE proof for the local
- * account (a session token resolving through the account authority) plus a
- * complete remote attestation naming the cloud account and the authority that
- * attested it. What it deliberately IS NOT: verification of the cloud side —
- * the attestation's authenticity is the transporting channel's guarantee
- * (A01's authenticated route; the cloud authority checks its own account
- * state), and identity records `attestedBy` in the audit trail rather than
- * trusting the blob. Incomplete evidence → `provenSameHuman: false` with a
- * reason; A03's claim plan then refuses (`unproven-identity`), isolating the
- * conflict instead of auto-swapping ids.
- */
-export class SqliteAccountClaimProofs implements AccountClaimProofPort {
-  private constructor(
-    private readonly db: SqliteOwnerDatabase,
-    private readonly accounts: AccountIdentityStorePort,
-    private readonly now: () => Date
-  ) {}
-
-  static async open(
-    db: SqliteOwnerDatabase,
-    options: { accounts: AccountIdentityStorePort; now?: () => Date }
-  ): Promise<SqliteAccountClaimProofs> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteAccountClaimProofs(db, options.accounts, options.now ?? (() => new Date()));
-  }
-
-  async verifySameHuman(input: {
-    localToken: string;
-    remote: { accountId: string; attestedBy: string; attestation: string };
-  }): Promise<ClaimProofVerification> {
-    const principal = await this.accounts.resolve(input.localToken);
-    if (!principal) {
-      return {
-        provenSameHuman: false,
-        localAccountId: '',
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_proof_invalid'
-      };
-    }
-    const localAccountId = principal.authentication.accountId;
-    return this.recordProofAndDecide(localAccountId, input.remote);
-  }
-
-  /** Shared tail of both entries: attestation completeness, audit row, verdict. */
-  private async recordProofAndDecide(
-    localAccountId: string,
-    remote: { accountId: string; attestedBy: string; attestation: string }
-  ): Promise<ClaimProofVerification> {
-    if (!remote.accountId || !remote.attestedBy || !remote.attestation) {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: remote.accountId,
-        reason: 'remote_attestation_missing'
-      };
-    }
-    // Evidence trail without storing transport material: who attested what,
-    // never the blob itself.
-    const now = this.now().toISOString();
-    await this.db.transaction([
-      {
-        sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,'account',?,'account.claim.proof','account',?,?,?)",
-        params: [
-          localAccountId,
-          remote.accountId,
-          JSON.stringify({ attestedBy: remote.attestedBy }),
-          now
-        ]
-      }
-    ]);
-    return { provenSameHuman: true, localAccountId, remoteAccountId: remote.accountId };
-  }
-
-  /**
-   * Principal entry for claim planning (A03 request 2026-10-18: the plan route
-   * must not trust a body-carried `provenSameHuman` boolean). The principal is
-   * derived by the ROUTE from the authenticated session — the same authority a
-   * live token would resolve through — so this stays a live proof while never
-   * putting a bearer token into a request body. Identity re-verifies
-   * the account facts it owns before attesting: unknown account, non-active
-   * account, or an account with no linked membership in the named tenant is a
-   * typed denial, never a guess. Remote-side semantics are identical to
-   * `verifySameHuman`: completeness of the attestation triple only; the blob's
-   * authenticity is the transporting channel's guarantee, recorded not
-   * trusted.
-   */
-  async verifySameHumanForPrincipal(input: {
-    tenantId: string;
-    principal: { type: string; id: string };
-    remote: { accountId: string; attestedBy: string; attestation: string };
-  }): Promise<ClaimProofVerification> {
-    if (input.principal.type !== 'account' || !input.principal.id) {
-      return {
-        provenSameHuman: false,
-        localAccountId: input.principal?.id ?? '',
-        remoteAccountId: input.remote.accountId,
-        reason: 'principal_kind_unsupported'
-      };
-    }
-    const localAccountId = input.principal.id;
-    const account = (
-      await this.db.query('SELECT status FROM identity_accounts WHERE id=?', [localAccountId])
-    ).rows[0];
-    if (!account) {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_unknown'
-      };
-    }
-    if (String(account['status']) !== 'active') {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_inactive'
-      };
-    }
-    const membership = (
-      await this.db.query(
-        "SELECT 1 AS ok FROM identity_account_memberships WHERE account_id=? AND tenant_id=? AND status='linked'",
-        [localAccountId, input.tenantId]
-      )
-    ).rows[0];
-    if (!membership) {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_not_in_tenant'
-      };
-    }
-    return this.recordProofAndDecide(localAccountId, input.remote);
-  }
+export async function openSqliteMaterialPolicy(
+  db: SqliteOwnerDatabase,
+  options: { now?: () => Date } = {}
+): Promise<HostMaterialPolicy> {
+  await applyIdentitySqliteMigrations(db);
+  return new HostMaterialPolicy(sqliteEngine(db), options);
 }
 
 /**
@@ -464,30 +281,33 @@ export interface AccountClaimPrincipalProofPort {
 }
 
 /**
- * Cloud twin of the SQLite proof face: same decision table over the PG
- * identity authority (`identity_accounts` / `identity_account_memberships`),
- * same single audit row in `identity_audit_log`. Read-then-audit only — no
- * claim state, no merge side effects; `authorizeClaim` stays the only merge
- * driver and must never be called from a read-only plan route.
+ * The A02 judgment behind A03's `provenSameHuman` claim input (I14 first
+ * cloud claim / dual-account conflict): A03 never decides identity itself.
+ *
+ * What this judgment IS: the caller presented a LIVE proof for the local
+ * account (a session token resolving through the account authority) plus a
+ * complete remote attestation naming the cloud account and the authority that
+ * attested it. What it deliberately IS NOT: verification of the cloud side —
+ * the attestation's authenticity is the transporting channel's guarantee
+ * (A01's authenticated route; the cloud authority checks its own account
+ * state), and identity records `attestedBy` in the audit trail rather than
+ * trusting the blob. Incomplete evidence → `provenSameHuman: false` with a
+ * reason; A03's claim plan then refuses (`unproven-identity`), isolating the
+ * conflict instead of auto-swapping ids.
  */
-export class PgAccountClaimProofs implements AccountClaimPrincipalProofPort, AccountClaimProofPort {
+export class AccountClaimProofs implements AccountClaimPrincipalProofPort, AccountClaimProofPort {
   private readonly accounts: AccountIdentityStorePort | undefined;
   private readonly now: () => Date;
 
   constructor(
-    private readonly exec: PgIdentityQueryExecutor,
+    private readonly engine: StorageEngine,
     options: { accounts?: AccountIdentityStorePort; now?: () => Date } = {}
   ) {
     this.accounts = options.accounts;
     this.now = options.now ?? (() => new Date());
   }
 
-  /**
-   * Live-token entry (the authorizer's `verifySameHuman`). The PG twin needs
-   * the session authority because a token is not a row: without a resolver a
-   * claim can never be authorized, so the absence is a typed denial — exactly
-   * the verdict an unresolvable token gets — never an implicit pass.
-   */
+  /** Without the session authority a token resolves to nothing, so the claim is unproven. */
   async verifySameHuman(input: {
     localToken: string;
     remote: { accountId: string; attestedBy: string; attestation: string };
@@ -504,6 +324,13 @@ export class PgAccountClaimProofs implements AccountClaimPrincipalProofPort, Acc
     return this.recordProofAndDecide(principal.authentication.accountId, input.remote);
   }
 
+  /**
+   * The route derives the principal from the authenticated session, so no
+   * bearer token travels in a request body. Identity re-verifies the account
+   * facts it owns: unknown account, non-active account, or an account with no
+   * linked membership in the named tenant is a typed denial. Remote-side
+   * semantics are those of `verifySameHuman`.
+   */
   async verifySameHumanForPrincipal(input: {
     tenantId: string;
     principal: { type: string; id: string };
@@ -518,43 +345,25 @@ export class PgAccountClaimProofs implements AccountClaimPrincipalProofPort, Acc
       };
     }
     const localAccountId = input.principal.id;
+    const deny = (reason: string): ClaimProofVerification => ({
+      provenSameHuman: false,
+      localAccountId,
+      remoteAccountId: input.remote.accountId,
+      reason
+    });
     const account = (
-      await this.exec.query('SELECT status FROM identity_accounts WHERE id=$1', [localAccountId])
+      await this.engine.query('SELECT status FROM identity_accounts WHERE id = ?', [localAccountId])
     ).rows[0];
-    if (!account) {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_unknown'
-      };
-    }
-    if (String(account['status']) !== 'active') {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_inactive'
-      };
-    }
-    const membership = (
-      await this.exec.query(
-        "SELECT 1 AS ok FROM identity_account_memberships WHERE account_id=$1 AND tenant_id=$2 AND status='linked'",
-        [localAccountId, input.tenantId]
-      )
-    ).rows[0];
-    if (!membership) {
-      return {
-        provenSameHuman: false,
-        localAccountId,
-        remoteAccountId: input.remote.accountId,
-        reason: 'local_account_not_in_tenant'
-      };
-    }
+    if (!account) return deny('local_account_unknown');
+    if (String(account['status']) !== 'active') return deny('local_account_inactive');
+    const membership = await this.engine.query(
+      "SELECT account_id FROM identity_account_memberships WHERE account_id = ? AND tenant_id = ? AND status = 'linked'",
+      [localAccountId, input.tenantId]
+    );
+    if (membership.rows.length === 0) return deny('local_account_not_in_tenant');
     return this.recordProofAndDecide(localAccountId, input.remote);
   }
 
-  /** Shared tail of both entries: attestation completeness, audit row, verdict. */
   private async recordProofAndDecide(
     localAccountId: string,
     remote: { accountId: string; attestedBy: string; attestation: string }
@@ -567,12 +376,9 @@ export class PgAccountClaimProofs implements AccountClaimPrincipalProofPort, Acc
         reason: 'remote_attestation_missing'
       };
     }
-    // Evidence trail without storing transport material; column-for-column
-    // mirror of the SQLite row (tenant_id '', account-kind actor, payload
-    // names the attester, never the blob).
-    await this.exec.query(
-      `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
-       VALUES ('',NULL,'account',$1,'account.claim.proof','account',$2,$3,$4)`,
+    // The audit names the attester, never the transported attestation.
+    await this.engine.query(
+      "INSERT INTO identity_audit_log (tenant_id, actor_user_id, actor_kind, actor_subject_id, action, resource_type, resource_id, payload, created_at) VALUES ('', NULL, 'account', ?, 'account.claim.proof', 'account', ?, ?, ?)",
       [
         localAccountId,
         remote.accountId,
@@ -582,4 +388,13 @@ export class PgAccountClaimProofs implements AccountClaimPrincipalProofPort, Acc
     );
     return { provenSameHuman: true, localAccountId, remoteAccountId: remote.accountId };
   }
+}
+
+/** A SQLite host applies the identity migrations before the proofs open. */
+export async function openSqliteAccountClaimProofs(
+  db: SqliteOwnerDatabase,
+  options: { accounts: AccountIdentityStorePort; now?: () => Date }
+): Promise<AccountClaimProofs> {
+  await applyIdentitySqliteMigrations(db);
+  return new AccountClaimProofs(sqliteEngine(db), options);
 }

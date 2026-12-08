@@ -3,7 +3,7 @@ import type { ObjectStore } from '@keeco/storage';
 import { readVerifiedTraceArchive } from './archive-object.js';
 import { encodeTraceArchiveAsync } from './codec.js';
 import { traceArchiveKey } from './keys.js';
-import type { TraceRow } from './pg-store.js';
+import type { TraceRow } from './sql-store.js';
 
 /**
  * Rolling trace archiver (追踪板块存储优化). Completed traces older than

@@ -23,3 +23,9 @@ export interface AsrCredentialCipher {
   seal(plaintext: string): string;
   open(ciphertext: string): string;
 }
+
+/** The keyring, which binds every ciphertext to the AAD it was sealed with. */
+export interface AsrAccountCipher {
+  seal(plaintext: string, aad: Uint8Array): Promise<string>;
+  unseal(ciphertext: string, aad: Uint8Array): Promise<string>;
+}

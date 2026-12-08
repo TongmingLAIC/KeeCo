@@ -8,7 +8,12 @@ import {
   type RepositoryPushHost,
   type RepositoryPushSource
 } from '@keeco/repository-hosting';
-import { ProjectError, readOwnedProject, type ProjectGitIndexPort } from '@keeco/plugins/sessions';
+import {
+  ProjectError,
+  pgProjects,
+  readOwnedProject,
+  type ProjectGitIndexPort
+} from '@keeco/plugins/sessions';
 import {
   NativeRepositoryPushTransport,
   RepositoryPush,
@@ -37,6 +42,7 @@ export class ProjectRepositories implements RepositoryPushHost {
   private readonly lifetime = new AbortController();
   private readonly active = new Set<Promise<unknown>>();
   private readonly store: RepositoryPushStore;
+  private readonly projects: ReturnType<typeof pgProjects>;
   private readonly transport: RepositoryPushTransportFactory;
   constructor(
     private readonly pool: Pool,
@@ -44,6 +50,7 @@ export class ProjectRepositories implements RepositoryPushHost {
     options: { directory: string; image?: string; transport?: RepositoryPushTransportFactory }
   ) {
     this.store = new RepositoryPushStore(pool, 'postgres');
+    this.projects = pgProjects(pool);
     this.transport =
       options.transport ??
       (async (input) => {
@@ -88,7 +95,7 @@ export class ProjectRepositories implements RepositoryPushHost {
         input.authority.lifetime.throwIfAborted();
         await input.authority.revalidate();
         const project = await readOwnedProject(
-          this.pool,
+          this.projects,
           { tenantId: input.authority.tenantId, userId: input.authority.userId },
           input.request.projectId
         );
@@ -117,7 +124,7 @@ export class ProjectRepositories implements RepositoryPushHost {
         signal.throwIfAborted();
         await access.validate();
         const project = await readOwnedProject(
-          this.pool,
+          this.projects,
           { tenantId: input.authority.tenantId, userId: input.authority.userId },
           input.request.projectId
         );

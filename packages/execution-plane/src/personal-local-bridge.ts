@@ -134,8 +134,7 @@ export interface PersonalLocalBridgedRunRouterOptions {
   readonly instructions?: Pick<ExecutionInstructionProvider, 'instructionsFor'>;
   /**
    * Session skill-adoption writes: the session event writer the composition
-   * already owns (SqliteSessionStore satisfies this structurally — the same
-   * `appendEvents` the API lane's PgSessionStore provides). Present ⇒ the
+   * already owns (the SqlSessionStore of either lane satisfies this). Present ⇒ the
    * skills object carries onApplied and every applied pin leaves its
    * idempotent `skill.applied` timeline fact; absent ⇒ the fact is simply
    * not produced. A binding without sessionContext writes nothing either —

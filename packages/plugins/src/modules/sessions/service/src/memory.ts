@@ -67,7 +67,7 @@ import type {
  * In-memory SessionStore for single-node, no-database setups (the same role
  * InMemoryRunStore plays for the run ledger). NOT a second authority: any
  * deployment that also runs the worker or more than one API process must use
- * PgSessionStore. Sequencing semantics mirror the PG store exactly, including
+ * SqlSessionStore. Sequencing semantics mirror the SQL store exactly, including
  * the one-live-root rule and idempotent event append by source event id.
  *
  * The state lives in a MemorySessionCore shared with InMemorySessionAdmission

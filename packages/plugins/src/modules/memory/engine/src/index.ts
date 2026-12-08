@@ -2,9 +2,14 @@
 export * from './core-memory.js';
 export * from './materials.js';
 export * from './commands.js';
-export * from './sqlite.js';
 export * from './core-memory-sqlite.js';
+export { CallGate } from './admission.js';
+export { PortableCallGate } from './admission-portable.js';
 
-export { memoryHandoffSnapshot, type MemoryAuthorityHandoffPort } from './handoff-sqlite.js';
+export {
+  memoryHandoffSnapshot,
+  memoryScopeKey,
+  type MemoryAuthorityHandoffPort
+} from './handoff.js';
 
 export * from './linkeemem/core.js';

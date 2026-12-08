@@ -1,9 +1,11 @@
-import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   applyDomainMigrations,
+  defineTable,
+  sqliteEngine,
+  type EngineStatement,
   type SqliteDriverPort,
-  type SqliteDriverStatement
+  type StorageEngine
 } from '@keeco/storage/driver';
 import {
   authorizationEvidenceSchema,
@@ -125,25 +127,17 @@ function values(entry: AuthorizationAuditEntry) {
 }
 const columns =
   '(id,tenant_id,user_id,principal_kind,principal_id,action,resource_type,resource_id,effect,occurred_at,payload)';
-export class SqliteAuthorizationAuditStore implements AuthorizationAuditStore {
-  private constructor(private readonly db: SqliteDriverPort) {}
-  static async open(db: SqliteDriverPort): Promise<SqliteAuthorizationAuditStore> {
-    await applyDomainMigrations(db, 'authorization-audit', [
-      {
-        version: 1,
-        statements: [
-          { sql: schema },
-          {
-            sql: 'CREATE INDEX IF NOT EXISTS authorization_decisions_scope_time ON authorization_decisions(tenant_id,user_id,occurred_at)'
-          }
-        ]
-      }
-    ]);
-    return new SqliteAuthorizationAuditStore(db);
-  }
+const SELECTED = columns.slice(1, -1);
+
+/**
+ * The authorization evidence store of every host. An engine bound to the
+ * owning domain's transaction makes the mutation and its evidence atomic.
+ */
+export class SqlAuthorizationAuditStore implements AuthorizationAuditStore {
+  constructor(private readonly engine: StorageEngine) {}
   async append(entry: AuthorizationAuditEntry): Promise<void> {
     const statement = this.appendStatement(entry);
-    await this.db.query(statement.sql, statement.params);
+    await this.engine.query(statement.sql, statement.params);
   }
   /** Include in the owning domain's existing batch; does not commit business state itself. */
   appendStatement(entry: AuthorizationAuditEntry) {
@@ -151,36 +145,51 @@ export class SqliteAuthorizationAuditStore implements AuthorizationAuditStore {
       sql: `INSERT INTO authorization_decisions ${columns} VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       params: values(entry),
       expectRows: 1
-    } satisfies SqliteDriverStatement;
+    } satisfies EngineStatement;
   }
   async readDecision(
     scope: OwnerScopeRef,
     decisionId: string
   ): Promise<AuthorizationAuditEntry | null> {
-    const result = await this.db.query(
-      'SELECT * FROM authorization_decisions WHERE tenant_id=? AND user_id=? AND id=?',
+    const result = await this.engine.query(
+      `SELECT ${SELECTED} FROM authorization_decisions WHERE tenant_id = ? AND user_id = ? AND id = ?`,
       [scope.tenantId, scope.userId, decisionId]
     );
     return result.rows[0] ? readEntry(result.rows[0]) : null;
   }
 }
-export class PgAuthorizationAuditStore implements AuthorizationAuditStore {
-  /** Supply the owning domain's transaction client for atomic mutation + evidence writes. */
-  constructor(private readonly pool: Pick<Pool | PoolClient, 'query'>) {}
-  async append(entry: AuthorizationAuditEntry): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO authorization_decisions ${columns} VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
-      values(entry)
-    );
+
+export const authorizationDecisionsTable = defineTable({
+  name: 'authorization_decisions',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    user_id: { type: 'text' },
+    principal_kind: { type: 'text' },
+    principal_id: { type: 'text' },
+    action: { type: 'text' },
+    resource_type: { type: 'text' },
+    resource_id: { type: 'text', nullable: true },
+    effect: { type: 'text' },
+    occurred_at: { type: 'timestamp' },
+    payload: { type: 'json' }
   }
-  async readDecision(
-    scope: OwnerScopeRef,
-    decisionId: string
-  ): Promise<AuthorizationAuditEntry | null> {
-    const result = await this.pool.query(
-      'SELECT * FROM authorization_decisions WHERE tenant_id=$1 AND user_id=$2 AND id=$3',
-      [scope.tenantId, scope.userId, decisionId]
-    );
-    return result.rows[0] ? readEntry(result.rows[0]) : null;
-  }
+});
+
+/** A SQLite host creates the evidence table when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteAuthorizationAuditStore(
+  db: SqliteDriverPort
+): Promise<SqlAuthorizationAuditStore> {
+  await applyDomainMigrations(db, 'authorization-audit', [
+    {
+      version: 1,
+      statements: [
+        { sql: schema },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS authorization_decisions_scope_time ON authorization_decisions(tenant_id,user_id,occurred_at)'
+        }
+      ]
+    }
+  ]);
+  return new SqlAuthorizationAuditStore(sqliteEngine(db));
 }

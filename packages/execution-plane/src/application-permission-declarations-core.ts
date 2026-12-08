@@ -1,5 +1,6 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
-import type { SqliteDriverPort } from '@keeco/storage/driver';
+import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
+import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
 import {
   unavailableDeclarationContext,
   type DeclarationContext,
@@ -12,14 +13,12 @@ import {
 } from '@keeco/contracts';
 import {
   isBindingIntact,
-  nativeToolPreparationQuery,
   nativeToolEvidence,
   runDeadlineAt,
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import type { SqliteDatabase as NodeSqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { permissionDigest } from '@keeco/plugin-permissions';
 import type { PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
@@ -49,7 +48,7 @@ import {
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
 type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
-  nativeSessionSubjectGuards?(run: RunRecord): Promise<SqliteStatement[] | null>;
+  nativeSessionSubjectGuards?(run: RunRecord): Promise<CommitGuard[] | null>;
 };
 type ApplicationPolicy = {
   ownerId: string;
@@ -67,7 +66,7 @@ export interface ApplicationPermissionScope {
 export type ApplicationInstallationPredicates = (
   capability: string,
   scope: ApplicationPermissionScope
-) => Promise<SqliteStatement[]>;
+) => Promise<EngineStatement[]>;
 type OriginalFolderWrite = (
   runId: string,
   generation: number,
@@ -117,11 +116,42 @@ export interface ApplicationCallDeclaration {
   dependencySourceDigest?: string;
 }
 
-type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'migrate' | 'coordinate'> &
-  Partial<Pick<NodeSqliteDatabase, 'withLifecycleCommitGuard'>>;
+/** The host's fences; a declaration step that needs one the host lacks refuses. */
+export interface ApplicationDeclarationFences {
+  readonly lifecycle?: LifecycleCommitFence | undefined;
+}
+
+/** The preparation a declaration seals: the running Run, its live writer, and no correlated call yet. */
+function preparationGuard(
+  engine: StorageEngine,
+  reference: NativeToolPreparationReference,
+  now: string
+): EngineStatement {
+  const owned = ownsExecution(engine, 'r.execution_scope');
+  return {
+    sql: `SELECT r.id FROM agent_runs r
+      JOIN agent_session_mappings m ON m.run_id=r.id AND m.tenant_id=r.tenant_id
+      WHERE r.id=? AND m.runtime_session_id=? AND m.writer_fence=?
+      AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.call_id=?)
+      AND r.lease_generation=? AND r.closure_digest=?
+      AND r.status='running' AND r.execution_kind='harness' AND r.barrier_active=false
+      AND ${owned.sql} AND m.released_at IS NULL AND m.lease_expires_at>?`,
+    params: [
+      reference.runId,
+      reference.runtimeSessionId,
+      reference.writerFence,
+      reference.callId,
+      reference.generation,
+      reference.bindingDigest,
+      ...owned.params,
+      now
+    ],
+    expectRows: 1
+  };
+}
 
 /** Declaration evidence owned by CapabilityPermissions. It never grants access or executes a call. */
-export class SqliteApplicationPermissionDeclarations {
+export class ApplicationPermissionDeclarations {
   private installationPredicates: ApplicationInstallationPredicates | undefined;
   /** The installation owner supplies atomic use protection; declaration storage must
    * not assume another domain's table schema or accept a scope as authorization. */
@@ -160,9 +190,9 @@ export class SqliteApplicationPermissionDeclarations {
     if (this.recoveredRead) throw new Error('application_read_recovery_already_bound');
     this.recoveredRead = verify;
   }
-  private constructor(
-    context: DeclarationContextFactory,
-    private readonly db: SqliteDatabase,
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly fences: ApplicationDeclarationFences,
     private readonly runs: ApplicationRunStore,
     private readonly currentScope: (
       run: RunRecord,
@@ -175,17 +205,19 @@ export class SqliteApplicationPermissionDeclarations {
       request: SessionMaintenanceSourceRequest,
       capability: string,
       retained?: ApplicationPermissionScope
-    ) => Promise<ApplicationPermissionScope | null>
+    ) => Promise<ApplicationPermissionScope | null>,
+    context: DeclarationContextFactory = unavailableDeclarationContext
   ) {
     this.reads = context();
     this.maintenanceReads = context();
   }
   private withLifecycleCommitGuard<T>(
-    scope: Parameters<NodeSqliteDatabase['withLifecycleCommitGuard']>[0],
+    scope: Parameters<LifecycleCommitFence>[0],
     task: () => Promise<T>
   ): Promise<T> {
-    if (!this.db.withLifecycleCommitGuard) throw new Error('application_source_guard_unavailable');
-    return this.db.withLifecycleCommitGuard(scope, task);
+    const fence = this.fences.lifecycle;
+    if (!fence) throw new Error('application_source_guard_unavailable');
+    return fence(scope, task);
   }
   policyKey(capability: string) {
     const policy = this.policies().find(
@@ -208,45 +240,6 @@ export class SqliteApplicationPermissionDeclarations {
           capabilities: applicationDomains[policy.domain ?? 'agenda']
         }
       : null;
-  }
-  static async open(
-    db: SqliteDatabase,
-    runs: ApplicationRunStore,
-    currentScope: (
-      run: RunRecord,
-      capability: string,
-      retained?: ApplicationPermissionScope
-    ) => Promise<ApplicationPermissionScope | null>,
-    policy?: ApplicationPolicy | readonly ApplicationPolicy[],
-    resolveDependencies?: ApplicationDependencyResolver,
-    maintenanceScope?: (
-      request: SessionMaintenanceSourceRequest,
-      capability: string,
-      retained?: ApplicationPermissionScope
-    ) => Promise<ApplicationPermissionScope | null>,
-    context: DeclarationContextFactory = unavailableDeclarationContext
-  ) {
-    await db.migrate('capability-application-declarations', 1, [
-      {
-        sql: `CREATE TABLE capability_call_declarations (
-        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES agent_runs(id),
-        call_id TEXT NOT NULL, generation INTEGER NOT NULL, binding_digest TEXT NOT NULL, writer_digest TEXT NOT NULL,
-        capability TEXT NOT NULL, executor_key TEXT NOT NULL, record_json TEXT NOT NULL,
-        UNIQUE(run_id,call_id,generation,binding_digest,writer_digest))`
-      },
-      ...['UPDATE', 'DELETE'].map((operation) => ({
-        sql: `CREATE TRIGGER capability_call_declarations_${operation.toLowerCase()} BEFORE ${operation} ON capability_call_declarations BEGIN SELECT RAISE(ABORT,'application_declaration_immutable'); END`
-      }))
-    ]);
-    return new SqliteApplicationPermissionDeclarations(
-      context,
-      db,
-      runs,
-      currentScope,
-      policy,
-      resolveDependencies,
-      maintenanceScope
-    );
   }
   /** A completed receipt keeps its original scope. Only the original host may
    * validate a retained revision; current grants and resource scopes still match. */
@@ -342,10 +335,10 @@ export class SqliteApplicationPermissionDeclarations {
     const callId = parent.evidence.callId;
     if (!callId.startsWith('tool:')) return null;
     const row = (
-      await this.db.query('SELECT * FROM agent_call_correlations WHERE run_id=? AND call_id=?', [
-        sourceRun.id,
-        callId
-      ])
+      await this.engine.query(
+        'SELECT * FROM agent_call_correlations WHERE run_id=? AND call_id=?',
+        [sourceRun.id, callId]
+      )
     ).rows[0];
     if (
       !row ||
@@ -394,7 +387,7 @@ export class SqliteApplicationPermissionDeclarations {
         })
     )
       return null;
-    const rows = await this.db.query(
+    const rows = await this.engine.query(
       'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND capability=? AND binding_digest=? AND writer_digest=?',
       [
         sourceRun.id,
@@ -627,7 +620,7 @@ export class SqliteApplicationPermissionDeclarations {
   }
   private async current(run: RunRecord, capability: string) {
     const live = await this.runs.getRun(run.id);
-    const meetingLane = live ? await applicationLaneGuards(this.db, live, capability) : null;
+    const meetingLane = live ? await applicationLaneGuards(this.engine, live, capability) : null;
     const subjectGuards = live
       ? ((await this.runs.nativeSessionSubjectGuards?.(live)) ?? meetingLane)
       : null;
@@ -706,7 +699,7 @@ export class SqliteApplicationPermissionDeclarations {
       )
         throw new Error('application_call_declaration_required');
       const row = (
-        await this.db.query(
+        await this.engine.query(
           'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND generation=? AND binding_digest=? AND writer_digest=?',
           [
             run.id,
@@ -777,97 +770,103 @@ export class SqliteApplicationPermissionDeclarations {
       ...(resolution ? { dependencySourceDigest: resolution.sourceDigest } : {}),
       createdAt: new Date().toISOString()
     };
-    return this.db.coordinate(`application-declaration:${run.id}:${reference.callId}`, async () => {
-      const query = nativeToolPreparationQuery(reference, true);
-      const prior = (
-        await this.db.query(
-          'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND generation=? AND binding_digest=? AND writer_digest=?',
-          [
-            run.id,
-            reference.callId,
-            reference.generation,
-            reference.bindingDigest,
-            record.writerDigest
-          ]
-        )
-      ).rows[0];
-      const saved = prior
-        ? (JSON.parse(String(prior['record_json'])) as ApplicationCallDeclaration)
-        : null;
-      if (
-        saved &&
-        (permissionDigest(saved.dependencies ?? []) !==
-          permissionDigest(record.dependencies ?? []) ||
-          [
-            'capability',
-            'argumentsDigest',
-            'definitionDigest',
-            'scopeDigest',
-            'dependencySourceDigest'
-          ].some(
-            (key) =>
-              saved[key as keyof ApplicationCallDeclaration] !==
-              record[key as keyof ApplicationCallDeclaration]
-          ))
-      )
-        throw new Error('application_call_declaration_conflict');
-      // Every path retains its own declaration and permission checks above.
-      // Repeating the identical installation predicate adds no protection and
-      // can exceed the SQLite statement budget for valid recursive directories.
-      const installationScopes = [
-        ...new Map(
-          [{ capability: definition.id, scope: current.scope }, ...sealedDependencies].map(
-            ({ capability, scope }) => [
-              JSON.stringify([
-                capability,
-                scope.installationId,
-                scope.controlRevision,
-                scope.revisionId
-              ]),
-              { capability, scope }
+    return this.engine.coordinate(
+      `application-declaration:${run.id}:${reference.callId}`,
+      async () => {
+        const prior = (
+          await this.engine.query(
+            'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND generation=? AND binding_digest=? AND writer_digest=?',
+            [
+              run.id,
+              reference.callId,
+              reference.generation,
+              reference.bindingDigest,
+              record.writerDigest
             ]
           )
-        ).values()
-      ];
-      const predicates = this.installationPredicates;
-      if (!predicates) throw new Error('application_installation_guard_unavailable');
-      const write = async () => {
-        const guards: SqliteStatement[] = [];
-        for (const entry of installationScopes) {
-          const currentGuards = await predicates(entry.capability, structuredClone(entry.scope));
-          if (!currentGuards.length) throw new Error('application_installation_guard_unavailable');
-          guards.push(...currentGuards);
-        }
-        return this.db.transaction([
-          ...guards,
-          ...current.subjectGuards,
-          { ...query, expectRows: 1 },
-          ...(saved
-            ? []
-            : [
-                {
-                  sql: `INSERT INTO capability_call_declarations(id,owner_id,run_id,call_id,generation,binding_digest,writer_digest,capability,executor_key,record_json) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-                  params: [
-                    record.id,
-                    record.ownerId,
-                    record.runId,
-                    record.callId,
-                    record.generation,
-                    record.bindingDigest,
-                    record.writerDigest,
-                    record.capability,
-                    record.executorKey,
-                    JSON.stringify(record)
-                  ]
-                }
-              ]),
-          ...current.subjectGuards,
-          ...guards
-        ]);
-      };
-      await (resolution ? resolution.withRead(write) : write());
-      return saved ?? record;
-    });
+        ).rows[0];
+        const saved = prior
+          ? (JSON.parse(String(prior['record_json'])) as ApplicationCallDeclaration)
+          : null;
+        if (
+          saved &&
+          (permissionDigest(saved.dependencies ?? []) !==
+            permissionDigest(record.dependencies ?? []) ||
+            [
+              'capability',
+              'argumentsDigest',
+              'definitionDigest',
+              'scopeDigest',
+              'dependencySourceDigest'
+            ].some(
+              (key) =>
+                saved[key as keyof ApplicationCallDeclaration] !==
+                record[key as keyof ApplicationCallDeclaration]
+            ))
+        )
+          throw new Error('application_call_declaration_conflict');
+        // Every path retains its own declaration and permission checks above.
+        // Repeating the identical installation predicate adds no protection and
+        // can exceed the SQLite statement budget for valid recursive directories.
+        const installationScopes = [
+          ...new Map(
+            [{ capability: definition.id, scope: current.scope }, ...sealedDependencies].map(
+              ({ capability, scope }) => [
+                JSON.stringify([
+                  capability,
+                  scope.installationId,
+                  scope.controlRevision,
+                  scope.revisionId
+                ]),
+                { capability, scope }
+              ]
+            )
+          ).values()
+        ];
+        const predicates = this.installationPredicates;
+        if (!predicates) throw new Error('application_installation_guard_unavailable');
+        const write = async () => {
+          const guards: EngineStatement[] = [];
+          for (const entry of installationScopes) {
+            const currentGuards = await predicates(entry.capability, structuredClone(entry.scope));
+            if (!currentGuards.length)
+              throw new Error('application_installation_guard_unavailable');
+            guards.push(...currentGuards);
+          }
+          return this.engine.transact(async (tx) =>
+            tx.transaction([
+              ...guards,
+              ...current.subjectGuards,
+              preparationGuard(this.engine, reference, await tx.now()),
+              ...(saved
+                ? []
+                : [
+                    {
+                      sql: `INSERT INTO capability_call_declarations(id,owner_id,run_id,call_id,generation,binding_digest,writer_digest,capability,executor_key,record_json,declaration_seq)
+                    SELECT ?,?,?,?,?,?,?,?,?,?,COALESCE(MAX(declaration_seq),0)+1 FROM capability_call_declarations`,
+                      params: [
+                        record.id,
+                        record.ownerId,
+                        record.runId,
+                        record.callId,
+                        record.generation,
+                        record.bindingDigest,
+                        record.writerDigest,
+                        record.capability,
+                        record.executorKey,
+                        JSON.stringify(record)
+                      ]
+                    }
+                  ]),
+              ...current.subjectGuards,
+              ...guards
+            ])
+          );
+        };
+        await (resolution ? resolution.withRead(write) : write());
+        return saved ?? record;
+      }
+    );
   }
   async matches(
     run: RunRecord,
@@ -884,10 +883,10 @@ export class SqliteApplicationPermissionDeclarations {
         ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, callId)
         : undefined;
     if (recovery) callId = recovery.callId;
-    const candidates = await this.db.query(
+    const candidates = await this.engine.query(
       `SELECT 1 FROM capability_call_declarations
        WHERE run_id=? AND capability=? AND generation=? AND binding_digest=?
-       AND json_extract(record_json,'$.argumentsDigest')=?${callId ? ' AND call_id=?' : ''} LIMIT 1`,
+       AND arguments_digest=?${callId ? ' AND call_id=?' : ''} LIMIT 1`,
       [
         run.id,
         capability,
@@ -903,13 +902,13 @@ export class SqliteApplicationPermissionDeclarations {
     const current = await this.current(run, capability);
     if (!current) return false;
     const mapping = (
-      await this.db.query(
-        `SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND julianday(lease_expires_at)>julianday('now')`,
-        [run.id]
+      await this.engine.query(
+        'SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND lease_expires_at>?',
+        [run.id, await this.engine.now()]
       )
     ).rows[0];
     if (!mapping) return false;
-    const rows = await this.db.query(
+    const rows = await this.engine.query(
       `SELECT record_json FROM capability_call_declarations WHERE run_id=? AND capability=? AND generation=? AND binding_digest=? AND writer_digest=?${callId ? ' AND call_id=?' : ''}`,
       [
         run.id,
@@ -1008,10 +1007,10 @@ export class SqliteApplicationPermissionDeclarations {
     const callId = origin.kind === 'executing' ? origin.callId : origin.evidence.callId;
     if (!callId.startsWith('tool:')) return null;
     const row = (
-      await this.db.query('SELECT * FROM agent_call_correlations WHERE run_id=? AND call_id=?', [
-        sourceRun.id,
-        callId
-      ])
+      await this.engine.query(
+        'SELECT * FROM agent_call_correlations WHERE run_id=? AND call_id=?',
+        [sourceRun.id, callId]
+      )
     ).rows[0];
     if (
       !row ||
@@ -1048,9 +1047,9 @@ export class SqliteApplicationPermissionDeclarations {
       )
         return null;
       const mapping = (
-        await this.db.query(
-          "SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND julianday(lease_expires_at)>julianday('now')",
-          [run.id]
+        await this.engine.query(
+          'SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND lease_expires_at>?',
+          [run.id, await this.engine.now()]
         )
       ).rows[0];
       if (!mapping || mapping['writer_fence'] !== row['writer_fence']) return null;
@@ -1087,7 +1086,7 @@ export class SqliteApplicationPermissionDeclarations {
         return null;
     }
     // Historical consumption retains the dispatched writer; it must not be re-attributed to a resumed writer.
-    const rows = await this.db.query(
+    const rows = await this.engine.query(
       'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id=? AND capability=? AND binding_digest=? AND writer_digest=?',
       [
         sourceRun.id,
@@ -1358,8 +1357,8 @@ export class SqliteApplicationPermissionDeclarations {
     const binding = run.binding,
       ownerId = binding?.principal.localOwnerAuthentication?.ownerId;
     if (!binding || !ownerId || !isBindingIntact(binding)) return null;
-    const { rows } = await this.db.query(
-      `SELECT DISTINCT json_extract(record_json,'$.scope') AS scope FROM capability_call_declarations
+    const { rows } = await this.engine.query(
+      `SELECT DISTINCT scope_json AS scope FROM capability_call_declarations
        WHERE owner_id=? AND run_id=? AND binding_digest=? AND capability=? LIMIT 2`,
       [ownerId, run.id, binding.closureDigest, capability]
     );
@@ -1369,8 +1368,8 @@ export class SqliteApplicationPermissionDeclarations {
       : null;
   }
   async list(ownerId: string, executorKey: string | null): Promise<ApplicationCallDeclaration[]> {
-    const rows = await this.db.query(
-      'SELECT record_json FROM capability_call_declarations WHERE owner_id=? AND (? IS NULL OR executor_key=?) ORDER BY rowid DESC LIMIT 100',
+    const rows = await this.engine.query(
+      'SELECT record_json FROM capability_call_declarations WHERE owner_id=? AND (CAST(? AS TEXT) IS NULL OR executor_key=?) ORDER BY declaration_seq DESC LIMIT 100',
       [ownerId, executorKey, executorKey]
     );
     return rows.rows.map(

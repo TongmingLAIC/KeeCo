@@ -105,14 +105,11 @@ export interface WorkflowExecutionStore {
   settle(outcome: WorkflowExecutionOutcome): Promise<boolean>;
 }
 
-export function workflowExecutionRecord(
-  row: Record<string, unknown>,
-  jsonText = false
-): WorkflowExecutionRecord {
+export function workflowExecutionRecord(row: Record<string, unknown>): WorkflowExecutionRecord {
   const iso = (value: unknown): string =>
     value instanceof Date ? value.toISOString() : String(value ?? '');
   const json = (value: unknown) =>
-    jsonText && typeof value === 'string' ? (JSON.parse(value) as unknown) : (value ?? null);
+    typeof value === 'string' ? (JSON.parse(value) as unknown) : (value ?? null);
   return {
     id: String(row.id),
     tenantId: String(row.tenant_id),

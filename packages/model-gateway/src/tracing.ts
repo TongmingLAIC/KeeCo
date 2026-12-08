@@ -82,7 +82,7 @@ export interface GatewayTraceRecord {
   readonly completedAt: Date | null;
 }
 
-/** Storage-side port: the application assembly binds it to PgTraceStore. */
+/** Storage-side port: the application assembly binds it to TraceStore. */
 export interface TraceSink {
   readonly write: (record: GatewayTraceRecord) => Promise<void>;
 }

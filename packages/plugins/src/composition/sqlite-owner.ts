@@ -1,7 +1,4 @@
-import type { Plugin } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
-import { createCompositionPlugin, createCompositionRevision } from './preset.js';
-import type { CompositionEntry } from './profiles/index.js';
 import type { PluginRegistration } from './mount.js';
 
 declare module '@keeco/cordis' {
@@ -16,11 +13,6 @@ declare module '@keeco/cordis' {
  * the same file — so the OS owner lock, command queue, domain migrations and
  * logical coordination keys all live in one process-wide authority.
  */
-export const sqliteOwnerProfile = [
-  { id: 'storage-sqlite', name: '@keeco/storage-sqlite' }
-] as const satisfies readonly CompositionEntry[];
-
-/** The owner module as a registration, for composition into larger local profiles. */
 export function sqliteOwnerRegistration(
   filename: string,
   beforePublish?: (database: SqliteDatabase) => Promise<void>
@@ -38,12 +30,4 @@ export function sqliteOwnerRegistration(
       }
     }
   };
-}
-
-/** Standalone owner composition for hosts that mount nothing else yet. */
-export function createSqliteOwnerPlugin(filename: string): Plugin {
-  return createCompositionPlugin(
-    createCompositionRevision('sqlite-owner', sqliteOwnerProfile, []),
-    [sqliteOwnerRegistration(filename)]
-  );
 }

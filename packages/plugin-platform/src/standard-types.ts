@@ -1,6 +1,7 @@
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
 import type { ManifestInstallIndex } from '@keeco/imports/local-preview';
 import type { PluginAcquisition, PluginOwner } from '@keeco/contracts';
+import type { StorageTransaction } from '@keeco/storage/driver';
 
 export interface StandardActor {
   tenantId: string;
@@ -73,6 +74,7 @@ export interface StandardComponent {
     | 'session-command'
     | 'client-module'
     | 'bundle-host'
+    | 'model-service'
     | 'manifest-member';
   name: string;
   assetPaths: string[];
@@ -261,7 +263,7 @@ export interface StandardState {
 export interface StandardPluginStore {
   /** Trusted host identity lookup. Resource tenancy never defines personal ownership. */
   ownerOf(tenantId: string): Promise<PluginOwner>;
-  readonly standardDurability: 'memory' | 'postgres' | 'sqlite';
+  readonly standardDurability: 'memory' | 'durable';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
   transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
   /** Read-only snapshot under the same partition invariants. Never writes the owner document. */
@@ -280,7 +282,8 @@ export interface StandardPluginStore {
   withStandardTransitionLock<T>(
     tenantId: string,
     installationId: string,
-    run: () => Promise<T>
+    run: () => Promise<T>,
+    tx?: StorageTransaction
   ): Promise<T>;
 }
 

@@ -7,12 +7,15 @@ export * from './platform-hash.js';
 export * from './domain.js';
 export * from './ports.js';
 export * from './pg.js';
+export * from './session-store.js';
 export { withSessionCommitPolicy } from './commit-policy-pg.js';
 export * from './memory.js';
 export * from './admission.js';
 export * from './admission-pg.js';
+export * from './admission-store.js';
 export * from './admission-memory.js';
 export * from './service.js';
+export * from './input-routes.js';
 export * from './steer-annotations.js';
 export * from './run-projection.js';
 export * from './events.js';
@@ -31,16 +34,15 @@ export * from './resources.js';
 export * from './delivery.js';
 export * from './delivery-channels.js';
 export * from './mirrors.js';
-export { PgSessionResourceStore } from './resources-pg.js';
 export { InMemorySessionResourceStore } from './resources-memory.js';
 
 // Stage A local persistence: SQLite adapters over the same neutral
 // ports; the shared host owns the single SqliteDatabase (interfaces.md §4).
 export * from './sqlite.js';
 export * from './admission-sqlite.js';
-export * from './resources-sqlite.js';
+export * from './resources-store.js';
 export * from './delegation-sqlite.js';
-export * from './recovery/sqlite.js';
+export * from './recovery/store.js';
 
 // EC-06a durable delegation base: the target-side inbox (sole writer of
 // the 'delegations' SQLite domain v1 — tables delegation_inbox_orders /
@@ -50,30 +52,23 @@ export * from './recovery/sqlite.js';
 // (interfaces.md §10 A04#8): inbox initialize() runs before the outbox; the
 // target-side process owns periodic recover/converge.
 export * from './delegation-inbox.js';
-export * from './delegation-inbox-sqlite.js';
+export * from './delegation-inbox-store.js';
 export * from './delegation-remote.js';
 export * from './delegation-execution-agentrun.js';
-// EC-06b cloud/PG twin: the same execution contract with the two
-// facts a multi-tenant target must supply — a PROVEN run subject (A02's device
-// authorization → owner user; null = durable refusal, never a fabricated run)
-// and R24 target-side budget verification over A03's PG quota ledger.
-export * from './delegation-execution-pg.js';
 // EC-06b cloud target anchor: resolves the
 // order's `sessionRef` to a delegable subject from the TARGET tenant's own
 // session facts; neutral shape, no execution-plane import.
 export * from './delegation-session-anchor.js';
 export * from './delegation-initiator.js';
-export * from './delegation-outbox-sqlite.js';
+export * from './delegation-outbox-store.js';
 // PG twins of the delegation stores:
 // the exported DDL constants are pinned verbatim into
 // migrations/0275_delegations.sql — these adapters never create schema at
 // runtime (initialize() is a fail-closed existence probe).
-export * from './delegation-inbox-pg.js';
-export * from './delegation-outbox-pg.js';
 // Delegation usage ledger + budget reconciliation (06b/R21) and its PG twin.
 export * from './delegation-usage.js';
 export * from './delegation-usage-actual.js';
-export * from './delegation-usage-pg.js';
+export * from './delegation-usage-store.js';
 // R16/R24 budget seam: structural port over A03's reservation
 // surfaces (no @keeco/quota import — the composition wires the real store in),
 // deterministic reservation identity, target-side three-state verification and
@@ -85,10 +80,10 @@ export * from './delegation-budget-ledger.js';
 // old-owner convergence pass. Paired authorityFence+selfAuthority wiring on
 // RemoteDelegationService is both-or-neither.
 export * from './delegation-authority-fence.js';
-// A2 real-ledger adapters (A04 request 9, rounds 10/11): admission CAS and
-// run binding backed by the agent-runtime tables in the same SQLite owner.
+// A2 real-ledger adapter: admission CAS backed by the agent-runtime tables in the same SQLite owner.
 export * from './delegation-admission-run-port-sqlite.js';
-export * from './delegation-run-binding-port-sqlite.js';
+export * from './delegation-admission-run-port.js';
+export * from './delegation-store.js';
 // A05 read seam (A04 二十三轮): joined delegation rows for product-page
 // rendering — read-only, no derivation (store list methods above carry the
 // bounds; this module just joins the two durable owners).
@@ -106,6 +101,7 @@ export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';
 export * from './project-files.js';
+export * from './project-engine-queries.js';
 export * from './project-file-store.js';
 export * from './project-file-content.js';
 export * from './project-file-paths.js';
@@ -113,10 +109,13 @@ export * from './project-file-paths.js';
 export { canonicalJson } from './canonical-json.js';
 
 export * from './projects-sqlite.js';
+export * from './projects-store.js';
 export { listedSessionSql } from './catalog-listing-sqlite.js';
 
 export * from './project-files-sqlite.js';
+export * from './project-files-store.js';
 export * from './project-materials-sqlite.js';
+export * from './project-materials-store.js';
 
 export * from './project-code-path.js';
 export * from './project-git-index.js';
@@ -126,18 +125,25 @@ export * from './project-git-operation.js';
 export * from './project-tree-transfer.js';
 export * from './project-executions.js';
 
-export * from './delegation-command-sqlite.js';
+export * from './delegation-commands.js';
 
 export {
-  SqliteSessionHandoff,
+  SqlSessionHandoff,
+  openSqliteSessionHandoff,
+  migrateSqliteSessionHandoff,
+  sessionHandoffStagingTable,
   sessionHandoffSnapshot,
   type SessionHandoffDependencies,
   type SessionAuthorityHandoffPort
-} from './authority-handoff-sqlite.js';
+} from './authority-handoff.js';
 
 export * from './peer-access-sqlite.js';
-
-export { PgSessionHandoff } from './authority-handoff-pg.js';
+export * from './peer-access.js';
+export {
+  prepareProjectAdmission,
+  type PreparedProjectAdmission,
+  type ProjectAdmissionInput
+} from './project-admission.js';
 
 export type { ProjectTreeDirectory } from './project-file-tree.js';
 export {
@@ -146,4 +152,5 @@ export {
   createProcessPublisher,
   type ProcessCheckpointInput
 } from './process-events.js';
-export * from './delegation-command-pg.js';
+
+export { sessionAutomationSignals } from './automation-signals.js';

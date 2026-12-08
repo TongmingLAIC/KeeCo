@@ -1,4 +1,11 @@
-import type { Pool } from 'pg';
+import {
+  applyDomainMigrations,
+  defineTable,
+  sqliteEngine,
+  type EngineValue,
+  type SqliteDriverPort,
+  type StorageEngine
+} from '@keeco/storage/driver';
 
 export interface BudgetReservation {
   id: string;
@@ -173,123 +180,275 @@ export function maintenanceLimit(limit: number) {
   return Math.min(1000, Math.max(1, Math.floor(limit) || 100));
 }
 
-export class PgBudgetReservations implements BudgetReservationStore, BudgetReservationMaintenance {
-  constructor(private readonly pool: Pool) {}
+export const resourceBudgetReservationsTable = defineTable({
+  name: 'resource_budget_reservations',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    bucket: { type: 'text' },
+    request_id: { type: 'text', nullable: true },
+    amount: { type: 'integer' },
+    actual: { type: 'integer', nullable: true },
+    window_ms: { type: 'integer', nullable: true },
+    settled: { type: 'boolean' },
+    expires_at: { type: 'timestamp', nullable: true }
+  },
+  indexes: [
+    { name: 'resource_budget_reservations_active', columns: ['tenant_id', 'bucket', 'expires_at'] },
+    { name: 'resource_budget_reservations_expiry', columns: ['expires_at'] }
+  ]
+});
+
+const MISSING = 'budget_settlement_missing_or_conflicting';
+const PENDING =
+  'SELECT id,tenant_id,bucket,amount,request_id FROM resource_budget_reservations WHERE NOT settled';
+
+function pendingReservation(row: Record<string, EngineValue>): PendingBudgetReservation {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    bucket: String(row['bucket']),
+    amount: Number(row['amount']),
+    requestId: row['request_id'] === null ? null : String(row['request_id'])
+  };
+}
+
+/**
+ * The budget ledger of every host; the host supplies the engine. A bucket's
+ * charge is its unsettled holds plus its settled rows that have not expired.
+ * - Admission reads that charge and inserts under the bucket's lock, so two
+ *   reservations never both fit into the same remaining budget.
+ * - A hold is released only by its settlement: the collector deletes rows
+ *   that are settled and expired, and re-checks both in the delete itself.
+ * - Settlement is one compare-and-swap on `settled` that also sets the
+ *   expiry, so a row is never both unsettled and collectable. The amount and
+ *   window it reads are never rewritten.
+ */
+export class SqlBudgetReservations implements BudgetReservationStore, BudgetReservationMaintenance {
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly now: () => number = Date.now
+  ) {}
+  private instant(offsetMs = 0): string {
+    return new Date(this.now() + offsetMs).toISOString();
+  }
   async usage(tenantId: string, bucket: string): Promise<BudgetUsage> {
-    const result = await this.pool.query(
-      `SELECT COALESCE(sum(CASE WHEN settled THEN COALESCE(actual,amount) ELSE 0 END),0)::text AS charged,
-        COALESCE(sum(CASE WHEN NOT settled THEN amount ELSE 0 END),0)::text AS reserved
-       FROM resource_budget_reservations WHERE tenant_id=$1 AND bucket=$2
-         AND (NOT settled OR expires_at IS NULL OR expires_at>clock_timestamp())`,
-      [tenantId, bucket]
-    );
-    return budgetUsage(Number(result.rows[0].charged), Number(result.rows[0].reserved));
+    const row = (
+      await this.engine.query(
+        `SELECT COALESCE(SUM(CASE WHEN settled THEN COALESCE(actual,amount) ELSE 0 END),0) AS charged,
+          COALESCE(SUM(CASE WHEN settled THEN 0 ELSE amount END),0) AS reserved
+         FROM resource_budget_reservations WHERE tenant_id=? AND bucket=?
+           AND (NOT settled OR expires_at IS NULL OR expires_at>?)`,
+        [tenantId, bucket, this.instant()]
+      )
+    ).rows[0];
+    return budgetUsage(Number(row?.['charged']), Number(row?.['reserved']));
   }
   async reserve(input: BudgetReservation): Promise<boolean> {
     validateReservation(input);
     await this.collectExpired(100);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || $1,0))',
-        [JSON.stringify(['budget', input.tenantId, input.bucket])]
-      );
-      const result = await client.query(
-        `INSERT INTO resource_budget_reservations
-        (id,tenant_id,bucket,amount,window_ms,expires_at,request_id)
-        SELECT $1,$2,$3,$4::bigint,$5::bigint,clock_timestamp()+($5::bigint+900000)*interval '1 millisecond',$7
-        WHERE $4::bigint + COALESCE((SELECT sum(COALESCE(actual,amount)) FROM resource_budget_reservations
-          WHERE tenant_id=$2 AND bucket=$3 AND (NOT settled OR expires_at IS NULL OR expires_at>clock_timestamp())),0) <= $6::bigint ON CONFLICT(id) DO NOTHING RETURNING id`,
+    return this.engine.transact(async (tx) => {
+      await tx.lock(`resource-budget/${JSON.stringify(['budget', input.tenantId, input.bucket])}`);
+      const existing = () =>
+        tx.query(
+          'SELECT tenant_id,bucket,amount,window_ms,request_id FROM resource_budget_reservations WHERE id=?',
+          [input.id]
+        );
+      const same = (row: Record<string, EngineValue>) => {
+        if (
+          row['tenant_id'] !== input.tenantId ||
+          row['bucket'] !== input.bucket ||
+          Number(row['amount']) !== input.amount ||
+          (row['window_ms'] === null ? null : Number(row['window_ms'])) !== input.windowMs ||
+          row['request_id'] !== (input.requestId ?? null)
+        )
+          throw new Error('budget_reservation_conflict');
+        return true;
+      };
+      const previous = (await existing()).rows[0];
+      if (previous) return same(previous);
+      const used = (
+        await tx.query(
+          `SELECT COALESCE(SUM(COALESCE(actual,amount)),0) AS used FROM resource_budget_reservations
+            WHERE tenant_id=? AND bucket=? AND (NOT settled OR expires_at IS NULL OR expires_at>?)`,
+          [input.tenantId, input.bucket, this.instant()]
+        )
+      ).rows[0]?.['used'];
+      if (!Number.isSafeInteger(used) || (used as number) + input.amount > input.limit)
+        return false;
+      const inserted = await tx.query(
+        `INSERT INTO resource_budget_reservations (id,tenant_id,bucket,request_id,amount,window_ms,settled,expires_at)
+         VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
         [
           input.id,
           input.tenantId,
           input.bucket,
+          input.requestId ?? null,
           input.amount,
           input.windowMs,
-          input.limit,
-          input.requestId ?? null
+          0,
+          input.windowMs === null ? null : this.instant(input.windowMs + 900_000)
         ]
       );
-      let reserved = result.rowCount === 1;
-      if (!reserved) {
-        const existing = await client.query(
-          'SELECT tenant_id,bucket,amount::text,window_ms::text,request_id FROM resource_budget_reservations WHERE id=$1',
-          [input.id]
-        );
-        const row = existing.rows[0];
-        if (row) {
-          if (
-            row.tenant_id !== input.tenantId ||
-            row.bucket !== input.bucket ||
-            Number(row.amount) !== input.amount ||
-            (row.window_ms === null ? null : Number(row.window_ms)) !== input.windowMs ||
-            row.request_id !== (input.requestId ?? null)
-          )
-            throw new Error('budget_reservation_conflict');
-          reserved = true;
-        }
-      }
-      await client.query('COMMIT');
-      return reserved;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+      if (inserted.changes === 1) return true;
+      // The id was taken meanwhile under another bucket's lock.
+      const taken = (await existing()).rows[0];
+      return taken ? same(taken) : false;
+    });
   }
   async settle(id: string, actual: number | null): Promise<void> {
     if (actual !== null && (!Number.isSafeInteger(actual) || actual < 0))
       throw new Error('invalid_budget_settlement');
     if (actual === null) {
-      const row = await this.pool.query(
-        'SELECT id FROM resource_budget_reservations WHERE id=$1 AND NOT settled',
-        [id]
-      );
-      if (row.rowCount !== 1) throw new Error('budget_settlement_missing_or_conflicting');
+      if (!(await this.findPending(id))) throw new Error(MISSING);
       return;
     }
-    const result = await this.pool.query(
-      `UPDATE resource_budget_reservations SET actual=$2, settled=true,
-      expires_at=CASE WHEN settled THEN expires_at ELSE clock_timestamp()+window_ms*interval '1 millisecond' END
-      WHERE id=$1 AND (NOT settled OR actual IS NOT DISTINCT FROM $2) RETURNING id`,
-      [id, actual]
+    await this.charge(id, actual);
+  }
+  /** Settles `id` at `actual`, or at its full amount when `actual` is null. */
+  private async charge(id: string, actual: number | null): Promise<void> {
+    const read = async () =>
+      (
+        await this.engine.query(
+          'SELECT amount,actual,window_ms,settled FROM resource_budget_reservations WHERE id=?',
+          [id]
+        )
+      ).rows[0];
+    const row = await read();
+    if (!row) throw new Error(MISSING);
+    const charged = actual ?? Number(row['amount']);
+    const agrees = (stored: Record<string, EngineValue> | undefined) =>
+      stored?.['settled'] === 1 &&
+      stored['actual'] !== null &&
+      Number(stored['actual']) === charged;
+    if (row['settled'] === 1) {
+      if (agrees(row)) return;
+      throw new Error(MISSING);
+    }
+    const { changes } = await this.engine.query(
+      'UPDATE resource_budget_reservations SET actual=?,settled=?,expires_at=? WHERE id=? AND NOT settled',
+      [charged, 1, row['window_ms'] === null ? null : this.instant(Number(row['window_ms'])), id]
     );
-    if (result.rowCount !== 1) throw new Error('budget_settlement_missing_or_conflicting');
+    if (changes !== 1 && !agrees(await read())) throw new Error(MISSING);
   }
   async pending(limit = 100): Promise<PendingBudgetReservation[]> {
-    const result = await this.pool.query(
-      `SELECT id,tenant_id AS "tenantId",bucket,amount::text,request_id AS "requestId"
-      FROM resource_budget_reservations WHERE NOT settled ORDER BY expires_at,id LIMIT $1`,
-      [maintenanceLimit(limit)]
-    );
-    return result.rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+    const { rows } = await this.engine.query(`${PENDING} ORDER BY expires_at,id LIMIT ?`, [
+      maintenanceLimit(limit)
+    ]);
+    return rows.map(pendingReservation);
   }
   async findPending(id: string): Promise<PendingBudgetReservation | null> {
-    const result = await this.pool.query(
-      `SELECT id,tenant_id AS "tenantId",bucket,amount::text,request_id AS "requestId"
-      FROM resource_budget_reservations WHERE id=$1 AND NOT settled`,
-      [id]
-    );
-    const row = result.rows[0];
-    return row ? { ...row, amount: Number(row.amount) } : null;
+    const row = (await this.engine.query(`${PENDING} AND id=?`, [id])).rows[0];
+    return row ? pendingReservation(row) : null;
   }
   async confirmEnded(id: string) {
-    const result = await this.pool.query(
-      `UPDATE resource_budget_reservations SET actual=amount,settled=true,
-      expires_at=CASE WHEN settled THEN expires_at ELSE clock_timestamp()+window_ms*interval '1 millisecond' END
-      WHERE id=$1 AND (NOT settled OR actual=amount) RETURNING id`,
-      [id]
-    );
-    if (result.rowCount !== 1) throw new Error('budget_settlement_missing_or_conflicting');
+    await this.charge(id, null);
   }
   async collectExpired(limit = 100) {
-    const result = await this.pool.query(
-      `DELETE FROM resource_budget_reservations WHERE id IN
-      (SELECT id FROM resource_budget_reservations WHERE settled AND expires_at<=clock_timestamp() ORDER BY expires_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)`,
-      [maintenanceLimit(limit)]
-    );
-    return result.rowCount ?? 0;
+    const now = this.instant();
+    return this.engine.transact(async (tx) => {
+      await tx.lock('budget-reservations:collect');
+      const { rows } = await tx.query(
+        'SELECT id FROM resource_budget_reservations WHERE settled AND expires_at<=? ORDER BY expires_at,id LIMIT ?',
+        [now, maintenanceLimit(limit)]
+      );
+      if (rows.length === 0) return 0;
+      const ids = rows.map((row) => String(row['id']));
+      const deleted = await tx.query(
+        `DELETE FROM resource_budget_reservations WHERE id IN (${ids.map(() => '?').join(',')}) AND settled AND expires_at<=?`,
+        [...ids, now]
+      );
+      return deleted.changes;
+    });
   }
+}
+
+/** A SQLite host creates the table when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteBudgetReservations(
+  db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>,
+  now?: () => number
+): Promise<SqlBudgetReservations> {
+  // The version read and every step stay together, so a concurrent opener
+  // never applies an earlier step over a newer schema.
+  await db.coordinate('resource-budgets:initialize', () =>
+    applyDomainMigrations(db, 'resource-budgets', [
+      {
+        version: 1,
+        statements: [
+          {
+            sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
+        amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
+        window_ms INTEGER NOT NULL CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER NOT NULL)`
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1'
+          },
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
+          }
+        ]
+      },
+      {
+        version: 2,
+        statements: [
+          {
+            sql: `CREATE TABLE resource_budget_reservations_lifetime (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
+        amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
+        window_ms INTEGER CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER)`
+          },
+          {
+            sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations`
+          },
+          { sql: `DROP TABLE resource_budget_reservations` },
+          {
+            sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations`
+          },
+          {
+            sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1`
+          },
+          {
+            sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)`
+          }
+        ]
+      },
+      {
+        version: 3,
+        statements: [
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_unsettled_idx ON resource_budget_reservations(expires_at, id) WHERE settled=0'
+          }
+        ]
+      },
+      {
+        version: 4,
+        statements: [
+          {
+            script: true,
+            sql: `
+        CREATE TABLE resource_budget_reservations_instants (
+          id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
+          amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
+          window_ms INTEGER CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
+          expires_at TEXT);
+        INSERT INTO resource_budget_reservations_instants
+          SELECT id,tenant_id,bucket,request_id,amount,actual,window_ms,settled,
+            strftime('%Y-%m-%dT%H:%M:%fZ',expires_at/1000.0,'unixepoch')
+          FROM resource_budget_reservations;
+        DROP TABLE resource_budget_reservations;
+        ALTER TABLE resource_budget_reservations_instants RENAME TO resource_budget_reservations;
+        CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at);
+        CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at);
+        CREATE INDEX resource_budget_reservations_unsettled_idx ON resource_budget_reservations(expires_at,id) WHERE NOT settled;
+      `
+          }
+        ],
+        rebuild: true
+      }
+    ])
+  );
+  return new SqlBudgetReservations(sqliteEngine(db), now);
 }

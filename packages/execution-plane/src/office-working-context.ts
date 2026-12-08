@@ -3,7 +3,20 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import type { AgentReferenceRequest, RunStore, WorkingRunIdentity } from '@keeco/agent-runtime';
-import type { DocumentRevisionMetadata, DocumentStore } from '@keeco/document';
+import type {
+  DocumentConsumerGuard,
+  DocumentRevisionMetadata,
+  DocumentStore
+} from '@keeco/document';
+import {
+  postgresEngine,
+  StorageEngineError,
+  type CommitFence,
+  type EngineValue,
+  type GuardStatement,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage';
 import { sessionOfficeWorkingResourceSource } from './office-history-resources.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
@@ -227,78 +240,236 @@ export function officeWorkingResourceContributor(
   };
 }
 
+/** What a host supplies to read Office receipts on its engine. */
+export interface OfficeWorkingPorts {
+  /** The Office permission decision: null refuses, and a selection grant narrows the Run. */
+  readonly authorize: (
+    invocation: Parameters<typeof authorizeOfficeUse>[1]
+  ) => ReturnType<typeof authorizeOfficeUse>;
+  /** The host's document-read authority over a non-empty projection and its transaction. */
+  readonly access?: DocumentConsumerGuard;
+  /** Keeps the projection's guards on everything the host's read interval commits afterwards. */
+  readonly fence?: CommitFence;
+  /** The host's read interval; it fails unless the guards enrolled in it still hold at its end. */
+  readonly consume?: <T>(task: () => Promise<T>) => Promise<T>;
+}
+
+const denied = () => new Error('office_working_context_access_denied');
+
+const parsed = (value: EngineValue | undefined): unknown =>
+  typeof value === 'string' ? (JSON.parse(value) as unknown) : null;
+
+const property = (value: unknown, key: string): unknown =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+
+function officeBound(binding: unknown): boolean {
+  const tools = property(binding, 'tools');
+  return (
+    Array.isArray(tools) && tools.some((tool) => property(tool, 'capability') === 'office.use')
+  );
+}
+
+/** The latest valid receipt per document; the office_* columns are null on any other row. */
+const receipts = (table: string, id: string, recorded: string, filter: string) =>
+  `SELECT call_id, operation, document_id, version, digest, recorded_at, count(*) OVER () AS total
+    FROM (SELECT ${id} AS call_id, office_operation AS operation, office_document_id AS document_id,
+        office_version AS version, office_digest AS digest, ${recorded} AS recorded_at,
+        row_number() OVER (PARTITION BY office_document_id ORDER BY ${recorded} DESC, ${id} DESC)
+          AS position
+      FROM ${table} WHERE run_id = ? AND kind = 'tool' AND ${filter}
+        AND office_document_id IS NOT NULL AND office_version IS NOT NULL
+        AND office_digest IS NOT NULL AND ${recorded} IS NOT NULL) ranked
+    WHERE position = 1 ORDER BY recorded_at DESC, call_id DESC LIMIT ?`;
+
+const RECEIPTS = {
+  calls: receipts(
+    'agent_calls',
+    'id',
+    'updated_at',
+    "status = 'succeeded' AND capability_id = 'office.use'"
+  ),
+  correlations: receipts(
+    'agent_call_correlations',
+    'call_id',
+    'receipt_recorded_at',
+    "provider_or_tool = 'office.use' AND dispatch_state = 'completed'"
+  )
+};
+
+async function hold(tx: StorageTransaction, guards: readonly GuardStatement[]) {
+  try {
+    return await tx.guard(guards);
+  } catch (error) {
+    if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+      throw denied();
+    throw error;
+  }
+}
+
 /** Bound the SQL result before transferring it; JSON bodies never cross this port. */
-export function pgOfficeWorkingResourceSource(pool: Pool): OfficeWorkingResourceSource {
+export function officeWorkingResourceSource(
+  engine: StorageEngine,
+  ports: OfficeWorkingPorts
+): OfficeWorkingResourceSource {
+  const consume = ports.consume ?? (<T>(task: () => Promise<T>) => task());
   return {
-    async read(run) {
-      const principal = run.input.principal;
-      if (principal?.subject.kind !== 'user' || !run.input.sessionContext) return null;
-      const scopes = await authorizeOfficeUse(pool, {
+    async read(run, signal) {
+      signal?.throwIfAborted();
+      const expected = structuredClone(run);
+      const principal = expected.input.principal;
+      const sessionId = expected.input.sessionContext?.sessionId;
+      if (principal?.subject.kind !== 'user' || !sessionId) return null;
+      if (!isDeepStrictEqual(principal, run.binding?.principal)) throw denied();
+      const stored = (
+        await engine.query(
+          'SELECT binding FROM agent_runs WHERE id = ? AND tenant_id = ? AND workspace_id = ?',
+          [run.id, run.tenantId, run.workspaceId]
+        )
+      ).rows[0];
+      if (!stored || !officeBound(parsed(stored['binding']))) return null;
+      const invocation = {
         runId: run.id,
         principal: {
           tenantId: run.tenantId,
           workspaceId: run.workspaceId,
           subjectId: principal.subject.id,
-          subjectKind: 'user'
+          subjectKind: 'user' as const
         }
-      });
-      if (scopes === null) throw new Error('office_working_context_access_denied');
+      };
+      const scopes = await ports.authorize(invocation);
+      if (!scopes) throw denied();
       // A selection grant does not authorize exposing whole-document metadata.
       if (scopes.length) return null;
-      const result = await pool.query<{
-        call_id: string;
-        operation: OfficeWorkingResources['resources'][number]['operation'];
-        document_id: string;
-        version: string;
-        digest: string;
-        recorded_at: Date;
-        total: string;
-      }>(
-        `WITH run AS (
-          SELECT id, execution_kind FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3
-            AND status='running' AND binding->'principal'=$4::jsonb
-            AND binding->'tools' @> '[{"capability":"office.use"}]'::jsonb
-        ), receipts AS (
-          SELECT c.id AS call_id, c.input->>'operation' AS operation,
-            c.input->'arguments'->>'documentId' AS input_document_id, c.result AS value, c.updated_at AS recorded_at
-          FROM agent_calls c JOIN run r ON r.id=c.run_id
-          WHERE (r.execution_kind IS NULL OR r.execution_kind='legacy') AND c.kind='tool'
-            AND c.status='succeeded' AND c.capability_id='office.use'
-          UNION ALL
-          SELECT c.call_id, c.intent->'arguments'->>'operation',
-            c.intent->'arguments'->'arguments'->>'documentId', c.receipt->'result'->'value', c.receipt_recorded_at
-          FROM agent_call_correlations c JOIN run r ON r.id=c.run_id
-          WHERE r.execution_kind='harness' AND c.kind='tool' AND c.provider_or_tool='office.use'
-            AND c.dispatch_state='completed' AND c.receipt->>'outcome'='succeeded'
-            AND COALESCE(c.receipt->'result'->>'isError','false')='false'
-        ), valid AS (
-          SELECT call_id,operation,value->>'documentId' AS document_id,value->>'digest' AS digest,recorded_at,
-            CASE WHEN jsonb_typeof(value->'version')='number' THEN (value->>'version')::numeric END AS version
-          FROM receipts WHERE operation IN ('create','inspect','transact','compose')
-            AND jsonb_typeof(value)='object' AND jsonb_typeof(value->'documentId')='string'
-            AND length(value->>'documentId')>0 AND value->>'digest' ~ '^[a-fA-F0-9]{64}$'
-            AND (operation='create' OR input_document_id=value->>'documentId')
-            AND NOT value ?| array['proposalId','candidate','reviewScopes','status'] AND recorded_at IS NOT NULL
-        ), latest AS (
-          SELECT DISTINCT ON (document_id) * FROM valid
-          WHERE version>=1 AND version<=9007199254740991 AND version=trunc(version)
-          ORDER BY document_id,recorded_at DESC,call_id DESC
-        ) SELECT *,count(*) OVER () AS total FROM latest ORDER BY recorded_at DESC,call_id DESC LIMIT $5`,
-        [run.id, run.tenantId, run.workspaceId, principal, resourceLimit]
-      );
-      return {
-        totalResources: Number(result.rows[0]?.total ?? 0),
-        resources: result.rows.map((row) => ({
-          callId: row.call_id,
-          operation: row.operation,
-          documentId: row.document_id,
-          version: Number(row.version),
-          digest: row.digest,
-          recordedAt: new Date(row.recorded_at).toISOString()
-        }))
+      const validate = async () => {
+        signal?.throwIfAborted();
+        if (
+          !isDeepStrictEqual(run, expected) ||
+          !isDeepStrictEqual(await ports.authorize(invocation), scopes)
+        )
+          throw denied();
+        signal?.throwIfAborted();
       };
+      // The Run row is held as read, binding included, so the JSON checks below
+      // stay true until the projection's transaction ends.
+      const guards: GuardStatement[] = [
+        {
+          sql: `SELECT execution_kind, binding FROM agent_runs WHERE id = ? AND tenant_id = ?
+            AND workspace_id = ? AND status = 'running' AND session_id = ? AND binding = ?`,
+          params: [run.id, run.tenantId, run.workspaceId, sessionId, stored['binding']!],
+          expectRows: 1
+        },
+        {
+          sql: `SELECT id FROM session_memberships WHERE tenant_id = ? AND session_id = ?
+            AND principal_type = 'human' AND principal_id = ? AND status = 'active'`,
+          params: [run.tenantId, sessionId, principal.subject.id],
+          expectRows: 1
+        }
+      ];
+      const projection = () =>
+        engine.transact(async (tx): Promise<OfficeWorkingResources> => {
+          const row = (await hold(tx, guards))[0]!.rows[0]!;
+          const binding = parsed(row['binding']);
+          if (
+            !isDeepStrictEqual(property(binding, 'principal'), principal) ||
+            !officeBound(binding)
+          )
+            throw denied();
+          const kind = row['execution_kind'];
+          const ledger =
+            kind === null || kind === 'legacy'
+              ? RECEIPTS.calls
+              : kind === 'harness'
+                ? RECEIPTS.correlations
+                : null;
+          if (!ledger) return { totalResources: 0, resources: [] };
+          const { rows } = await tx.query(ledger, [run.id, resourceLimit]);
+          return {
+            totalResources: Number(rows[0]?.['total'] ?? 0),
+            resources: rows.map((item) => ({
+              callId: String(item['call_id']),
+              operation: String(item['operation']) as OfficeCommittedReceiptOperation,
+              documentId: String(item['document_id']),
+              version: Number(item['version']),
+              digest: String(item['digest']),
+              recordedAt: new Date(String(item['recorded_at'])).toISOString()
+            }))
+          };
+        });
+      const project = async () => {
+        await validate();
+        const facts = await (ports.fence ? ports.fence(guards, projection) : projection());
+        await validate();
+        return facts;
+      };
+      const facts = await consume(async () => {
+        const facts = await project();
+        return facts.resources.length && ports.access
+          ? ports.access(
+              { tenantId: run.tenantId, userId: principal.subject.id },
+              'read',
+              validate,
+              project
+            )
+          : facts;
+      });
+      signal?.throwIfAborted();
+      if (!isDeepStrictEqual(run, expected)) throw denied();
+      return facts;
     }
   };
+}
+
+/** The Office working resources of a Run, on the host's engine. */
+export function createOfficeWorkingResourceContributor(
+  engine: StorageEngine,
+  runs: Runs & Pick<RunStore, 'getHistorySource'>,
+  documents: Documents,
+  ports: OfficeWorkingPorts,
+  history?: SessionEvidenceReader
+): AgentContextContributor {
+  const current = officeWorkingResourceSource(engine, ports);
+  const contributor = officeWorkingResourceContributor(
+    runs,
+    history ? sessionOfficeWorkingResourceSource(current, runs, history) : current,
+    documents
+  );
+  const consume = ports.consume ?? (<T>(task: () => Promise<T>) => task());
+  const snapshot = (request: AgentReferenceRequest) =>
+    structuredClone({
+      runId: request.runId,
+      principal: request.principal,
+      scope: request.scope,
+      reference: request.reference,
+      sessionId: request.sessionId
+    });
+  const guarded = async <T>(request: AgentReferenceRequest, action: () => Promise<T>) => {
+    const expected = snapshot(request);
+    const signal = request.signal;
+    signal?.throwIfAborted();
+    const value = await consume(action);
+    // The shared contributor finishes before the host's read interval does. Its
+    // checks cannot cover a caller changing authority while that interval ends.
+    signal?.throwIfAborted();
+    if (request.signal !== signal || !isDeepStrictEqual(snapshot(request), expected))
+      throw new Error('office_working_context_request_changed');
+    return value;
+  };
+  return {
+    ...contributor,
+    contribute: (request) => guarded(request, () => contributor.contribute(request)),
+    validate: (request, content) => guarded(request, () => contributor.validate!(request, content))
+  };
+}
+
+const pgOffice = (pool: Pool): OfficeWorkingPorts => ({
+  authorize: (invocation) =>
+    authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation)
+});
+
+export function pgOfficeWorkingResourceSource(pool: Pool): OfficeWorkingResourceSource {
+  return officeWorkingResourceSource(postgresEngine(pool), pgOffice(pool));
 }
 
 export function createPgOfficeWorkingResourceContributor(
@@ -307,10 +478,11 @@ export function createPgOfficeWorkingResourceContributor(
   documents: Documents,
   history?: SessionEvidenceReader
 ): AgentContextContributor {
-  const current = pgOfficeWorkingResourceSource(pool);
-  return officeWorkingResourceContributor(
+  return createOfficeWorkingResourceContributor(
+    postgresEngine(pool),
     runs,
-    history ? sessionOfficeWorkingResourceSource(current, runs, history) : current,
-    documents
+    documents,
+    pgOffice(pool),
+    history
   );
 }

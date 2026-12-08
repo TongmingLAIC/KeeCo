@@ -3,7 +3,8 @@ import {
   type WorkflowGraphArtifactPort,
   type WorkflowGraphReference
 } from './workflow-graph-artifacts.js';
-import { PgWorkflowExecutionStore } from './workflow-execution-pg.js';
+import { postgresEngine } from '@keeco/storage';
+import { SqlWorkflowExecutionStore } from './workflow-execution-sql.js';
 import type {
   WorkflowExecutionRecord,
   WorkflowExecutionStore
@@ -65,11 +66,11 @@ import {
 import {
   graphWorkflowSpecSchema,
   canonicalizeWorkflowSpec,
-  PgAgentPlatformStore,
   type AgentPlatformStore,
   type WorkflowRuntimeRevisionRecord,
   isGraphAgentSpec,
-  type WorkflowSpec
+  type WorkflowSpec,
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import type { WorkflowSubtaskRow } from './workflow-task-target.js';
@@ -1532,8 +1533,10 @@ export class WorkflowGraphExecutionPort extends StoredWorkflowGraphExecutionPort
       artifacts:
         options.artifacts ??
         new StoredWorkflowGraphArtifacts(
-          new PgAgentPlatformStore(options.pool),
-          new PgWorkflowExecutionStore(options.pool)
+          new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          }),
+          new SqlWorkflowExecutionStore(postgresEngine(options.pool, { detached: true }))
         )
     });
   }
@@ -2293,8 +2296,12 @@ export class PgWorkflowRuntime extends WorkflowRuntime {
   constructor(
     options: Omit<WorkflowRuntimeOptions, 'platform' | 'executions' | 'graph'> & { pool: Pool }
   ) {
-    const platform = new PgAgentPlatformStore(options.pool);
-    const executions = new PgWorkflowExecutionStore(options.pool);
+    const platform = new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
+    const executions = new SqlWorkflowExecutionStore(
+      postgresEngine(options.pool, { detached: true })
+    );
     super({
       ...options,
       platform,

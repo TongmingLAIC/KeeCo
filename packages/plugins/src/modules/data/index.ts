@@ -3,7 +3,7 @@ export * from './ports.js';
 export * from './store.js';
 export * from './repository.js';
 export * from './repository-sqlite.js';
-export * from './repository-pg.js';
+export * from './repository-sql.js';
 export * from './executor.js';
 export * from './models.js';
 export * from './session.js';

@@ -4,8 +4,9 @@ import { hashPassword, passwordPolicyError, verifyPasswordDetailed } from './pas
 import { normalizeEmail } from './store.js';
 import { LoginThrottle } from './throttle.js';
 import { readAuthenticatedAccount, type AccountAuthentication } from './account-authentication.js';
-import { PgIdentityStore } from './pg.js';
-import { PgAccountIdentityStore } from './account-store-pg.js';
+import { postgresEngine, postgresTransactionEngine } from '@keeco/storage';
+import { SqlIdentityStore, provisionPersonalSpace } from './identity-store.js';
+import { SqlAccountIdentityStore } from './account-store-sql.js';
 import type { AccountIdentityStorePort, AccountUseCaseMetadata } from './account-store.js';
 import {
   closeAccountInTransaction,
@@ -54,7 +55,7 @@ interface VerifiedFeishuSubject {
 export class AccountIdentityService {
   private closed = false;
   private readonly pending = new Set<Promise<unknown>>();
-  private readonly backend: PgAccountIdentityStore | undefined;
+  private readonly backend: SqlAccountIdentityStore | undefined;
   private readonly store: AccountIdentityStorePort | undefined;
   /**
    * The pool is optional ONLY for local (no-PostgreSQL) compositions, which
@@ -67,7 +68,9 @@ export class AccountIdentityService {
     private readonly options: AccountIdentityOptions,
     store?: AccountIdentityStorePort
   ) {
-    this.backend = pool ? new PgAccountIdentityStore(pool, options) : undefined;
+    this.backend = pool
+      ? new SqlAccountIdentityStore(postgresEngine(pool, { detached: true }), options)
+      : undefined;
     this.store = store ?? this.backend;
   }
   close(): void {
@@ -255,8 +258,11 @@ export class AccountIdentityService {
     hash: string,
     metadata: { ip: string | null; userAgent: string | null; deviceKey?: string | undefined }
   ) {
-    if (!this.backend) throw new AccountIdentityError('account_backend_unavailable');
-    return this.backend.createAccount(client, id, email, name, hash, metadata);
+    const backend = this.backend;
+    if (!backend) throw new AccountIdentityError('account_backend_unavailable');
+    return postgresTransactionEngine(client).transact((tx) =>
+      backend.createAccount(tx, id, email, name, hash, metadata)
+    );
   }
   /** Only the server-verified Feishu callback may enable first-binding email
    * resolution. Existing subject bindings always remain authoritative. */
@@ -426,17 +432,20 @@ export class AccountIdentityService {
           if (!owner) throw new AccountIdentityError('bound_user_inactive');
           tenantId = owner.tenant_id;
         } else {
-          const owner = await new PgIdentityStore(this.requirePool()).createPersonalAccount(
-            {
-              tenantId: newEntityId(),
-              tenantName: credential.display_name,
-              userId: newEntityId(),
-              email: credential.email,
-              displayName: credential.display_name,
-              passwordHash: 'unusable:account',
-              accountAuthentication: login.principal.authentication
-            },
-            client
+          const owner = await postgresTransactionEngine(client).transact((tx) =>
+            provisionPersonalSpace(
+              tx,
+              {
+                tenantId: newEntityId(),
+                tenantName: credential.display_name,
+                userId: newEntityId(),
+                email: credential.email,
+                displayName: credential.display_name,
+                passwordHash: 'unusable:account',
+                accountAuthentication: login.principal.authentication
+              },
+              new Date().toISOString()
+            )
           );
           tenantId = owner.tenantId;
         }
@@ -554,8 +563,11 @@ export class AccountIdentityService {
       authenticatedBy?: 'password' | 'feishu' | 'local-default';
     }
   ): Promise<AccountLogin> {
-    if (!this.backend) throw new AccountIdentityError('account_backend_unavailable');
-    return this.backend.mint(client, credential, metadata);
+    const backend = this.backend;
+    if (!backend) throw new AccountIdentityError('account_backend_unavailable');
+    return postgresTransactionEngine(client).transact((tx) =>
+      backend.mint(tx, credential, metadata)
+    );
   }
   /** Account-session principal via the port (PG or local SQLite authority). */
   resolve(token: string): Promise<AccountPrincipal | null> {
@@ -615,7 +627,9 @@ export class AccountIdentityService {
     return this.run(async () => {
       const account = await readAuthenticatedAccount(this.requirePool(), source);
       if (!account) throw new AccountIdentityError('account_unavailable');
-      const user = await new PgIdentityStore(this.requirePool()).createPersonalAccount({
+      const user = await new SqlIdentityStore(
+        postgresEngine(this.requirePool(), { detached: true })
+      ).createPersonalAccount({
         tenantId: newEntityId(),
         tenantName: account.display_name,
         userId: newEntityId(),

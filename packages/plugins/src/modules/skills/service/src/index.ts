@@ -10,7 +10,18 @@ export { readInstructionDocument, SKILL_READ_DEADLINE_MS } from './instruction.j
 export type { SkillStore } from './store.js';
 export { SkillService } from './service.js';
 export { InMemorySkillStore } from './memory.js';
-export { PgSkillStore } from './pg.js';
+export {
+  SqlSkillStore,
+  mergeAssetI18n,
+  openSqliteSkillStore,
+  skillAssetsTable,
+  skillDraftsTable,
+  skillOwnerStateTable,
+  skillRevisionRevocationsTable,
+  skillRevisionsTable,
+  skillsTable,
+  type SqlSkillStoreOptions
+} from './sql-store.js';
 export { SkillImportService } from './import.js';
 export type { SkillImportRequest } from './import.js';
 export { readSkillImportedSource, skillImportedSourceSchema } from './imported-source.js';
@@ -30,9 +41,13 @@ export {
   type HubPackageDownload
 } from './hub-client.js';
 export type { HubAcquisitionPatch, HubUseFactFilter, SkillHubStore } from './hub-store.js';
-export { PgSkillHubStore } from './hub-store-pg.js';
+export {
+  SqlSkillHubStore,
+  skillHubAcquisitionsTable,
+  skillUseFactsTable
+} from './hub-store-sql.js';
 export { InMemorySkillHubStore } from './hub-store-memory.js';
-export { SqliteSkillHubStore } from './hub-store-sqlite.js';
+export { openSqliteSkillHubStore } from './hub-store-sqlite.js';
 export {
   SkillHubAcquisitionService,
   inspectHubPackage,
@@ -50,7 +65,6 @@ export * from './optimization/service.js';
 export * from './optimization/plugin.js';
 export * from './optimization/admin.js';
 
-export { SqliteSkillStore } from './sqlite.js';
 export { PersonalSkillOwner } from './personal-owner.js';
 export * from './publication-sqlite.js';
 

@@ -1,4 +1,5 @@
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import type { SqliteStatement } from '@keeco/storage';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { Representation } from './store.js';
 import { splitDataGeneration } from './repository.js';
 
@@ -59,21 +60,35 @@ export const dataGenerationPartsMigration: SqliteStatement[] = [
   }
 ];
 
+const ROWS_PER_STATEMENT = 500;
+
+/** Fits a SQLite host batch and an engine batch alike. */
+type GenerationInsert = { sql: string; params: (string | number | null)[] };
+
+/** The columns the repository filters on, derived from each stored representation. Runs after the owner column exists. */
+export const dataGenerationColumnsMigration: SqliteStatement[] = [
+  { sql: "ALTER TABLE data_generations ADD COLUMN source_resource TEXT NOT NULL DEFAULT ''" },
+  { sql: 'ALTER TABLE data_generations ADD COLUMN name TEXT' },
+  { sql: 'ALTER TABLE data_generations ADD COLUMN primary_source INTEGER NOT NULL DEFAULT 0' },
+  {
+    sql: `UPDATE data_generations SET source_resource=json_extract(representation,'$.source.resource'),
+      name=json_extract(representation,'$.name'),
+      primary_source=(json_extract(representation,'$.graphEvidence') IS NULL AND json_extract(representation,'$.table') IS NULL)`
+  },
+  {
+    sql: 'CREATE INDEX data_generations_owner_resource ON data_generations(owner_id,source_resource)'
+  }
+];
+
 export function dataGenerationInsert(
   subjectId: string,
   sourceKey: string,
   value: Representation
-): SqliteStatement[] {
+): GenerationInsert[] {
   const { compact, bytes, rows } = splitDataGeneration(value);
-  const parts = rows.map(({ values, locator, cellTypes, evidence }) => ({
-    values,
-    locator,
-    cellTypes,
-    graphEvidence: evidence
-  }));
-  return [
+  const statements: GenerationInsert[] = [
     {
-      sql: 'INSERT INTO data_generations(id,owner_id,source_key,representation,payload_bytes,row_count,vector_count) VALUES(?,?,?,?,?,?,?)',
+      sql: 'INSERT INTO data_generations(id,owner_id,source_key,representation,payload_bytes,row_count,vector_count,source_resource,name,primary_source) VALUES(?,?,?,?,?,?,?,?,?,?)',
       params: [
         value.id,
         subjectId,
@@ -81,23 +96,37 @@ export function dataGenerationInsert(
         JSON.stringify(compact),
         bytes,
         value.rows.length,
-        value.vector.length
+        value.vector.length,
+        JSON.stringify(value.source.resource),
+        value.name ?? null,
+        value.graphEvidence == null && value.table == null ? 1 : 0
       ]
     },
     {
-      sql: 'INSERT INTO data_generation_content VALUES(?,?,?)',
+      sql: 'INSERT INTO data_generation_content(generation_id,text,vector) VALUES(?,?,?)',
       params: [value.id, value.text, JSON.stringify(value.vector)]
-    },
-    {
-      sql: `INSERT INTO data_generation_rows SELECT ?,CAST(key AS INTEGER),json_extract(value,'$.values'),json_extract(value,'$.locator'),json_extract(value,'$.cellTypes'),json_extract(value,'$.graphEvidence') FROM json_each(?)`,
-      params: [value.id, JSON.stringify(parts)]
     }
   ];
+  for (let offset = 0; offset < rows.length; offset += ROWS_PER_STATEMENT) {
+    const page = rows.slice(offset, offset + ROWS_PER_STATEMENT);
+    statements.push({
+      sql: `INSERT INTO data_generation_rows(generation_id,row_index,row_values,locator,cell_types,graph_evidence) VALUES${page.map(() => '(?,?,?,?,?,?)').join(',')}`,
+      params: page.flatMap(({ index, values, locator, cellTypes, evidence }) => [
+        value.id,
+        index,
+        JSON.stringify(values),
+        locator,
+        cellTypes === null ? null : JSON.stringify(cellTypes),
+        evidence === null ? null : JSON.stringify(evidence)
+      ])
+    });
+  }
+  return statements;
 }
 
 /** Internal storage read. The caller still owns manifest/session/resource authorization. */
 export async function readDataGeneration(
-  db: SqliteDatabase,
+  db: Pick<StorageEngine, 'transaction'>,
   subjectId: string,
   id: string
 ): Promise<Representation | undefined> {

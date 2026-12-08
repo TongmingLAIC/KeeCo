@@ -1,7 +1,6 @@
-import type { Pool } from 'pg';
-import type { ToolApprovalPolicy } from '@keeco/agent-runtime';
+import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { isMutation, isOfficeOperation } from '@keeco/plugins/documents';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
+import type { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 
 const OFFICE_TOOLS: readonly string[] = [
@@ -93,27 +92,29 @@ export function createSessionApprovalPolicy(
   };
 }
 
-export function pgSessionOwnershipPolicy(
-  pool: Pool,
-  sessionOwnedTools?: () => readonly string[]
-): ToolApprovalPolicy {
+/** The selected-range scopes a Run's sealed Session input grants; null when the Run is not a live member's. */
+export type OfficeUseScopes = (
+  invocation: Parameters<typeof authorizeOfficeUse>[1]
+) => ReturnType<typeof authorizeOfficeUse>;
+
+/** A selected edit is session-owned only when every sealed scope on that document is an edit of the exact base. */
+export function sessionOwnershipPolicy(options: {
+  runs: Pick<RunStore, 'getRun'>;
+  officeUse: OfficeUseScopes;
+  sessionOwnedTools?: () => readonly string[];
+}): ToolApprovalPolicy {
   return createSessionApprovalPolicy({
-    ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
+    ...(options.sessionOwnedTools ? { sessionOwnedTools: options.sessionOwnedTools } : {}),
     async selectedEditAuthorized({ runId, tenantId, documentId, baseVersion, baseDigest }) {
-      const run = await pool.query<{ workspace_id: string; subject_id: string }>(
-        `SELECT workspace_id, binding->'principal'->'subject'->>'id' AS subject_id
-         FROM agent_runs WHERE id=$1 AND tenant_id=$2
-         AND binding->'principal'->'subject'->>'kind'='user'`,
-        [runId, tenantId]
-      );
-      const row = run.rows[0];
-      if (!row) return false;
-      const scopes = await authorizeOfficeUse(pool, {
+      const run = await options.runs.getRun(runId);
+      const principal = run?.binding?.principal;
+      if (!run || run.tenantId !== tenantId || principal?.subject.kind !== 'user') return false;
+      const scopes = await options.officeUse({
         runId,
         principal: {
           tenantId,
-          workspaceId: row.workspace_id,
-          subjectId: row.subject_id,
+          workspaceId: run.workspaceId,
+          subjectId: principal.subject.id,
           subjectKind: 'user'
         }
       });

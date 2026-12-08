@@ -181,7 +181,6 @@ export {
   GraphSessionCompositions,
   type GraphSessionCompositionPort
 } from './session-plugins.js';
-export { createSqliteLedgerNativeRunResolver } from './native-tool-bridge.js';
 
 export {
   GraphWaitInteractions,

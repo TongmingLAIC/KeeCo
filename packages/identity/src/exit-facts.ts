@@ -1,5 +1,5 @@
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
-import type { PgIdentityQueryExecutor } from './sync-governance.js';
+import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 
 /**
@@ -45,27 +45,22 @@ export interface IdentityExitFactsPort {
   tenantExitPolicy(tenantId: string): Promise<TenantExitPolicy | null>;
 }
 
-export class SqliteIdentityExitFacts implements IdentityExitFactsPort {
-  private constructor(private readonly db: SqliteOwnerDatabase) {}
-
-  /** Applies the identity domain migrations (v1–v3), then returns the store. */
-  static async open(db: SqliteOwnerDatabase): Promise<SqliteIdentityExitFacts> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteIdentityExitFacts(db);
-  }
+/** The exit policy facts of every host; the host supplies the engine. */
+export class IdentityExitFacts implements IdentityExitFactsPort {
+  constructor(private readonly engine: StorageEngine) {}
 
   async tenantExitPolicy(tenantId: string): Promise<TenantExitPolicy | null> {
     const tenant = (
-      await this.db.query('SELECT kind,status FROM identity_tenants WHERE id=?', [tenantId])
+      await this.engine.query('SELECT kind, status FROM identity_tenants WHERE id = ?', [tenantId])
     ).rows[0];
     if (!tenant) return null;
     const tenantKind = String(tenant['kind']) === 'personal' ? 'personal' : 'organization';
     const accounts = (
-      await this.db.query(
-        `SELECT DISTINCT a.id AS account_id,a.status AS status
+      await this.engine.query(
+        `SELECT DISTINCT a.id AS account_id, a.status AS status
          FROM identity_account_memberships m
-         JOIN identity_accounts a ON a.id=m.account_id
-         WHERE m.tenant_id=? AND m.status='linked'`,
+         JOIN identity_accounts a ON a.id = m.account_id
+         WHERE m.tenant_id = ? AND m.status = 'linked'`,
         [tenantId]
       )
     ).rows;
@@ -80,43 +75,10 @@ export class SqliteIdentityExitFacts implements IdentityExitFactsPort {
   }
 }
 
-/**
- * Cloud twin of {@link SqliteIdentityExitFacts} on the PG identity authority
- * (A01's cloud CloudExitFacts composition named the missing A02 half: the
- * cloud plan needs the exit policy from the PG tables). Same decision table
- * as the SQLite twin — unknown tenant → null (the plan blocks, never
- * guesses); governance derived strictly from kind with every non-personal
- * kind (organization, team) fail-closed to 'restricted'; linked memberships
- * only; accountsActive true only while every linked account row is active.
- * Read-only, $n dialect, zero new migrations; the injectable executor keeps
- * it composable against the storage pool or a transaction client exactly
- * like PgHandoffGovernance.
- */
-export class PgIdentityExitFacts implements IdentityExitFactsPort {
-  constructor(private readonly exec: PgIdentityQueryExecutor) {}
-
-  async tenantExitPolicy(tenantId: string): Promise<TenantExitPolicy | null> {
-    const tenant = (
-      await this.exec.query('SELECT kind, status FROM identity_tenants WHERE id=$1', [tenantId])
-    ).rows[0];
-    if (!tenant) return null;
-    const tenantKind = String(tenant['kind']) === 'personal' ? 'personal' : 'organization';
-    const accounts = (
-      await this.exec.query(
-        `SELECT DISTINCT a.id AS account_id, a.status AS status
-         FROM identity_account_memberships m
-         JOIN identity_accounts a ON a.id = m.account_id
-         WHERE m.tenant_id=$1 AND m.status='linked'`,
-        [tenantId]
-      )
-    ).rows;
-    return {
-      tenantId,
-      tenantKind,
-      governance: tenantKind === 'personal' ? 'none' : 'restricted',
-      tenantStatus: String(tenant['status']),
-      accountIds: accounts.map((row) => String(row['account_id'])),
-      accountsActive: accounts.every((row) => String(row['status']) === 'active')
-    };
-  }
+/** A SQLite host applies the identity migrations before reading the facts. */
+export async function openSqliteIdentityExitFacts(
+  db: SqliteOwnerDatabase
+): Promise<IdentityExitFacts> {
+  await applyIdentitySqliteMigrations(db);
+  return new IdentityExitFacts(sqliteEngine(db));
 }

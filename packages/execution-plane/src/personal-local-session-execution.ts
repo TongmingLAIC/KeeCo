@@ -74,8 +74,8 @@ export interface PersonalLocalSubmissionResolverOptions {
   /** Extra subjects for the default policy (ignored when `policy` is given). */
   readonly subjects?: (principal: ModelPrincipal) => Promise<readonly ModelPrincipal[]>;
   /**
-   * Account liveness over the host's identity directory (A02's
-   * SqliteIdentityStore satisfies this structurally via getUser). A missing
+   * Account liveness over the host's identity directory (SqlIdentityStore
+   * satisfies this structurally via getUser). A missing
    * or non-active account refuses — the local host never invents an alive
    * principal.
    */
@@ -153,7 +153,7 @@ export interface PersonalLocalSessionLoopOptions {
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
-  /** Run facts over the same SQLite owner (T11: createSqliteRunFactsPort). */
+  /** Run facts over the same SQLite owner (T11: createLedgerRunFactsPort). */
   readonly runFacts: RunFactsPort;
   /**
    * Delegation projection passthrough (SqliteSessionDelegationStore
