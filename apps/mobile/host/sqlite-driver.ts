@@ -3,7 +3,7 @@
  * (E 批 / EC-07, A05 host side).
  *
  * `@keeco/storage` freezes `SqliteDriverPort` (A02, eleventh slice) and a
- * 13-check conformance suite. This class implements that port over a host's
+ * conformance suite. This class implements that port over a host's
  * native synchronous binding (`sqlite-binding.ts`) and mirrors the desktop
  * Node transport's semantics statement for statement, so the same identity /
  * session / delegation adapters run unchanged on a phone:
@@ -12,6 +12,10 @@
  *   (the desktop worker thread supplies the same serialization);
  * - `transaction` is ONE `BEGIN IMMEDIATE` … `COMMIT` batch; any failure rolls
  *   the whole batch back and rejects with a taxonomy code;
+ * - `transact` is one queue turn that lasts from `BEGIN IMMEDIATE` until its
+ *   work settles, so every other command runs after it. Nothing here can
+ *   tell which caller issued a command: work that awaits the driver itself
+ *   is ended by the idle bound, like any work that stops issuing commands;
  * - `expectRows` guards compare read row counts and write change counts;
  * - integer reads above ±(2^53 − 1) are refused, never rounded — the
  *   binding must reject them with `sqlite_integer_out_of_range`;
@@ -44,10 +48,14 @@ import {
   classifySqliteFailure,
   isSqliteOwnerErrorCode,
   type SqliteOwnerErrorCode,
+  type CommitCheckScope,
+  type CoordinateAttempt,
   type SqliteDriverPort,
   type SqliteDriverResult,
   type SqliteDriverStatement,
-  type SqliteDriverValue
+  type SqliteDriverTransaction,
+  type SqliteDriverValue,
+  type SqliteMigrationOptions
 } from '@keeco/storage/driver';
 import type { MobileSqliteBinding, MobileSqliteRow, MobileSqliteValue } from './sqlite-binding.js';
 import { sha256Hex } from './sqlite-sha256.js';
@@ -58,6 +66,7 @@ const MAX_REQUEST_STATEMENTS = 1000;
 // One maximum memory revision writes the current document and history atomically.
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_QUEUE_DEPTH = 128;
+const DEFAULT_TRANSACTION_IDLE_MS = 5_000;
 
 const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -79,6 +88,8 @@ export interface MobileSqliteDriverOptions {
    * second migration of the same domain.
    */
   beforeMigrate?: (facts: { domain: string; version: number; path: string }) => Promise<void>;
+  /** Overrides the 5s an open `transact` transaction may go without a command. */
+  transactionIdleMs?: number;
 }
 
 /**
@@ -101,6 +112,7 @@ export class MobileSqliteOpenError extends SqliteOwnerError {
 export class MobileSqliteDriver implements SqliteDriverPort {
   readonly path: string;
   private readonly commitContext: CommitContext<readonly CommitScope[]> | undefined;
+  readonly commitChecks: CommitContext<CommitCheckScope> | undefined;
   private closed = false;
   private closing = false;
   private closeRequested: Promise<void> | undefined;
@@ -118,6 +130,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     this.path = binding.path;
     this.options = options;
     this.commitContext = options.createAsyncContext?.<readonly CommitScope[]>();
+    this.commitChecks = options.createAsyncContext?.<CommitCheckScope>();
   }
 
   /**
@@ -188,12 +201,15 @@ export class MobileSqliteDriver implements SqliteDriverPort {
   /** Trusted background owners re-admit durable work using its own sealed Run.
    * A scheduler wake must not inherit the transient HTTP/bridge caller's scope. */
   independentWork<T>(task: () => T): T {
-    return this.commitContext ? this.commitContext.run([], task) : task();
+    const unchecked = () =>
+      this.commitChecks ? this.commitChecks.run({ checks: [] }, task) : task();
+    return this.commitContext ? this.commitContext.run([], unchecked) : unchecked();
   }
 
   private guardedBatch(
     statements: readonly SqliteDriverStatement[],
-    transaction: boolean
+    transaction: boolean,
+    rebuild = false
   ): Promise<SqliteDriverResult[]> {
     const scopes = this.commitContext?.getStore() ?? [];
     const guards = scopes.flatMap((scope) => [...scope.guards]);
@@ -202,7 +218,9 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       if (scopes.some((scope) => !scope.active))
         throw new SqliteOwnerError('sqlite_compare_and_swap_failed');
       this.assertRequestLimits(copy);
-      const result = this.executeStatements(copy, transaction || guards.length > 0);
+      const result = rebuild
+        ? this.executeRebuild(copy)
+        : this.executeStatements(copy, transaction || guards.length > 0);
       return result.slice(guards.length, guards.length + statements.length);
     });
   }
@@ -215,10 +233,92 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     return this.guardedBatch(statements, true);
   }
 
+  transact<T>(work: (tx: SqliteDriverTransaction) => Promise<T>): Promise<T> {
+    const scopes = this.commitContext?.getStore() ?? [];
+    const guards = structuredClone(scopes.flatMap((scope) => [...scope.guards]));
+    return this.enqueue(() => this.runTransaction(work, scopes, guards));
+  }
+
+  private async runTransaction<T>(
+    work: (tx: SqliteDriverTransaction) => Promise<T>,
+    scopes: readonly CommitScope[],
+    guards: readonly SqliteDriverStatement[]
+  ): Promise<T> {
+    const native = <R>(run: () => R): R => {
+      try {
+        return run();
+      } catch (error) {
+        throw this.typedFailure(error, 'query');
+      }
+    };
+    const verify = () => {
+      if (scopes.some((scope) => !scope.active))
+        throw new SqliteOwnerError('sqlite_compare_and_swap_failed');
+      for (const guard of guards) this.executeStatement(guard);
+    };
+    let open = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expire!: (error: SqliteOwnerError) => void;
+    const expired = new Promise<never>((_, reject) => (expire = reject));
+    expired.catch(() => undefined);
+    const rollback = () => {
+      open = false;
+      try {
+        this.binding.executeScript('ROLLBACK');
+      } catch {
+        // The failure that ended the transaction is the one reported.
+      }
+    };
+    const idle = () => {
+      timer = setTimeout(() => {
+        rollback();
+        expire(new SqliteOwnerError('sqlite_transaction_idle'));
+      }, this.options.transactionIdleMs ?? DEFAULT_TRANSACTION_IDLE_MS);
+    };
+    try {
+      native(() => this.binding.executeScript('BEGIN IMMEDIATE'));
+      open = true;
+      native(verify);
+      idle();
+      const result = await Promise.race([
+        work({
+          // A close requested meanwhile waits for this transaction, so its
+          // commands run while the driver is already closing.
+          run: async (statements) => {
+            if (!open) throw new SqliteOwnerError('sqlite_transaction_ended');
+            clearTimeout(timer);
+            try {
+              return native(() => {
+                const copy = structuredClone([...statements]);
+                this.assertRequestLimits(copy);
+                return copy.map((statement) => this.executeStatement(statement));
+              });
+            } finally {
+              idle();
+            }
+          }
+        }),
+        expired
+      ]);
+      clearTimeout(timer);
+      native(() => {
+        verify();
+        this.binding.executeScript('COMMIT');
+      });
+      open = false;
+      return result;
+    } catch (error) {
+      clearTimeout(timer);
+      if (open) rollback();
+      throw error;
+    }
+  }
+
   async migrate(
     domain: string,
     version: number,
-    statements: readonly SqliteDriverStatement[]
+    statements: readonly SqliteDriverStatement[],
+    options: SqliteMigrationOptions = {}
   ): Promise<void> {
     await this.coordinate(`schema:${domain}`, async () => {
       const previous = Number(
@@ -243,17 +343,21 @@ export class MobileSqliteDriver implements SqliteDriverPort {
         throw new SqliteOwnerError('sqlite_domain_migration_gap');
       }
       await this.options.beforeMigrate?.({ domain, version, path: this.path });
-      await this.transaction([
-        ...statements,
-        {
-          sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
-          params: [domain, version, checksum]
-        },
-        {
-          sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
-          params: [domain, version]
-        }
-      ]);
+      await this.guardedBatch(
+        [
+          ...statements,
+          {
+            sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+            params: [domain, version, checksum]
+          },
+          {
+            sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+            params: [domain, version]
+          }
+        ],
+        true,
+        options.rebuild === true
+      );
     });
   }
 
@@ -277,6 +381,11 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       this.coordinationCount -= 1;
       if (this.locks.get(key) === pending) this.locks.delete(key);
     }
+  }
+
+  async tryCoordinate<T>(key: string, work: () => Promise<T>): Promise<CoordinateAttempt<T>> {
+    if (this.locks.has(key)) return { held: false };
+    return { held: true, value: await this.coordinate(key, work) };
   }
 
   beforeClose(drain: () => Promise<void>): () => void {
@@ -345,7 +454,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     }
   }
 
-  private enqueue<T>(work: () => T): Promise<T> {
+  private enqueue<T>(work: () => T | Promise<T>): Promise<T> {
     if (this.closed || this.closing) {
       return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
     }
@@ -385,6 +494,63 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       }
       throw this.typedFailure(error, 'query');
     }
+  }
+
+  /**
+   * SQLite's table rebuild procedure. foreign_keys is a no-op inside a
+   * transaction, and this queue turn is the only one on the connection until
+   * it is restored.
+   */
+  private executeRebuild(statements: readonly SqliteDriverStatement[]): SqliteDriverResult[] {
+    try {
+      this.binding.executeScript('PRAGMA foreign_keys=OFF');
+      this.binding.executeScript('BEGIN IMMEDIATE');
+    } catch (error) {
+      this.restoreForeignKeys();
+      throw this.typedFailure(error, 'query');
+    }
+    try {
+      this.binding.executeScript('PRAGMA legacy_alter_table=ON');
+      const before = this.foreignKeyViolations();
+      const results = statements.map((statement) => this.executeStatement(statement));
+      for (const [key, count] of this.foreignKeyViolations())
+        if (count > (before.get(key) ?? 0))
+          throw new SqliteOwnerError('sqlite_migration_foreign_key_violation');
+      this.binding.executeScript('COMMIT');
+      return results;
+    } catch (error) {
+      try {
+        this.binding.executeScript('ROLLBACK');
+      } catch {
+        // Preserve the original failure; the rollback outcome is secondary.
+      }
+      throw this.typedFailure(error, 'query');
+    } finally {
+      this.restoreForeignKeys();
+    }
+  }
+
+  /** Violation count per (child table, parent table) pair. */
+  private foreignKeyViolations(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const row of this.binding.execute('PRAGMA foreign_key_check', []).rows) {
+      const key = JSON.stringify([row['table'], row['parent']]);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  /** A connection that cannot prove foreign keys are enforced again takes no further work. */
+  private restoreForeignKeys(): void {
+    try {
+      this.binding.executeScript('PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON');
+      const read = (pragma: string) =>
+        Number(this.binding.execute(`PRAGMA ${pragma}`, []).rows[0]?.[pragma]);
+      if (read('foreign_keys') === 1 && read('legacy_alter_table') === 0) return;
+    } catch {
+      // Refused below.
+    }
+    this.closing = true;
   }
 
   private executeStatement(statement: SqliteDriverStatement): SqliteDriverResult {

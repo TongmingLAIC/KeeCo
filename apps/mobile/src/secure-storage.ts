@@ -2,7 +2,7 @@
  * M1 OS secure-storage seam (A05 host side, design E/07).
  *
  * M1 keeps a device credential across restarts: the credential's hash lives in
- * the SQLite authorization cache (A02's `SqliteDeviceAuthorizationStore`), but
+ * the SQLite authorization cache (A02's `DeviceAuthorizationStore`), but
  * the credential ITSELF must sit in the platform keystore. This module is that
  * seam and nothing more — it never encrypts, never hashes, and never keeps a
  * plaintext copy anywhere else.

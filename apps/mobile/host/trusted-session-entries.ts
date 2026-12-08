@@ -1,5 +1,5 @@
-import { isDeviceSetupProtocol, isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
-import { assetLocalization, compatibleTextSchema, type SessionItemView } from '@keeco/contracts';
+import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
+import type { SessionItemView } from '@keeco/contracts';
 import { mobileSessionCreateSchema } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
@@ -12,10 +12,10 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
  * bundle —
  *  - `SqliteRunStore` (`@keeco/agent-runtime/portable`) — the Run ledger
  *    (`agent_runs` migrations by its own owner);
- *  - `SqliteSessionStore` + `SqliteRunBindingPort` (`@keeco/session/portable`)
- *    — sessions/memberships/inputs/events/items/goals owner
- *    (constructor `(database, runs)`, `initialize()` applies its migrations);
- *  - `SqliteModelCatalogStore`
+ *  - `openSqliteSessionStore` (`@keeco/session/portable`)
+ *    — sessions/memberships/inputs/events/items/goals owner; opening applies
+ *    its migrations;
+ *  - `openSqliteModelCatalogStore`
  *    (`@keeco/model-gateway/portable`) — providers/models/routes and the
  *    owner-keyed default-model preference owner — and, OVER that store,
  *    the SAME `ModelCatalogService` the desktop gateway runs: every provider/
@@ -74,18 +74,19 @@ import {
   setDefaultAgentProtocolDeepEqual
 } from '@keeco/agent-protocol/platform-facilities';
 import {
-  SqliteSessionStore,
+  openSqliteSessionStore,
+  type SqlSessionStore,
   SqliteSessionDelegationStore,
-  SqliteProjects,
+  SqlProjects,
+  openSqliteProjects,
   SqliteSessionAdmission,
   SqliteAdmissionRunPort,
-  SqliteRunBindingPort,
   SessionItemProjection,
-  setDefaultSessionsHash,
-  type SessionRunBindingPort
+  setDefaultSessionsHash
 } from '@keeco/session/portable';
 import {
-  SqliteModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore,
   ModelCatalogService,
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
@@ -93,13 +94,19 @@ import {
   type CatalogOwnerResolver,
   type SealedCredentialBox,
   type CatalogActor,
-  type ProviderInput,
-  type ProviderUpdateInput,
-  type ModelInput,
-  CatalogError
+  type ModelCatalogRouteContext,
+  CatalogError,
+  createOwnModelRoute,
+  createOwnProviderRoute,
+  discoverOwnProviderModelsRoute,
+  listOwnModelsRoute,
+  listOwnProvidersRoute,
+  updateOwnModelRoute,
+  updateOwnProviderRoute
 } from '@keeco/model-gateway/portable';
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import { trustedRouteEntry } from './trusted-route-entry.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 
@@ -127,10 +134,10 @@ export interface TrustedSessionStores {
     scope: { tenantId: string },
     items: SessionItemView[]
   ) => Promise<SessionItemView[]>;
-  readonly projects: SqliteProjects;
+  readonly projects: SqlProjects;
   readonly runs: SqliteRunStore;
-  readonly sessions: SqliteSessionStore;
-  readonly catalog: SqliteModelCatalogStore;
+  readonly sessions: SqlSessionStore;
+  readonly catalog: SqlModelCatalogStore;
   /**
    * The credential resolver over the keystore-backed sealed box — the SAME
    * resolver the catalog service uses. The phase 5d execution composition
@@ -151,7 +158,7 @@ export interface TrustedSessionStores {
  * Opens the durable stores on the ONE driver, after identity has claimed it.
  * Migration order is the desktop composition's: run schema first (the session
  * binding's ledger queries read `agent_runs`), then the sessions domain, then
- * the model catalog. `SqliteProjects` admission tables belong to the same
+ * the model catalog. project admission tables belong to the same
  * sessions migration set.
  */
 export async function openTrustedSessionStores(
@@ -174,17 +181,15 @@ export async function openTrustedSessionStores(
   const runs = await SqliteRunStore.open(driver, {
     sessions: new PgMirroringSessionLedgerQueries(driver)
   });
-  const runBinding: SessionRunBindingPort = new SqliteRunBindingPort(driver);
-  const sessions = new SqliteSessionStore(driver, runBinding);
-  await sessions.initialize();
-  const projects = await SqliteProjects.open(driver);
+  const sessions = await openSqliteSessionStore(driver);
+  const projects = await openSqliteProjects(driver);
   const admission = new SqliteSessionAdmission(
     driver,
     new SqliteAdmissionRunPort(driver),
     projects
   );
   const ledger = new SqliteRunLedgerPort(driver);
-  const questions = new SqliteSessionDelegationStore(driver);
+  const questions = await SqliteSessionDelegationStore.open(driver);
   const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
     hydrateSessionItems(scope, items, {
       questions,
@@ -202,8 +207,7 @@ export async function openTrustedSessionStores(
   const accountResolver: CatalogOwnerResolver = {
     resolveOwnerId: (tenantId, userId) => resolveOwnerId(tenantId, userId)
   };
-  const catalog = new SqliteModelCatalogStore(driver, accountResolver);
-  await catalog.initialize();
+  const catalog = await openSqliteModelCatalogStore(driver, accountResolver);
   // The credential box adapts the native secrets facility to the structural
   // `SealedCredentialBox` port (same seal/open semantics; SecretsBox on Node).
   // Without the facilities the box REFUSES — no plaintext fallback, ever.
@@ -325,34 +329,11 @@ async function throughCatalog<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-const PROVIDER_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
-const HTTPS_URL_PATTERN = /^https?:\/\/[^\s]{1,500}$/u;
-const MODEL_ID_MAX = 255;
-const API_KEY_MIN = 8;
-const API_KEY_MAX = 4096;
-
 /** null and absent mean the same thing for every optional field (3-layer rule). */
 function optionalString(payload: Record<string, unknown>, key: string): string | undefined {
   const value = payload[key];
   if (value === null || value === undefined) return undefined;
   if (typeof value !== 'string') failInvalid(`${key} must be a string when present`);
-  return value;
-}
-
-/** Required non-empty string field, optionally shape-checked (protocol bounds). */
-function requireField(
-  payload: Record<string, unknown>,
-  key: string,
-  pattern?: RegExp,
-  shapeLabel?: string
-): string {
-  const value = optionalString(payload, key);
-  if (value === undefined || value.length === 0) {
-    failInvalid(`model save requires a non-empty ${key}`);
-  }
-  if (pattern !== undefined && !pattern.test(value)) {
-    failInvalid(`${key} must be ${shapeLabel ?? 'a valid value'}`);
-  }
   return value;
 }
 
@@ -576,27 +557,57 @@ export function buildTrustedSessionEntries(
     };
   };
 
-  const modelSettingsGet: TrustedEntryHandler = async (payload) => {
-    if (payload !== null && payload !== undefined) {
-      failInvalid('model.settings.get takes no payload');
+  const catalogMount = {
+    invalid: {
+      ok: false as const,
+      status: 400,
+      code: 'modelhub_invalid_request',
+      message: 'Request body failed validation'
+    },
+    failure(error: unknown) {
+      if (!(error instanceof CatalogError)) throw error;
+      return {
+        ok: false as const,
+        status: error.httpStatus,
+        code: error.code,
+        message: error.message
+      };
+    },
+    async context(): Promise<ModelCatalogRouteContext> {
+      const { actor } = await requireCatalogActor();
+      return { actor: { ...actor, managementScope: 'own' }, service: stores().catalogService };
     }
-    const { actor } = await requireCatalogActor();
-    const service = stores().catalogService;
-    const preference = await throughCatalog(() => service.getPreference(actor, 'personal'));
-    const providers = await throughCatalog(() => service.listProviders(actor, 'own'));
-    const models = await throughCatalog(() => service.listModels(actor, 'own'));
-    return {
-      defaultModelId: preference?.defaultModelId ?? null,
-      defaultModelName: preference?.defaultModelName ?? null,
-      // The service's OWN JSON-facing views. Providers drop only
-      // `apiKeyPreview` (no masked plaintext crosses the ABI in this slice —
-      // `hasCredential`/`credentialStatus` carry the whole truth); models are
-      // the service's ModelView verbatim — the SAME wire shape the desktop
-      // catalog routes return.
-      providers: providers.map(({ apiKeyPreview: _drop, ...provider }) => provider),
-      models
-    };
   };
+  const objectPayload = {
+    safeParse: (raw: unknown) =>
+      isObject(raw) ? { success: true as const, data: raw } : { success: false as const }
+  };
+  // No key material, masked or not, crosses the native bridge.
+  const withoutKeyPreview =
+    (entry: TrustedEntryHandler): TrustedEntryHandler =>
+    async (raw) => {
+      const result = await entry(raw);
+      const answer = isObject(result) && isObject(result['body']) ? result['body'] : result;
+      const data = isObject(answer) ? answer['data'] : undefined;
+      for (const row of Array.isArray(data) ? data : [data])
+        if (isObject(row) && 'apiKeyPreview' in row) row['apiKeyPreview'] = null;
+      return result;
+    };
+  const noPayload = {
+    safeParse: (raw: unknown) =>
+      raw === null || raw === undefined
+        ? { success: true as const, data: {} }
+        : { success: false as const }
+  };
+  const listProviders = withoutKeyPreview(
+    trustedRouteEntry(listOwnProvidersRoute, { ...catalogMount, payload: noPayload })
+  );
+  const listModels = trustedRouteEntry(listOwnModelsRoute, { ...catalogMount, payload: noPayload });
+  // One bridge read answers both list routes; the caller picks its route's answer.
+  const modelSettingsGet: TrustedEntryHandler = async (payload) => ({
+    providers: await listProviders(payload),
+    models: await listModels(payload)
+  });
 
   const modelSettingsSave: TrustedEntryHandler = async (payload) => {
     if (!isObject(payload)) failInvalid('model.settings.save requires an object payload');
@@ -639,154 +650,56 @@ export function buildTrustedSessionEntries(
     };
   };
 
-  /**
-   * Provider CRUD through the REAL catalog application service — the SAME
-   * createProvider/updateProvider the desktop gateway runs, with the actor
-   * scoping, field rules and conflict verdicts that live in the service, not
-   * here. `apiKey` is write-only: the service seals it through the injected
-   * credential box (the native secrets facility underneath); only the opaque
-   * reference is stored and only `hasCredential` comes back across the ABI.
-   */
-  const modelProviderSave: TrustedEntryHandler = async (payload) => {
-    if (!isObject(payload)) failInvalid('model.provider.save requires an object payload');
-    const allowed = ['providerId', 'providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status'];
-    for (const key of Object.keys(payload)) {
-      if (!allowed.includes(key)) {
-        failInvalid(
-          'model.provider.save accepts only providerId/providerKey/name/alias/baseUrl/apiKey/status'
-        );
-      }
-    }
-    const apiKey = optionalString(payload, 'apiKey');
-    if (apiKey !== undefined && (apiKey.length < API_KEY_MIN || apiKey.length > API_KEY_MAX)) {
-      failInvalid('model.provider.save apiKey must be 8..4096 characters');
-    }
-    const alias = optionalString(payload, 'alias')?.trim();
-    if (alias !== undefined && (!alias || alias.length > 256))
-      failInvalid('model.provider.save alias must be 1..256 characters');
-    const name = optionalString(payload, 'name');
-    if (name !== undefined && (name.length === 0 || name.length > 100))
-      failInvalid('model.provider.save name must be 1..100 characters');
-    const baseUrl = optionalString(payload, 'baseUrl');
-    if (baseUrl !== undefined && !HTTPS_URL_PATTERN.test(baseUrl)) {
-      failInvalid('model.provider.save baseUrl must be an http(s) URL');
-    }
-    const status = optionalString(payload, 'status');
-    if (status !== undefined && status !== 'active' && status !== 'disabled') {
-      failInvalid('model.provider.save status must be active or disabled');
-    }
-    const { actor } = await requireCatalogActor();
-    const service = stores().catalogService;
+  const createProvider = withoutKeyPreview(
+    trustedRouteEntry(createOwnProviderRoute, { ...catalogMount, payload: objectPayload })
+  );
+  const updateProvider = withoutKeyPreview(
+    trustedRouteEntry(updateOwnProviderRoute, {
+      ...catalogMount,
+      payload: objectPayload,
+      request: ({ providerId, ...body }) => ({ query: { id: providerId }, body })
+    })
+  );
+  const modelProviderSave: TrustedEntryHandler = (payload) =>
+    isObject(payload) && payload['providerId'] != null
+      ? updateProvider(payload)
+      : createProvider(payload);
 
-    const providerId = optionalString(payload, 'providerId');
-    if (providerId !== undefined && optionalString(payload, 'providerKey') !== undefined) {
-      // providerKey is immutable and addresses creation only (protocol rule,
-      // mirrored by the contracts and native validators).
-      failInvalid('model.provider.save cannot change providerKey; providerId addresses the row');
+  // The bridge carries the device setup fields; the route takes the catalog's own body.
+  const modelPayload = {
+    safeParse(raw: unknown) {
+      if (!isObject(raw)) return { success: false as const };
+      const { id, displayName, upstreamModelId, protocol = 'openai.chat', ...rest } = raw;
+      if (!isDeviceSetupProtocol(protocol)) return { success: false as const };
+      return {
+        success: true as const,
+        data: {
+          id,
+          ...rest,
+          upstreamModelId: upstreamModelId ?? rest['modelId'],
+          name: displayName ?? rest['modelId'],
+          modelTypes: [protocol === 'dashscope.asr.realtime' ? 'audio' : 'chat'],
+          contextLength: rest['contextLength'] ?? null,
+          maxOutputTokens: rest['maxOutputTokens'] ?? null,
+          modelSource: 'manual',
+          status: 'enabled',
+          protocol
+        }
+      };
     }
-    const view = await throughCatalog(() =>
-      providerId === undefined
-        ? service.createProvider(actor, {
-            providerKey: requireField(
-              payload,
-              'providerKey',
-              PROVIDER_KEY_PATTERN,
-              'a lowercase slug'
-            ),
-            name: name ?? requireField(payload, 'name'),
-            ...(alias !== undefined ? { alias } : {}),
-            baseUrl: requireField(payload, 'baseUrl', HTTPS_URL_PATTERN, 'an http(s) URL'),
-            apiKey: apiKey ?? null,
-            status: status ?? 'active'
-          } satisfies ProviderInput)
-        : service.updateProvider(actor, providerId, {
-            ...(name !== undefined ? { name } : {}),
-            ...(alias !== undefined ? { alias } : {}),
-            ...(baseUrl !== undefined ? { baseUrl } : {}),
-            ...(status !== undefined ? { status } : {}),
-            ...(apiKey !== undefined ? { apiKey } : {})
-          } satisfies ProviderUpdateInput)
-    );
-    // The service's ProviderView minus the masked-preview field (same rule
-    // as settings.get): the create/update wire shape matches the desktop
-    // catalog routes.
-    const { apiKeyPreview: _drop, ...providerView } = view;
-    return { provider: providerView };
   };
-
-  /**
-   * Manual model registration through the REAL service's createModel —
-   * provider scope check, conflict verdict and the auto-managed
-   * catalog_default route all belong to the service. Preserve the selected
-   * upstream identifier and protocol on creation and retry updates.
-   */
-  const modelModelSave: TrustedEntryHandler = async (payload) => {
-    if (!isObject(payload)) failInvalid('model.model.save requires an object payload');
-    const allowed = [
-      'id',
-      'providerId',
-      'modelId',
-      'upstreamModelId',
-      'protocol',
-      'displayName',
-      'contextLength',
-      'maxOutputTokens'
-    ];
-    for (const key of Object.keys(payload)) {
-      if (!allowed.includes(key)) {
-        failInvalid(
-          'model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens'
-        );
-      }
-    }
-    const providerId = requireField(payload, 'providerId');
-    const modelId = requireField(payload, 'modelId');
-    const upstreamModelId = optionalString(payload, 'upstreamModelId') ?? modelId;
-    const protocol = optionalString(payload, 'protocol') ?? 'openai.chat';
-    if (!upstreamModelId.trim() || upstreamModelId.length > 255 || !isDeviceSetupProtocol(protocol))
-      failInvalid('Invalid model identifier or protocol');
-    const id = optionalString(payload, 'id');
-    if (modelId.length > MODEL_ID_MAX) {
-      failInvalid('model.model.save modelId must be at most 255 characters');
-    }
-    const parsedName = compatibleTextSchema(200).safeParse(payload['displayName'] ?? modelId);
-    if (!parsedName.success) failInvalid('model.model.save displayName is invalid');
-    const displayName = parsedName.data;
-    const boundedNumber = (value: unknown, label: string): number | null => {
-      if (value === null || value === undefined) return null;
-      if (
-        !Number.isSafeInteger(value) ||
-        (value as number) <= 0 ||
-        (value as number) > 10_000_000
-      ) {
-        failInvalid(`model.model.save ${label} must be a positive integer when present`);
-      }
-      return value as number;
-    };
-    const contextLength = boundedNumber(payload['contextLength'], 'contextLength');
-    const maxOutputTokens = boundedNumber(payload['maxOutputTokens'], 'maxOutputTokens');
-
-    const { actor } = await requireCatalogActor();
-    const input: ModelInput = {
-      providerId,
-      modelId,
-      upstreamModelId,
-      ...assetLocalization({ name: displayName }),
-      modelTypes: [protocol === 'dashscope.asr.realtime' ? 'audio' : 'chat'],
-      contextLength,
-      maxOutputTokens,
-      modelSource: 'manual',
-      status: 'enabled',
-      protocol
-    };
-    const view = await throughCatalog(() =>
-      id
-        ? stores().catalogService.updateModel(actor, id, input)
-        : stores().catalogService.createModel(actor, input)
-    );
-    // The service's ModelView verbatim.
-    return { model: view };
-  };
+  const createModel = trustedRouteEntry(createOwnModelRoute, {
+    ...catalogMount,
+    payload: modelPayload,
+    request: ({ id: _absent, ...body }) => ({ body })
+  });
+  const updateModel = trustedRouteEntry(updateOwnModelRoute, {
+    ...catalogMount,
+    payload: modelPayload,
+    request: ({ id, ...body }) => ({ query: { id }, body })
+  });
+  const modelModelSave: TrustedEntryHandler = (payload) =>
+    isObject(payload) && payload['id'] != null ? updateModel(payload) : createModel(payload);
 
   // `agent.catalog` and `runtime.modes` moved to `trusted-model-entries.ts`
   // (phase 5d enterprise round): both are the CHAT COMPOSITION's projections —
@@ -800,39 +713,11 @@ export function buildTrustedSessionEntries(
     ['session.create', sessionCreate],
     ['session.history', sessionHistory],
     [
-      'model.provider.discover',
-      async (payload) => {
-        if (
-          !isObject(payload) ||
-          Object.keys(payload).some((key) => key !== 'providerId' && key !== 'protocol')
-        )
-          failInvalid('Invalid discovery request');
-        const providerId = requireField(payload, 'providerId');
-        const protocol = optionalString(payload, 'protocol');
-        if (protocol !== undefined && !isSetupLanguageProtocol(protocol))
-          failInvalid('Invalid discovery protocol');
-        const { actor } = await requireCatalogActor();
-        const models = await throughCatalog(() =>
-          stores().catalogService.discoverModels(actor, providerId, protocol)
-        );
-        return {
-          data: models.map((model) => ({
-            id: model.upstreamModelId,
-            displayName: null,
-            ownedBy: model.ownedBy,
-            contextLength: model.contextLength ?? null,
-            ...(model.maxOutputTokens === undefined
-              ? {}
-              : { maxOutputTokens: model.maxOutputTokens }),
-            ...(model.vision ? { vision: true } : {}),
-            ...(model.reasoning ? { reasoning: true } : {}),
-            ...(model.providerCapabilities?.length
-              ? { providerCapabilities: model.providerCapabilities }
-              : {}),
-            createdAt: null
-          }))
-        };
-      }
+      discoverOwnProviderModelsRoute.operation,
+      trustedRouteEntry(discoverOwnProviderModelsRoute, {
+        ...catalogMount,
+        payload: objectPayload
+      })
     ],
     ['model.settings.get', modelSettingsGet],
     ['model.settings.save', modelSettingsSave],

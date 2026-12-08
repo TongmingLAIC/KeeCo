@@ -4,20 +4,57 @@ import {
   personalContactsMigration,
   type ContactRow
 } from '@keeco/plugins/directory/personal-repository';
-import { createSqliteAgendaStore } from '@keeco/plugins/agenda/sqlite';
+import {
+  personalContactInvalid,
+  personalContactRefusal,
+  personalContactRoutes,
+  type PersonalContactRouteContext
+} from '@keeco/plugins/directory/personal-routes';
+import {
+  agendaCapabilityRoute,
+  agendaCommandOperations,
+  agendaCommandRoute,
+  agendaDueRoute,
+  agendaSnapshotRoute,
+  type AgendaRouteContext
+} from '@keeco/contracts/agenda-routes';
+import { openSqliteAgendaStore } from '@keeco/plugins/agenda/sqlite';
 import { personalAgenda } from '@keeco/plugins/agenda/personal';
 import {
   NotificationService,
-  SqliteNotificationStore
+  SqlNotificationStore,
+  notificationRoutes,
+  openSqliteNotificationStore,
+  type NotificationRouteContext
 } from '@keeco/plugins/notifications/portable';
+import { sqliteEngine } from '@keeco/storage/driver';
 import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-plugin.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import { RouteError } from '@keeco/contracts/host-route';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
+
+const invalid = {
+  ok: false,
+  status: 400,
+  code: 'personal_input_invalid',
+  message: '请输入有效的内容。'
+} as const;
+
+function failure(error: unknown) {
+  const publicError = error instanceof Error && 'statusCode' in error;
+  return {
+    ok: false,
+    status: publicError ? Number(error.statusCode) : 409,
+    code: 'personal_application_failed',
+    message: publicError ? error.message : '内容或权限已变化，请重新打开后重试。'
+  } as const;
+}
 export async function openTrustedPersonalApplications(input: TrustedBuiltinInput) {
   await input.driver.migrate('personal_contacts', 1, [
     { script: true, sql: personalContactsMigration }
   ]);
-  await createSqliteAgendaStore(input.driver);
-  await SqliteNotificationStore.open(input.driver);
+  await openSqliteAgendaStore(input.driver);
+  await openSqliteNotificationStore(input.driver);
   const applications = new Map<string, Awaited<ReturnType<typeof openTrustedBuiltin>>>();
   for (const domain of ['directory', 'agenda', 'notifications'] as const) {
     applications.set(
@@ -32,133 +69,134 @@ export async function openTrustedPersonalApplications(input: TrustedBuiltinInput
     );
   }
   const entries = new Map<string, TrustedEntryHandler>();
-  for (const operation of Object.keys(mobilePersonalPayloads).filter(
-    (op) => op !== 'account.todos'
-  ) as (keyof typeof mobilePersonalPayloads)[])
-    entries.set(operation, async (raw) => {
-      const parsed = mobilePersonalPayloads[operation].safeParse(raw);
-      if (!parsed.success)
-        return {
-          ok: false,
-          status: 400,
-          code: 'personal_input_invalid',
-          message: '请输入有效的内容。'
-        };
-      try {
-        const domain = operation.startsWith('contact.')
-          ? 'directory'
-          : operation.startsWith('agenda.')
-            ? 'agenda'
-            : 'notifications';
-        const capability =
-          domain === 'directory'
-            ? 'directory.' + operation.split('.')[1]!.replace('list', 'read')
-            : domain === 'agenda'
-              ? 'agenda.events.' +
-                (operation === 'agenda.create' || operation === 'agenda.dismiss'
-                  ? 'create'
-                  : operation === 'agenda.mutate'
-                    ? mobilePersonalPayloads['agenda.mutate'].parse(raw).mutation.kind
-                    : 'read')
-              : operation === 'notification.read'
-                ? 'notifications.markRead'
-                : 'notifications.read';
-        const { owner, driver } = await applications.get(domain)!.admit(capability);
-        if (domain === 'directory') {
+  for (const route of notificationRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<NotificationRouteContext>(route, {
+        payload: mobilePersonalPayloads[route.operation],
+        invalid,
+        failure,
+        async context() {
+          const { owner, driver } = await applications
+            .get('notifications')!
+            .admit(route.capability);
+          const service = new NotificationService(new SqlNotificationStore(sqliteEngine(driver)));
+          const { tenantId, userId } = owner.scope;
+          return {
+            list: (limit) => service.list(tenantId, userId, limit),
+            markRead: (id) => service.markRead(tenantId, userId, id)
+          };
+        }
+      })
+    );
+  for (const route of personalContactRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<PersonalContactRouteContext>(route, {
+        payload: mobilePersonalPayloads[route.operation],
+        invalid: refused(personalContactInvalid()),
+        failure: (error) =>
+          refused(
+            personalContactRefusal(error) ??
+              // An unnamed failure here is the host withdrawing this application's admission.
+              new RouteError(409, 'directory_access_denied', '内容或权限已变化，请重新打开后重试。')
+          ),
+        async context() {
+          const { owner, driver } = await applications.get('directory')!.admit(route.capability);
           const repo = new PersonalContactRepository(
             async (sql, values) =>
               (await driver.query(sql.replace(/\bsubject_id\b/g, 'owner_id'), values))
                 .rows as unknown as ContactRow[]
           );
-          if (operation === 'contact.list')
-            return await repo.list(owner.ownerId, mobilePersonalPayloads[operation].parse(raw));
-          if (operation === 'contact.create')
-            return {
-              contact: await repo.create(
-                owner.ownerId,
-                mobilePersonalPayloads[operation].parse(raw)
-              )
-            };
-          if (operation === 'contact.update') {
-            const { id, ...body } = mobilePersonalPayloads[operation].parse(raw);
-            return { contact: await repo.update(owner.ownerId, id, body) };
-          }
-          const p = mobilePersonalPayloads['contact.delete'].parse(raw);
-          return await repo.remove(owner.ownerId, p.id, p.expectedRevision);
+          return {
+            list: (input) => repo.list(owner.ownerId, input),
+            create: (input) => repo.create(owner.ownerId, input),
+            update: (id, input) => repo.update(owner.ownerId, id, input),
+            remove: (id, input) => repo.remove(owner.ownerId, id, input.expectedRevision)
+          };
         }
-        if (domain === 'agenda') {
-          const store = await createSqliteAgendaStore(driver),
-            service = personalAgenda(store);
-          return await store.coordinate(owner.ownerId, async () => {
-            if (operation === 'agenda.capabilities')
-              return {
-                available: true,
-                version: '0.1.0',
-                manualCreate: true,
-                externalSourcesAvailable: false,
-                meetingSession: false,
-                nativeLaunch: false,
-                textParsing: false,
-                nativeReminders: 'unavailable'
-              };
-            if (operation === 'agenda.dismiss') {
-              const p = mobilePersonalPayloads['agenda.dismiss'].parse(raw);
-              return service.dismiss(owner.ownerId, p.eventId, p.until);
-            }
-            if (operation === 'agenda.due') {
-              const snapshot = await service.snapshot(owner.ownerId),
-                now = Date.now();
-              return {
-                events: snapshot.events.filter(
-                  (e) =>
-                    !e.allDay &&
-                    !e.calendarMissing &&
-                    e.status === 'scheduled' &&
-                    (!e.endsAt || Date.parse(e.endsAt) > now) &&
-                    (!e.dismissedUntil || Date.parse(e.dismissedUntil) <= now) &&
-                    ((e.dismissedUntil && now - Date.parse(e.dismissedUntil) < 300000) ||
-                      (e.startsAt &&
-                        Date.parse(e.startsAt) >= now - 900000 &&
-                        Date.parse(e.startsAt) <= now + 300000))
-                )
-              };
-            }
-            if (operation === 'agenda.snapshot') return service.snapshot(owner.ownerId);
-            if (operation === 'agenda.create') {
-              const p = mobilePersonalPayloads[operation].parse(raw);
-              return { event: await service.create(owner.ownerId, p.commandKey, p.event) };
-            }
-            const p = mobilePersonalPayloads['agenda.mutate'].parse(raw);
-            return {
-              event: await service.mutate(owner.ownerId, p.sourceId, p.eventId, p.mutation),
-              synchronization: 'complete'
-            };
-          });
-        }
-        const service = new NotificationService(new SqliteNotificationStore(driver));
-        const result =
-          operation === 'notification.list'
-            ? await service.list(
-                owner.scope.tenantId,
-                owner.scope.userId,
-                mobilePersonalPayloads['notification.list'].parse(raw).limit
-              )
-            : await service.markRead(
-                owner.scope.tenantId,
-                owner.scope.userId,
-                mobilePersonalPayloads['notification.read'].parse(raw).id
-              );
-        // Native settlement carries the same ISO date representation as HTTP JSON.
-        return JSON.parse(JSON.stringify(result));
-      } catch (error) {
-        const publicError = error instanceof Error && 'statusCode' in error;
-        return {
-          ok: false,
-          status: publicError ? Number(error.statusCode) : 409,
-          code: 'personal_application_failed',
-          message: publicError ? error.message : '内容或权限已变化，请重新打开后重试。'
-        };
-      }
-    });
+      })
+    );
+  const agenda = <T>(
+    capability: string,
+    action: (service: ReturnType<typeof personalAgenda>, ownerId: string) => Promise<T>
+  ) =>
+    applications
+      .get('agenda')!
+      .admit(capability)
+      .then(async ({ owner, driver }) => {
+        const store = await openSqliteAgendaStore(driver);
+        return store.coordinate(owner.ownerId, () => action(personalAgenda(store), owner.ownerId));
+      });
+  const agendaMount = {
+    invalid: {
+      ok: false,
+      status: 400,
+      code: 'agenda_request_failed',
+      message: '日程操作参数无效。'
+    },
+    failure(error: unknown) {
+      const trusted = error as {
+        agendaPublicMessage?: string;
+        statusCode?: number;
+        code?: string;
+      } | null;
+      return trusted?.agendaPublicMessage
+        ? ({
+            ok: false,
+            status: trusted.statusCode ?? 500,
+            code: trusted.code ?? 'agenda_request_failed',
+            message: trusted.agendaPublicMessage
+          } as const)
+        : failure(error);
+    },
+    context: async (): Promise<AgendaRouteContext> => ({
+      agenda: () => ({
+        snapshot: (range) =>
+          agenda('agenda.events.read', (service, owner) => service.snapshot(owner, range)),
+        capabilities: () =>
+          agenda('agenda.events.read', async () => ({
+            manualCreate: true,
+            externalSourcesAvailable: false,
+            meetingSession: false,
+            nativeLaunch: false,
+            textParsing: false,
+            nativeReminders: 'unavailable'
+          })),
+        due: () => agenda('agenda.events.read', (service, owner) => service.due(owner)),
+        mutateEvent: (sourceId, eventId, mutation) =>
+          agenda('agenda.events.update', async (service, owner) => ({
+            event: await service.mutate(owner, sourceId, eventId, mutation),
+            synchronization: 'complete'
+          })),
+        createPersonalEvent: (commandKey, event) =>
+          agenda('agenda.events.create', (service, owner) =>
+            service.create(owner, commandKey, event)
+          ),
+        dismiss: (eventId, until) =>
+          agenda('agenda.events.update', (service, owner) => service.dismiss(owner, eventId, until))
+      })
+    })
+  } as const;
+  for (const route of [agendaSnapshotRoute, agendaCapabilityRoute, agendaDueRoute])
+    entries.set(
+      route.operation,
+      trustedRouteEntry<AgendaRouteContext>(route, {
+        ...agendaMount,
+        payload: mobilePersonalPayloads[route.operation]
+      })
+    );
+  for (const [operation, action] of Object.entries(agendaCommandOperations) as [
+    keyof typeof agendaCommandOperations,
+    string
+  ][])
+    entries.set(
+      operation,
+      trustedRouteEntry<AgendaRouteContext>(agendaCommandRoute, {
+        ...agendaMount,
+        payload: mobilePersonalPayloads[operation],
+        request: (payload) => ({ body: { action, ...payload } })
+      })
+    );
   return { entries };
 }

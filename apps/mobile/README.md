@@ -161,7 +161,8 @@ uses Playwright Chromium and the macOS Swift toolchain. Install Chromium with
 
 1. Stage the signed APK in a new directory. Staging verifies the APK's signing
    certificate across supported Android versions and checks the application ID,
-   version and release manifest. It writes the versioned APK and `SHA256SUMS.txt`.
+   version, release manifest and that the native code is `arm64-v8a` and
+   `armeabi-v7a` only. It writes the versioned APK and `SHA256SUMS.txt`.
 
    ```sh
    npm run android:release -- stage --apk /path/to/signed.apk --output .local/android-release-0.6.1

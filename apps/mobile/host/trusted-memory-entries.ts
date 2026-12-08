@@ -1,12 +1,25 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
 import { CoreMemoryHost, memoryProjection } from '@keeco/plugins/memory/portable';
-import { z } from 'zod';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import type { ContextPolicyService } from '@keeco/harness';
-import { previewMemoryRecall } from '@keeco/plugins/memory/portable';
+import {
+  forgetMemoryRoute,
+  memoryDocumentRoute,
+  memoryHistoryIndexRoute,
+  memoryHistoryRoute,
+  memoryHistoryVersionRoute,
+  memoryRecallPreviewRoute,
+  memoryRoutes,
+  memoryScopesRoute,
+  memoryUnavailable,
+  saveMemoryDocumentRoute,
+  type MemoryRouteContext
+} from '@keeco/plugins/memory/portable';
+import { RouteError } from '@keeco/contracts/host-route';
+import { trustedRouteEntry } from './trusted-route-entry.js';
 import { mobileMemoryPayloads } from '@keeco/contracts/mobile-memory';
 import {
-  SqliteCoreMemory,
+  openSqliteCoreMemory,
   type CoreMemoryPort,
   PortableCallGate,
   CoreMemoryError,
@@ -18,6 +31,8 @@ import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-porta
 import {
   openLocalMemoryOwner,
   MemoryCallError,
+  memoryCallRoute,
+  type MemoryCallRouteContext,
   type MemoryCallReader,
   type ScopedMemoryActor
 } from '@keeco/execution-plane/memory-portable';
@@ -25,7 +40,7 @@ import type { CapabilityPermissions } from '@keeco/execution-plane/harness-porta
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
-import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedEntryHandler } from './trusted-engine-core.js';
 
 export interface TrustedMemoryServices {
   entries: Map<string, TrustedEntryHandler>;
@@ -80,7 +95,7 @@ async function openMemoryEntries(options: TrustedMemoryOptions): Promise<Trusted
   };
   const owner = await openLocalMemoryOwner({
     openStore: (authority) =>
-      SqliteCoreMemory.open(
+      openSqliteCoreMemory(
         options.driver,
         authority,
         new PortableCallGate(createPortableRuntimeAsyncContext<PortableCallGate>())
@@ -98,115 +113,87 @@ async function openMemoryEntries(options: TrustedMemoryOptions): Promise<Trusted
     }
   });
   const entries = new Map<string, TrustedEntryHandler>();
-  function register<T>(
-    operation: string,
-    schema: z.ZodType<T>,
-    work: (source: { user: { id: string; tenantId: string } }, input: T) => Promise<unknown>
-  ) {
-    entries.set(operation, async (raw) => {
-      const parsed = schema.safeParse(raw ?? {});
-      if (!parsed.success)
-        throw new TrustedEntryFailure('trusted_payload_invalid', 'Invalid memory request');
-      try {
-        const current = await actor();
-        return await work(
-          { user: { id: current.userId, tenantId: current.tenantId } },
-          parsed.data
-        );
-      } catch (error) {
-        if (error instanceof CoreMemoryError)
-          return {
-            ok: false,
-            status:
-              error.code === 'memory_denied' ? 403 : error.code === 'memory_invalid' ? 400 : 409,
-            code: error.code,
-            message:
-              error.code === 'memory_denied'
-                ? '当前没有此范围的权限。'
-                : '记忆已发生变化，请刷新后重试。'
-          };
-        if (error instanceof MemoryCallError)
-          return {
-            ok: false,
-            status:
-              error.code === 'memory_call_denied'
-                ? 403
-                : error.code === 'memory_call_changed'
-                  ? 409
-                  : 503,
-            code: error.code,
-            message: '此条记忆调用记录暂不可用。'
-          };
-        if (error instanceof Error && error.message === 'core_memory_closed')
-          return {
-            ok: false,
-            status: 503,
-            code: 'memory_unavailable',
-            message: '记忆服务暂不可用。'
-          };
-        throw error;
-      }
+  const caller = async () => {
+    try {
+      return await actor();
+    } catch (error) {
+      if (error instanceof Error && error.message === 'core_memory_closed')
+        throw memoryUnavailable();
+      throw new RouteError(401, 'authentication_required', '请先登录。');
+    }
+  };
+  const mount = {
+    invalid: { ok: false, status: 400, code: 'memory_invalid', message: '请检查记忆内容。' },
+    failure(error: unknown): never {
+      throw error;
+    },
+    async context(): Promise<MemoryRouteContext> {
+      const current = await caller();
+      const source = { user: { id: current.userId, tenantId: current.tenantId } };
+      return {
+        memory: {
+          scopes: () => owner.core.scopes(source),
+          document: (scope) => owner.core.document(source, scope),
+          saveDocument: (input) => owner.core.saveDocument(source, input),
+          forget: (input) => owner.core.forget(source, input),
+          history: (scope) => owner.core.history(source, scope),
+          historyIndex: (scope, page) => owner.core.historyIndex(source, scope, page),
+          historyVersion: (scope, revision) => owner.core.historyVersion(source, scope, revision)
+        },
+        selection: () => options.selection?.()
+      };
+    }
+  } as const;
+  const entry = (
+    route: (typeof memoryRoutes)[number],
+    operation: Exclude<keyof typeof mobileMemoryPayloads, 'memory.call'>
+  ) =>
+    trustedRouteEntry<MemoryRouteContext>(route, {
+      ...mount,
+      payload: mobileMemoryPayloads[operation] as never,
+      request: ({ view: _view, ...payload }) =>
+        route.method === 'GET' ? { query: payload } : { body: payload }
     });
-  }
-  register(
-    'memory.recall.preview',
-    mobileMemoryPayloads['memory.recall.preview'],
-    async (source, input) => {
-      const policy = options.selection?.();
-      if (!policy)
+  for (const route of [
+    memoryScopesRoute,
+    memoryDocumentRoute,
+    saveMemoryDocumentRoute,
+    forgetMemoryRoute,
+    memoryRecallPreviewRoute
+  ])
+    entries.set(route.operation, entry(route, route.operation));
+  // One bridge operation carries the three history reads; `view` names the route.
+  const history = {
+    list: entry(memoryHistoryRoute, 'memory.document.history'),
+    index: entry(memoryHistoryIndexRoute, 'memory.document.history'),
+    version: entry(memoryHistoryVersionRoute, 'memory.document.history')
+  };
+  entries.set('memory.document.history', (raw, ...rest) =>
+    history[
+      (raw as { view?: unknown } | null)?.view === 'index'
+        ? 'index'
+        : (raw as { view?: unknown } | null)?.view === 'version'
+          ? 'version'
+          : 'list'
+    ](raw, ...rest)
+  );
+  entries.set(
+    'memory.call',
+    trustedRouteEntry<MemoryCallRouteContext>(memoryCallRoute, {
+      ...mount,
+      payload: mobileMemoryPayloads['memory.call'],
+      async context() {
+        const current = await caller();
         return {
-          ok: false,
-          status: 503,
-          code: 'context_policy_unavailable',
-          message: '记忆预览暂不可用。'
+          async read(sessionId, itemId) {
+            const reader = options.calls();
+            if (!reader) throw new MemoryCallError('memory_call_unavailable');
+            return reader.read(current, sessionId, itemId);
+          }
         };
-      return previewMemoryRecall(owner.core, source, input, policy, AbortSignal.timeout(5000));
-    }
-  );
-  register('memory.scopes', mobileMemoryPayloads['memory.scopes'], async (source) => ({
-    scopes: await owner.core.scopes(source)
-  }));
-  register('memory.document.get', mobileMemoryPayloads['memory.document.get'], (source, input) =>
-    owner.core.document(source, input)
-  );
-  register('memory.document.save', mobileMemoryPayloads['memory.document.save'], (source, input) =>
-    owner.core.saveDocument(source, input)
-  );
-  register(
-    'memory.document.history',
-    mobileMemoryPayloads['memory.document.history'],
-    async (source, input) => {
-      const scope = { kind: input.kind, id: input.id };
-      if (input.view === 'index')
-        return owner.core.historyIndex(source, scope, {
-          ...(input.beforeRevision === undefined ? {} : { beforeRevision: input.beforeRevision }),
-          ...(input.limit === undefined ? {} : { limit: input.limit })
-        });
-      if (input.view === 'version') {
-        const version = await owner.core.historyVersion(source, scope, input.revision);
-        return version
-          ? { version }
-          : {
-              ok: false,
-              status: 404,
-              code: 'memory_history_version_missing',
-              message: '此记忆版本不存在。'
-            };
       }
-      return { history: await owner.core.history(source, scope) };
-    }
+    })
   );
-  register(
-    'memory.document.forget',
-    mobileMemoryPayloads['memory.document.forget'],
-    (source, input) => owner.core.forget(source, input)
-  );
-  register('memory.call', mobileMemoryPayloads['memory.call'], async (_source, input) => {
-    const current = await actor();
-    const reader = options.calls();
-    if (!reader) throw new MemoryCallError('memory_call_unavailable');
-    return reader.read(current, input.sessionId, input.itemId);
-  });
   return {
     entries,
     provider: owner.provider,

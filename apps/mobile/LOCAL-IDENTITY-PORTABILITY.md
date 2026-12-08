@@ -9,7 +9,7 @@ trusted engine ABI are the next phase.
 ## What changed
 
 - `@keeco/identity/portable` — new verified subpath exporting the SQLite
-  account store (`SqliteAccountIdentityStore`), the neutral account and
+  account store (`SqlAccountIdentityStore`), the neutral account and
   login-device contracts, the injectable `IdentityCryptoPort`, and the
   identity SQLite migrations. The Node barrel (`@keeco/identity`) keeps
   exporting the SAME objects (class identity preserved — asserted by
