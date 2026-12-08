@@ -674,3 +674,45 @@ it('restores a closed nested tab into its container with the recorded flat coord
   ]);
   expect(result.current.lastClosed).toBeUndefined();
 });
+
+it('exposes the raw nested strip and updates dock and terminal panel layout', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('nested-layout'));
+  act(() => {
+    result.current.openSub(file('a'));
+    result.current.openSub(terminalTab('t1'));
+  });
+  // The raw strip carries the container placeholder; the projection stays flat.
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  expect(result.current.topActive).toBe('editor-container');
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'resource:terminal:t1']);
+  act(() => result.current.setEditorTree({ width: 360, collapsed: true }));
+  expect(result.current.containers?.editor?.tree).toEqual({ width: 360, collapsed: true });
+  // Invalid width is ignored; the collapsed flag still lands.
+  act(() => result.current.setEditorTree({ width: -40 }));
+  expect(result.current.containers?.editor?.tree).toEqual({ width: 360, collapsed: true });
+  act(() => result.current.setTerminalPanel({ height: 200 }));
+  expect(result.current.containers?.editor?.terminalPanel).toMatchObject({
+    open: true,
+    height: 200
+  });
+  act(() => result.current.setTerminalPanel({ open: false }));
+  expect(result.current.containers?.editor?.terminalPanel?.open).toBe(false);
+  expect(result.current.containers?.editor?.terminalPanel?.height).toBe(200);
+  act(() => result.current.setEditorTree({ collapsed: false }));
+  expect(result.current.containers?.editor?.tree).toEqual({ width: 360, collapsed: false });
+});
+
+it('selects a container placeholder and keeps its nested selection on return', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('container-select'));
+  act(() => result.current.openTool('browser'));
+  act(() => result.current.openSub(file('a')));
+  act(() => result.current.select('editor-container'));
+  expect(result.current.topActive).toBe('editor-container');
+  expect(result.current.active).toBe('a');
+  act(() => result.current.select('browser-container'));
+  expect(result.current.topActive).toBe('browser-container');
+  expect(result.current.active).toBe('browser');
+  act(() => result.current.selectSub('a'));
+  expect(result.current.topActive).toBe('editor-container');
+  expect(result.current.active).toBe('a');
+});

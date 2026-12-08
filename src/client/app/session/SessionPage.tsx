@@ -54,6 +54,12 @@ import { useGeneratedOfficeNotice } from './useGeneratedOfficeNotice';
 import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
+import { EditorContainerView, BrowserContainerView } from '../workspace/ContainerViews';
+import {
+  browserContainerKey,
+  containerSubTabs,
+  editorContainerKey
+} from '../workspace/workspaceTabStorage';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
@@ -768,6 +774,10 @@ function SessionPageContent() {
   ]);
   const selectTab = async (key: string) => {
     if (!tabs.isCurrent()) return false;
+    if (key === editorContainerKey || key === browserContainerKey) {
+      tabs.select(key);
+      return true;
+    }
     const tab = latestTabs.current.tabs.find((item) => item.key === key);
     if (!tab) return false;
     if (tab.kind !== 'document') office.cancelPendingOfficeOpen();
@@ -831,7 +841,33 @@ function SessionPageContent() {
       void reopenClosedTab();
     } else tabs.onKeyDown(event);
   };
+  /** Nested containers close through a confirmation listing their sub pages. */
+  const [containerClose, setContainerClose] = useState<{
+    subTabs: SessionTab[];
+    others: string[];
+  }>();
   const closeSelectedTabs = async (keys: string[]) => {
+    const containerKeys = keys.filter(
+      (key) => key === editorContainerKey || key === browserContainerKey
+    );
+    if (containerKeys.length) {
+      setContainerClose({
+        subTabs: containerKeys.flatMap((key) => tabs.closeContainer(key)?.subTabs ?? []),
+        others: keys.filter((key) => !containerKeys.includes(key))
+      });
+      return false;
+    }
+    return closeSelectedTabsFlat(keys);
+  };
+  const confirmContainerClose = () => {
+    const pending = containerClose;
+    setContainerClose(undefined);
+    if (!pending) return;
+    if (pending.subTabs.length)
+      void closeSelectedTabsFlat(pending.subTabs.map((tab) => tab.key));
+    if (pending.others.length) void closeSelectedTabsFlat(pending.others);
+  };
+  const closeSelectedTabsFlat = async (keys: string[]) => {
     const approved = await approvedTabCloses(keys, async (key) => {
       if (!tabs.isCurrent() || !(await workspaceGuards.canClose(key))) return false;
       if (!tabs.isCurrent()) return false;
@@ -1373,6 +1409,38 @@ function SessionPageContent() {
   const renderTab = (tab: SessionTab, actionsContainer: HTMLElement | null) => {
     if (state.connection === 'revoked')
       return <p className="sess-muted">{interfaceCopy('会话访问权限已失效')}</p>;
+    if (tab.kind === 'editor-container') {
+      const editor = tabs.containers.editor;
+      if (!editor) return null;
+      return (
+        <EditorContainerView
+          container={editor}
+          projectId={state.session?.projectId ?? projectId}
+          renderTab={renderTab}
+          scopeToken={tabs.scopeToken}
+          onSelectSub={(key) => tabs.selectSub(key)}
+          onCloseSub={(key) => void closeSelectedTab(key)}
+          onReorderSub={tabs.reorderSub}
+          setTree={tabs.setEditorTree}
+          setTerminalPanel={tabs.setTerminalPanel}
+        />
+      );
+    }
+    if (tab.kind === 'browser-container') {
+      const browser = tabs.containers.browser;
+      if (!browser) return null;
+      return (
+        <BrowserContainerView
+          container={browser}
+          renderTab={renderTab}
+          scopeToken={tabs.scopeToken}
+          compact={mobile}
+          onSelectSub={(key) => tabs.selectSub(key)}
+          onCloseSub={(key) => void closeSelectedTab(key)}
+          onReorderSub={tabs.reorderSub}
+        />
+      );
+    }
     if (tab.kind === 'session-agent') {
       const groupKey =
         members.find((m) => m.item.itemId === tab.memberKey)?.participantKey ?? tab.memberKey;
@@ -2397,8 +2465,9 @@ function SessionPageContent() {
                 </div>
                 <SessionTabs
                   scopeToken={tabs.scopeToken}
-                  tabs={tabs.tabs}
-                  active={tabs.active}
+                  tabs={tabs.topTabs}
+                  active={tabs.topActive}
+                  subTabs={containerSubTabs(tabs.containers)}
                   full={tabs.full}
                   resize={documentSplit.resize}
                   onSelect={selectTab}
@@ -2463,6 +2532,32 @@ function SessionPageContent() {
               }}
             />
           )}
+          {containerClose ? (
+            <Modal
+              title={interfaceCopy('关闭容器标签页')}
+              open
+              onCancel={() => setContainerClose(undefined)}
+              footer={null}
+            >
+              <p>{interfaceCopy('以下子页将随容器一起关闭：')}</p>
+              <ul className="sess-container-close-list">
+                {containerClose.subTabs.map((tab) => (
+                  <li key={tab.key}>{tab.title}</li>
+                ))}
+              </ul>
+              <div className="sess-container-close-actions">
+                <ControlButton onClick={() => setContainerClose(undefined)}>
+                  {interfaceCopy('取消')}
+                </ControlButton>
+                <ControlButton
+                  htmlType="button"
+                  onClick={() => confirmContainerClose()}
+                >
+                  {interfaceCopy('全部关闭')}
+                </ControlButton>
+              </div>
+            </Modal>
+          ) : null}
           {openDocument && state.connection !== 'revoked' ? (
             <OpenDocumentDialog
               key={workspaceScope}

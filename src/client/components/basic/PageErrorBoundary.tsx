@@ -18,6 +18,9 @@ interface PageErrorBoundaryProps {
   /** Set false to use the enclosing host's failure scope. Otherwise the host positions this pane. */
   collectLoadFailures?: boolean;
   loadingScope?: 'initial' | 'module';
+  /** False keeps pane content visible (no aria-hidden gate) while nested reads settle;
+   * composite panes that own their inner loading surfaces use this. */
+  loadingBoundary?: boolean;
   onError?: (() => void) | undefined;
 }
 
@@ -80,6 +83,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
           key={retryKey}
           mode={this.props.loadingScope}
           resetKey={this.props.resetKey}
+          enabled={this.props.loadingBoundary !== false}
         >
           {this.props.children}
         </ContentLoadingBoundary>

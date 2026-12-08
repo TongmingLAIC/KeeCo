@@ -1,0 +1,426 @@
+import {
+  EditorActionBar,
+  EditorTab,
+  EditorTabAction,
+  EditorTabHeader,
+  EditorTabList
+} from '@keeco/components/advanced';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
+import { SplitHandle } from '@keeco/components/basic';
+import { FileEditingTab } from '@keeco/plugins/documents/client/FileEditingState';
+import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
+import { parseBrowserUrl } from '@keeco/shared/browserAddress';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { AppWindow, Globe, PanelBottom, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { SessionTab } from './useWorkspaceTabs';
+import type {
+  BrowserContainerLayout,
+  EditorContainerLayout
+} from './workspaceTabStorage';
+import { useTabReorder } from './useTabReorder';
+import { workspaceResourceContribution } from './WorkspaceResourceContributions';
+import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
+import { workspaceTabLabel } from './workspaceTabLabel';
+import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
+import './ContainerViews.css';
+
+const TREE_MIN_WIDTH = 180;
+const TREE_MAX_WIDTH = 520;
+const TREE_DEFAULT_WIDTH = 280;
+const PANEL_MIN_HEIGHT = 120;
+const PANEL_MAX_HEIGHT = 600;
+const PANEL_DEFAULT_HEIGHT = 220;
+
+/** Subordinate strip below the top bar: drag and close stay inside one container list. */
+function ContainerSubTabs({
+  tabs,
+  activeKey,
+  label,
+  listRef,
+  scopeToken,
+  onSelect,
+  onClose,
+  onReorder,
+  extra
+}: {
+  tabs: SessionTab[];
+  activeKey: string | null;
+  label: string;
+  listRef?: RefObject<HTMLDivElement | null>;
+  scopeToken?: object;
+  onSelect: (key: string) => void;
+  onClose?: (key: string) => void;
+  onReorder?: (key: string, target: string, after: boolean) => void;
+  extra?: ReactNode;
+}) {
+  const localRef = useRef<HTMLDivElement>(null);
+  const ref = listRef ?? localRef;
+  const sorting = useTabReorder(ref, onReorder, scopeToken, tabs.length > 1);
+  return (
+    <EditorTabHeader className="workspace-container-subtabs">
+      <EditorTabList ref={ref} aria-label={label} data-dragging={Boolean(sorting.draggingKey)}>
+        {tabs.map((tab) => {
+          const site =
+            tab.kind === 'interaction-resource' && tab.url && /^https?:\/\//i.test(tab.url)
+              ? parseBrowserUrl(tab.url)
+              : null;
+          const fileType = workspaceTabFileType(tab);
+          const Icon =
+            tab.kind === 'resource'
+              ? (workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow)
+              : tab.kind === 'browser' || tab.kind === 'interaction-resource'
+                ? Globe
+                : AppWindow;
+          const labeled = workspaceTabLabel(tab, tabs);
+          return (
+            <EditorTab
+              key={tab.key}
+              title={labeled.label}
+              description={labeled.description}
+              data-tab-key={tab.key}
+              data-file-type={fileType}
+              data-dragging={sorting.draggingKey === tab.key || undefined}
+              data-drop={
+                sorting.indicator?.key === tab.key
+                  ? sorting.indicator.after
+                    ? 'after'
+                    : 'before'
+                  : undefined
+              }
+              {...sorting.handlers(tab.key)}
+              icon={
+                fileType ? (
+                  <FileTypeIcon name={workspaceTabFileName(tab)} />
+                ) : site ? (
+                  undefined
+                ) : (
+                  <Icon size={15} />
+                )
+              }
+              selected={activeKey === tab.key}
+              onClose={onClose ? () => onClose(tab.key) : undefined}
+              tabProps={{
+                'aria-selected': activeKey === tab.key,
+                tabIndex: activeKey === tab.key ? 0 : -1,
+                onClick: () => onSelect(tab.key)
+              }}
+            />
+          );
+        })}
+      </EditorTabList>
+      {extra}
+    </EditorTabHeader>
+  );
+}
+
+function keepAlivePanels(
+  tabs: SessionTab[],
+  activeKey: string | null,
+  render: (tab: SessionTab) => ReactNode,
+  label: (tab: SessionTab) => string,
+  options?: { lazy?: boolean; collectLoadFailures?: boolean }
+) {
+  return tabs.map((tab) => (
+    <div
+      key={tab.key}
+      className="sess-tab-panel"
+      role="tabpanel"
+      tabIndex={-1}
+      hidden={activeKey !== tab.key}
+    >
+      <PageErrorBoundary
+        pageLabel={label(tab)}
+        resetKey={tab.key}
+        collectLoadFailures={options?.collectLoadFailures}
+      >
+        <FileEditingTab tabKey={tab.key}>
+          <WorkspaceTabVisibility visible={activeKey === tab.key} lazy={options?.lazy}>
+            {render(tab)}
+          </WorkspaceTabVisibility>
+        </FileEditingTab>
+      </PageErrorBoundary>
+    </div>
+  ));
+}
+
+/** Editor container: nested file strip, right file tree dock, bottom terminal panel. */
+export function EditorContainerView({
+  container,
+  projectId,
+  renderTab,
+  scopeToken,
+  onSelectSub,
+  onCloseSub,
+  onReorderSub,
+  setTree,
+  setTerminalPanel
+}: {
+  container: EditorContainerLayout;
+  projectId?: string | null;
+  renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
+  scopeToken?: object;
+  onSelectSub: (key: string) => void;
+  onCloseSub: (key: string) => void;
+  onReorderSub: (key: string, target: string, after: boolean) => void;
+  setTree: (patch: { width?: number; collapsed?: boolean }) => void;
+  setTerminalPanel: (patch: { open?: boolean; height?: number }) => void;
+}) {
+  const terminals = container.terminalPanel;
+  const panelVisible = terminals.open && terminals.subTabs.length > 0;
+  const terminalActive = terminals.activeSub ?? terminals.subTabs[0]?.key ?? null;
+  const contentActive = container.subTabs.some((tab) => tab.key === container.activeSub)
+    ? container.activeSub
+    : (container.subTabs[0]?.key ?? null);
+  const hasFiles = container.subTabs.some((tab) => tab.kind === 'project-file');
+  const treeAvailable = hasFiles && Boolean(projectId);
+  const treeVisible = treeAvailable && !container.tree.collapsed;
+  const treeWidth = container.tree.width ?? TREE_DEFAULT_WIDTH;
+  const treeDrag = useRef<{ x: number; width: number } | null>(null);
+  const panelDrag = useRef<{ y: number; height: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const actionRefs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
+  const [fileActions, setFileActions] = useState<Record<string, HTMLDivElement | null>>({});
+  return (
+    <div
+      className="workspace-container-view"
+      data-container="editor"
+      data-resizing={resizing || undefined}
+    >
+      <ContainerSubTabs
+        tabs={container.subTabs}
+        activeKey={contentActive}
+        label={interfaceCopy('编辑器标签页')}
+        scopeToken={scopeToken}
+        onSelect={onSelectSub}
+        onClose={onCloseSub}
+        onReorder={onReorderSub}
+        extra={
+          <>
+            {treeAvailable && (
+              <EditorTabAction
+                htmlType="button"
+                aria-label={
+                  container.tree.collapsed
+                    ? interfaceCopy('显示文件树')
+                    : interfaceCopy('隐藏文件树')
+                }
+                title={
+                  container.tree.collapsed
+                    ? interfaceCopy('显示文件树')
+                    : interfaceCopy('隐藏文件树')
+                }
+                onClick={() => setTree({ collapsed: !container.tree.collapsed })}
+              >
+                {container.tree.collapsed ? (
+                  <PanelRightOpen size={15} />
+                ) : (
+                  <PanelRightClose size={15} />
+                )}
+              </EditorTabAction>
+            )}
+            {terminals.subTabs.length > 0 && (
+              <EditorTabAction
+                htmlType="button"
+                aria-label={
+                  panelVisible ? interfaceCopy('收起终端面板') : interfaceCopy('展开终端面板')
+                }
+                title={
+                  panelVisible ? interfaceCopy('收起终端面板') : interfaceCopy('展开终端面板')
+                }
+                onClick={() => setTerminalPanel({ open: !panelVisible })}
+              >
+                <PanelBottom size={15} />
+              </EditorTabAction>
+            )}
+          </>
+        }
+      />
+      <div className="workspace-container-body">
+        <div className="workspace-container-content">
+          {container.subTabs
+            .filter((tab) => tab.kind === 'project-file')
+            .map((tab) => {
+              if (!actionRefs.current.has(tab.key))
+                actionRefs.current.set(tab.key, (node) => {
+                  setFileActions((current) =>
+                    current[tab.key] === node ? current : { ...current, [tab.key]: node }
+                  );
+                });
+              return (
+                <EditorActionBar
+                  key={tab.key}
+                  ref={actionRefs.current.get(tab.key)}
+                  role="toolbar"
+                  aria-label={interfaceCopy('文件操作')}
+                  hidden={contentActive !== tab.key}
+                />
+              );
+            })}
+          {keepAlivePanels(
+            container.subTabs,
+            contentActive,
+            (tab) => renderTab(tab, fileActions[tab.key] ?? null),
+            (tab) => workspaceTabLabel(tab, container.subTabs).label
+          )}
+        </div>
+        {treeVisible && projectId ? (
+          <>
+            <SplitHandle
+              aria-label={interfaceCopy('调整文件树宽度')}
+              aria-orientation="vertical"
+              aria-valuemin={TREE_MIN_WIDTH}
+              aria-valuemax={TREE_MAX_WIDTH}
+              aria-valuenow={treeWidth}
+              title={interfaceCopy('拖动调整文件树宽度')}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                treeDrag.current = { x: event.clientX, width: treeWidth };
+                setResizing(true);
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!treeDrag.current) return;
+                const next = treeDrag.current.width + treeDrag.current.x - event.clientX;
+                setTree({ width: Math.max(TREE_MIN_WIDTH, Math.min(TREE_MAX_WIDTH, next)) });
+              }}
+              onPointerUp={() => {
+                treeDrag.current = null;
+                setResizing(false);
+              }}
+              onPointerCancel={() => {
+                treeDrag.current = null;
+                setResizing(false);
+              }}
+              onLostPointerCapture={() => {
+                treeDrag.current = null;
+                setResizing(false);
+              }}
+            />
+            <aside className="workspace-container-tree" style={{ width: treeWidth }}>
+              <ProjectFilesNavigation projectId={projectId} presentation="tree" />
+            </aside>
+          </>
+        ) : null}
+      </div>
+      {panelVisible ? (
+        <section
+          className="workspace-terminal-panel"
+          style={{ height: terminals.height ?? PANEL_DEFAULT_HEIGHT }}
+        >
+          <ContainerSubTabs
+            tabs={terminals.subTabs}
+            activeKey={terminalActive}
+            label={interfaceCopy('终端标签页')}
+            scopeToken={scopeToken}
+            onSelect={onSelectSub}
+            onClose={onCloseSub}
+            onReorder={onReorderSub}
+            extra={
+              <EditorTabAction
+                htmlType="button"
+                aria-label={interfaceCopy('收起终端面板')}
+                title={interfaceCopy('收起终端面板')}
+                onClick={() => setTerminalPanel({ open: false })}
+              >
+                <PanelBottom size={15} />
+              </EditorTabAction>
+            }
+          />
+          <div className="workspace-terminal-content">
+            {keepAlivePanels(
+              terminals.subTabs,
+              terminalActive,
+              (tab) => renderTab(tab, null),
+              (tab) => workspaceTabLabel(tab, terminals.subTabs).label,
+              { lazy: true }
+            )}
+          </div>
+          <SplitHandle
+            className="workspace-terminal-resize"
+            aria-label={interfaceCopy('调整终端面板高度')}
+            aria-orientation="horizontal"
+            aria-valuemin={PANEL_MIN_HEIGHT}
+            aria-valuemax={PANEL_MAX_HEIGHT}
+            aria-valuenow={terminals.height ?? PANEL_DEFAULT_HEIGHT}
+            title={interfaceCopy('拖动调整终端面板高度')}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              panelDrag.current = {
+                y: event.clientY,
+                height: terminals.height ?? PANEL_DEFAULT_HEIGHT
+              };
+              setResizing(true);
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (!panelDrag.current) return;
+              const next = panelDrag.current.height - event.clientY + panelDrag.current.y;
+              setTerminalPanel({
+                height: Math.max(PANEL_MIN_HEIGHT, Math.min(PANEL_MAX_HEIGHT, next))
+              });
+            }}
+            onPointerUp={() => {
+              panelDrag.current = null;
+              setResizing(false);
+            }}
+            onPointerCancel={() => {
+              panelDrag.current = null;
+              setResizing(false);
+            }}
+            onLostPointerCapture={() => {
+              panelDrag.current = null;
+              setResizing(false);
+            }}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/** Browser container: nested browser page strip with keep-alive pages below. */
+export function BrowserContainerView({
+  container,
+  renderTab,
+  scopeToken,
+  compact,
+  onSelectSub,
+  onCloseSub,
+  onReorderSub
+}: {
+  container: BrowserContainerLayout;
+  renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
+  scopeToken?: object;
+  compact: boolean;
+  onSelectSub: (key: string) => void;
+  onCloseSub: (key: string) => void;
+  onReorderSub: (key: string, target: string, after: boolean) => void;
+}) {
+  const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
+  return (
+    <div className="workspace-container-view" data-container="browser">
+      <ContainerSubTabs
+        tabs={container.subTabs}
+        activeKey={activeSub}
+        label={interfaceCopy('浏览器标签页')}
+        scopeToken={scopeToken}
+        onSelect={onSelectSub}
+        onClose={onCloseSub}
+        onReorder={onReorderSub}
+      />
+      <div className="workspace-container-content">
+        {keepAlivePanels(
+          container.subTabs,
+          activeSub,
+          (tab) => renderTab(tab, null),
+          (tab) => workspaceTabLabel(tab, container.subTabs).label,
+          { collectLoadFailures: compact }
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,87 @@
+/* Nested container views (PR2): everything reuses shared tab chrome and tokens. */
+.sess-tab-panel:has(> .workspace-container-view) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace-container-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--keeco-color-bg-container, #fff);
+}
+
+.workspace-container-subtabs {
+  flex: none;
+  border-bottom: 1px solid var(--sess-border);
+}
+
+.workspace-container-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-container-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-container-content > .sess-tab-panel {
+  flex: 1;
+  overflow: auto;
+}
+
+.workspace-container-content > .sess-tab-panel[hidden] {
+  display: none;
+}
+
+/* The project file tree docks on the right of the editor container, never the left. */
+.workspace-container-tree {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--sess-border);
+  background: var(--keeco-color-bg-container, #fff);
+}
+
+.workspace-terminal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  border-top: 1px solid var(--sess-border);
+  background: var(--keeco-color-bg-container, #fff);
+}
+
+.workspace-terminal-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.workspace-terminal-content > .sess-tab-panel {
+  flex: 1;
+  overflow: hidden;
+}
+
+.workspace-terminal-content > .sess-tab-panel[hidden] {
+  display: none;
+}
+
+/* The panel handle sits above the strip, dragging up grows the terminal area. */
+.workspace-terminal-resize {
+  position: absolute;
+  inset: 0 0 auto 0;
+}
