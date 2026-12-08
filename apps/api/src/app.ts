@@ -49,8 +49,6 @@ import {
   createDebugRunQuota,
   createExecutionScopedTarget,
   createGoalCompletionPreflight,
-  createGoalModelBudgetResolver,
-  createGovernedVideoGateway,
   createLedgerNativeRunResolver,
   createNativeAgentToolsPlugin,
   createPersonalCreatorServices,
@@ -63,7 +61,6 @@ import {
   createWorkflowRunsPlugin,
   graphRuntimeRequirements,
   memoryCallPlugin,
-  nativeCurrentRunContext,
   nativeReferenceRequest,
   resolveSessionConnectors,
   retainBuiltinCreatorCode,
@@ -112,11 +109,7 @@ import {
   activationBinding
 } from '@keeco/interaction-runtime';
 import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
-import {
-  ModelDescriptorRevisionService,
-  modelCheckRequest,
-  startVideoGatewayPump
-} from '@keeco/model-gateway';
+import { ModelDescriptorRevisionService, modelCheckRequest } from '@keeco/model-gateway';
 import {
   OptimizationRegistry,
   createOptimizationRegistryPlugin
@@ -236,7 +229,6 @@ import {
 } from './document-collaboration.js';
 import { feishuPermissionDirectory } from './feishu-permission-directory.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
-import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { registerGenuiRoutes } from './genui.js';
 import { unavailableHostFeatures } from './host-feature-availability.js';
 import { installedSkillCatalog } from './installed-skill-catalog.js';
@@ -362,11 +354,9 @@ import { workspaceSkillProvider } from './workspace-skill-provider.js';
 import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
 import {
-  AnthropicMessagesModelAdapter,
   ExecutionPublicationService,
   InMemoryRunStore,
   LocalTrustedTarget,
-  OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
   PgRunStore,
   PgWorkingCheckpointStore,
@@ -408,13 +398,7 @@ import {
   SessionScheduler,
   SessionTitleGeneration,
   assembleExecutionTargets,
-  assembleModelClient,
   bindTrustedInvocation,
-  boundCatalogRouteRegistration,
-  catalogInvocationResolver,
-  createGovernedAdHocModelCall,
-  createGovernedDispatchModelClient,
-  createGovernedNativeModelCall,
   createPgOfficeWorkingResourceContributor,
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
@@ -489,10 +473,7 @@ import {
   PgGovernedKeyStore,
   createAssemblyModelCapacity,
   createProviderUsageLookup,
-  resolveDefaultModelIdentifier,
-  type CatalogActor,
-  type ModelCatalogStore,
-  type ModelPrincipal
+  type CatalogActor
 } from '@keeco/model-gateway';
 import {
   PgPluginPlatformStore,
@@ -795,6 +776,7 @@ import { assembleMcp, registerInstalledMcpExecutors } from './composition/web/mc
 import { assembleContentServices } from './composition/web/content-services-assembly.js';
 import { assembleChannelAdapters } from './composition/web/channel-adapters-assembly.js';
 import { assembleOffice } from './composition/web/office-assembly.js';
+import { assembleModelBinding } from './composition/web/model-binding-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -2260,205 +2242,37 @@ async function buildAppCore(
   const usageLedger = budgetHost.ledger;
   const usageMeter = budgetHost.meter;
   const nonModelUsage = budgetHost.nonModel;
-  // Model binding (E01): dispatched runs authorize as their OWN principal —
-  // the trusted invocation context derived from the persisted binding — and
-  // the dispatch client verifies the sealed model semantics at its single,
-  // final resolution before the wire (quota, adapter and metering all consume
-  // that one result). Legacy/ad-hoc calls keep the runtime worker principal
-  // with the same default resolution. Without catalog authority, Agent execution
-  // refuses; configuration must enter the shared catalog and governance path.
-  const runtimeModelPrincipal: ModelPrincipal = {
-    tenantId: config.runtime.tenantId,
-    userId: config.runtime.workerId
-  };
-  const resolveDefaultModelId = async (
-    store: ModelCatalogStore,
-    principal: ModelPrincipal
-  ): Promise<string> => {
-    if (!modelPolicy) throw new Error('Model authority unavailable');
-    const identifier = await resolveDefaultModelIdentifier(store, modelPolicy, principal);
-    if (!identifier) throw new Error('No authorized default model');
-    return identifier;
-  };
-  const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
-  const databaseModelClient: ModelClient | null =
-    catalogStore && catalogCredentials && modelPolicy
-      ? createGovernedDispatchModelClient({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
-          ...(documentAttachments
-            ? {
-                readMedia: documentModelMediaReader(documentAttachments),
-                writeOutput: documentModelOutputWriter(documentAttachments)
-              }
-            : {}),
-          contextBudget,
-          store: catalogStore,
-          policy: modelPolicy,
-          credentials: catalogCredentials,
-          fallbackPrincipal: runtimeModelPrincipal,
-          resolveDefaultIdentifier: resolveDefaultModelId,
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: new PgSessionStore(pool)
-                })
-              }
-            : {}),
-          quotaGuard,
-          usageMeter,
-          traceSink,
-          onError: (message) => app.log.warn({ component: 'traces' }, message)
-        })
-      : null;
-  // Session-user inference (self gateway): an AD-HOC call — per-request
-  // principal and identifier without fabricating a trusted InvocationContext
-  // (the dispatch client reserves that for sealed run bindings and refuses
-  // hand-built ones). Same single verified resolution underneath.
-  const sessionModelCall =
-    catalogStore && catalogCredentials && modelPolicy
-      ? createGovernedAdHocModelCall({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: new PgSessionStore(pool)
-                })
-              }
-            : {}),
-          ...(documentAttachments
-            ? {
-                readMedia: documentModelMediaReader(documentAttachments),
-                writeOutput: documentModelOutputWriter(documentAttachments)
-              }
-            : {}),
-          contextBudget,
-          store: catalogStore,
-          policy: modelPolicy,
-          credentials: catalogCredentials,
-          quotaGuard,
-          usageMeter,
-          traceSink,
-          onError: (message) => app.log.warn({ component: 'traces' }, message)
-        })
-      : null;
-  const nativeModelCall =
-    catalogStore && catalogCredentials && modelPolicy
-      ? createGovernedNativeModelCall({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
-          ...(pool ? { graphs: new PgProtocolRouteGraphReader(pool) } : {}),
-          store: catalogStore,
-          policy: modelPolicy,
-          credentials: catalogCredentials,
-          quotaGuard,
-          usageMeter,
-          traceSink,
-          onError: (message) => app.log.warn({ component: 'model-gateway' }, message)
-        })
-      : null;
-  const videoGateway =
-    pool && artifacts && catalogStore && catalogCredentials && modelPolicy
-      ? createGovernedVideoGateway({
-          store: catalogStore,
-          credentials: catalogCredentials,
-          policy: modelPolicy,
-          jobs: videoJobs!,
-          artifacts,
-          graphs: new PgProtocolRouteGraphReader(pool),
-          quotaGuard,
-          usageMeter,
-          traceSink,
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
-          authorizeDeferred: async (job) => {
-            if (!job.gatewayKeyId) return;
-            if (!gatewayKeys) throw new Error('video_key_authority_unavailable');
-            const key = await gatewayKeys.inspect(job.principal.tenantId, job.gatewayKeyId);
-            if ((key.serviceAccountId ?? key.userId) !== job.principal.userId)
-              throw new Error('video_key_identity_changed');
-            assertGatewayKeyAddress(key.scopes, job.remoteAddress ?? null);
-            if (key.serviceAccountId) {
-              const account = await serviceAccounts?.authority.read({
-                tenantId: job.principal.tenantId,
-                subjectId: key.serviceAccountId
-              });
-              if (!account || account.status !== 'active' || account.workspaceScope.length)
-                throw new Error('video_key_scope_unverifiable');
-              assertGatewayKeyAddress(
-                { ipAllowlist: account.ipAllowlist },
-                job.remoteAddress ?? null
-              );
-              assertGatewayKeyScope(
-                { models: account.modelScope, endpoints: account.endpointScope },
-                'video.generations',
-                job.input.model
-              );
-            }
-            assertGatewayKeyScope(key.scopes ?? {}, 'video.generations', job.input.model);
-          },
-          onError: (message) => app.log.warn({ component: 'model-gateway' }, message)
-        })
-      : null;
-  if (videoGateway) {
-    let stopVideoPump: (() => Promise<void>) | undefined;
-    app.addHook('onReady', async () => {
-      stopVideoPump = startVideoGatewayPump(videoGateway);
-    });
-    app.addHook('onClose', async () => {
-      await stopVideoPump?.();
-    });
-  }
-  const provider = databaseModelClient ? null : (config.models?.default ?? null);
-  const modelClient: ModelClient =
-    options.modelClient ??
-    assembleModelClient(
-      { governed: databaseModelClient, configuredProvider: provider },
-      {
-        anthropic: AnthropicMessagesModelAdapter,
-        openai: OpenAIChatModelAdapter
-      }
-    );
-  // B04: map the database provider catalog onto the harness generation's
-  // governed LLM routes — native ctx.llm calls from plugins dispatch through
-  // the SAME governed client as Run calls (quota/metering/trace once). The
-  // registration queues until a generation mounts, so assembly order never
-  // drops routes; credentials stay inside the governed client (C08.7).
-  if (catalogStore && modelClient) {
-    try {
-      const providers = await catalogStore.listProviders(config.runtime.tenantId, {
-        ownerUserId: null
-      });
-      runtime.harness.updateCatalogRoutes(
-        boundCatalogRouteRegistration(
-          providers,
-          modelClient,
-          // R03.1: every native ctx.llm call on catalog routes resolves its
-          // identity through the trusted session→Run binding — unmapped
-          // sessions refuse instead of falling back to a default model or
-          // the process principal.
-          catalogInvocationResolver({
-            ledger: apiRunLedger!,
-            runs: apiRunBindingReader!
-          }),
-          // Review 2026-10-09 #5: the SAME advisory capacity resolver the
-          // catalog hot-update path passes — cold start, hot update and the
-          // worker give the capacity-aware policy identical inputs.
-          nativeCurrentRunContext(runStore, () => runtime.agentContext, assemblyModelCapacity)
-        )
-      );
-    } catch (error) {
-      monitor.record({
-        layer: 'L3',
-        level: 'error',
-        component: 'model-gateway',
-        name: 'harness.route_registration_failed',
-        message: `governed LLM route registration failed: ${String(error)}`
-      });
-    }
-  }
-  catalogGovernedClient.current = modelClient;
+  const {
+    databaseModelClient,
+    sessionModelCall,
+    nativeModelCall,
+    videoGateway,
+    provider,
+    modelClient
+  } = await assembleModelBinding({
+    pool,
+    config,
+    app,
+    runtime,
+    monitor,
+    catalogStore,
+    catalogCredentials,
+    modelPolicy,
+    assemblyModelCapacity,
+    catalogGovernedClient,
+    runStore,
+    apiRunLedger,
+    apiRunBindingReader,
+    documentAttachments,
+    artifacts,
+    videoJobs,
+    gatewayKeys,
+    serviceAccounts,
+    quotaGuard,
+    usageMeter,
+    traceSink,
+    options
+  });
   const canApproveSkillUpgrade = async (
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -11013,6 +10827,5 @@ async function buildAppCore(
   }
 }
 
-import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';
 import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';
 import { registerWebDeviceAuthorization } from './web-device-authorization.js';
