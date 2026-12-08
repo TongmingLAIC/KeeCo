@@ -64,8 +64,11 @@
 .sess-history {
   position: relative;
   z-index: 2;
-  /* Same proportion as preferredHistoryWidth: 22vw, between the 280px floor and 440px cap. */
-  --sess-history-width: clamp(280px, 22vw, 440px);
+  /* Same proportion as preferredHistoryWidth: 17vw, between the 240px floor and 360px cap.
+     The sidebar is its own inline-size container so the narrow-rail rules below
+     can respond to the column the reader actually has. */
+  container: sess-history / inline-size;
+  --sess-history-width: clamp(240px, 17vw, 360px);
   width: var(--sess-history-width);
   flex: 0 0 var(--sess-history-width);
   min-height: 0;
@@ -111,16 +114,9 @@
   flex: 1;
   min-height: 0;
 }
-/* Supporting conversation labels follow the project label scale. */
-.sess-history-content
-  :is(
-    .sess-history-group h2,
-    .sess-history-line > small,
-    .sess-history-entry > small,
-    .sess-project-subheading,
-    .sess-project-empty,
-    .sess-muted
-  ) {
+/* Supporting conversation labels follow the project label scale. The group
+   headings and entry meta keep their own caption scale (layer 2/3 below). */
+.sess-history-content :is(.sess-project-subheading, .sess-project-empty, .sess-muted) {
   font-size: var(--keeco-font-body);
 }
 @media (min-width: 768px) and (pointer: fine) {
@@ -172,11 +168,25 @@
   min-height: 0;
   padding: 4px 0 18px;
 }
+/* Layer 2: time-bucket headings are quiet captions; the groups carry the
+   vertical rhythm (first group starts closer to its section heading). The
+   margin lives on the desktop column only — the mobile sheet and the mobile
+   home list own their own group spacing (their h2 margins / hidden h2). */
+.sess-history-column .sess-history-group {
+  margin-top: var(--keeco-space-4);
+}
+.sess-history-column #session-history-list > .sess-history-group:first-child {
+  margin-top: var(--keeco-space-2);
+}
 .sess-history-group h2 {
   font-size: var(--keeco-font-caption);
-  color: var(--sess-muted);
-  font-weight: var(--keeco-weight-regular);
-  margin: 13px 8px 5px;
+  color: var(--keeco-color-text-tertiary);
+  font-weight: var(--keeco-weight-medium);
+  margin: 0 8px var(--keeco-space-1);
+}
+.sess-history-group h2 > svg {
+  margin-inline-end: var(--keeco-space-2);
+  vertical-align: -2px;
 }
 .sess-history-group ul {
   list-style: none;
@@ -210,7 +220,43 @@
 }
 .sess-history-entry > small {
   font-size: var(--keeco-font-caption);
-  color: var(--sess-muted);
+  color: var(--keeco-color-text-tertiary);
+}
+/* Layer 3: entries read regular; selection speaks with the accent weight and
+   color. Scoped here so the shared sidebar component keeps its defaults. */
+.sess-history .sess-history-line > span {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  color: var(--keeco-color-text-body);
+}
+.sess-history .sess-history-line > small {
+  color: var(--keeco-color-text-tertiary);
+}
+.sess-history .sess-history-entry[aria-current='page'] {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-primary);
+}
+.sess-history .sess-history-entry[aria-current='page'] .sess-history-line > span {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-primary);
+}
+/* Time-bucket rows indent once; project-tree rows keep the 22px tree indent.
+   Scoped to the desktop column: mobile surfaces keep their own rhythm. */
+.sess-history-column #session-history-list .sess-history-entry {
+  padding-inline-start: var(--keeco-space-4);
+}
+/* Narrow rails: drop the entry meta first; the layer-1 block and bar stay. */
+@container sess-history (max-width: 219px) {
+  .sess-history .sess-history-entry > small,
+  .sess-history .sess-history-line > small {
+    display: none;
+  }
+}
+/* 200px extreme: source badges go too. */
+@container sess-history (max-width: 200px) {
+  .sess-history .sess-project-tree-name .native-agent-badge {
+    display: none;
+  }
 }
 .sess-main {
   flex: 1;

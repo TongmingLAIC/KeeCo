@@ -39,11 +39,12 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock, PanelLeft, Plus, X } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
@@ -104,11 +105,11 @@ const HISTORY_WIDTH_KEY = 'keeco.session.history-width';
 const HISTORY_WIDTH_MIN = 200;
 const HISTORY_WIDTH_MAX = 520;
 const HISTORY_WIDTH_MAIN_RESERVE = 480;
-const HISTORY_WIDTH_FLOOR_UNIFIED = 260;
-const HISTORY_WIDTH_FLOOR_SESSION = 280;
+const HISTORY_WIDTH_FLOOR_UNIFIED = 240;
+const HISTORY_WIDTH_FLOOR_SESSION = 240;
 /** Share of the viewport used until the reader drags the column. */
-const HISTORY_WIDTH_RATIO = 0.22;
-const HISTORY_WIDTH_PREFERRED_CAP = 440;
+const HISTORY_WIDTH_RATIO = 0.17;
+const HISTORY_WIDTH_PREFERRED_CAP = 360;
 
 function storedHistoryWidth() {
   try {
@@ -603,7 +604,11 @@ function SessionLayoutHost({
               fallback={entry.scheduledTask ? 'automation' : 'keeco'}
               source={entry.externalAgent}
             />
-            <SessionHistoryLabel session={entry} projectName={projectNames(entry.projectId)} />
+            <SessionHistoryLabel
+              session={entry}
+              projectName={projectNames(entry.projectId)}
+              updatedAt={entry.scheduledTask ? undefined : formatDateTime(entry.updatedAt)}
+            />
             <SessionActivityIndicator sessionId={entry.id} />
             {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
           </SidebarLink>
@@ -651,7 +656,13 @@ function SessionLayoutHost({
         </>
       )}
       {(!navigation || visible.length > 0 || error) && (
-        <div className="sess-project-heading">
+        <div
+          className={
+            displayMode === 'recent'
+              ? 'sess-project-heading'
+              : 'sess-project-heading sess-unassigned-heading'
+          }
+        >
           <h2>
             <SidebarSectionButton
               htmlType="button"
@@ -669,7 +680,10 @@ function SessionLayoutHost({
       <div id="session-history-list" hidden={historyCollapsed}>
         {groups.map(([label, entries]) => (
           <section className="sess-history-group" key={label}>
-            <h2>{label}</h2>
+            <h2>
+              <Clock size={12} aria-hidden />
+              {label}
+            </h2>
             <ul>{entries.map(historyEntry)}</ul>
           </section>
         ))}

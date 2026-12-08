@@ -4,10 +4,12 @@ import { sessionTitle } from './sessionTitle';
 
 export function SessionHistoryLabel({
   session,
-  projectName
+  projectName,
+  updatedAt
 }: {
   session: { title: string; scheduledAt?: string };
   projectName?: string | undefined;
+  updatedAt?: string | undefined;
 }) {
   return (
     <span className="sess-history-line">
@@ -20,6 +22,11 @@ export function SessionHistoryLabel({
         </small>
       )}
       {projectName && <small>{projectName}</small>}
+      {updatedAt && (
+        <small aria-hidden title={interfaceCopy('更新时间')}>
+          {updatedAt}
+        </small>
+      )}
     </span>
   );
 }

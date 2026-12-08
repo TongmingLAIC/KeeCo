@@ -656,7 +656,7 @@
     "src/client/app/session/projects.css": {
       "color": 11,
       "font-size": 3,
-      "shadow": 2,
+      "shadow": 4,
       "legacy-alias": 1,
       "ant-override": 2
     },

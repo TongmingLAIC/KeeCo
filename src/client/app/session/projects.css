@@ -20,23 +20,28 @@
   gap: 6px;
   min-height: 30px;
 }
+/* 「未归入项目」 is a container heading, not a drop target: it carries the soft
+   block but never the primary bar (a bar marks a droppable project row). The
+   other section headings (置顶会话/置顶项目/项目与会话) stay plain. */
+.sess-history .sess-project-heading.sess-unassigned-heading {
+  margin-block: var(--keeco-space-2);
+  background: var(--keeco-color-primary-soft);
+  border-radius: var(--keeco-radius-md);
+  min-height: 30px;
+}
+.sess-history .sess-project-heading.sess-unassigned-heading h2 {
+  margin: 0;
+}
+.sess-history .sess-project-heading.sess-unassigned-heading .sess-section-toggle {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-body);
+}
 .sess-history-row[draggable='true'] {
   cursor: grab;
   user-select: none;
 }
 .sess-history-row[draggable='true']:active {
   cursor: grabbing;
-}
-.sess-project-tree-row[data-drop='session'] {
-  background: color-mix(in srgb, var(--sess-accent) 18%, transparent);
-  outline: 2px solid var(--sess-accent);
-  outline-offset: -2px;
-}
-.sess-project-tree-row[data-drop='before'] {
-  box-shadow: inset 0 2px var(--sess-accent);
-}
-.sess-project-tree-row[data-drop='after'] {
-  box-shadow: inset 0 -2px var(--sess-accent);
 }
 .sess-history-row {
   display: flex;
@@ -274,16 +279,42 @@
 }
 .sess-project-tree-row {
   position: relative;
-  min-height: 36px;
-  border-radius: 8px;
+  min-height: 38px;
+  border-radius: var(--keeco-radius-md);
   gap: 0;
+  /* Layer 1: project rows carry the soft primary block and the primary edge
+     bar at rest, not only on hover. */
+  background: var(--keeco-color-primary-soft);
+  box-shadow: inset 3px 0 0 var(--keeco-color-primary);
 }
-.sess-project-tree-row:hover,
-.sess-project-tree-row[data-selected='true'] {
-  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+.sess-project-tree-row:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--keeco-color-primary);
+}
+.sess-project-tree-row:hover {
+  background: color-mix(in srgb, var(--keeco-color-primary) 12%, var(--keeco-color-primary-soft));
 }
 .sess-project-tree-row[data-selected='true'] {
   color: var(--sess-text);
+}
+.sess-project-tree-row .sess-project-title {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-body);
+}
+.sess-project-tree-row[data-selected='true'] .sess-project-title {
+  color: var(--keeco-color-primary-on-soft);
+}
+/* Drop indicators sit after the resting styles so the投放态 keeps priority
+   over the block, the bar (including its :dir(rtl) mirror) and the hover mix. */
+.sess-project-tree-row[data-drop='session'] {
+  background: color-mix(in srgb, var(--sess-accent) 18%, transparent);
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.sess-project-tree-row[data-drop='before'] {
+  box-shadow: inset 0 2px var(--sess-accent);
+}
+.sess-project-tree-row[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--sess-accent);
 }
 .sess-project-tree-name {
   flex: 1;

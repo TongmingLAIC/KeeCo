@@ -857,13 +857,13 @@ it('widens the history column with the viewport until the reader chooses a width
   try {
     render(<Fixture initialEntry="/session/one" />);
     const history = await screen.findByRole('navigation', { name: '会话历史' });
-    expect(history.style.width).toBe('422px');
+    expect(history.style.width).toBe('326px');
     setViewportWidth(1600);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
+    expect(history.style.width).toBe('272px');
     setViewportWidth(2560);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('440px');
+    expect(history.style.width).toBe('360px');
   } finally {
     setViewportWidth(previous);
   }
@@ -905,11 +905,11 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.pointerUp(separator);
     expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
     fireEvent.doubleClick(separator);
-    expect(history.style.width).toBe('280px');
+    expect(history.style.width).toBe('240px');
     expect(localStorage.getItem('keeco.session.history-width')).toBeNull();
     setViewportWidth(1600);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
+    expect(history.style.width).toBe('272px');
   } finally {
     setViewportWidth(previous);
   }
