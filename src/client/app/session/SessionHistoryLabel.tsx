@@ -19,12 +19,14 @@ function compactDateTime(full: string, relativeDay: boolean): string {
 export function SessionHistoryLabel({
   session,
   projectName,
-  timeOnly
+  timeOnly,
+  updatedAt
 }: {
   session: { title: string; scheduledAt?: string | undefined };
   projectName?: string | undefined;
   /** The row sits under its task, so the run time alone identifies it. */
   timeOnly?: boolean;
+  updatedAt?: string | undefined;
 }) {
   const scheduled = session.scheduledAt ? formatDateTime(session.scheduledAt) : undefined;
   const time = scheduled && (
@@ -43,6 +45,11 @@ export function SessionHistoryLabel({
         </span>
       )}
       {projectName && <small>{projectName}</small>}
+      {updatedAt && (
+        <small aria-hidden title={interfaceCopy('更新时间')}>
+          {updatedAt}
+        </small>
+      )}
     </span>
   );
 }
