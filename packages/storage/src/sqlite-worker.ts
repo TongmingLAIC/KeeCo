@@ -56,6 +56,41 @@ try {
   });
   port.close();
 }
+/** Violation count per (child table, parent table) pair. */
+function foreignKeyViolations(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of db!.prepare('PRAGMA foreign_key_check').iterate()) {
+    const key = JSON.stringify([row['table'], row['parent']]);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** A connection that cannot prove foreign keys are enforced again is never used. */
+function restoreForeignKeys() {
+  try {
+    db!.exec('PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON');
+    if (
+      Number(db!.prepare('PRAGMA foreign_keys').get()?.['foreign_keys']) === 1 &&
+      Number(db!.prepare('PRAGMA legacy_alter_table').get()?.['legacy_alter_table']) === 0
+    )
+      return;
+  } catch {
+    // Refused below.
+  }
+  try {
+    statements!.clear();
+    db!.close();
+    owner!.close();
+  } catch {
+    // The worker exits either way and the owner reports itself closed.
+  } finally {
+    process.exit(1);
+  }
+}
+
+// The interactive transaction that currently holds the connection.
+let openTransaction: number | undefined;
 let commandTail = Promise.resolve();
 port.on(
   'message',
@@ -66,10 +101,24 @@ port.on(
     hostFacts?: { diskType?: string };
     statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
     transaction?: boolean;
+    rebuild?: boolean;
     lifecycleFences?: Int32Array[];
+    tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback' };
   }) => {
     commandTail = commandTail.then(async () => {
+      const phase = request.tx?.phase;
+      // Whether a failure of this request ends a transaction that must be rolled back.
+      let ends = false;
+      let rebuilding = false;
       try {
+        // Fail closed if a command ever arrives across a transaction boundary.
+        if (
+          openTransaction === undefined
+            ? phase !== undefined && phase !== 'begin'
+            : request.tx?.id !== openTransaction || phase === 'begin'
+        )
+          throw Error('sqlite_transaction_ended');
+        ends = request.transaction === true || (phase !== undefined && phase !== 'run');
         if (request.backupPath) {
           await backup(db!, request.backupPath);
           chmodSync(request.backupPath, 0o600);
@@ -143,13 +192,22 @@ port.on(
             throw Error('sqlite_lifecycle_revoked');
         };
         assertLifecycle();
-        if (request.transaction) {
+        if (request.transaction || phase === 'begin') {
+          // foreign_keys is a no-op inside a transaction, and this request is the
+          // only one on the connection until it is restored below.
+          if (request.rebuild && request.transaction && openTransaction === undefined) {
+            rebuilding = true;
+            db!.exec('PRAGMA foreign_keys=OFF');
+          }
           // query_only forbids acquiring a write transaction even for SELECTs.
           // Keep one consistent snapshot and all final predicates; SQLite itself
           // still rejects every write while the owner has selected read-only mode.
           const readOnly = Number(queryOnlyProbe!.get()?.['query_only']) === 1;
           db!.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+          if (phase === 'begin') openTransaction = request.tx!.id;
+          if (rebuilding) db!.exec('PRAGMA legacy_alter_table=ON');
         }
+        const violationsBefore = rebuilding ? foreignKeyViolations() : undefined;
         const results = [];
         let bytes = 0;
         for (const statement of request.statements) {
@@ -221,18 +279,26 @@ port.on(
             results.push({ rows: [], changes: Number(result.changes) });
           }
         }
+        if (violationsBefore)
+          for (const [key, count] of foreignKeyViolations())
+            if (count > (violationsBefore.get(key) ?? 0))
+              throw Error('sqlite_migration_foreign_key_violation');
         // Final atomic active check is the commit linearization point. There is
         // no await before COMMIT; a later revoke cannot undo an accepted commit.
-        assertLifecycle();
-        if (request.transaction) db!.exec('COMMIT');
+        if (phase !== 'rollback') assertLifecycle();
+        if (phase === 'rollback') db!.exec('ROLLBACK');
+        else if (request.transaction || phase === 'commit') db!.exec('COMMIT');
+        if (phase === 'commit' || phase === 'rollback') openTransaction = undefined;
         port.postMessage({ id: request.id, result: results, totalChanges: totalChanges() });
       } catch (error) {
-        if (request.transaction)
+        if (ends) {
+          if (phase !== undefined) openTransaction = undefined;
           try {
             db!.exec('ROLLBACK');
           } catch {
             /* preserve original failure */
           }
+        }
         const message = error instanceof Error ? error.message : 'sqlite_query_failed';
         let changes: number | undefined;
         if (!request.close)
@@ -247,6 +313,8 @@ port.on(
           code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query'),
           totalChanges: changes
         });
+      } finally {
+        if (rebuilding) restoreForeignKeys();
       }
     });
   }

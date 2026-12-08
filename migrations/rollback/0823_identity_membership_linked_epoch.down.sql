@@ -1,0 +1,3 @@
+DROP TRIGGER identity_account_memberships_linked_epoch ON identity_account_memberships;
+DROP FUNCTION identity_account_memberships_linked_epoch();
+ALTER TABLE identity_account_memberships DROP COLUMN linked_at_epoch;

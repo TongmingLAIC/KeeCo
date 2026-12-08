@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
+import { syncDirectory } from './durable-fs.js';
 import { assertStoreKey, type ObjectStore } from './object-store.js';
 
 const STAGING_SUFFIX = /\.[0-9a-f]{32}\.tmp$/;
@@ -29,14 +30,7 @@ export class FsObjectStore implements ObjectStore {
         await file.close();
       }
       await rename(temporary, target);
-      if (process.platform !== 'win32') {
-        const directory = await open(dirname(target), 'r');
-        try {
-          await directory.sync();
-        } finally {
-          await directory.close();
-        }
-      }
+      await syncDirectory(dirname(target));
     } finally {
       await rm(temporary, { force: true });
     }

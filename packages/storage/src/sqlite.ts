@@ -13,6 +13,8 @@ import {
   isSqliteOwnerErrorCode,
   type SqliteOwnerErrorCode
 } from './sqlite-errors.js';
+import type { CommitCheckScope, CoordinateAttempt } from './engine.js';
+import type { SqliteMigrationOptions } from './driver.js';
 
 export type SqliteValue = string | number | null | Uint8Array;
 export interface SqliteStatement {
@@ -40,12 +42,20 @@ export interface SqliteResult {
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
 const DEFAULT_REQUEST_DEADLINE_MS = 15_000;
 const DEFAULT_MIGRATION_DEADLINE_MS = 120_000;
+const DEFAULT_TRANSACTION_IDLE_MS = 5_000;
 
 export interface SqliteOpenOptions {
   /** Overrides the 15s worker request deadline for bounded deadline tests. */
   requestDeadlineMs?: number;
   /** Overrides the 120s deadline for verified pre-migration backups and DDL batches. */
   migrationDeadlineMs?: number;
+  /** Overrides the 5s an open `transact` transaction may go without a command. */
+  transactionIdleMs?: number;
+}
+
+/** The handle of one open `transact` transaction. */
+export interface SqliteTransaction {
+  run(statements: SqliteStatement[]): Promise<SqliteResult[]>;
 }
 const WRITE_VERBS = new Set([
   'INSERT',
@@ -325,6 +335,8 @@ export class SqliteDatabase {
     readonly { active: boolean; guards: readonly SqliteStatement[] }[]
   >();
 
+  readonly commitChecks = new AsyncLocalStorage<CommitCheckScope>();
+
   private readonly lifecycleFences = new AsyncLocalStorage<readonly Int32Array[]>();
 
   /** Opt-in host lifetime fence, separate from durable owner/application SQL predicates.
@@ -471,11 +483,17 @@ export class SqliteDatabase {
     }
   >();
   private readonly locks = new Map<string, Promise<unknown>>();
+  /** Settles when the transaction that holds or last queued for the connection ends. */
+  private gate: Promise<void> | undefined;
+  private waiting = 0;
+  private transactions = 0;
+  private readonly transacting = new AsyncLocalStorage<{ open: boolean }>();
   private constructor(
     private readonly worker: Worker,
     readonly path: string,
     private readonly requestDeadlineMs = DEFAULT_REQUEST_DEADLINE_MS,
-    private readonly migrationDeadlineMs = DEFAULT_MIGRATION_DEADLINE_MS
+    private readonly migrationDeadlineMs = DEFAULT_MIGRATION_DEADLINE_MS,
+    private readonly transactionIdleMs = DEFAULT_TRANSACTION_IDLE_MS
   ) {}
 
   /** Subscribe to committed SQL batches without making listeners part of the write path. */
@@ -488,9 +506,13 @@ export class SqliteDatabase {
     // Observers are post-commit background work. Running them in the writer's
     // context would hand them its revoked lifecycle fence (they would fail
     // closed for their own queries) or enlist their reads in the writer's
-    // commit/consumer guards.
+    // commit guards, commit checks or consumer guards.
     this.readConsumers.exit(() =>
-      this.commitGuards.exit(() => this.lifecycleFences.exit(() => this.dispatchCommit(statements)))
+      this.commitGuards.exit(() =>
+        this.commitChecks.exit(() =>
+          this.lifecycleFences.exit(() => this.dispatchCommit(statements))
+        )
+      )
     );
   }
 
@@ -521,7 +543,13 @@ export class SqliteDatabase {
       resourceLimits: { maxOldGenerationSizeMb: 128 },
       execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
     });
-    const database = new SqliteDatabase(worker, path, requestDeadlineMs, migrationDeadlineMs);
+    const database = new SqliteDatabase(
+      worker,
+      path,
+      requestDeadlineMs,
+      migrationDeadlineMs,
+      options.transactionIdleMs
+    );
     let readyTimer: ReturnType<typeof setTimeout>;
     const ready = new Promise<void>((resolveReady, reject) => {
       readyTimer = setTimeout(
@@ -606,28 +634,38 @@ export class SqliteDatabase {
     close = false,
     backupPath?: string,
     hostFacts?: SqliteBackupHostFacts,
-    deadlineMs = this.requestDeadlineMs
+    deadlineMs = this.requestDeadlineMs,
+    tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback' },
+    rebuild = false
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
-    const guards =
-      !close && !backupPath
+    const scoped =
+      !close && !backupPath && tx?.phase !== 'rollback'
         ? compactCommitGuards(
             (this.commitGuards.getStore() ?? [])
               .filter((scope) => scope.active)
               .flatMap((scope) => scope.guards)
           )
         : [];
-    const finalGuards = guards.filter((guard) => guard.beforeCommit === true);
-    if (guards.length) {
+    // An interactive transaction verifies the guards once it holds the write
+    // lock and repeats the final ones in the request that commits.
+    const guards = !tx || tx.phase === 'begin' ? scoped : [];
+    const finalGuards =
+      !tx || tx.phase === 'commit' ? scoped.filter((guard) => guard.beforeCommit === true) : [];
+    const guarded = guards.length + finalGuards.length > 0;
+    if (guarded) {
       statements = [...guards, ...statements, ...finalGuards];
-      transaction = true;
+      if (!tx) transaction = true;
     }
     // Closed scopes remain enlisted in detached descendants and fail closed.
     // Backup/close retain their existing separate lifecycle contracts.
     const lifecycleFences = !close && !backupPath ? this.lifecycleFences.getStore() : undefined;
-    if (lifecycleFences?.length) transaction = true;
-    if (this.closed || (this.closing && !close))
+    if (lifecycleFences?.length && !tx) transaction = true;
+    if (this.closed || (this.closing && !close && !tx))
       return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
-    if (this.pending.size >= 128) return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
+    if (!tx && this.transacting.getStore()?.open)
+      return Promise.reject(new SqliteOwnerError('sqlite_transaction_reentered'));
+    if (this.pending.size + this.waiting >= 128)
+      return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
     const bytes = statements.length <= 1000 ? requestBytes(statements) : 0;
     if (
       statements.length > 1000 ||
@@ -644,11 +682,22 @@ export class SqliteDatabase {
           }
         })
       );
-    if (this.writeReservationBytes > 0 && (transaction || backupPath)) {
+    if (this.writeReservationBytes > 0 && (transaction || backupPath || tx?.phase === 'begin')) {
       // statfs failures propagate: a missing volume is never admission.
       const stats = await statfs(dirname(this.path));
       if (Number(stats.bsize) * Number(stats.bavail) < this.writeReservationBytes)
         throw new SqliteOwnerError('sqlite_write_reservation_exhausted');
+    }
+    // Nothing may be awaited between this wait and postMessage: a command that
+    // yielded there could reach the worker inside a later transaction.
+    if (!tx && this.gate) {
+      this.waiting++;
+      try {
+        await this.gate;
+      } finally {
+        this.waiting--;
+      }
+      if (this.closed) throw new SqliteOwnerError('sqlite_owner_closed');
     }
     const id = ++this.sequence;
     return new Promise((resolveRequest, reject) => {
@@ -659,7 +708,7 @@ export class SqliteDatabase {
       this.pending.set(id, {
         resolve: (answer) =>
           resolveRequest(
-            guards.length
+            guarded
               ? {
                   ...answer,
                   results: answer.results.slice(
@@ -676,10 +725,12 @@ export class SqliteDatabase {
         id,
         statements,
         transaction,
+        rebuild,
         close,
         backupPath,
         hostFacts,
-        lifecycleFences
+        lifecycleFences,
+        tx
       });
     });
   }
@@ -689,16 +740,111 @@ export class SqliteDatabase {
     if (mutatesDatabase(statements[0]!)) this.notifyCommit(statements);
     return result;
   }
-  /** No async callback transactions: commands cannot interleave at await points. */
   transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
     return this.executeTransaction(statements, this.requestDeadlineMs);
   }
 
+  /**
+   * One interactive transaction. It holds the worker connection from BEGIN
+   * IMMEDIATE until `work` settles: every other command waits at the gate and
+   * is posted afterwards in call order, so nothing interleaves with it.
+   */
+  async transact<T>(work: (tx: SqliteTransaction) => Promise<T>): Promise<T> {
+    if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+    if (this.transacting.getStore()?.open)
+      throw new SqliteOwnerError('sqlite_transaction_reentered');
+    if (this.pending.size + this.waiting >= 128) throw new SqliteOwnerError('sqlite_queue_full');
+    const previous = this.gate;
+    let release!: () => void;
+    const gate = new Promise<void>((resolveGate) => (release = resolveGate));
+    this.gate = gate;
+    const id = ++this.transactions;
+    const scope = { open: false };
+    const mutations: SqliteStatement[] = [];
+    const phase = (name: 'begin' | 'run' | 'commit' | 'rollback', statements: SqliteStatement[]) =>
+      this.send(statements, false, false, undefined, undefined, this.requestDeadlineMs, {
+        id,
+        phase: name
+      });
+    let inFlight = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expire!: (error: SqliteOwnerError) => void;
+    const expired = new Promise<never>((_, reject) => (expire = reject));
+    expired.catch(() => undefined);
+    const idle = () => {
+      timer = setTimeout(() => {
+        scope.open = false;
+        void phase('rollback', [])
+          .catch(() => undefined)
+          .then(() => expire(new SqliteOwnerError('sqlite_transaction_idle')));
+      }, this.transactionIdleMs);
+    };
+    try {
+      if (previous) {
+        this.waiting++;
+        try {
+          await previous;
+        } finally {
+          this.waiting--;
+        }
+      }
+      await phase('begin', []);
+      scope.open = true;
+      idle();
+      const result = await Promise.race([
+        this.transacting.run(scope, () =>
+          work({
+            run: async (statements) => {
+              if (!scope.open) throw new SqliteOwnerError('sqlite_transaction_ended');
+              clearTimeout(timer);
+              inFlight++;
+              try {
+                const answer = await phase('run', statements);
+                mutations.push(...statements.filter(mutatesDatabase));
+                return answer.results;
+              } finally {
+                if (--inFlight === 0 && scope.open) idle();
+              }
+            }
+          })
+        ),
+        expired
+      ]);
+      clearTimeout(timer);
+      // The idle bound may have expired in the turn `work` resolved in.
+      if (!scope.open) await expired;
+      scope.open = false;
+      await phase('commit', []);
+      if (mutations.length) this.notifyCommit(mutations);
+      return result;
+    } catch (error) {
+      clearTimeout(timer);
+      if (scope.open) {
+        scope.open = false;
+        await phase('rollback', []).catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      if (this.gate === gate) this.gate = undefined;
+      release();
+    }
+  }
+
   private executeTransaction(
     statements: SqliteStatement[],
-    deadlineMs: number
+    deadlineMs: number,
+    rebuild = false
   ): Promise<SqliteResult[]> {
-    return this.send(statements, true, false, undefined, undefined, deadlineMs).then((answer) => {
+    return this.send(
+      statements,
+      true,
+      false,
+      undefined,
+      undefined,
+      deadlineMs,
+      undefined,
+      rebuild
+    ).then((answer) => {
       if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
       return answer.results;
     });
@@ -761,7 +907,12 @@ export class SqliteDatabase {
     }
   }
 
-  async migrate(domain: string, version: number, statements: SqliteStatement[]): Promise<void> {
+  async migrate(
+    domain: string,
+    version: number,
+    statements: SqliteStatement[],
+    options: SqliteMigrationOptions = {}
+  ): Promise<void> {
     await this.coordinate('schema:migrations', async () => {
       const previous = Number(
         (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
@@ -813,7 +964,8 @@ export class SqliteDatabase {
             params: [domain, version]
           }
         ],
-        this.migrationDeadlineMs
+        this.migrationDeadlineMs,
+        options.rebuild === true
       );
       point.record.state = 'committed';
       await recordMigrationBackup(point.directory, point.record);
@@ -842,6 +994,10 @@ export class SqliteDatabase {
       if (this.locks.get(key) === pending) this.locks.delete(key);
     }
   }
+  async tryCoordinate<T>(key: string, work: () => Promise<T>): Promise<CoordinateAttempt<T>> {
+    if (this.locks.has(key)) return { held: false };
+    return { held: true, value: await this.coordinate(key, work) };
+  }
   beforeClose(drain: () => Promise<void>): () => void {
     if (this.closed || this.closeRequested) throw new SqliteOwnerError('sqlite_owner_closed');
     this.closeBarriers.add(drain);
@@ -864,7 +1020,12 @@ export class SqliteDatabase {
             'sqlite_dependents_not_drained'
           )
         });
-      this.closing = this.send([], false, true).then(() => {});
+      // New work is refused from here on; a transaction already open, and what
+      // was queued behind it, finishes before the worker is asked to close.
+      this.closing = (async () => {
+        while (this.gate) await this.gate;
+        await this.send([], false, true);
+      })();
       try {
         await this.closing;
       } finally {

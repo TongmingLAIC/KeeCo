@@ -1,0 +1,4 @@
+DROP TRIGGER interaction_resources_attach_endpoint ON interaction_resources;
+DROP FUNCTION interaction_resources_attach_endpoint();
+DROP INDEX interaction_resources_attach_endpoint_idx;
+ALTER TABLE interaction_resources DROP COLUMN attach_endpoint_id;

@@ -5,6 +5,82 @@ const contexts = new AsyncLocalStorage<
   ReadonlyMap<Pool, { client: PoolClient; active: boolean; failed: boolean; failure?: unknown }>
 >();
 
+type PgCommitCheck = (client: PoolClient) => Promise<void>;
+const commitChecks = new AsyncLocalStorage<readonly { pool: Pool; check: PgCommitCheck }[]>();
+/** Per pool, the open transaction body whose commit also runs the checks installed inside it. */
+const openBodies = new AsyncLocalStorage<
+  ReadonlyMap<Pool, { active: boolean; joined: PgCommitCheck[] }>
+>();
+
+/**
+ * `StorageEngine.withCommitCheck` for a host check written against the
+ * client: every transaction on `pool` that `work` causes to commit runs
+ * `check` on its client before COMMIT, whether `pgTransaction`, an engine
+ * over `pool` or a caller of `checkPgCommit` commits it. Checks installed
+ * either way share one list and run in installation order. Installed inside
+ * a transaction on `pool` that is open, `check` also runs where it commits.
+ */
+export function withPgCommitCheck<T>(
+  pool: Pool,
+  check: PgCommitCheck,
+  work: () => Promise<T>
+): Promise<T> {
+  const open = openBodies.getStore()?.get(pool);
+  if (open?.active) open.joined.push(check);
+  return commitChecks.run([...(commitChecks.getStore() ?? []), { pool, check }], work);
+}
+
+/** Runs the checks in force for `pool` on `client`, whose transaction the caller commits next. */
+export function checkPgCommit(pool: Pool, client: PoolClient): Promise<void> {
+  return runCommitChecks(pool, client, []);
+}
+
+async function runCommitChecks(
+  pool: Pool,
+  client: PoolClient,
+  joined: readonly PgCommitCheck[]
+): Promise<void> {
+  const installed = commitChecks.getStore() ?? [];
+  const own = [
+    ...new Set([
+      ...installed.filter((entry) => entry.pool === pool).map((entry) => entry.check),
+      ...joined
+    ])
+  ];
+  if (!own.length) return;
+  // A transaction a check itself commits on this pool would otherwise run them again, without end.
+  await commitChecks.run(
+    installed.filter((entry) => entry.pool !== pool),
+    async () => {
+      for (const check of own) await check(client);
+    }
+  );
+}
+
+/**
+ * Runs `work` as the body of a transaction on `pool` that the caller commits
+ * on `client` next, then the commit checks in force for it, including those
+ * installed inside `work`. A body that `failed` already runs none.
+ */
+export async function pgCommitBody<T>(
+  pool: Pool,
+  client: PoolClient,
+  work: () => Promise<T>,
+  failed: () => boolean = () => false
+): Promise<T> {
+  const open = { active: true, joined: [] as PgCommitCheck[] };
+  try {
+    const value = await openBodies.run(
+      new Map([...(openBodies.getStore() ?? []), [pool, open]]),
+      work
+    );
+    if (!failed()) await runCommitChecks(pool, client, open.joined);
+    return value;
+  } finally {
+    open.active = false;
+  }
+}
+
 /** Domain owners sharing one pool join the same transaction during atomic authority activation. */
 export function pgExecutor(pool: Pool): Pool | PoolClient {
   const context = contexts.getStore()?.get(pool);
@@ -37,7 +113,12 @@ export async function pgTransaction<T>(
   try {
     await client.query('BEGIN');
     const result = await contexts.run(new Map([...(inherited ?? []), [pool, context]]), () =>
-      work(client)
+      pgCommitBody(
+        pool,
+        client,
+        () => work(client),
+        () => context.failed
+      )
     );
     if (context.failed) throw context.failure;
     context.active = false;
@@ -120,11 +201,13 @@ const coordinated = new WeakMap<Pool, Map<string, Promise<unknown>>>();
 export function pgCoordinatedTransaction<T>(
   pool: Pool,
   key: string,
-  work: (client: PoolClient) => Promise<T>
+  work: (client: PoolClient) => Promise<T>,
+  acquire: (client: PoolClient) => Promise<unknown> = (client) =>
+    client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [key])
 ): Promise<T> {
   if (contexts.getStore()?.get(pool)?.active)
     return pgTransaction(pool, async (client) => {
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [key]);
+      await acquire(client);
       return work(client);
     });
   let queue = coordinated.get(pool);
@@ -134,10 +217,41 @@ export function pgCoordinatedTransaction<T>(
     .catch(() => undefined)
     .then(() =>
       pgTransaction(pool, async (client) => {
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [key]);
+        await acquire(client);
         return work(client);
       })
     );
+  queue.set(key, current);
+  void current
+    .finally(() => {
+      if (queue.get(key) === current) queue.delete(key);
+    })
+    .catch(() => undefined);
+  return current;
+}
+
+/**
+ * `pgCoordinatedTransaction` that runs `work` only when `tryAcquire` took
+ * the key at once and no local contender holds or awaits it. Ending the
+ * transaction it opened releases whatever a failed `tryAcquire` took.
+ */
+export function pgTryCoordinatedTransaction<T>(
+  pool: Pool,
+  key: string,
+  work: (client: PoolClient) => Promise<T>,
+  tryAcquire: (client: PoolClient) => Promise<boolean>
+): Promise<{ held: true; value: T } | { held: false }> {
+  const attempt = () =>
+    pgTransaction(pool, async (client) =>
+      (await tryAcquire(client))
+        ? { held: true as const, value: await work(client) }
+        : { held: false as const }
+    );
+  if (contexts.getStore()?.get(pool)?.active) return attempt();
+  let queue = coordinated.get(pool);
+  if (!queue) coordinated.set(pool, (queue = new Map()));
+  if (queue.has(key)) return Promise.resolve({ held: false });
+  const current = attempt();
   queue.set(key, current);
   void current
     .finally(() => {
