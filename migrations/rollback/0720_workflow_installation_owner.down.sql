@@ -1,0 +1,4 @@
+ALTER TABLE workflow_account_installations DROP CONSTRAINT workflow_account_installations_one_owner;
+ALTER TABLE workflow_account_installations DROP CONSTRAINT workflow_account_installations_owner_workflow;
+ALTER TABLE workflow_account_installations DROP COLUMN owner_id;
+ALTER TABLE workflow_account_installations ALTER COLUMN account_id SET NOT NULL;

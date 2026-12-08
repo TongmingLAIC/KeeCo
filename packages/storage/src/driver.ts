@@ -1,4 +1,5 @@
 import { SqliteOwnerError } from './sqlite-errors.js';
+import type { CommitCheckScope, CoordinateAttempt, EngineAsyncContext } from './engine.js';
 
 /**
  * Portable local SQLite driver port (E 批 / EC-07 M1-M2 — A02 goal line
@@ -28,16 +29,28 @@ import { SqliteOwnerError } from './sqlite-errors.js';
  *    is not).
  * 2. `transaction` is ONE all-or-nothing batch: statements run sequentially,
  *    any failure rolls back the whole batch and rejects with a taxonomy
- *    code; no async callbacks inside (commands cannot interleave at await
- *    points).
+ *    code. `transact` is ONE interactive transaction: it holds the connection
+ *    from `BEGIN IMMEDIATE` until `work` settles, commits when `work`
+ *    resolves and rolls back when it rejects, the rejection unchanged. Every
+ *    other command, a later `transact` included, waits behind it and then
+ *    runs in call order. `work` reaches the database through its handle
+ *    only: a command it awaits on the driver itself could never run, so the
+ *    driver refuses it at once (`sqlite_transaction_reentered`) where it can
+ *    tell the caller, and in every case rolls back a transaction that issues
+ *    no command for the idle bound and rejects it `sqlite_transaction_idle`.
  * 3. `coordinate` is an in-process mutex per key — explicitly NOT a
- *    transaction; it never commits or rolls back anything.
+ *    transaction; it never commits or rolls back anything. `tryCoordinate`
+ *    takes the same mutex only when nobody holds or awaits it.
  * 4. `migrate` keeps per-domain version + statement-checksum bookkeeping:
  *    idempotent re-runs, checksum mismatch, version-gap and
- *    newer-than-runtime refusals all typed.
+ *    newer-than-runtime refusals all typed. A `rebuild` step runs as one
+ *    queue turn with foreign keys off, and foreign keys are on again before
+ *    any other command runs.
  * 5. `close` drains `beforeClose` barriers first (a failed barrier rejects
  *    the close and leaves the driver usable and retryable); after a resolved
- *    close every method rejects `sqlite_owner_closed`.
+ *    close every method rejects `sqlite_owner_closed`. A close requested
+ *    while a transaction is open waits for that transaction to commit or roll
+ *    back; it never interrupts one.
  * 6. Failures surface as `SqliteOwnerError` taxonomy codes — never as raw
  *    native driver messages — so domain adapters can branch identically on
  *    every host.
@@ -60,16 +73,52 @@ export interface SqliteDriverResult {
   changes: number;
 }
 
+export interface SqliteMigrationOptions {
+  /**
+   * The step replaces tables in place (create, copy, drop, rename back) and
+   * runs as SQLite's documented table rebuild: foreign keys off around the
+   * transaction, `legacy_alter_table` on inside it, and a foreign key check
+   * that fails the step when it introduces a violation. Other tables'
+   * references, cascades and triggers keep pointing at the replaced name. A
+   * rename meant to carry references to a new name belongs in a step
+   * without this option. Not part of the step checksum.
+   */
+  rebuild?: boolean;
+}
+
+/** The handle of one open `transact` transaction. */
+export interface SqliteDriverTransaction {
+  /**
+   * Runs `statements` in order inside the open transaction. The first failure,
+   * a failed `expectRows` guard included, rejects with a taxonomy code and
+   * leaves the transaction open with the earlier statements applied.
+   */
+  run(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]>;
+}
+
 export interface SqliteDriverPort {
   /** Absolute database file path (identity of the owner domain). */
   readonly path: string;
   query(sql: string, params?: readonly SqliteDriverValue[]): Promise<SqliteDriverResult>;
   transaction(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]>;
+  transact<T>(work: (tx: SqliteDriverTransaction) => Promise<T>): Promise<T>;
   coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
+  /**
+   * `coordinate` that resolves `{ held: false }` at once, without running
+   * `work`, while the key is held or awaited.
+   */
+  tryCoordinate<T>(key: string, work: () => Promise<T>): Promise<CoordinateAttempt<T>>;
+  /**
+   * Where `sqliteEngine` keeps the commit checks installed for this database,
+   * so engines over one driver share them. An engine over a driver without
+   * it refuses `withCommitCheck`.
+   */
+  readonly commitChecks?: EngineAsyncContext<CommitCheckScope> | undefined;
   migrate(
     domain: string,
     version: number,
-    statements: readonly SqliteDriverStatement[]
+    statements: readonly SqliteDriverStatement[],
+    options?: SqliteMigrationOptions
   ): Promise<void>;
   /** Register a drain barrier for close(); returns its remover. */
   beforeClose(drain: () => Promise<void>): () => void;
@@ -79,7 +128,9 @@ export interface SqliteDriverPort {
 const DRIVER_MEMBERS: readonly (keyof SqliteDriverPort)[] = [
   'query',
   'transaction',
+  'transact',
   'coordinate',
+  'tryCoordinate',
   'migrate',
   'beforeClose',
   'close'
@@ -126,6 +177,39 @@ export type { SqliteOwnerErrorCode } from './sqlite-errors.js';
 // back into this file, so zero runtime dependencies), re-exported here so
 // every domain's migration entry — including mobile-closed ones like
 // identity — composes the ONE implementation without the Node transport.
+export {
+  StorageEngineError,
+  createTableSql,
+  defineTable,
+  ownsExecution,
+  schemaMismatches,
+  sqliteCommitFence,
+  sqliteEngine,
+  sqliteLeaseFence,
+  type ColumnDefinition,
+  type ColumnType,
+  type CommitCheck,
+  type CommitCheckScope,
+  type CommitFence,
+  type CommitLease,
+  type CoordinateAttempt,
+  type EngineAsyncContext,
+  type EngineColumn,
+  type EngineIndex,
+  type EngineResult,
+  type EngineStatement,
+  type EngineValue,
+  type GuardStatement,
+  type LeaseFence,
+  type IndexDefinition,
+  type StorageEngine,
+  type StorageTransaction,
+  type TableDefinition
+} from './engine.js';
+export {
+  storageEngineConformanceChecks,
+  type StorageEngineConformanceCheck
+} from './engine-conformance.js';
 export {
   applyDomainMigrations,
   type DomainMigrationDatabase,

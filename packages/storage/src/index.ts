@@ -23,9 +23,51 @@ export {
   assertSqliteDriverShape,
   type SqliteDriverPort,
   type SqliteDriverResult,
+  type SqliteDriverTransaction,
   type SqliteDriverStatement,
-  type SqliteDriverValue
+  type SqliteDriverValue,
+  type SqliteMigrationOptions
 } from './driver.js';
+export {
+  StorageEngineError,
+  createTableSql,
+  defineTable,
+  ownsExecution,
+  schemaMismatches,
+  sqliteCommitFence,
+  sqliteEngine,
+  sqliteLeaseFence,
+  type ColumnDefinition,
+  type ColumnType,
+  type CommitCheck,
+  type CommitCheckScope,
+  type CommitFence,
+  type CommitLease,
+  type CoordinateAttempt,
+  type EngineAsyncContext,
+  type EngineColumn,
+  type EngineIndex,
+  type EngineResult,
+  type EngineStatement,
+  type EngineValue,
+  type GuardStatement,
+  type LeaseFence,
+  type IndexDefinition,
+  type StorageEngine,
+  type StorageTransaction,
+  type TableDefinition
+} from './engine.js';
+export {
+  storageEngineConformanceChecks,
+  type StorageEngineConformanceCheck
+} from './engine-conformance.js';
+export {
+  numberedParameters,
+  postgresCommitFence,
+  postgresEngine,
+  postgresIsolatedEngine,
+  postgresTransactionEngine
+} from './engine-postgres.js';
 export {
   sqliteDriverConformanceChecks,
   type SqliteDriverConformanceCheck,
@@ -42,6 +84,7 @@ export {
   type PersonalDataCapacity
 } from './dataroot.js';
 import type { DatabaseConfig } from '@keeco/config';
+import { bindExecutionScope } from './engine-postgres.js';
 
 export {
   acquireRuntimeAdmission,
@@ -98,8 +141,10 @@ export function createPool(
   // now-unqueryable client, while the process remains alive to recover.
   pool.on('connect', (client) => {
     client.on('error', onError);
+    bindExecutionScope(client, executionScope ?? null);
   });
   pool.on('error', onError);
+  bindExecutionScope(pool, executionScope ?? null);
   return pool;
 }
 
@@ -391,8 +436,10 @@ export type { FairScheduler, SchedulingRequest } from './fair-scheduler.js';
 export { assertPersistentMountLimits, type PersistentMountLimit } from './persistent-mounts.js';
 
 export {
+  checkPgCommit,
   pgExecutor,
   pgTransaction,
+  withPgCommitCheck,
   pgCoordinatedTransaction,
   pgResourceResult,
   requirePgResourceResult,
@@ -400,3 +447,4 @@ export {
 } from './pg-transaction.js';
 
 export { FsObjectStore } from './fs-object-store.js';
+export { syncDirectory } from './durable-fs.js';

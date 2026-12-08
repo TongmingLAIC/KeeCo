@@ -1,0 +1,9 @@
+DROP TRIGGER artifact_validations_dependencies ON artifact_validations;
+DROP TRIGGER session_delivery_claims_targets ON session_delivery_claims;
+DROP TRIGGER session_delivery_manifests_relations ON session_delivery_manifests;
+DROP FUNCTION artifact_validations_dependencies();
+DROP FUNCTION session_delivery_claims_targets();
+DROP FUNCTION session_delivery_manifests_relations();
+DROP TABLE artifact_validation_dependencies;
+DROP TABLE session_delivery_receipts;
+DROP TABLE session_delivery_claims;
