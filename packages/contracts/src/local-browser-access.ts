@@ -3,10 +3,7 @@ export type LocalHostProofPurpose = 'desktop-session';
 
 export const LOCAL_HOST_STARTUP_MESSAGE = 'local-startup';
 export type LocalHostStartupStage =
-  | 'module-load-start'
-  | 'local-data'
-  | 'builtin-apps'
-  | 'builtin-apps-progress';
+  'module-load-start' | 'local-data' | 'builtin-apps' | 'builtin-apps-progress';
 
 /** i/n progress inside one stage; only meaningful for `builtin-apps-progress`. */
 export interface LocalHostStartupProgress {

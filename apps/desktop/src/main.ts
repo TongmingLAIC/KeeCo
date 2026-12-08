@@ -1234,8 +1234,7 @@ class DesktopHost {
     const contents = window.webContents;
     if (contents.getURL() !== startupUrl) return;
     await contents
-      .executeJavaScript(
-        startupStageScript(startupUrl, pageStage, this.language, progress), true)
+      .executeJavaScript(startupStageScript(startupUrl, pageStage, this.language, progress), true)
       .catch(() => undefined);
   }
 
@@ -1379,7 +1378,9 @@ class DesktopHost {
     window.on('closed', () => {
       this.window = null;
     });
-    void window.loadURL(fatalPageUrl(code, message, this.language, details)).then(() => window.show());
+    void window
+      .loadURL(fatalPageUrl(code, message, this.language, details))
+      .then(() => window.show());
   }
 
   /* ---------------------------------------------------------------------- */

@@ -11580,7 +11580,9 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
           onStartupStage: (stage, progress) => {
             if (process.connected)
               process.send?.(
-                progress ? { type: LOCAL_HOST_STARTUP_MESSAGE, stage, progress } : { type: LOCAL_HOST_STARTUP_MESSAGE, stage },
+                progress
+                  ? { type: LOCAL_HOST_STARTUP_MESSAGE, stage, progress }
+                  : { type: LOCAL_HOST_STARTUP_MESSAGE, stage },
                 () => {}
               );
           }

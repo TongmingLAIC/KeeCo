@@ -221,7 +221,12 @@ describe('startup timeout attribution copy', () => {
 
   it('composes the timeout dialog from the real stuck stage and wait', () => {
     const zh = startupTimeoutCopy(
-      { stage: '初始化内置应用', waitedMs: 180_400, logPath: 'D:/data/logs/backend.log', timeoutMs: 180_000 },
+      {
+        stage: '初始化内置应用',
+        waitedMs: 180_400,
+        logPath: 'D:/data/logs/backend.log',
+        timeoutMs: 180_000
+      },
       'zh-CN'
     );
     expect(zh.message).toContain('启动超时');

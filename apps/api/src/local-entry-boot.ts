@@ -6,6 +6,7 @@
 // behavior to before.
 import { LOCAL_HOST_STARTUP_MESSAGE } from '@keeco/contracts/local-browser-access';
 
-if (process.connected) process.send?.({ type: LOCAL_HOST_STARTUP_MESSAGE, stage: 'module-load-start' }, () => {});
+if (process.connected)
+  process.send?.({ type: LOCAL_HOST_STARTUP_MESSAGE, stage: 'module-load-start' }, () => {});
 
 await import('./local-entry.js');
