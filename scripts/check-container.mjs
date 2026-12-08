@@ -33,7 +33,9 @@ import { glob } from 'node:fs/promises';
  *   and never build-only trees (src, vendor, tests, docs, config, public);
  * - workspace symlinks shipped in the final image resolve inside the copied
  *   roots — dangling or escaping links are flagged (mirrors the in-container
- *   verification performed during the live build).
+ *   verification performed during the live build);
+ * - the image keeps only the packages its server entry points resolve, and
+ *   none of them belongs to the browser client.
  *
  * Static checks are necessary evidence, never a substitute for building and
  * running the image.
@@ -336,8 +338,8 @@ export function checkRuntimeLayout(text) {
   // The prune stage must clean links that would dangle outside the copied
   // roots (e.g. node_modules/@keeco/client -> ../../src/client).
   const build = findStage(stages, 'build');
-  const prunes = (build?.runs ?? []).filter((run) => run.includes('npm prune --omit=dev'));
-  if (prunes.length === 0) violations.push('build stage never runs npm prune --omit=dev');
+  if (!build?.runs.some((run) => run.includes('node scripts/check-container.mjs --prune-packages')))
+    violations.push('build stage does not prune node_modules to the server packages');
   if (!build?.runs.some((run) => run.includes('node scripts/check-container.mjs --prune-links')))
     violations.push('build stage lacks the dangling workspace-link cleanup');
   return { violations };
@@ -387,6 +389,110 @@ export function checkSymlinksInRoots(rootDir, roots) {
   return { violations, links, invalidLinks };
 }
 
+/** Workspaces whose entry points the image runs: the API server and the CLI. */
+const SERVER_WORKSPACES = ['apps/api', 'apps/cli'];
+/** Roots of the browser client's dependency tree. */
+const BROWSER_ONLY =
+  /^(react-dom|antd|monaco-editor|mermaid|echarts|shiki|lucide-react|@excalidraw\/excalidraw|@(flowgram\.ai|ant-design)\/.+)$/;
+
+const lockPackages = (root) =>
+  JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')).packages ?? {};
+const packageName = (location) => location.slice(location.lastIndexOf('node_modules/') + 13);
+
+/**
+ * Lock locations the server workspaces resolve, each mapped to the location
+ * that reached it. These are the edges a production install scoped to those
+ * workspaces follows: an optional peer the lock resolves is one of them.
+ */
+export function serverPackageClosure(packages) {
+  const reachedFrom = new Map(SERVER_WORKSPACES.map((workspace) => [workspace, null]));
+  const queue = [...reachedFrom.keys()];
+  for (let location = queue.shift(); location !== undefined; location = queue.shift()) {
+    const entry = packages[location];
+    if (!entry) throw new Error(`Lockfile has no entry for ${location}`);
+    const parts = location.split('/');
+    const names = [entry.dependencies, entry.optionalDependencies, entry.peerDependencies].flatMap(
+      (edges) => Object.keys(edges ?? {})
+    );
+    for (const name of names) {
+      const installed = [...parts.keys(), parts.length]
+        .map((up) => [...parts.slice(0, parts.length - up), 'node_modules', name].join('/'))
+        .find((candidate) => packages[candidate]);
+      if (!installed) continue;
+      // A workspace link ships with the workspace it points at.
+      const targets = packages[installed].link
+        ? [installed, packages[installed].resolved]
+        : [installed];
+      for (const target of targets) {
+        if (reachedFrom.has(target)) continue;
+        reachedFrom.set(target, location);
+        queue.push(target);
+      }
+    }
+  }
+  return reachedFrom;
+}
+
+/** Names the edge that pulls a browser-only package into the server closure. */
+export function checkServerPackages(packages) {
+  const closure = serverPackageClosure(packages);
+  const browserOnly = (location) =>
+    location.includes('node_modules/') && BROWSER_ONLY.test(packageName(location));
+  const violations = [];
+  for (const [location, from] of closure) {
+    if (!browserOnly(location) || browserOnly(from ?? '')) continue;
+    const path = [location];
+    for (let step = from; step; step = closure.get(step)) path.push(step);
+    violations.push(`server packages include the browser-only ${path.join(' <- ')}`);
+  }
+  return { violations, closure };
+}
+
+/**
+ * Removes every node_modules entry outside the server closure, in the root
+ * node_modules and in each workspace's own. Nothing is removed while the
+ * closure itself is in violation.
+ */
+export function pruneServerPackages(root) {
+  const packages = lockPackages(root);
+  const { violations, closure } = checkServerPackages(packages);
+  const removed = [];
+  if (violations.length > 0) return { violations, removed, kept: 0 };
+  const visit = (modules) => {
+    const dir = join(root, modules);
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir)) {
+      // Other dot entries are tool caches and npm's record of the tree as it was.
+      if (entry === '.bin') continue;
+      const names = entry.startsWith('@')
+        ? readdirSync(join(dir, entry)).map((name) => `${entry}/${name}`)
+        : [entry];
+      for (const name of names) {
+        const location = `${modules}/${name}`;
+        if (!closure.has(location)) {
+          rmSync(join(root, location), { recursive: true, force: true });
+          removed.push(location);
+        } else if (!packages[location].link) {
+          visit(`${location}/node_modules`);
+        }
+      }
+      if (entry.startsWith('@') && readdirSync(join(dir, entry)).length === 0)
+        rmSync(join(dir, entry), { recursive: true });
+    }
+  };
+  for (const location of Object.keys(packages)) {
+    if (!location.includes('node_modules/')) visit(join(location, 'node_modules'));
+  }
+  let kept = 0;
+  for (const location of closure.keys()) {
+    if (existsSync(join(root, location))) kept++;
+    // Only a platform-specific optional package may be absent from an install.
+    else if (!packages[location].optional)
+      violations.push(`server package is not installed: ${location}`);
+  }
+  return { violations, removed, kept };
+}
+
 /** Orchestrates every real-repo check; used by the CLI and the tests. */
 export async function runStaticChecks(repo = repoRoot) {
   const violations = [];
@@ -396,6 +502,7 @@ export async function runStaticChecks(repo = repoRoot) {
   violations.push(...context.violations);
   const layout = checkRuntimeLayout(readFileSync(join(repo, 'deploy', 'Dockerfile'), 'utf8'));
   violations.push(...layout.violations);
+  violations.push(...checkServerPackages(lockPackages(repo)).violations);
   return { violations, coverage };
 }
 
@@ -437,6 +544,16 @@ if (isMain && process.argv[2] === '--prune-links') {
     if (invalidLinks.length === 0) break;
     for (const link of invalidLinks) rmSync(link);
   }
+} else if (isMain && process.argv[2] === '--prune-packages') {
+  // The build context never carries .git; a checkout keeps its development install.
+  if (existsSync(join(repoRoot, '.git')))
+    throw new Error('--prune-packages removes installed packages: image build only');
+  const { violations, removed, kept } = pruneServerPackages(repoRoot);
+  if (violations.length > 0) {
+    for (const violation of violations) console.error(violation);
+    process.exit(1);
+  }
+  console.log(`server packages: kept ${kept}, removed ${removed.length}`);
 } else if (isMain) {
   const { violations, coverage } = await runStaticChecks(repoRoot);
   const seeded = buildSymlinkFixture();
