@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rm, realpath } from 'node:fs/promises';
 import { constants, createReadStream } from 'node:fs';
-import { isAbsolute, join, dirname, resolve, delimiter, relative } from 'node:path';
+import { isAbsolute, join, dirname, resolve, relative } from 'node:path';
+import {
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
+  parsePathDirectories,
+  probeExecutable,
+  SCAN_BUDGET_MS
+} from './executable-discovery.js';
 import { userInfo } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newEntityId } from '@keeco/ids';
@@ -29,6 +36,8 @@ export interface CodexConnectionConfig {
   model?: string | undefined;
   credentialStore?: 'keyring';
   apiCredentials?: { apiKey: string; baseUrl: string };
+  /** Script entry parsed from an npm-style shim; detection evidence, never executed here. */
+  resolvedTarget?: string | undefined;
   writable: boolean;
   timeoutMs: number;
 }
@@ -78,28 +87,38 @@ export type CodexRpcFactory = (input: {
 }) => CodexRpc;
 
 export async function discoverCodexExecutable(searchPath = ''): Promise<string | null> {
-  const candidates = [
-    ...searchPath
-      .split(delimiter)
-      .filter(isAbsolute)
-      .map((path) => join(path, process.platform === 'win32' ? 'codex.exe' : 'codex')),
-    ...(process.platform === 'darwin'
-      ? [
-          '/Applications/Codex.app/Contents/Resources/codex',
-          '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
-        ]
-      : [])
-  ];
-  for (const candidate of candidates) {
-    try {
-      await access(candidate, constants.X_OK);
-      return await realpath(candidate);
-    } catch {
-      /* A candidate is not an approved connection. */
-    }
+  const found = await probeCodex(searchPath);
+  if (!found.found || !found.executable) return null;
+  try {
+    return await realpath(found.executable);
+  } catch {
+    // A candidate found by the initial probe can disappear before realpath.
+    return null;
   }
-  return null;
 }
+
+/** Read-only probe (PATH + PATHEXT + package-manager conventions + locator). */
+async function probeCodex(searchPath = '') {
+  const system = nodeDiscoverySystem();
+  return probeExecutable(
+    {
+      name: 'codex',
+      directories: parsePathDirectories(searchPath, system),
+      ...(system.platform === 'darwin'
+        ? {
+            extraCandidates: [
+              '/Applications/Codex.app/Contents/Resources/codex',
+              '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+            ]
+          }
+        : {}),
+      budgetMs: SCAN_BUDGET_MS
+    },
+    nodeDiscoveryIo(),
+    system
+  );
+}
+
 /** Discovery does not launch a runtime or grant an account capability. */
 export async function desktopCodexConfig(
   configured: CodexConnectionConfig | null | undefined,
@@ -107,16 +126,22 @@ export async function desktopCodexConfig(
   searchPath = ''
 ): Promise<CodexConnectionConfig | null> {
   if (configured !== undefined) return configured;
-  const executable = await discoverCodexExecutable(searchPath);
-  return executable
-    ? {
-        executable,
-        home: join(dataRoot, 'external-agents', 'codex', 'profile'),
-        workspaceRoot: join(dataRoot, 'external-agents', 'codex', 'workspaces'),
-        writable: false,
-        timeoutMs: 180_000
-      }
-    : null;
+  const found = await probeCodex(searchPath);
+  if (!found.found || !found.executable) return null;
+  let executable = found.executable;
+  try {
+    executable = await realpath(found.executable);
+  } catch {
+    // A candidate found by the initial probe can disappear before realpath.
+  }
+  return {
+    executable,
+    ...(found.resolvedTarget ? { resolvedTarget: found.resolvedTarget } : {}),
+    home: join(dataRoot, 'external-agents', 'codex', 'profile'),
+    workspaceRoot: join(dataRoot, 'external-agents', 'codex', 'workspaces'),
+    writable: false,
+    timeoutMs: 180_000
+  };
 }
 const digestOf = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
