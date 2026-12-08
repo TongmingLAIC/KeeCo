@@ -44,7 +44,7 @@
 }
 .plugin-action-list strong {
   color: var(--keeco-color-text-heading);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
 }
 .plugin-action-list p {
   margin: var(--keeco-space-1) 0 0;
@@ -77,6 +77,7 @@
   overflow: hidden;
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
+  interpolate-size: allow-keywords;
 }
 .plugin-capability-groups details + details {
   border-block-start: 1px solid var(--keeco-color-split);
@@ -89,12 +90,25 @@
   gap: var(--keeco-space-3);
   border-radius: 0;
   padding-inline-start: var(--keeco-space-4);
+  color: var(--keeco-color-primary-muted);
+  background: var(--keeco-color-primary-soft);
+}
+.plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--keeco-color-primary);
+}
+.plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary:hover {
+  background: var(--keeco-color-primary-border);
 }
 .plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary:focus-visible {
   outline-offset: -2px;
 }
 .plugin-capability-groups summary strong {
-  font-weight: var(--keeco-weight-medium);
+  font-weight: var(--keeco-weight-strong);
   color: var(--keeco-color-text-heading);
 }
 .plugin-capability-group-title {
@@ -108,7 +122,7 @@
 }
 .plugin-capability-group-count {
   flex: none;
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-primary-on-soft);
   font-size: var(--keeco-font-caption);
   white-space: nowrap;
 }
@@ -119,6 +133,8 @@
 }
 .plugin-capability-group-body .plugin-action-list {
   padding: 0;
+  padding-inline-start: var(--keeco-space-6);
+  padding-inline-end: var(--keeco-space-4);
   background: transparent;
 }
 .plugin-capability-group-body .plugin-action-exchange .plugin-action-list {
@@ -191,4 +207,14 @@
 }
 .plugin-action-exchange strong svg {
   color: var(--keeco-color-primary-on-soft);
+}
+.plugin-capability-groups > details::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition:
+    block-size 0.2s ease,
+    content-visibility 0.2s allow-discrete;
+}
+.plugin-capability-groups > details[open]::details-content {
+  block-size: auto;
 }
