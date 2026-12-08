@@ -66,6 +66,30 @@
       "browser": "./src/modules/linkee-community/icon.svg",
       "import": "./src/modules/linkee-community/icon.svg"
     },
+    "./kee": {
+      "types": "./dist/modules/kee/index.d.ts",
+      "import": "./dist/modules/kee/index.js"
+    },
+    "./kee/client": {
+      "types": "./src/modules/kee/client/index.tsx",
+      "browser": "./src/modules/kee/client/index.tsx",
+      "default": "./src/modules/kee/client/index.tsx"
+    },
+    "./kee/keeco.yaml": "./src/modules/kee/keeco.yaml",
+    "./volcengine-ark/client": {
+      "types": "./src/modules/model-services/volcengine-ark/client/index.ts",
+      "browser": "./src/modules/model-services/volcengine-ark/client/index.ts",
+      "default": "./src/modules/model-services/volcengine-ark/client/index.ts"
+    },
+    "./volcengine-ark/contracts": {
+      "types": "./src/modules/model-services/volcengine-ark/contracts.ts",
+      "browser": "./src/modules/model-services/volcengine-ark/contracts.ts",
+      "import": "./dist/modules/model-services/volcengine-ark/contracts.js"
+    },
+    "./volcengine-ark/service": {
+      "types": "./dist/modules/model-services/volcengine-ark/service/index.d.ts",
+      "import": "./dist/modules/model-services/volcengine-ark/service/index.js"
+    },
     "./memory": "./dist/modules/memory/index.js",
     "./memory/icon.svg": {
       "browser": "./src/modules/memory/icon.svg",
@@ -106,6 +130,27 @@
       "browser": "./src/modules/permission-control/client/options.ts",
       "import": "./src/modules/permission-control/client/options.ts"
     },
+    "./starmap": {
+      "keeco-source": "./src/modules/starmap/entry.ts",
+      "types": "./dist/modules/starmap/entry.d.ts",
+      "import": "./dist/releases/starmap/dist/plugin.mjs"
+    },
+    "./starmap/package.json": "./dist/releases/starmap/package.json",
+    "./starmap/identity": {
+      "types": "./src/modules/starmap/identity.ts",
+      "browser": "./src/modules/starmap/identity.ts",
+      "import": "./dist/modules/starmap/identity.js"
+    },
+    "./starmap/client": {
+      "types": "./src/modules/starmap/client/index.tsx",
+      "browser": "./src/modules/starmap/client/index.tsx",
+      "import": "./src/modules/starmap/client/index.tsx"
+    },
+    "./starmap/client/ConnectionTopologyPage": {
+      "types": "./src/modules/starmap/client/ConnectionTopologyPage.tsx",
+      "browser": "./src/modules/starmap/client/ConnectionTopologyPage.tsx",
+      "import": "./src/modules/starmap/client/ConnectionTopologyPage.tsx"
+    },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
     "./project-files/tools": {
@@ -117,6 +162,11 @@
       "keeco-source": "./src/modules/project-files/index.ts",
       "types": "./dist/modules/project-files/index.d.ts",
       "import": "./dist/modules/project-files/index.js"
+    },
+    "./shell": {
+      "keeco-source": "./src/modules/shell/index.ts",
+      "types": "./dist/modules/shell/index.d.ts",
+      "import": "./dist/modules/shell/index.js"
     },
     "./research": "./dist/modules/research/index.js",
     "./session-commands": "./dist/modules/session-commands/index.js",
@@ -248,6 +298,16 @@
     "./directory/personal-repository": {
       "types": "./dist/modules/directory/personal-repository.d.ts",
       "default": "./dist/modules/directory/personal-repository.js"
+    },
+    "./directory/personal-routes": {
+      "keeco-source": "./src/modules/directory/personal-routes.ts",
+      "types": "./dist/modules/directory/personal-routes.d.ts",
+      "default": "./dist/modules/directory/personal-routes.js"
+    },
+    "./todos/routes": {
+      "keeco-source": "./src/modules/personal-todos/routes.ts",
+      "types": "./dist/modules/personal-todos/routes.d.ts",
+      "default": "./dist/modules/personal-todos/routes.js"
     },
     "./agenda/personal": {
       "types": "./dist/modules/meeting-agenda/personal.d.ts",
@@ -661,6 +721,11 @@
       "browser": "./src/modules/connections/client/PeerConnectDialog.tsx",
       "import": "./src/modules/connections/client/PeerConnectDialog.tsx"
     },
+    "./connections/client/AccountConnectionCode": {
+      "types": "./src/modules/connections/client/AccountConnectionCode.tsx",
+      "browser": "./src/modules/connections/client/AccountConnectionCode.tsx",
+      "import": "./src/modules/connections/client/AccountConnectionCode.tsx"
+    },
     "./authoring/client/hooks/agentLifecycle": {
       "types": "./src/modules/authoring/client/hooks/agentLifecycle.ts",
       "browser": "./src/modules/authoring/client/hooks/agentLifecycle.ts",
@@ -851,11 +916,6 @@
       "browser": "./src/modules/skills/client/OpenSkillImportDrawer.tsx",
       "import": "./src/modules/skills/client/OpenSkillImportDrawer.tsx"
     },
-    "./websearch/client/hooks": {
-      "types": "./src/modules/websearch/client/hooks.ts",
-      "browser": "./src/modules/websearch/client/hooks.ts",
-      "import": "./src/modules/websearch/client/hooks.ts"
-    },
     "./sessions/client/hooks/executions": {
       "types": "./src/modules/sessions/client/hooks/executions.ts",
       "browser": "./src/modules/sessions/client/hooks/executions.ts",
@@ -895,11 +955,6 @@
       "types": "./src/modules/work-management/client/index.ts",
       "browser": "./src/modules/work-management/client/index.ts",
       "import": "./src/modules/work-management/client/index.ts"
-    },
-    "./websearch/client": {
-      "types": "./src/modules/websearch/client/index.ts",
-      "browser": "./src/modules/websearch/client/index.ts",
-      "import": "./src/modules/websearch/client/index.ts"
     },
     "./conversion/client": {
       "types": "./src/modules/conversion/client/index.ts",
@@ -1176,11 +1231,6 @@
       "browser": "./src/modules/workflows/client/api/endpoints.ts",
       "import": "./src/modules/workflows/client/api/endpoints.ts"
     },
-    "./websearch/client/api/endpoints": {
-      "types": "./src/modules/websearch/client/api/endpoints.ts",
-      "browser": "./src/modules/websearch/client/api/endpoints.ts",
-      "import": "./src/modules/websearch/client/api/endpoints.ts"
-    },
     "./user-terminal/client": {
       "types": "./src/modules/user-terminal/client/index.ts",
       "browser": "./src/modules/user-terminal/client/index.ts",
@@ -1257,6 +1307,10 @@
       "types": "./dist/modules/personal-todos/mobile.d.ts",
       "import": "./dist/releases/todos/dist/mobile.mjs"
     },
+    "./todos/automation-signals": {
+      "types": "./dist/modules/personal-todos/automation-signals.d.ts",
+      "import": "./dist/modules/personal-todos/automation-signals.js"
+    },
     "./todos/package.json": "./dist/releases/todos/package.json",
     "./whiteboard": {
       "keeco-source": "./src/modules/whiteboard/entry.ts",
@@ -1284,6 +1338,10 @@
       "keeco-source": "./src/modules/meeting-agenda/mobile.ts",
       "types": "./dist/modules/meeting-agenda/mobile.d.ts",
       "import": "./dist/releases/agenda/dist/mobile.mjs"
+    },
+    "./agenda/automation-signals": {
+      "types": "./dist/modules/meeting-agenda/automation-signals.d.ts",
+      "import": "./dist/modules/meeting-agenda/automation-signals.js"
     },
     "./agenda/package.json": "./dist/releases/agenda/package.json",
     "./projects": {
@@ -1528,11 +1586,6 @@
       "types": "./src/modules/skills/client/SessionSkillInstall.tsx",
       "browser": "./src/modules/skills/client/SessionSkillInstall.tsx",
       "import": "./src/modules/skills/client/SessionSkillInstall.tsx"
-    },
-    "./websearch/client/WebSearchPolicyPage": {
-      "types": "./src/modules/websearch/client/WebSearchPolicyPage.tsx",
-      "browser": "./src/modules/websearch/client/WebSearchPolicyPage.tsx",
-      "import": "./src/modules/websearch/client/WebSearchPolicyPage.tsx"
     },
     "./interactions/client": {
       "types": "./src/modules/interactions/client/index.ts",
@@ -2314,11 +2367,6 @@
       "browser": "./src/modules/skills/client/OpenSkillImportDrawer.tsx",
       "import": "./src/modules/skills/client/OpenSkillImportDrawer.tsx"
     },
-    "./builtin/websearch/client/hooks": {
-      "types": "./src/modules/websearch/client/hooks.ts",
-      "browser": "./src/modules/websearch/client/hooks.ts",
-      "import": "./src/modules/websearch/client/hooks.ts"
-    },
     "./builtin/sessions/client/hooks/executions": {
       "types": "./src/modules/sessions/client/hooks/executions.ts",
       "browser": "./src/modules/sessions/client/hooks/executions.ts",
@@ -2358,11 +2406,6 @@
       "types": "./src/modules/work-management/client/index.ts",
       "browser": "./src/modules/work-management/client/index.ts",
       "import": "./src/modules/work-management/client/index.ts"
-    },
-    "./builtin/websearch/client": {
-      "types": "./src/modules/websearch/client/index.ts",
-      "browser": "./src/modules/websearch/client/index.ts",
-      "import": "./src/modules/websearch/client/index.ts"
     },
     "./builtin/conversion/client": {
       "types": "./src/modules/conversion/client/index.ts",
@@ -2638,11 +2681,6 @@
       "types": "./src/modules/workflows/client/api/endpoints.ts",
       "browser": "./src/modules/workflows/client/api/endpoints.ts",
       "import": "./src/modules/workflows/client/api/endpoints.ts"
-    },
-    "./builtin/websearch/client/api/endpoints": {
-      "types": "./src/modules/websearch/client/api/endpoints.ts",
-      "browser": "./src/modules/websearch/client/api/endpoints.ts",
-      "import": "./src/modules/websearch/client/api/endpoints.ts"
     },
     "./builtin/user-terminal/client": {
       "types": "./src/modules/user-terminal/client/index.ts",
@@ -3094,6 +3132,10 @@
     "src/modules/coding/README.md",
     "src/modules/coding/configuration.md",
     "src/modules/meeting-agenda/occurrences.ts",
+    "src/modules/kee/keeco.yaml",
+    "src/modules/kee/agents",
+    "src/modules/kee/skills",
+    "src/modules/kee/client",
     "src/modules/memory/client",
     "src/modules/memory/keeco.yaml",
     "src/modules/memory/mcp.json",
@@ -3142,7 +3184,6 @@
     "src/modules/directory/client",
     "src/modules/external-agents/client",
     "src/modules/work-management/client",
-    "src/modules/websearch/client",
     "src/modules/linkee-community/client",
     "src/modules/speech/client",
     "src/modules/conversion/client",
@@ -3236,8 +3277,5 @@
     "@keeco/client-ui": "0.1.0",
     "@keeco/repository-hosting": "0.1.0",
     "@keeco/plugin-permissions": "0.1.0"
-  },
-  "devDependencies": {
-    "@excalidraw/excalidraw": "0.18.1"
   }
 }

@@ -21,6 +21,7 @@
     "@keeco/ids": "0.1.0",
     "@keeco/quota": "0.1.0",
     "@keeco/secrets": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "@keeco/usage": "0.1.0",
     "pg": "8.23.0",
     "zod": "4.6.6",

@@ -4,7 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "KeeCo — personal agent application for desktop and Web",
+  "description": "Linkee-native open-source agent framework",
   "engines": {
     "node": ">=24 <25",
     "npm": ">=11 <12"
@@ -30,9 +30,6 @@
       "rimraf": {
         "glob": "14.0.4"
       }
-    },
-    "@docusaurus/core": {
-      "tinypool": "2.1.2"
     },
     "@excalidraw/excalidraw": {
       "nanoid": "3.3.18"
@@ -75,9 +72,8 @@
     "appweave:stack": "node vendor/appweave/build.mjs",
     "build:server": "npm run bundles:build && tsc -b",
     "build:client": "npm run build -w @keeco/client",
-    "build:system-image": "npm run build:server && npm run bundle -w @keeco/client && npm run build:docs",
-    "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",
-    "build": "npm run build:server && npm run build:client && npm run build:docs",
+    "build:system-image": "npm run build:server && npm run bundle -w @keeco/client",
+    "build": "npm run build:server && npm run build:client",
     "release:manifest": "node scripts/release-manifest.mjs",
     "android:release": "node scripts/release/android-channel.mjs",
     "desktop:package": "node scripts/release/desktop-build.mjs",
@@ -90,7 +86,7 @@
     "test:client": "npm run test:client:node && npm run test -w @keeco/client",
     "test:client:node": "node --test \"packages/plugins/src/modules/**/client/**/*.test.mjs\"",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
-    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
+    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-host-routes.mjs && node scripts/check-mobile-routes.mjs && node scripts/check-plugin-platforms.mjs && node scripts/check-platform-branches.mjs && node scripts/check-host-capabilities.mjs && node scripts/check-storage-engines.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run test:ci && npm run bundles:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
@@ -102,8 +98,8 @@
     "check:public-source": "node scripts/check-public-source.mjs",
     "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
     "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts ../../packages/plugins/src/modules/sessions/client/api/collaborationChannel.test.ts apiProxyTarget.test.ts",
-    "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs",
-    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs --check",
+    "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications packages/model-adapters && node scripts/build-model-services.mjs && node scripts/build-plugin-bundles.mjs",
+    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications packages/model-adapters && node scripts/build-model-services.mjs --check && node scripts/build-plugin-bundles.mjs --check",
     "typecheck:prepared": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
     "test:ci": "node --test scripts/ci/*.test.mjs",
     "smoke:deployed": "node scripts/acceptance/deployed-instance-smoke.mjs"

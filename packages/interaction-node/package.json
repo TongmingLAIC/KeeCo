@@ -15,6 +15,7 @@
   "dependencies": {
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "pg": "8.23.0",
     "ws": "8.21.3",
     "zod": "4.6.6"
