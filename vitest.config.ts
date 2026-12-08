@@ -117,6 +117,7 @@ const SERIAL_FILES = [
   'tests/meeting-research-native.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/notifications-application-declarations.test.ts',
+  'tests/personal-disk-policy-wiring.test.ts',
   'tests/peer-connectivity-cloud.pg.test.ts',
   'tests/peer-delegation-complete-native.test.ts',
   'tests/peer-delegation-native.test.ts',

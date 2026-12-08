@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
+  PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
+  PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
   SqliteDatabase,
+  applyPersonalDiskWriteReservation,
+  classifyPersonalDiskCapacity,
+  computePersonalDiskMinFreeBytes,
+  computePersonalDiskWriteReservationBytes,
   ensurePersonalDataLayout,
   isSqliteOwnerErrorCode,
   measurePersonalDataCapacity,
-  resolvePersonalDataRoot
+  resolvePersonalDataRoot,
+  resolvePersonalDiskPolicyLimits
 } from '@keeco/storage';
 
 /**
@@ -55,22 +60,182 @@ describe('data: personal local storage dataroot', () => {
     }
   });
 
-  it('exports the frozen capacity thresholds and measures a real volume', async () => {
-    expect(PERSONAL_DATA_CAPACITY_WARN_RATIO).toBe(0.1);
-    expect(PERSONAL_DATA_CAPACITY_WARN_BYTES).toBe(1024 * 1024 * 1024);
+  it('measures a real volume: tier facts ride along, totalBytes never judges', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-local-capacity-'));
     try {
       const capacity = await measurePersonalDataCapacity(directory);
       expect(capacity.totalBytes).toBeGreaterThan(0);
       expect(capacity.freeBytes).toBeGreaterThan(0);
       expect(capacity.freeBytes).toBeLessThanOrEqual(capacity.totalBytes);
-      expect(typeof capacity.warned).toBe('boolean');
-      // A CI/dev volume normally has headroom; warned must track the frozen
-      // rule (ratio < 10% OR free < 1GiB) rather than an unrelated default.
-      const ratio = capacity.freeBytes / capacity.totalBytes;
-      expect(capacity.warned).toBe(ratio < 0.1 || capacity.freeBytes < 1024 * 1024 * 1024);
+      expect(capacity.dataDirBytes).toBe(0); // empty root: floor applies, not the volume
+      expect(capacity.dataDirBytesComplete).toBe(true);
+      // A CI/dev volume normally has headroom, so the default policy must
+      // classify it ok: the requirement tracks the project, not the volume.
+      expect(capacity.tier).toBe('ok');
+      expect(capacity.minFreeBytes).toBe(PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES);
+      expect(capacity.writeReservationBytes).toBe(0);
+      expect(capacity.warned).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('measures dataRoot occupancy from real files, skipping symlinks', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-local-occupancy-'));
+    try {
+      const layout = resolvePersonalDataRoot(directory);
+      await ensurePersonalDataLayout(layout);
+      await writeFile(join(layout.root, 'data', 'keeco.sqlite3'), Buffer.alloc(1024));
+      await writeFile(join(layout.objectsDir, 'blob'), Buffer.alloc(2048));
+      // Dangling or unreadable symlinks must never join the occupancy sum.
+      await symlink(join(directory, 'missing-target'), join(layout.cacheDir, 'link')).catch(
+        () => undefined
+      );
+      const capacity = await measurePersonalDataCapacity(directory);
+      expect(capacity.dataDirBytes).toBe(1024 + 2048);
+      expect(capacity.dataDirBytesComplete).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('data: personal disk policy thresholds (feat/disk-policy)', () => {
+  const GIB = 1024 * 1024 * 1024;
+
+  it('derives minFreeBytes as clamp(2 × dataDirBytes, 1 GiB, 32 GiB)', () => {
+    // Small project: the 1 GiB absolute floor applies.
+    expect(computePersonalDiskMinFreeBytes(0)).toBe(GIB);
+    expect(computePersonalDiskMinFreeBytes(130 * 1024 * 1024)).toBe(GIB);
+    // Mid-size: exactly 2× the occupancy, between the bounds.
+    expect(computePersonalDiskMinFreeBytes(4 * GIB)).toBe(8 * GIB);
+    // Huge project: the 32 GiB ceiling caps the requirement — a grown
+    // dataRoot must not drag the threshold up until it starves the volume.
+    expect(computePersonalDiskMinFreeBytes(64 * GIB)).toBe(
+      PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES
+    );
+    expect(computePersonalDiskMinFreeBytes(Number.MAX_SAFE_INTEGER)).toBe(
+      PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES
+    );
+  });
+
+  it('classifies tiers at every free-space band', () => {
+    const dataDirBytes = 4 * GIB; // minFree 8 GiB, critical below 2 GiB
+    const { minFreeBytes, criticalBelowBytes } = classifyPersonalDiskCapacity({
+      freeBytes: 100 * GIB,
+      dataDirBytes
+    });
+    expect(minFreeBytes).toBe(8 * GIB);
+    expect(criticalBelowBytes).toBe(2 * GIB);
+    expect(classifyPersonalDiskCapacity({ freeBytes: 8 * GIB, dataDirBytes }).tier).toBe('ok');
+    expect(classifyPersonalDiskCapacity({ freeBytes: 8 * GIB + 1, dataDirBytes }).tier).toBe('ok');
+    // Strict <: exactly at the line is ok, one byte under warns.
+    expect(classifyPersonalDiskCapacity({ freeBytes: 8 * GIB - 1, dataDirBytes }).tier).toBe(
+      'warn'
+    );
+    expect(classifyPersonalDiskCapacity({ freeBytes: 2 * GIB - 1, dataDirBytes }).tier).toBe(
+      'critical'
+    );
+    // The 256 MiB critical floor bites on tiny projects (minFree 1 GiB → 0.25 × = 256 MiB).
+    expect(
+      classifyPersonalDiskCapacity({ freeBytes: 256 * 1024 * 1024 - 1, dataDirBytes: 0 }).tier
+    ).toBe('critical');
+    expect(
+      classifyPersonalDiskCapacity({ freeBytes: 256 * 1024 * 1024, dataDirBytes: 0 }).tier
+    ).toBe('warn');
+    // Ceiling-clamped project: the critical line caps with it (0.25 × 32 GiB = 8 GiB).
+    expect(
+      classifyPersonalDiskCapacity({ freeBytes: 8 * GIB - 1, dataDirBytes: 512 * GIB }).tier
+    ).toBe('critical');
+  });
+
+  it('derives the EC-08 reservation: min(256 MiB, ⌊free/4⌋), nothing on ok', () => {
+    expect(computePersonalDiskWriteReservationBytes('ok', 0)).toBe(0);
+    expect(computePersonalDiskWriteReservationBytes('ok', 10 * GIB)).toBe(0);
+    expect(computePersonalDiskWriteReservationBytes('warn', 10 * GIB)).toBe(256 * 1024 * 1024);
+    expect(computePersonalDiskWriteReservationBytes('critical', 10 * GIB)).toBe(256 * 1024 * 1024);
+    expect(computePersonalDiskWriteReservationBytes('warn', 100 * 1024 * 1024)).toBe(
+      25 * 1024 * 1024
+    );
+    // ⌊free/4⌋ floors: odd byte counts never over-reserve.
+    expect(computePersonalDiskWriteReservationBytes('critical', 7)).toBe(1);
+    expect(computePersonalDiskWriteReservationBytes('critical', 3)).toBe(0);
+  });
+
+  it('rejects nonsensical inputs loudly instead of clamping silently', () => {
+    expect(() => computePersonalDiskMinFreeBytes(-1)).toThrow(TypeError);
+    expect(() => computePersonalDiskMinFreeBytes(1.5)).toThrow(TypeError);
+    expect(() =>
+      computePersonalDiskMinFreeBytes(0, {
+        minFreeFloorBytes: 2 * GIB,
+        minFreeCeilingBytes: GIB
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      computePersonalDiskMinFreeBytes(0, {
+        minFreeFloorBytes: 0,
+        minFreeCeilingBytes: GIB
+      })
+    ).toThrow(TypeError);
+    expect(() => classifyPersonalDiskCapacity({ freeBytes: -5, dataDirBytes: 0 })).toThrow(
+      TypeError
+    );
+    expect(() =>
+      resolvePersonalDiskPolicyLimits({ minFreeFloorBytes: 2 * GIB, minFreeCeilingBytes: GIB })
+    ).toThrow(TypeError);
+    // Valid overrides resolve verbatim.
+    expect(resolvePersonalDiskPolicyLimits({ minFreeFloorBytes: 512 * 1024 * 1024 })).toEqual({
+      minFreeFloorBytes: 512 * 1024 * 1024,
+      minFreeCeilingBytes: 32 * GIB
+    });
+  });
+
+  it('applies the tier reservation to a real owner database and never on ok', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-local-disk-policy-db-'));
+    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    try {
+      await db.query('CREATE TABLE facts (key TEXT PRIMARY KEY)');
+      const { freeBytes } = await measurePersonalDataCapacity(directory);
+      // ok tier: the helper is a no-op — admission stays fully open (0).
+      applyPersonalDiskWriteReservation(db, {
+        freeBytes,
+        totalBytes: freeBytes * 2,
+        dataDirBytes: 0,
+        dataDirBytesComplete: true,
+        minFreeBytes: GIB,
+        criticalBelowBytes: 256 * 1024 * 1024,
+        tier: 'ok',
+        writeReservationBytes: 0,
+        warned: false
+      });
+      await db.transaction([{ sql: "INSERT INTO facts VALUES ('ok-tier')" }]);
+      // warn tier with a reservation larger than the real volume's free
+      // space: deterministic denial on any filesystem — proving the helper
+      // actually reaches the EC-08 admission preflight, not a dry call.
+      applyPersonalDiskWriteReservation(db, {
+        freeBytes,
+        totalBytes: freeBytes * 2,
+        dataDirBytes: 0,
+        dataDirBytesComplete: true,
+        minFreeBytes: GIB,
+        criticalBelowBytes: 256 * 1024 * 1024,
+        tier: 'warn',
+        writeReservationBytes: freeBytes + 1,
+        warned: true
+      });
+      const denial = await db.transaction([{ sql: "INSERT INTO facts VALUES ('denied')" }]).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+      expect((denial as { code?: string })?.code).toBe('sqlite_write_reservation_exhausted');
+      // Reads stay admitted under the reservation (EC-08 contract).
+      expect((await db.query('SELECT COUNT(*) AS n FROM facts')).rows[0]?.['n']).toBe(1);
+    } finally {
+      try {
+        await db.close();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
     }
   });
 });

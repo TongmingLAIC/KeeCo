@@ -9,6 +9,12 @@ export function createLocalPerformanceReader(layout: PersonalDataLayout) {
   let sample: { cpuPercent: number | null; memoryBytes: number; sampledAt: string } | undefined;
   let storage: { bytes: number | null; measuredAt: string; incomplete: boolean } | undefined;
   let scan: Promise<void> | undefined;
+  // Disk measurement (statfs + bounded dataRoot walk) cached on the same
+  // 60s single-flight cadence as the storage scan: the occupancy walk can
+  // touch tens of thousands of entries and the settings page polls every 10s.
+  let disk: Awaited<ReturnType<typeof measurePersonalDataCapacity>> | null = null;
+  let diskScan: Promise<void> | undefined;
+  let diskMeasuredAt = 0;
   let sampled = 0;
   let scanned = 0;
   async function measureStorage() {
@@ -69,7 +75,22 @@ export function createLocalPerformanceReader(layout: PersonalDataLayout) {
       });
     }
     if (scan) await scan;
-    const disk = await measurePersonalDataCapacity(layout.root).catch(() => null);
+    if (!diskScan && (!disk || now - diskMeasuredAt >= 60_000)) {
+      diskMeasuredAt = now;
+      diskScan = measurePersonalDataCapacity(layout.root)
+        .then((measured) => {
+          disk = measured;
+        })
+        .catch(() => {
+          // Same parity as before: an unavailable volume renders as null
+          // ("暂不可用"), never as fabricated free space.
+          disk = null;
+        })
+        .finally(() => {
+          diskScan = undefined;
+        });
+    }
+    if (diskScan) await diskScan;
     return { scope: 'local-backend' as const, ...sample, storage, disk };
   };
 }

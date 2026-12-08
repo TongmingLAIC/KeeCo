@@ -44,10 +44,22 @@ export {
   resolvePersonalDataRoot,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  resolvePersonalDiskPolicyLimits,
+  computePersonalDiskMinFreeBytes,
+  classifyPersonalDiskCapacity,
+  computePersonalDiskWriteReservationBytes,
+  applyPersonalDiskWriteReservation,
+  PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
+  PERSONAL_DISK_POLICY_CRITICAL_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_WRITE_RESERVATION_MAX_BYTES,
+  PERSONAL_DISK_POLICY_DEFAULT_LIMITS,
   type PersonalDataLayout,
-  type PersonalDataCapacity
+  type PersonalDataCapacity,
+  type PersonalDiskTier,
+  type PersonalDiskPolicyLimits,
+  type PersonalDiskPolicyInput,
+  type PersonalDiskClassification
 } from './dataroot.js';
 
 export { FsObjectStore } from './fs-object-store.js';

@@ -240,3 +240,14 @@ modelHub: null
 #   origin: https://linkee.tlaic.ac.cn
 #   publishOrigin: https://ops.linkee.tlaic.ac.cn
 # A self-hosted deployment can set origin, publicOrigin and publishOrigin explicitly.
+
+# Desktop (personal-local) disk headroom policy. The startup preflight derives
+# the minimum free-space requirement from the data root's own occupancy —
+# clamp(2 x dataRootBytes, minFreeFloorBytes, minFreeCeilingBytes) — never from
+# a percentage of the volume. Both bounds are optional; defaults are 1 GiB
+# floor and 32 GiB ceiling. warn/critical only log and set a bounded SQLite
+# write reservation; startup is never blocked.
+# personal:
+#   diskPolicy:
+#     minFreeFloorBytes: 1073741824      # 1 GiB
+#     minFreeCeilingBytes: 34359738368   # 32 GiB

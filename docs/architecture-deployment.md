@@ -23,6 +23,12 @@ SPA 与后端的交互方式集中成一篇总览。实现状态以代码与可�
   `database.connectionString` 的独立配置。`packages/config` 校验 PostgreSQL 连接地址，
   默认 schema 名为 `keeco`。`storage.engine` 可显式选择引擎，必须与所提供的存储位置匹配。
 
+磁盘余量策略（feat/disk-policy）：个人宿主启动预检不再看全盘比例，最低空闲要求由
+数据根自身占用推导——`minFree = clamp(2 × dataRoot 实际占用, 1 GiB, 32 GiB)`，分级
+`ok / warn / critical`；warn/critical 仅打日志并按 EC-08 设置 SQLite 写预留
+（`min(256 MiB, ⌊free/4⌋)`），advisory 语义不变，从不拦截启动。实现与纯函数见
+`packages/storage/src/dataroot.ts`，接线见 `apps/api/src/local-entry.ts`。
+
 ## 2. 数据库引擎：共享契约、双轨实现
 
 核心原则（见 [CONTRIBUTING.md](../CONTRIBUTING.md)「存储端口」段）：管理页、HTTP

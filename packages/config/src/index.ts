@@ -1293,6 +1293,27 @@ export const configSchema = z.strictObject({
        * startPersonalLocal option as their own authority and never read this.
        */
       admissionRuns: z.boolean().optional(),
+      /**
+       * Disk headroom policy (feat/disk-policy): the personal-local preflight
+       * derives its minimum free-space requirement from the dataRoot's own
+       * occupancy — clamp(2 × dataRootBytes, floor, ceiling). Both bounds are
+       * optional; defaults live in @keeco/storage (1 GiB floor, 32 GiB
+       * ceiling). A floor above the ceiling is a configuration error and is
+       * rejected here, never clamped silently.
+       */
+      diskPolicy: z
+        .strictObject({
+          minFreeFloorBytes: z.number().int().positive().optional(),
+          minFreeCeilingBytes: z.number().int().positive().optional()
+        })
+        .refine(
+          (policy) =>
+            policy.minFreeFloorBytes === undefined ||
+            policy.minFreeCeilingBytes === undefined ||
+            policy.minFreeFloorBytes <= policy.minFreeCeilingBytes,
+          'personal.diskPolicy.minFreeFloorBytes must not exceed minFreeCeilingBytes'
+        )
+        .optional(),
       /** Optional user profile for native Codex skill discovery (equivalent to CODEX_HOME). */
       codexSkillProfile: nativeAcpPath.optional(),
       /** Desktop-only official runtime connection. A dedicated profile is
