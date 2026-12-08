@@ -17,8 +17,8 @@ export type TenantPermissionAuthority = {
  * `createWebSearchPlugin` construction site (API composition root, execution
  * worker, owner-mounted capability row). Each call is judged per dispatch
  * against the identity directory using ONLY the facts sealed in the
- * `WebSearchActor` (tenant, subject) — search/fetch/policy reads map to
- * `workspace.access`, management writes to `websearch.manage` — so a
+ * `WebSearchActor` (tenant, subject) — search and fetch map to
+ * `workspace.access` — so a
  * revocation lands on the NEXT dispatch, and nothing in the request payload
  * can override the trusted actor facts. A null authority denies every
  * operation (fail-closed), never opens an unauthenticated one.
@@ -27,13 +27,13 @@ export function websearchTenantAuthorization(
   authority: TenantPermissionAuthority | null
 ): WebSearchAuthorization {
   return {
-    authorize: async (actor, operation) => {
+    authorize: async (actor) => {
       if (!authority) return false;
       const decision = await authority.authorize({
         subjectId: actor.subject.id,
         subjectKind: actor.subject.kind,
         scope: { kind: 'tenant', tenantId: actor.tenantId },
-        permission: operation === 'websearch.manage' ? 'websearch.manage' : 'workspace.access'
+        permission: 'workspace.access'
       });
       return decision.allowed;
     }
