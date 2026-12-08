@@ -12,7 +12,6 @@ import type {
 } from '@keeco/contracts';
 import { apiGet } from '@keeco/shared/api';
 import { Button } from '@keeco/components/basic/Controls';
-import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import {
   ChangeFileNavigator,
   changeLabels as statusLabel
@@ -126,7 +125,7 @@ function ReviewFiles({
   useInterfaceLanguage();
   const [page, setPage] = useState(1);
   const [files, setFiles] = useState<RepositoryPullFile[]>([]);
-  const [path, setPath] = useState<string>();
+  const [path, setPath] = useState<string | null>();
   const query = useQuery({
     queryKey: ['repository-pull-files', reference, head, base, page],
     retry: false,
@@ -144,7 +143,8 @@ function ReviewFiles({
       ...new Map([...current, ...query.data.files].map((file) => [file.path, file])).values()
     ]);
   }, [query.data, query.isFetching, query.isError]);
-  const selected = files.find((file) => file.path === path) ?? files[0];
+  const selected =
+    path === null ? undefined : (files.find((file) => file.path === path) ?? files[0]);
   if (query.isError)
     return (
       <StatusNotice as="section" tone="error" className="repository-review-message" role="alert">
@@ -168,66 +168,70 @@ function ReviewFiles({
         </StatusNotice>
       )}
       <div className="repository-review-files">
-        <FileNavigationRail>
-          <ChangeFileNavigator
-            files={files}
-            selectedPath={selected?.path}
-            onSelect={setPath}
-            onRefresh={reload}
-            notice={
-              query.isFetching ? (
-                <ContentState busy title={interfaceCopy('正在读取文件差异…')} />
-              ) : query.data?.hasMore ? (
-                <Button onClick={() => setPage(page + 1)}>{interfaceCopy('加载更多文件')}</Button>
-              ) : undefined
-            }
-          />
-        </FileNavigationRail>
-        <div className="repository-review-diff">
-          {selected ? (
-            <>
-              <div className="repository-review-file-heading">
-                <strong>{selected.path}</strong>
-                <span>
-                  {statusLabel[selected.status]}
-                  {selected.additions !== null ? ` · +${selected.additions}` : ''}
-                  {selected.deletions !== null ? ` −${selected.deletions}` : ''}
-                </span>
-                {selected.previousPath && (
-                  <span>
-                    {interfaceCopy('原路径：')}
-                    {selected.previousPath}
-                  </span>
-                )}
-              </div>
-              {selected.patch ? (
-                <ProjectDiffViewer patch={selected.patch} truncated={selected.patchIncomplete} />
+        <ChangeFileNavigator
+          files={files}
+          selectedPath={selected?.path}
+          onSelect={setPath}
+          onRefresh={reload}
+          notice={
+            query.isFetching ? (
+              <ContentState busy title={interfaceCopy('正在读取文件差异…')} />
+            ) : query.data?.hasMore ? (
+              <Button onClick={() => setPage(page + 1)}>{interfaceCopy('加载更多文件')}</Button>
+            ) : undefined
+          }
+          onReturn={() => setPath(null)}
+          emptyText={interfaceCopy('没有可显示的文件变更。')}
+          preview={
+            <div className="repository-review-diff">
+              {selected ? (
+                <>
+                  <div className="repository-review-file-heading">
+                    <span>
+                      {statusLabel[selected.status]}
+                      {selected.additions !== null ? ` · +${selected.additions}` : ''}
+                      {selected.deletions !== null ? ` −${selected.deletions}` : ''}
+                    </span>
+                    {selected.previousPath && (
+                      <span>
+                        {interfaceCopy('原路径：')}
+                        {selected.previousPath}
+                      </span>
+                    )}
+                  </div>
+                  {selected.patch ? (
+                    <ProjectDiffViewer
+                      patch={selected.patch}
+                      truncated={selected.patchIncomplete}
+                    />
+                  ) : (
+                    <StatusNotice
+                      as="p"
+                      tone="info"
+                      role="status"
+                      className="repository-review-message"
+                    >
+                      {interfaceCopy(
+                        '提供方未返回可显示的文本差异。文件可能为二进制、仅元数据变更或超出读取范围，请在仓库中查看。'
+                      )}
+                    </StatusNotice>
+                  )}
+                </>
               ) : (
                 <StatusNotice
                   as="p"
-                  tone="info"
+                  tone={query.isPending ? 'loading' : 'info'}
                   role="status"
                   className="repository-review-message"
                 >
-                  {interfaceCopy(
-                    '提供方未返回可显示的文本差异。文件可能为二进制、仅元数据变更或超出读取范围，请在仓库中查看。'
-                  )}
+                  {query.isPending
+                    ? interfaceCopy('正在读取文件差异…')
+                    : interfaceCopy('没有可显示的文件变更。')}
                 </StatusNotice>
               )}
-            </>
-          ) : (
-            <StatusNotice
-              as="p"
-              tone={query.isPending ? 'loading' : 'info'}
-              role="status"
-              className="repository-review-message"
-            >
-              {query.isPending
-                ? interfaceCopy('正在读取文件差异…')
-                : interfaceCopy('没有可显示的文件变更。')}
-            </StatusNotice>
-          )}
-        </div>
+            </div>
+          }
+        />
       </div>
     </>
   );

@@ -81,6 +81,23 @@ function prepareFiles() {
   });
 }
 
+function projectRoot() {
+  return within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+    name: '项目文件'
+  });
+}
+function projectList() {
+  return within(screen.getByLabelText('项目文件文件区域'));
+}
+async function openProjectDirectory(name: string) {
+  fireEvent.click(projectRoot());
+  fireEvent.click(await projectList().findByRole('button', { name }));
+}
+async function createFromMenu(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: '新建' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
 it('loads and opens files while optional Git status is still pending', async () => {
   prepareFiles();
   vi.mocked(getProjectWorkspace).mockReturnValue(new Promise(() => {}));
@@ -90,8 +107,8 @@ it('loads and opens files while optional Git status is still pending', async () 
       <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
     </FileOpenProvider>
   );
-  await screen.findByRole('treeitem', { name: 'main.ts' });
-  fireEvent.doubleClick(screen.getByText('main.ts'));
+  await screen.findByRole('button', { name: 'main.ts' });
+  fireEvent.click(screen.getByRole('button', { name: 'main.ts' }));
   expect(openProjectFile).toHaveBeenCalled();
   const signal = vi.mocked(getProjectWorkspace).mock.calls[0][1];
   view.unmount();
@@ -108,10 +125,10 @@ it('opens quick file search for the visible project instead of a retained hidden
   render(
     <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
       <div role="tabpanel" hidden>
-        <ProjectFileTree projectId="background" presentation="directory" />
+        <ProjectFileTree projectId="background" />
       </div>
       <div role="tabpanel">
-        <ProjectFileTree projectId="current" presentation="directory" />
+        <ProjectFileTree projectId="current" />
       </div>
     </FileOpenProvider>
   );
@@ -153,16 +170,23 @@ it('protects unsaved editors when dragging to root and uses the freshly observed
     </FileOpenProvider>
   );
   const dragToRoot = async () => {
-    const row = await screen.findByRole('treeitem', { name: 'main.ts' });
-    const dataTransfer = { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
-    const source = row.querySelector('[draggable="true"]') ?? row;
+    const row = await screen.findByRole('button', { name: 'main.ts' });
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? '',
+      effectAllowed: 'all',
+      dropEffect: 'none'
+    };
+    const source = row;
     fireEvent.dragStart(source, { dataTransfer });
-    fireEvent.drop(screen.getByLabelText('移到根目录'), { dataTransfer });
+    fireEvent.drop(projectRoot(), { dataTransfer });
     fireEvent.dragEnd(source, { dataTransfer });
     await waitFor(() =>
-      expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe(
-        'false'
-      )
+      expect(screen.getByLabelText('项目文件文件区域').getAttribute('aria-busy')).toBeNull()
     );
   };
   await dragToRoot();
@@ -191,8 +215,8 @@ it('creates in the selected directory without overwriting and retains conflicts 
       <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
     </FileOpenProvider>
   );
-  await screen.findByRole('treeitem', { name: 'main.ts' });
-  fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
+  await screen.findByRole('button', { name: 'main.ts' });
+  await createFromMenu('新建文件');
   const input = screen.getByRole('textbox', { name: '新文件名称' });
   fireEvent.change(input, { target: { value: '../escape.ts' } });
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -222,15 +246,15 @@ it('blocks deletion for protected edits and uses the observed version when confi
       <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
     </FileOpenProvider>
   );
-  await screen.findByRole('treeitem', { name: 'main.ts' });
-  const tree = screen.getByRole('tree', { name: '项目文件' });
-  fireEvent.keyDown(tree, { key: 'Delete' });
+  await screen.findByRole('button', { name: 'main.ts' });
+  const row = screen.getByRole('button', { name: 'main.ts' });
+  fireEvent.keyDown(row, { key: 'Delete' });
   await waitFor(() => expect(beforeFileChange).toHaveBeenCalledTimes(1));
   expect(readProjectFile).not.toHaveBeenCalled();
   expect(removeProjectFile).not.toHaveBeenCalled();
   beforeFileChange.mockResolvedValue(true);
-  fireEvent.keyDown(tree, { key: 'Delete' });
-  const confirm = await screen.findByRole('button', { name: '删除' });
+  fireEvent.keyDown(row, { key: 'Delete' });
+  const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' });
   fireEvent.click(confirm);
   await screen.findByRole('alert');
   expect(removeProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', 7);
@@ -278,34 +302,21 @@ it('navigates directory hierarchy by keyboard and shows actual Git changes', asy
       <ProjectFileTree projectId="project" />
     </FileOpenProvider>
   );
-  const folder = await screen.findByRole('treeitem', { name: 'src' });
-  const tree = screen.getByRole('tree', { name: '项目文件' });
-  tree.focus();
-  fireEvent.keyDown(tree, { key: 'Home' });
-  fireEvent.keyDown(tree, { key: 'ArrowRight' });
-  const file = await screen.findByRole('treeitem', { name: 'main.ts' });
+  const list = screen.getByLabelText('项目文件文件区域');
+  const folder = await screen.findByRole('button', { name: 'src' });
+  fireEvent.keyDown(list, { key: 'Home' });
+  expect(document.activeElement).toBe(folder);
+  fireEvent.keyDown(folder, { key: 'Enter' });
+  const file = await screen.findByRole('button', { name: 'main.ts' });
   expect(file.textContent).toContain('M');
-  fireEvent.keyDown(tree, { key: 'ArrowRight' });
-  expect(tree.getAttribute('aria-activedescendant')).toBe(file.id);
-  fireEvent.keyDown(tree, { key: 'Enter' });
+  fireEvent.keyDown(file, { key: 'Enter' });
   expect(openProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', { preview: false });
-  openProjectFile.mockClear();
-  fireEvent.click(screen.getByText('main.ts'), { detail: 1 });
-  expect(openProjectFile).toHaveBeenCalledExactlyOnceWith('project', 'src/main.ts', {
-    preview: true
-  });
-  fireEvent.keyDown(tree, { key: ' ' });
+  fireEvent.keyDown(file, { key: ' ' });
   expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: true });
-  fireEvent.doubleClick(screen.getByText('main.ts'));
-  expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: false });
-  fireEvent.keyDown(tree, { key: 'ArrowLeft' });
-  expect(tree.getAttribute('aria-activedescendant')).toBe(folder.id);
-  fireEvent.keyDown(tree, { key: 'ArrowLeft' });
-  await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'main.ts' })).toBeNull());
-  fireEvent.keyDown(tree, { key: 'End' });
-  expect(tree.getAttribute('aria-activedescendant')).toBe(
-    screen.getByRole('treeitem', { name: 'README.md' }).id
-  );
+  fireEvent.keyDown(file, { key: 'ArrowUp', altKey: true });
+  await screen.findByRole('button', { name: 'README.md' });
+  fireEvent.keyDown(list, { key: 'End' });
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'README.md' }));
 });
 
 it('creates actual folders and routes F2 renames through a fresh observation and dirty editor guard', async () => {
@@ -335,32 +346,35 @@ it('creates actual folders and routes F2 renames through a fresh observation and
       <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
     </FileOpenProvider>
   );
-  await screen.findByRole('treeitem', { name: 'main.ts' });
-  fireEvent.click(screen.getByRole('button', { name: '新建文件夹' }));
+  await screen.findByRole('button', { name: 'main.ts' });
+  await createFromMenu('新建文件夹');
   fireEvent.change(screen.getByRole('textbox', { name: '文件夹名称' }), {
     target: { value: 'empty' }
   });
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('project', 'src/empty'));
   await waitFor(() =>
-    expect((screen.getByRole('button', { name: '新建文件夹' }) as HTMLButtonElement).disabled).toBe(
-      false
-    )
+    expect((screen.getByRole('button', { name: '新建' }) as HTMLButtonElement).disabled).toBe(false)
   );
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(projectRoot());
+  fireEvent.contextMenu(await projectList().findByRole('button', { name: 'src' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
   const input = await screen.findByRole('textbox', { name: '新名称' });
   fireEvent.change(input, { target: { value: 'lib' } });
-  fireEvent.click(screen.getByRole('button', { name: '重命名' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重命名' }));
   await waitFor(() => expect(beforeFileChange).toHaveBeenCalledWith('project', 'src'));
   expect(moveProjectFileNode).not.toHaveBeenCalled();
   await waitFor(() =>
-    expect((screen.getByRole('button', { name: '重命名' }) as HTMLButtonElement).disabled).toBe(
-      false
-    )
+    expect(
+      (
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: '重命名'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false)
   );
   beforeFileChange.mockResolvedValue(true);
-  fireEvent.click(screen.getByRole('button', { name: '重命名' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重命名' }));
   await waitFor(() =>
     expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'lib', 'source-revision')
   );
@@ -401,19 +415,21 @@ async function cutFixture() {
       <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
     </FileOpenProvider>
   );
-  await screen.findByRole('treeitem', { name: 'main.ts' });
-  return { tree: screen.getByRole('tree', { name: '项目文件' }), beforeFileChange, fileMoved };
+  const row = await screen.findByRole('button', { name: 'main.ts' });
+  return { list: screen.getByLabelText('项目文件文件区域'), row, beforeFileChange, fileMoved };
 }
 it('cuts by keyboard and pastes into a folder using the captured revision and editor move guard', async () => {
   const f = await cutFixture();
-  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'x', ctrlKey: true });
   await screen.findByText('已剪切 main.ts');
-  expect(screen.getByRole('treeitem', { name: 'main.ts' }).getAttribute('data-file-cut')).toBe(
-    'true'
-  );
+  expect(f.row.closest('[role="listitem"]')?.classList.contains('is-cut')).toBe(true);
   expect(moveProjectFileNode).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('target');
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '所选文件操作' })).getByRole('button', {
+      name: '粘贴'
+    })
+  );
   await waitFor(() =>
     expect(f.fileMoved).toHaveBeenCalledWith('project', 'src/main.ts', 'target/main.ts')
   );
@@ -429,10 +445,10 @@ it('cuts by keyboard and pastes into a folder using the captured revision and ed
 it('keeps a cut when the dirty editor guard cancels and clears it on an uncertain move failure', async () => {
   const f = await cutFixture();
   f.beforeFileChange.mockResolvedValue(false);
-  fireEvent.keyDown(f.tree, { key: 'x', metaKey: true });
+  fireEvent.keyDown(f.row, { key: 'x', metaKey: true });
   await screen.findByText('已剪切 main.ts');
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', metaKey: true });
   await waitFor(() => expect(f.beforeFileChange).toHaveBeenCalled());
   expect(moveProjectFileNode).not.toHaveBeenCalled();
   expect(screen.getByText('已剪切 main.ts')).toBeTruthy();
@@ -443,11 +459,11 @@ it('keeps a cut when the dirty editor guard cancels and clears it on an uncertai
   );
   f.beforeFileChange.mockResolvedValue(true);
   vi.mocked(moveProjectFileNode).mockRejectedValue(new Error('文件已变化'));
-  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  fireEvent.keyDown(f.list, { key: 'v', metaKey: true });
   await screen.findByText(/文件已变化；请刷新核对后重新剪切/);
   expect(f.fileMoved).not.toHaveBeenCalled();
   expect(screen.queryByText('已剪切 main.ts')).toBeNull();
-  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  fireEvent.keyDown(f.list, { key: 'v', metaKey: true });
   expect(moveProjectFileNode).toHaveBeenCalledTimes(1);
 });
 it('cancels a pending cut and ignores its late observation', async () => {
@@ -459,27 +475,28 @@ it('cancels a pending cut and ignores its late observation', async () => {
         finish = resolve;
       })
   );
-  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'x', ctrlKey: true });
   const signal = vi.mocked(observeProjectFileNode).mock.calls.at(-1)![2];
-  fireEvent.keyDown(f.tree, { key: 'Escape' });
+  fireEvent.keyDown(f.list, { key: 'Escape' });
   expect(signal?.aborted).toBe(true);
-  expect((screen.getByRole('button', { name: '新建文件' }) as HTMLButtonElement).disabled).toBe(
-    false
-  );
+  expect((screen.getByRole('button', { name: '新建' }) as HTMLButtonElement).disabled).toBe(false);
   await act(async () => finish({ path: 'src/main.ts', kind: 'file', revision: 'late' }));
   expect(screen.queryByText('已剪切 main.ts')).toBeNull();
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   expect(moveProjectFileNode).not.toHaveBeenCalled();
 });
 it('offers cut and paste in the menu and prevents moving a directory into itself', async () => {
   const f = await cutFixture();
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(projectRoot());
+  fireEvent.contextMenu(await projectList().findByRole('button', { name: 'src' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /剪切/ }));
   await screen.findByText('已剪切 src');
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('src');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   expect(moveProjectFileNode).not.toHaveBeenCalled();
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  fireEvent.click(projectRoot());
+  fireEvent.contextMenu(await projectList().findByRole('button', { name: 'target' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /粘贴/ }));
   await waitFor(() =>
     expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'target/src', 'cut-revision')
@@ -488,13 +505,11 @@ it('offers cut and paste in the menu and prevents moving a directory into itself
 
 it('copies saved content without moving or saving source drafts and allows pasting again', async () => {
   const f = await cutFixture();
-  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'c', ctrlKey: true });
   await screen.findByText('已复制 main.ts（已保存内容）');
-  expect(screen.getByRole('treeitem', { name: 'main.ts' }).getAttribute('data-file-cut')).not.toBe(
-    'true'
-  );
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(f.row.closest('[role="listitem"]')?.classList.contains('is-cut')).toBe(false);
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   await waitFor(() =>
     expect(copyProjectFileNode).toHaveBeenCalledWith(
       'project',
@@ -511,16 +526,16 @@ it('copies saved content without moving or saving source drafts and allows pasti
 });
 it('names a same-directory copy without permitting an overwrite through Enter', async () => {
   const f = await cutFixture();
-  fireEvent.keyDown(f.tree, { key: 'c', metaKey: true });
+  fireEvent.keyDown(f.row, { key: 'c', metaKey: true });
   await screen.findByText('已复制 main.ts（已保存内容）');
-  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  fireEvent.keyDown(f.list, { key: 'v', metaKey: true });
   const input = await screen.findByRole('textbox', { name: '副本名称' });
   expect((input as HTMLInputElement).value).toBe('main 副本.ts');
   fireEvent.change(input, { target: { value: 'main.ts' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(copyProjectFileNode).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { value: 'another.ts' } });
-  fireEvent.click(screen.getByRole('button', { name: '复制' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '复制' }));
   await waitFor(() =>
     expect(copyProjectFileNode).toHaveBeenCalledWith(
       'project',
@@ -534,24 +549,25 @@ it('names a same-directory copy without permitting an overwrite through Enter', 
 it('clears failed copy state and does not blindly repeat a possibly partial copy', async () => {
   const f = await cutFixture();
   vi.mocked(copyProjectFileNode).mockRejectedValue(new Error('部分文件已保留'));
-  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'c', ctrlKey: true });
   await screen.findByText('已复制 main.ts（已保存内容）');
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   await screen.findByText(/部分文件已保留；请刷新核对后重新复制/);
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   expect(copyProjectFileNode).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('已复制 main.ts（已保存内容）')).toBeNull();
 });
 it('copies folders from the shared menu and rejects pasting inside the source', async () => {
   const f = await cutFixture();
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(projectRoot());
+  fireEvent.contextMenu(await projectList().findByRole('button', { name: 'src' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '复制' }));
   await screen.findByText('已复制 src（已保存内容）');
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   expect(copyProjectFileNode).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   await waitFor(() =>
     expect(copyProjectFileNode).toHaveBeenCalledWith('project', 'src', 'target/src', 'cut-revision')
   );
@@ -565,24 +581,24 @@ it('cancels copy preparation and ignores a late observation', async () => {
         finish = resolve;
       })
   );
-  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'c', ctrlKey: true });
   const signal = vi.mocked(observeProjectFileNode).mock.calls.at(-1)![2];
   fireEvent.click(await screen.findByRole('button', { name: '取消复制' }));
   expect(signal?.aborted).toBe(true);
   await act(async () => finish({ path: 'src/main.ts', kind: 'file', revision: 'late' }));
-  fireEvent.click(screen.getByText('target', { exact: true }));
-  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await openProjectDirectory('target');
+  fireEvent.keyDown(f.list, { key: 'v', ctrlKey: true });
   expect(copyProjectFileNode).not.toHaveBeenCalled();
 });
 
 it('keeps a copied reference across project navigation and pastes through the cross-project endpoint', async () => {
   const f = await cutFixture();
-  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'c', ctrlKey: true });
   await screen.findByText('已复制 main.ts（已保存内容）');
   cleanup();
   render(<ProjectFileTree projectId="second-project" />);
-  await screen.findByRole('treeitem', { name: 'target' });
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  await screen.findByRole('button', { name: 'target' });
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'target' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /粘贴/ }));
   await waitFor(() =>
     expect(copyProjectFileToProject).toHaveBeenCalledWith(
@@ -599,13 +615,13 @@ it('keeps a copied reference across project navigation and pastes through the cr
 });
 it('does not turn a cross-project cut into an unverified copy-and-delete', async () => {
   const f = await cutFixture();
-  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  fireEvent.keyDown(f.row, { key: 'x', ctrlKey: true });
   await screen.findByText('已剪切 main.ts');
   cleanup();
   render(<ProjectFileTree projectId="second-project" />);
-  await screen.findByRole('treeitem', { name: 'target' });
+  await screen.findByRole('button', { name: 'target' });
   await screen.findByText('已剪切 main.ts（请在源项目内粘贴）');
-  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'target' }));
   expect(
     (await screen.findByRole('menuitem', { name: /粘贴/ })).getAttribute('aria-disabled')
   ).toBe('true');
@@ -657,14 +673,14 @@ it('labels project references and keeps filesystem mutations away from them', as
   fireEvent.doubleClick(title);
   expect(open).toHaveBeenCalledWith('project', 'reference', '固定需求.md');
   expect(fileOpen).not.toHaveBeenCalled();
-  const tree = screen.getByRole('tree');
+  const row = screen.getByRole('button', { name: '固定需求.md' });
   for (const event of [
     { key: 'Delete' },
     { key: 'F2' },
     { key: 'x', ctrlKey: true },
     { key: 'c', ctrlKey: true }
   ])
-    fireEvent.keyDown(tree, event);
+    fireEvent.keyDown(row, event);
   expect(observeProjectFileNode).not.toHaveBeenCalled();
   expect(readProjectFile).not.toHaveBeenCalled();
   expect(removeProjectFile).not.toHaveBeenCalled();
@@ -688,14 +704,14 @@ it('creates inside the empty directory reached from the project file list', asyn
       openFile={() => true}
       project={{ openProjectFile: vi.fn(), openGit: vi.fn() }}
     >
-      <ProjectFileTree projectId="project" presentation="directory" />
+      <ProjectFileTree projectId="project" />
     </FileOpenProvider>
   );
   fireEvent.click(
     await within(screen.getByRole('list', { name: '文件列表' })).findByText('drafts')
   );
-  const empty = (await screen.findByRole('heading', { name: '此文件夹为空' })).closest('section')!;
-  fireEvent.click(within(empty).getByRole('button', { name: '新建文件夹' }));
+  await screen.findByRole('heading', { name: '此文件夹为空' });
+  await createFromMenu('新建文件夹');
   const input = await screen.findByRole('textbox', { name: '文件夹名称' });
   fireEvent.change(input, { target: { value: 'ideas' } });
   fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
