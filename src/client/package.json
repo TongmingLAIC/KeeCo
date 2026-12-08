@@ -15,9 +15,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --environment jsdom",
     "test:node": "node --test ./*.test.mjs",
-    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client \"packages/plugins/src/modules/**/client/**/*.{ts,tsx}\"",
-    "docs:verify": "node ../documentation/scripts/verify-docs-map.mjs",
-    "docs:build": "npm run docs:verify && docusaurus build ../documentation --out-dir ../../dist/documentation"
+    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client \"packages/plugins/src/modules/**/client/**/*.{ts,tsx}\""
   },
   "dependencies": {
     "@a2ui/lit": "0.12.0",
@@ -84,9 +82,8 @@
   },
   "devDependencies": {
     "@ant-design/cli": "6.6.1",
-    "@docusaurus/core": "^3.10.2",
-    "@docusaurus/preset-classic": "^3.10.2",
     "@eslint/js": "10.0.1",
+    "@excalidraw/excalidraw": "0.18.1",
     "@mdx-js/react": "^3.1.1",
     "@rolldown/plugin-babel": "0.2.3",
     "@testing-library/react": "16.3.2",

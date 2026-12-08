@@ -32,6 +32,7 @@
     "@keeco/artifacts": "0.1.0",
     "@keeco/config": "0.1.0",
     "@keeco/identity": "0.1.0",
+    "@keeco/highlights": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",

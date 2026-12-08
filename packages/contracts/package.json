@@ -16,6 +16,10 @@
       "types": "./dist/provider-catalog-model.d.ts",
       "import": "./dist/provider-catalog-model.js"
     },
+    "./model-protocol": {
+      "types": "./dist/model-protocol.d.ts",
+      "import": "./dist/model-protocol.js"
+    },
     "./language-protocol": {
       "types": "./dist/language-protocol.d.ts",
       "import": "./dist/language-protocol.js"
@@ -23,6 +27,10 @@
     "./model-usage": {
       "types": "./dist/model-usage.d.ts",
       "import": "./dist/model-usage.js"
+    },
+    "./model-service-interfaces": {
+      "types": "./dist/model-service-interfaces.d.ts",
+      "import": "./dist/model-service-interfaces.js"
     },
     "./local-browser-access": {
       "types": "./dist/local-browser-access.d.ts",
@@ -71,6 +79,22 @@
     "./utf8": {
       "types": "./dist/utf8.d.ts",
       "import": "./dist/utf8.js"
+    },
+    "./host-route": {
+      "types": "./dist/host-route.d.ts",
+      "import": "./dist/host-route.js"
+    },
+    "./agenda-routes": {
+      "types": "./dist/agenda-routes.d.ts",
+      "import": "./dist/agenda-routes.js"
+    },
+    "./meeting-routes": {
+      "types": "./dist/meeting-routes.d.ts",
+      "import": "./dist/meeting-routes.js"
+    },
+    "./project-routes": {
+      "types": "./dist/project-routes.d.ts",
+      "import": "./dist/project-routes.js"
     },
     "./graph-definition": {
       "types": "./dist/graph-definition.d.ts",
@@ -127,6 +151,10 @@
     "./interaction-provider": {
       "types": "./dist/interaction-provider.d.ts",
       "import": "./dist/interaction-provider.js"
+    },
+    "./legacy-agent-spec": {
+      "types": "./dist/legacy-agent-spec.d.ts",
+      "import": "./dist/legacy-agent-spec.js"
     },
     "./graph-definition-parser": {
       "types": "./dist/graph-definition-parser.d.ts",

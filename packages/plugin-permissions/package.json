@@ -20,6 +20,7 @@
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "pg": "8.23.0"
   }
 }

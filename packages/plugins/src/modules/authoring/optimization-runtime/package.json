@@ -15,7 +15,7 @@
   "dependencies": {
     "@keeco/cordis": "0.1.0",
     "@keeco/ids": "0.1.0",
-    "pg": "8.23.0",
+    "@keeco/storage": "0.1.0",
     "zod": "4.6.6",
     "@keeco/authoring-guidance": "0.1.0",
     "@keeco/evaluation": "0.1.0",

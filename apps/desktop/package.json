@@ -1,7 +1,7 @@
 {
   "name": "@keeco/desktop",
   "productName": "KeeCo",
-  "description": "KeeCo personal desktop assistant",
+  "description": "Desktop host for KeeCo",
   "author": "KeeCo",
   "version": "0.6.0",
   "private": true,

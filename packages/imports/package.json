@@ -43,7 +43,7 @@
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/ids": "0.1.0",
-    "pg": "8.23.0",
+    "@keeco/storage": "0.1.0",
     "semver": "7.8.5",
     "yaml": "2.9.1",
     "zod": "4.6.6"
