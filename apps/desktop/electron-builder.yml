@@ -5,9 +5,9 @@
 #
 #   staging/node/            official Node 24.18.0 runtime for the target OS/arch
 #                            (bin/node or node.exe), SHA-256 pinned in the release manifest
-#   staging/backend/         backend workspace install (`npm ci --omit=dev` scoped to
-#                            apps/api + apps/cli + packages) with dist/, migrations/,
-#                            native modules rebuilt for the bundled Node ABI
+#   staging/backend/         backend workspace install (`npm ci --omit=dev --ignore-scripts`
+#                            scoped to apps/api + apps/cli) with dist/, migrations/ and the
+#                            target's prebuilt native modules; nothing is compiled or rebuilt
 #
 # Electron main/preload never contain business code; the backend runs as the
 # bundled Node process, matching `node:sqlite` and the existing worker/toolchain.
@@ -35,9 +35,7 @@ extraResources:
   # Same-origin web client served by the managed backend.
   - from: ../../dist/client
     to: dist/client
-  - from: ../../dist/documentation
-    to: dist/documentation
-  # Backend runtime, installed production-only and rebuilt for the bundled Node.
+  # Backend runtime, installed production-only with the target's prebuilt native modules.
   - from: staging/backend
     to: backend
   # electron-builder excludes node_modules at the root of each file set.
@@ -56,6 +54,10 @@ compression: normal
 
 mac:
   category: public.app-category.productivity
+  # The host offers zh-CN and en-US, so only Chromium's own strings for those languages
+  # ship. The host language follows the system preference, not these resources.
+  # `en-US` keeps `en.lproj` but not Chromium's `en_*` grammatical-gender variants.
+  electronLanguages: [en-US, en_FEMININE, en_MASCULINE, en_NEUTER, zh_CN, zh_TW]
   target:
     - target: dmg
       arch: [arm64, x64]
@@ -76,6 +78,7 @@ mac:
   notarize: false
 
 win:
+  electronLanguages: [en-US, zh-CN, zh-TW]
   target:
     - target: nsis
       arch: [x64, arm64]
