@@ -27,6 +27,7 @@ import {
 import {
   LOCAL_HOST_STARTUP_MESSAGE,
   type LocalHostProofPurpose,
+  type LocalHostStartupProgress,
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
@@ -1035,7 +1036,10 @@ export interface PersonalLocalOptions {
   readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
-  readonly onStartupStage?: (stage: LocalHostStartupStage) => void;
+  readonly onStartupStage?: (
+    stage: LocalHostStartupStage,
+    progress?: LocalHostStartupProgress
+  ) => void;
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
   nativeAgentLibrary?: import('@keeco/plugins/external-agents').DesktopExternalAgentLibrary;
   readonly feishuConnectionApi?: import('@keeco/plugins/feishu').FeishuApi;
@@ -5563,7 +5567,12 @@ export async function startPersonalLocal(
   ) => {
     options.onStartupStage?.('builtin-apps');
     await restoreLocalBundleResources(service, actor, hostBundles);
-    for (const bundle of hostBundles) {
+    for (const [bundleIndex, bundle] of hostBundles.entries()) {
+      // Per-bundle i/n for the desktop progress ring; one frame per bundle.
+      options.onStartupStage?.('builtin-apps-progress', {
+        current: bundleIndex + 1,
+        total: hostBundles.length
+      });
       const available = runtime.composition.snapshot();
       const acquirable =
         supportsHostPlatform(
@@ -11545,9 +11554,12 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
       ? {}
       : {
           hostKey,
-          onStartupStage: (stage) => {
+          onStartupStage: (stage, progress) => {
             if (process.connected)
-              process.send?.({ type: LOCAL_HOST_STARTUP_MESSAGE, stage }, () => {});
+              process.send?.(
+                progress ? { type: LOCAL_HOST_STARTUP_MESSAGE, stage, progress } : { type: LOCAL_HOST_STARTUP_MESSAGE, stage },
+                () => {}
+              );
           }
         }),
     admissionRuns: config.personal?.admissionRuns ?? false

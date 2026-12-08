@@ -74,6 +74,7 @@
     "plugin:convert": "node scripts/convert-plugin.mjs",
     "appweave:stack": "node vendor/appweave/build.mjs",
     "build:server": "npm run bundles:build && tsc -b",
+    "build:api-bundle": "node scripts/build-api-bundle.mjs",
     "build:client": "npm run build -w @keeco/client",
     "build:system-image": "npm run build:server && npm run bundle -w @keeco/client && npm run build:docs",
     "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",

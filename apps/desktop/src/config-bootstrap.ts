@@ -425,6 +425,26 @@ function readValue(
   return next;
 }
 
+export interface StartupTimeoutInputs {
+  /** Explicit --startup-timeout-ms; always wins over every adaptive rule. */
+  explicitMs: number | null;
+  /** True when this launch created the data directory (first run). */
+  createdDataRoot: boolean;
+  /** True when the data volume reports low free space. */
+  lowDisk: boolean;
+}
+
+export const BASE_STARTUP_TIMEOUT_MS = 180_000;
+export const SLOW_STARTUP_TIMEOUT_MS = 300_000;
+
+/** Adaptive startup budget: explicit flag wins, slow conditions extend. */
+export function resolveStartupTimeoutMs(inputs: StartupTimeoutInputs): number {
+  if (inputs.explicitMs !== null) return inputs.explicitMs;
+  return inputs.createdDataRoot || inputs.lowDisk
+    ? SLOW_STARTUP_TIMEOUT_MS
+    : BASE_STARTUP_TIMEOUT_MS;
+}
+
 function readPositiveInt(value: string, flag: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
