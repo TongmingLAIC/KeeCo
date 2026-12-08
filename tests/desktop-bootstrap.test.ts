@@ -175,7 +175,7 @@ describe('desktopLayout', () => {
     expect(layout).toMatchObject({
       root: '/tmp/keeco',
       data: '/tmp/keeco/data',
-      objects: '/tmp/keeco/objects',
+      artifacts: '/tmp/keeco/artifacts',
       work: '/tmp/keeco/work',
       cache: '/tmp/keeco/cache',
       backups: '/tmp/keeco/backups',
@@ -223,7 +223,7 @@ describe('ensureDesktopDirectories', () => {
     for (const directory of [
       layout.root,
       layout.data,
-      layout.objects,
+      layout.artifacts,
       layout.work,
       layout.cache,
       layout.backups,

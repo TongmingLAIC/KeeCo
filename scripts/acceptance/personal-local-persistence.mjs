@@ -7,7 +7,7 @@
  * `config/local.yaml`, `~/.keeco`, the shared `keeco` PostgreSQL schema, or the
  * daily services on 8080/4310/5173. Every run uses:
  *
- *   - a fresh OS-temp data root (0700) with objects/ logs/ run/ vault-test/
+ *   - a fresh OS-temp data root with artifacts/, logs/, run/ and vault-test/
  *   - the personal-local entry ONLY (`apps/api/dist/local-entry.js`), whose
  *     SQLite owner and FsBlobStore live under that root. Both stages are pinned
  *     to this entry: a missing build or a missing A2 model binding is
@@ -210,7 +210,7 @@ async function prepare() {
   const layout = {
     root,
     data: join(root, 'data'),
-    objects: join(root, 'objects'),
+    objects: join(root, 'artifacts', '.blobs'),
     work: join(root, 'work'),
     cache: join(root, 'cache'),
     backups: join(root, 'backups'),

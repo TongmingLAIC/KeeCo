@@ -414,7 +414,10 @@ export interface OfficeTemplateSummary extends OfficeTemplateSource {
   manifestStatus: 'pending' | 'confirmed';
   tenantId: string;
   revisionNumber: number;
+  updatedAt?: string;
+  sizeBytes?: number;
   description?: string;
+  localPath?: string;
   tags?: string[];
   /** Inspected structure and any confirmed or shipped page purposes. */
   manifest?: unknown;

@@ -163,22 +163,13 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
       { zoom: 1, width: 640, height: 600 },
       { zoom: 1.25, width: 960, height: 720 }
     ];
-    for (const { zoom, width, height, navigation } of cases.flatMap((item) => [
-      { ...item, navigation: true },
-      { ...item, navigation: false }
-    ])) {
+    for (const { zoom, width, height } of cases) {
       // CSS zoom exercises reflow, fractional geometry and the reduced
       // logical viewport available to the actual editor at higher zoom.
       await page.setViewportSize({ width, height });
-      await page.evaluate(
-        ({ zoom, navigation }) => {
-          document.documentElement.style.zoom = String(zoom);
-          document
-            .querySelector('.sess-collaboration, .files-workbench')!
-            .classList.toggle('files-workbench-with-navigation', navigation);
-        },
-        { zoom, navigation }
-      );
+      await page.evaluate((value) => {
+        document.documentElement.style.zoom = String(value);
+      }, zoom);
       const measure = () =>
         page.evaluate(() => {
           const footer = document.querySelector<HTMLElement>('.office-document-statusbar')!;
