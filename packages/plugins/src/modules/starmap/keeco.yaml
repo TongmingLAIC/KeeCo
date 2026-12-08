@@ -1,0 +1,23 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: starmap
+  title: KeeCo 织星
+  version: 1.0.0
+  icon: icon.svg
+  description: 连接 KeeCo 设备和企业，查看当前节点的上下游、连接状态、传输协议及授权资源。
+  purpose: integrations
+  section: builtin
+  tags:
+    zh-CN: [连接, 拓扑, 设备, 企业]
+    en: [Connections, Topology, Devices, Enterprise]
+  i18n:
+    en:
+      title: KeeCo Starweave
+      description: Connect KeeCo devices and enterprises, and inspect neighboring nodes, link health, transport protocols, and shared resources.
+spec:
+  platforms: [macos, windows, ios, android, web]
+  patches:
+    insert:
+      - id: keeco-starmap
+        name: '@keeco/plugins/starmap'
