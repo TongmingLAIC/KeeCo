@@ -63,7 +63,8 @@ export function officeSheetInsertItems(
   range: string,
   quick = false,
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
-  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void }
+  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
+  insertRows?: (edit: { at: number; count: number }) => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -116,15 +117,38 @@ export function officeSheetInsertItems(
         ]
       }
     : pending('insert-chart', interfaceCopy('图表'));
+  const aboveLabel = interfaceCopy('在上方插入{{v0}}行', { v0: rows });
+  const belowLabel = interfaceCopy('在下方插入{{v0}}行', { v0: rows });
+  // Row insertion is implemented; column insertion is not, so only the two row
+  // entries go live when a handler and a selection are present.
+  const rowChildren: Items =
+    insertRows && selected
+      ? [
+          {
+            key: 'insert-rows:0',
+            label: aboveLabel,
+            onClick: () => insertRows({ at: selected.top, count: rows })
+          },
+          {
+            key: 'insert-rows:1',
+            label: belowLabel,
+            onClick: () => insertRows({ at: selected.bottom + 1, count: rows })
+          },
+          ...pendingItems('insert-columns', [
+            interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
+            interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
+          ])
+        ]
+      : pendingItems('insert-rows', [
+          aboveLabel,
+          belowLabel,
+          interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
+          interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
+        ]);
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
-    children: pendingItems('insert-rows', [
-      interfaceCopy('在上方插入{{v0}}行', { v0: rows }),
-      interfaceCopy('在下方插入{{v0}}行', { v0: rows }),
-      interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
-      interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
-    ])
+    children: rowChildren
   };
   const cells = {
     key: 'insert-cells',

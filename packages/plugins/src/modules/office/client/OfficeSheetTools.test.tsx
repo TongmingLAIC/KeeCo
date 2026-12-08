@@ -171,6 +171,96 @@ it('toggles an auto filter over the selection when the engine supports it', asyn
   vi.unstubAllGlobals();
 });
 
+it('inserts rows above and below the selection when the engine supports insertRows', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertRows'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A2"
+        range="A2:C4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '行列' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在上方插入3行' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertRows', sheetId: 's1', atRow: 2, count: 3 }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '行列' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在下方插入3行' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertRows', sheetId: 's1', atRow: 5, count: 3 }]
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the insert row entries disabled when the engine lacks insertRows', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: [] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A2"
+        range="A2:C4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '行列' }));
+    const above = await screen.findByRole('menuitem', { name: '在上方插入3行' });
+    expect(above.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(above);
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('sorts the selection by its first column through reorderRangeRows', async () => {
   vi.stubGlobal(
     'ResizeObserver',

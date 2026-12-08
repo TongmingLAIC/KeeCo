@@ -511,6 +511,37 @@ it.each([false, true])(
   }
 );
 
+it('inserts rows above and below the selection when a handler is supplied', () => {
+  const insertRows = vi.fn();
+  const items = officeSheetInsertItems('A2:C4', false, undefined, undefined, insertRows) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  expect(rows.children!.map((item) => String(item.label))).toEqual([
+    '在上方插入3行',
+    '在下方插入3行',
+    '在左侧插入3列',
+    '在右侧插入3列'
+  ]);
+  // The two row entries are live; the two column entries stay pending.
+  expect(rows.children![0]!.disabled).toBeUndefined();
+  expect(rows.children![1]!.disabled).toBeUndefined();
+  expect(rows.children![2]!.disabled).toBe(true);
+  expect(rows.children![3]!.disabled).toBe(true);
+  rows.children![0]!.onClick!();
+  expect(insertRows).toHaveBeenLastCalledWith({ at: 2, count: 3 });
+  rows.children![1]!.onClick!();
+  expect(insertRows).toHaveBeenLastCalledWith({ at: 5, count: 3 });
+});
+
+it('keeps every insert row and column entry pending without a handler', () => {
+  const items = officeSheetInsertItems('A2:C4') as Array<{ key?: string; children?: Item[] }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  expect(rows.children!.every((item) => item.disabled === true)).toBe(true);
+  expect(rows.children!.every((item) => item.onClick === undefined)).toBe(true);
+});
+
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();
   const onShowAll = vi.fn();
