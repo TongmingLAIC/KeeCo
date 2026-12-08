@@ -22,7 +22,7 @@ spec:
     insert:
       - id: keeco-model-routing
         name: '@keeco/plugins/model-routing'
-  platforms: [windows, macos, linux, ios, android, web]
+  platforms: [windows, macos, linux, web]
   operations:
     model.media:
       kind: session
