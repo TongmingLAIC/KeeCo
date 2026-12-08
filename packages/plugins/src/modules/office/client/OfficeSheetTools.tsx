@@ -100,6 +100,7 @@ export function OfficeSheetTools({
   findAction,
   onDataValidation,
   onConditionalFormat,
+  onHyperlink,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -140,6 +141,8 @@ export function OfficeSheetTools({
   onDataValidation?: () => void;
   /** Open the conditional-format dialog for the current selection. */
   onConditionalFormat?: () => void;
+  /** Open the hyperlink dialog for one cell; absent keeps 链接 as a placeholder. */
+  onHyperlink?: (cell: string) => void;
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -352,6 +355,16 @@ export function OfficeSheetTools({
       commands: [{ type: 'insertColumns', sheetId: sheet.sheetId, atCol: at, count }]
     });
   };
+  // A link lands on the active cell (the cell the menu was opened for); the
+  // command is available whenever the engine can write one and the cell is not
+  // locked. The menu shows 编辑链接 when that cell already carries one.
+  const linkDisabled = locked || !commands.includes('setHyperlink');
+  const linkCell = activeCell;
+  const linkCurrent = linkDisabled ? undefined : cells.get(linkCell)?.hyperlink;
+  const linkOption =
+    linkDisabled || !onHyperlink
+      ? undefined
+      : { edit: onHyperlink, cell: linkCell, current: linkCurrent };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -822,7 +835,8 @@ export function OfficeSheetTools({
                     ? undefined
                     : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
                   insertRowsDisabled ? undefined : insertRows,
-                  insertColumnsDisabled ? undefined : insertColumns
+                  insertColumnsDisabled ? undefined : insertColumns,
+                  linkOption
                 )
               },
               {
@@ -1552,6 +1566,7 @@ export function OfficeSheetTools({
           }
           insertRows={insertRowsDisabled ? undefined : insertRows}
           insertColumns={insertColumnsDisabled ? undefined : insertColumns}
+          link={linkOption}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1701,13 +1716,15 @@ function OfficeSheetInsertMenu({
   insertChart,
   chartOptions,
   insertRows,
-  insertColumns
+  insertColumns,
+  link
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
   insertRows?: (edit: { at: number; count: number }) => void;
   insertColumns?: (edit: { at: number; count: number }) => void;
+  link?: { edit: (cell: string) => void; cell?: string; current?: string };
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1725,7 +1742,8 @@ function OfficeSheetInsertMenu({
           insertChart,
           chartOptions,
           insertRows,
-          insertColumns
+          insertColumns,
+          link
         ),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />

@@ -391,6 +391,9 @@ export interface XlsxSheet {
      * produce a trustworthy result, shown instead of the stale cached value. */
     calculationReason?: string;
     format?: XlsxCellFormat;
+    /** External URL or internal `#Sheet!A1` target when the cell carries a
+     *  hyperlink; absent otherwise. */
+    hyperlink?: string;
     truncated?: boolean;
   }[];
   truncated?: boolean;
