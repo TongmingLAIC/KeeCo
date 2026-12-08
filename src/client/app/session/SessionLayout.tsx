@@ -110,7 +110,7 @@ function storedHistoryWidth() {
     if (raw == null || raw === '') return null;
     const value = Number(raw);
     if (!Number.isFinite(value)) return null;
-    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, value)));
+    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_FLOOR, value)));
   } catch {
     return null;
   }
@@ -953,7 +953,7 @@ function SessionLayoutHost({
                           : event.key === 'ArrowLeft'
                             ? historyWidth - step
                             : event.key === 'Home'
-                              ? HISTORY_WIDTH_MIN
+                              ? HISTORY_WIDTH_FLOOR
                               : event.key === 'End'
                                 ? maxHistoryWidth
                                 : undefined;
