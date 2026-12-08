@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { createWhiteboardUI, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
@@ -53,6 +53,12 @@ it.each(['add', 'slash'] as const)(
     render(<Harness />);
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    // 指令在 `+` 面板是级联文件夹，展开后才能看到白板命令。
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^指令/
+      })
+    );
     await screen.findByRole('option', { name: /^白板/ });
     if (entry === 'slash') {
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));

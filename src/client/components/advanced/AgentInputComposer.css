@@ -343,7 +343,8 @@
   margin: 0;
 }
 
-.agent-home-composer-palette.is-cascade .agent-home-palette-flyout {
+/* 行内展开只属于执行机制面板；级联文件夹的浮层保持绝对定位（悬停桥依赖它）。 */
+.agent-home-composer-palette.is-cascade .agent-home-palette-flyout.is-runtime-mode {
   position: relative;
   inset: auto;
   width: 100%;
@@ -373,10 +374,11 @@
   padding: var(--keeco-space-2) 10px var(--keeco-space-1);
 }
 
-/* 候选区滚动时保留「添加」标题。 */
+/* 候选区滚动时保留「添加」标题。overflow 必须可见：级联文件夹的浮层是
+   绝对定位的 palette 后代，palette 是其包含块，hidden 会横向裁掉浮层。 */
 .agent-home-composer-palette.is-cascade.is-add {
   grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups {
@@ -445,11 +447,11 @@
    mouseleave 关闭子菜单。必须挂在分类项上——子菜单自身是 overflow 滚动容器，
    挂在它上面的盒外伪元素会被裁剪掉。 */
 .agent-home-palette-cascade-item.is-open::after {
-  content: none;
+  content: '';
   position: absolute;
   top: -4px;
   bottom: -4px;
-  left: 100%;
+  inset-inline-start: 100%;
   width: 9px;
 }
 
@@ -491,6 +493,15 @@
   color: var(--agent-home-muted);
 }
 
+[dir='rtl'] .agent-home-palette-cascade-chevron {
+  transform: scaleX(-1);
+}
+
+.agent-home-palette-count.is-error {
+  color: var(--agent-home-muted);
+  background: var(--app-surface-soft, #f8fafc);
+}
+
 .agent-home-palette-options > button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
@@ -500,7 +511,7 @@
   position: absolute;
   top: auto;
   bottom: 0;
-  left: calc(100% + 8px);
+  inset-inline-start: calc(100% + 8px);
   z-index: 31;
   display: grid;
   min-width: 248px;
@@ -508,6 +519,7 @@
   max-height: min(360px, calc(100vh - 240px));
   padding: 8px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--app-surface, #ffffff);
   border: 1px solid var(--app-border-soft, #e2e8f0);
   border-radius: 14px;
