@@ -126,6 +126,9 @@ test('the bundle generator resolves staged workspace dependencies, omits deletio
     f.path('node_modules/@keeco/fixture'),
     process.platform === 'win32' ? 'junction' : 'dir'
   );
+  // A plain file entry forces a file symlink. Machines without the Windows
+  // symlink privilege reject it with EPERM; the hook must fall back to a copy.
+  f.write('node_modules/dependency-notice.txt', 'plain file entry\n');
 
   refreshGenerated(f.root);
 

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -65,7 +66,20 @@ function linkDependencies(root, snapshot) {
       const workspace = workspaces.get(key);
       const source = workspace ? join(snapshot, workspace) : path;
       if (!existsSync(source)) continue;
-      symlinkSync(source, join(snapshot, key), statSync(source).isDirectory() ? linkType : 'file');
+      const target = join(snapshot, key);
+      if (statSync(source).isDirectory()) {
+        // Junctions (and POSIX dir links) need no special privilege.
+        symlinkSync(source, target, linkType);
+      } else {
+        try {
+          symlinkSync(source, target, 'file');
+        } catch (error) {
+          // Windows machines without the symlink privilege reject file links
+          // with EPERM; a plain copy gives the staged build the same content.
+          if (error.code !== 'EPERM') throw error;
+          copyFileSync(source, target);
+        }
+      }
     }
   }
   copyLinks('node_modules');
