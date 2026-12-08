@@ -3,7 +3,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import dayjs from 'dayjs';
 import { ChevronRight, Clock3, History } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
   formatFrequency,
@@ -73,14 +73,17 @@ export function TaskTable({
   tasks: AutomationTask[];
   detailPath(id: string): string;
 }) {
+  const location = useLocation();
+  const sessionReturnTo = location.pathname + location.search;
   return (
     <section aria-label={interfaceCopy('已安排任务列表')}>
-      <table className="automation-table">
+      <table className="automation-table automation-task-table">
         <thead>
           <tr>
             <th scope="col">{interfaceCopy('任务名称')}</th>
             <th scope="col">{interfaceCopy('触发条件')}</th>
             <th scope="col">{interfaceCopy('下次执行')}</th>
+            <th scope="col">{interfaceCopy('创建时间')}</th>
             <th scope="col">{interfaceCopy('状态')}</th>
             <th aria-hidden="true" />
           </tr>
@@ -90,9 +93,16 @@ export function TaskTable({
             const next = nextOccurrenceText(task);
             const condition = formatFrequency(task.frequency);
             const source = interfaceCopy(
-              { manual: '手动创建', conversation: '对话创建', agent_authored: '智能体创建' }[
+              { manual: '手动创建', conversation: '对话内创建', agent_authored: '智能体创建' }[
                 task.source
               ]
+            );
+            const agent = task.resourceNames?.join('、') || task.agentName;
+            const session = task.creationSession;
+            const created = Number.isFinite(Date.parse(task.createdAt)) ? (
+              <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+            ) : (
+              '—'
             );
             return (
               <tr key={task.id}>
@@ -100,17 +110,36 @@ export function TaskTable({
                   <Link className="automation-row-link" to={detailPath(task.id)}>
                     {task.name}
                   </Link>
-                  <small className="automation-wide">
-                    {[task.resourceNames?.join('、') || task.agentName, source]
-                      .filter(Boolean)
-                      .join(' · ')}
+                  <small>
+                    {agent && `${agent} · `}
+                    {source}
+                    {task.source === 'conversation' && (
+                      <>
+                        {' · '}
+                        {session ? (
+                          <Link
+                            className="automation-source-link"
+                            to={'/session/' + encodeURIComponent(session.id)}
+                            state={{ sessionReturnTo }}
+                          >
+                            {session.title.trim() || interfaceCopy('未命名会话')}
+                          </Link>
+                        ) : (
+                          interfaceCopy('来源会话不可用')
+                        )}
+                      </>
+                    )}
                   </small>
                   <small className="automation-narrow">
                     {[condition, task.enabled ? next : undefined].filter(Boolean).join(' · ')}
                   </small>
+                  <small className="automation-narrow">
+                    {interfaceCopy('创建于')} {created}
+                  </small>
                 </th>
                 <td className="automation-wide">{condition}</td>
                 <td className="automation-wide">{next}</td>
+                <td className="automation-wide">{created}</td>
                 <td>
                   <TaskStatus enabled={task.enabled} />
                 </td>

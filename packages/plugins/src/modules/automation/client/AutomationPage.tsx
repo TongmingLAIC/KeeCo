@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import {
   useAutomationResourceChoices,
   useAutomationRuns,
@@ -98,6 +99,7 @@ const triggerFilterOptions: { value: TriggerFilter; label: string }[] = [
 
 export default function AutomationPage() {
   const tabsId = useId();
+  const mobile = useMobileForm();
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -112,6 +114,7 @@ export default function AutomationPage() {
   const automationId = pathTaskId ?? editorId;
   const detailView = Boolean(pathTaskId) && !editorId;
   const runId = searchParams.get('runId') ?? undefined;
+  const fromNotifications = searchParams.get('returnTo') === '/notifications';
   const { message } = App.useApp();
   const editorMode = location.pathname.endsWith('/new') ? 'create' : editorId ? 'edit' : undefined;
   const tasksQuery = useAutomationTasks();
@@ -333,6 +336,10 @@ export default function AutomationPage() {
   }
 
   const directory = !runId && !detailView && !editorMode;
+  const showNotificationBack = fromNotifications && !runId && !editorMode;
+  const backLabel = interfaceCopy(
+    showNotificationBack ? '返回通知' : detailView && !runId ? '返回列表' : '返回'
+  );
   const section = view === 'runs' ? 'runs' : filter;
   // An empty run history carries the create action itself, as the empty task list does.
   const runsEmpty = Boolean(runsQuery.data) && runs.length === 0;
@@ -351,14 +358,29 @@ export default function AutomationPage() {
     setSaveError('');
     navigate(taskPath('/automations/edit', task.id));
   }
+  function leaveTaskView() {
+    if (fromNotifications) navigate('/notifications', { replace: true });
+    else navigate(taskPath('/automations'));
+  }
   function back() {
     setSaveError('');
     setRetryDraft(undefined);
     if (runId) navigate(taskPath(location.pathname));
     else if (editorMode === 'edit' && activeTask) navigate(detailPath(activeTask.id));
-    else navigate(taskPath('/automations'));
+    else leaveTaskView();
   }
   const panelId = tabsId + '-panel';
+  const sectionTabs = (
+    <ViewTabs
+      id={tabsId}
+      panelId={panelId}
+      value={section}
+      onChange={openSection}
+      appearance="pills"
+      label={interfaceCopy('自动化任务')}
+      items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
+    />
+  );
 
   function clearFilters() {
     const next = new URLSearchParams(searchParams);
@@ -370,13 +392,15 @@ export default function AutomationPage() {
   return (
     <main className="automation-page">
       <WindowToolbar as="header" className="automation-header">
-        {!directory && (
+        {(!directory || showNotificationBack) && (
           <Button
             disabled={createTask.isPending || updateTask.isPending}
             icon={<ArrowLeft size={17} />}
-            aria-label={interfaceCopy(detailView && !runId ? '返回列表' : '返回')}
+            aria-label={backLabel}
             onClick={back}
-          />
+          >
+            {showNotificationBack ? backLabel : undefined}
+          </Button>
         )}
         <h1>{title}</h1>
         <div className="automation-header-actions">
@@ -409,6 +433,7 @@ export default function AutomationPage() {
           detailView && !runId ? 'automation-shell automation-task-shell' : 'automation-shell'
         }
       >
+        {directory && mobile && sectionTabs}
         {directory && (
           <ListToolbar
             className="automation-directory-bar"
@@ -439,15 +464,7 @@ export default function AutomationPage() {
               ) : undefined
             }
           >
-            <ViewTabs
-              id={tabsId}
-              panelId={panelId}
-              value={section}
-              onChange={openSection}
-              appearance="pills"
-              label={interfaceCopy('自动化任务')}
-              items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
-            />
+            {!mobile && sectionTabs}
           </ListToolbar>
         )}
         <section
@@ -512,7 +529,7 @@ export default function AutomationPage() {
                 {() => null}
               </QueryState>
             ) : (
-              <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
+              <AppMissingTaskModal fromNotifications={fromNotifications} onClose={leaveTaskView} />
             )
           ) : editorMode === 'create' ? (
             <AutomationEditorPage
@@ -588,7 +605,7 @@ export default function AutomationPage() {
                 {() => null}
               </QueryState>
             ) : (
-              <AppMissingTaskModal onClose={() => navigate(taskPath('/automations'))} />
+              <AppMissingTaskModal fromNotifications={fromNotifications} onClose={leaveTaskView} />
             )
           ) : view === 'runs' ? (
             <QueryState
@@ -655,18 +672,28 @@ export default function AutomationPage() {
   );
 }
 
-function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
+function AppMissingTaskModal({
+  fromNotifications,
+  onClose
+}: {
+  fromNotifications: boolean;
+  onClose: () => void;
+}) {
   useInterfaceLanguage();
   return (
     <Modal
       open
       title={interfaceCopy('找不到这个自动化任务')}
-      okText={interfaceCopy('返回列表')}
+      okText={interfaceCopy(fromNotifications ? '返回通知' : '返回列表')}
       cancelButtonProps={{ style: { display: 'none' } }}
       onOk={onClose}
       onCancel={onClose}
     >
-      <Text type="secondary">{interfaceCopy('任务可能已被删除，请返回列表后重试。')}</Text>
+      <Text type="secondary">
+        {interfaceCopy(
+          fromNotifications ? '任务可能已被删除。' : '任务可能已被删除，请返回列表后重试。'
+        )}
+      </Text>
     </Modal>
   );
 }
