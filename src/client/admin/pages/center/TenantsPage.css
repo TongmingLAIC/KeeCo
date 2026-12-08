@@ -1,135 +1,66 @@
 .tenant-freeze-impact {
   display: grid;
-  grid-template-columns: var(--keeco-space-6) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-3);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
-  line-height: 1.5;
-  background: var(--keeco-color-bg-fill);
-  border: 1px solid var(--keeco-color-split);
+  gap: var(--keeco-space-4);
+  margin-block: var(--keeco-space-2) var(--keeco-space-5);
+  padding: var(--keeco-space-4);
   border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+.tenant-freeze-impact > p {
+  margin: 0;
 }
 
-.tenant-freeze-impact svg {
-  color: var(--keeco-color-warning);
-}
-
-.tenant-freeze-impact > div {
-  display: grid;
+.tenant-directory-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
   min-width: 0;
-  gap: var(--keeco-space-3);
 }
-
-.tenant-freeze-impact strong {
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
+.tenant-directory-page > .keeco-page-header {
+  margin-bottom: 0;
 }
-
-.tenant-freeze-impact-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--keeco-space-2);
+.tenant-directory .keeco-management-list {
+  gap: 0;
 }
-
-.tenant-freeze-impact-grid span {
-  display: grid;
-  min-width: 0;
-  gap: var(--keeco-space-1);
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  background: var(--keeco-color-bg-container);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-sm);
-}
-
-.tenant-freeze-impact-grid small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-strong);
-}
-
-.tenant-freeze-impact-grid b {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-strong);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tenant-drawer-title,
-.tenant-drawer-footer {
+.tenant-directory-filters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
-  overflow-wrap: anywhere;
-}
-.tenant-drawer-footer > :last-child {
-  margin-inline-start: auto;
-}
-.tenant-drawer-content,
-.tenant-drawer-id,
-.tenant-drawer-facts,
-.tenant-detail-section,
-.tenant-drawer-resource-grid,
-.tenant-drawer-resource-grid > span {
-  display: grid;
   min-width: 0;
-  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4) var(--keeco-space-5) var(--keeco-space-3);
 }
-.tenant-drawer-content {
-  gap: var(--keeco-space-6);
+.tenant-directory-filters .tenant-directory-search {
+  flex: 0 1 calc(var(--keeco-space-12) * 6);
+  max-width: 100%;
 }
-.tenant-drawer-id {
-  overflow-wrap: anywhere;
+.tenant-directory-status {
+  flex: none;
+  width: calc(var(--keeco-space-12) * 3);
 }
-.tenant-drawer-id > :first-child,
-.tenant-drawer-resource-grid small,
-.tenant-drawer-facts small {
+.tenant-directory-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  margin: 0 var(--keeco-space-5) var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
-.tenant-detail-section {
-  border-top: 1px solid var(--keeco-color-split);
-  padding-top: var(--keeco-space-6);
+.tenant-directory-selection {
+  padding-inline: var(--keeco-space-5);
 }
-.tenant-detail-section h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
+.tenant-directory .keeco-management-list .keeco-management-list-table :is(th, td):first-child {
+  padding-inline-start: var(--keeco-space-5);
 }
-.tenant-drawer-resource-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.tenant-directory .keeco-management-list .keeco-management-list-table :is(th, td):last-child {
+  padding-inline-end: var(--keeco-space-5);
 }
-.tenant-drawer-resource-grid strong {
-  font-size: var(--keeco-font-section);
+.tenant-directory-footer {
+  padding: var(--keeco-space-3) var(--keeco-space-5);
 }
-.tenant-list-search-field {
-  width: min(100%, calc(var(--keeco-width-side) - var(--keeco-space-8) - var(--keeco-space-2)));
-}
-.tenant-list-filters,
-.tenant-list-actions,
-.tenant-compact-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-}
-.tenant-list-actions {
-  flex-wrap: wrap;
-  margin-inline-start: auto;
-}
-.tenant-compact-heading {
-  justify-content: space-between;
-}
-.tenant-compact-heading h1 {
-  margin: 0;
-  font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-title);
+.tenant-directory .tenant-compact-list {
+  padding-inline: var(--keeco-space-4);
 }
 .tenant-compact-list ul,
 .tenant-compact-list dl {
@@ -224,101 +155,62 @@
   margin: 0;
 }
 
-.tenant-drawer-audit-list,
-.tenant-drawer-audit-list > div {
-  display: grid;
-  min-width: 0;
-  gap: var(--keeco-space-1);
+.tenant-drawer-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.tenant-drawer-footer > :last-child {
+  margin-inline-start: auto;
 }
 .tenant-drawer-audit-list {
-  gap: var(--keeco-space-3);
-}
-
-@media (max-width: 767px) {
-  .tenant-workspace-page .keeco-management-list,
-  .tenant-list-toolbar {
-    gap: var(--keeco-space-4);
-  }
-  .tenant-list-search-field,
-  .tenant-list-filters,
-  .tenant-list-actions {
-    width: 100%;
-  }
-  .tenant-list-filters .keeco-management-list-filter {
-    width: calc(4 * var(--keeco-space-12) + var(--keeco-space-1));
-    min-width: 0;
-    flex-shrink: 1;
-  }
-  .tenant-list-actions {
-    gap: var(--keeco-space-2);
-  }
-
-  .tenant-drawer-resource-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tenant-freeze-impact-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.tenant-usage-analysis {
   display: grid;
-  min-width: 0;
-  gap: var(--keeco-space-6);
-}
-.tenant-analysis-tools,
-.tenant-analysis-switches {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-}
-.tenant-analysis-tools > input {
-  width: auto;
-}
-.tenant-usage-analysis h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-.tenant-analysis-models {
-  display: grid;
+  gap: var(--keeco-space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.tenant-analysis-models li {
+.tenant-drawer-audit-list a {
   display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--keeco-space-1) var(--keeco-space-3);
-  padding-block: var(--keeco-space-3);
-  border-bottom: 1px solid var(--keeco-color-split);
-  overflow-wrap: anywhere;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  margin-inline: calc(var(--keeco-space-2) * -1);
+  padding: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
+  color: inherit;
+  transition: background-color var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
-.tenant-analysis-models small {
+.tenant-drawer-audit-list a:hover,
+.tenant-drawer-audit-list a:focus-visible {
+  background: var(--keeco-color-bg-fill);
+}
+.tenant-drawer-audit-list strong {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.tenant-drawer-audit-list span {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  overflow-wrap: anywhere;
+}
+.tenant-quota-number {
+  width: 100%;
 }
 
-.tenant-drawer-measurements {
-  display: grid;
-  gap: var(--keeco-space-3);
-  margin-top: var(--keeco-space-4);
-}
-.tenant-drawer-measurements > span,
-.tenant-drawer-facts > span {
-  display: grid;
-  align-items: baseline;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
-  gap: var(--keeco-space-3);
-}
-.tenant-drawer-measurements small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-.tenant-drawer-measurements strong,
-.tenant-drawer-facts strong {
-  font-weight: var(--keeco-weight-regular);
+@container admin-content (max-width: 767px) {
+  .tenant-directory-filters {
+    padding-inline: var(--keeco-space-4);
+  }
+  .tenant-directory-filters .tenant-directory-search {
+    flex-basis: 100%;
+  }
+  .tenant-directory-filters .keeco-management-list-toolbar-spacer {
+    display: none;
+  }
+  .tenant-directory-footer,
+  .tenant-directory-selection {
+    padding-inline: var(--keeco-space-4);
+  }
 }

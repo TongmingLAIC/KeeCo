@@ -1,5 +1,5 @@
 import { App, ConfigProvider } from 'antd';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import dayjs from 'dayjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -80,7 +80,10 @@ function renderHome() {
 }
 
 function metric(label: string) {
-  return screen.getByText(label).closest('section')?.querySelector('strong')?.textContent;
+  return within(screen.getByRole('region', { name: '用量概况' }))
+    .getByText(label)
+    .closest('.keeco-metric-card')
+    ?.querySelector('strong')?.textContent;
 }
 
 function totalsQuery() {
@@ -160,7 +163,7 @@ describe('enterprise console home', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('用量读取失败');
     expect(alert.textContent).not.toContain('Usage permission required');
-    expect(metric('本期调用')).toBe('—');
+    expect(metric('调用次数')).toBeUndefined();
     expect(screen.queryByText('正在加载用量')).toBeNull();
     expect(screen.getByRole('button', { name: '最近 7 天' }).getAttribute('aria-pressed')).toBe(
       'true'
@@ -171,7 +174,7 @@ describe('enterprise console home', () => {
     expect(screen.getByRole('button', { name: '本月' }).getAttribute('aria-pressed')).toBe('true');
     expect(dayjs(totalsQuery().from).isSame(dayjs().startOf('month'), 'day')).toBe(true);
     expect(screen.getByRole('alert').textContent).toContain('用量读取失败');
-    expect(metric('本期成本')).toBe('—');
+    expect(metric('成本')).toBeUndefined();
   });
 
   it('keeps the previous result visible when a refresh fails', () => {
@@ -190,8 +193,8 @@ describe('enterprise console home', () => {
     expect(screen.getByRole('alert').textContent).toContain(
       `刷新失败，当前显示 ${dayjs(usageState.dataUpdatedAt).format('MM-DD HH:mm')} 的结果。`
     );
-    expect(metric('本期调用')?.replace(/\D/g, '')).toBe('14246');
-    expect(metric('本期 Token')).toBe('18.42 M');
+    expect(metric('调用次数')?.replace(/\D/g, '')).toBe('14246');
+    expect(metric('Token')).toBe('18.42 M');
     expect(screen.queryByText('temporarily unavailable')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(refetch).toHaveBeenCalledOnce();
@@ -214,9 +217,9 @@ describe('enterprise console home', () => {
     };
     modelState.error = { status: 502, message: 'ranking failed' };
     renderHome();
-    expect(metric('本期成本')).toBe('—');
-    expect(metric('本期 Token')).toBe('—');
-    expect(metric('本期调用')).toBe('2');
+    expect(metric('成本')).toBeUndefined();
+    expect(metric('Token')).toBeUndefined();
+    expect(metric('调用次数')).toBe('2');
     expect(screen.getByText(/部分请求缺少价格/)).toBeTruthy();
     expect(screen.getByText(/部分请求缺少 Token 计量/)).toBeTruthy();
     expect(screen.queryByText(/￥3\.20/)).toBeNull();
@@ -239,20 +242,34 @@ describe('enterprise console home', () => {
     };
     modelState.data = usageState.data;
     const view = renderHome();
-    expect(metric('本期调用')).toBe('0');
-    expect(metric('本期成本')).toBe('￥0.00');
+    expect(metric('调用次数')).toBe('0');
+    expect(metric('成本')).toBe('￥0.00');
     expect(screen.getByText('所选日期内暂无调用')).toBeTruthy();
-    expect(screen.getByText('暂无模型用量')).toBeTruthy();
+    expect(screen.getByText('所选日期内暂无模型调用')).toBeTruthy();
     view.unmount();
     sessionStorage.clear();
     usageState.data = undefined;
     usageState.error = { status: 403, message: 'Usage permission required' };
     renderHome();
-    expect(screen.getByRole('heading', { name: '无权访问当前企业' })).toBeTruthy();
-    expect(screen.getByText('请切换到已授权企业，或返回应用。')).toBeTruthy();
-    expect(screen.queryByText('本期调用')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: '企业总览' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '无权查看当前企业的用量' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '用量概况' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '选择其他企业' }));
     expect(leave).toHaveBeenCalledOnce();
     expect(screen.getByRole('link', { name: '返回应用' }).getAttribute('href')).toBe('/');
+  });
+
+  it('restores a stored preset as the current period rather than the dates it once covered', () => {
+    sessionStorage.setItem(
+      'keeco.console-home.range:account-1:tenant-1',
+      JSON.stringify({
+        preset: 'month',
+        from: '2020-01-01T00:00:00.000Z',
+        to: '2020-01-31T00:00:00.000Z'
+      })
+    );
+    renderHome();
+    expect(screen.getByRole('button', { name: '本月' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dayjs(totalsQuery().from).isSame(dayjs().startOf('month'), 'day')).toBe(true);
   });
 });

@@ -3,18 +3,17 @@
   min-width: 0;
 }
 
-.model-plugin-cell,
 .model-price-cell {
   display: grid;
-  gap: 5px;
+  gap: var(--keeco-space-1);
   min-width: 0;
 }
 
 .model-price-row {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-columns: calc(var(--keeco-space-8) + var(--keeco-space-2)) minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   min-width: 0;
 }
 
@@ -22,37 +21,11 @@
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 
 .admin-provider-option-label > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.admin-provider-reference-option {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: center;
-  max-width: 100%;
-  gap: 8px;
-}
-
-.admin-provider-reference-option > span:last-child {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.admin-provider-reference-option strong,
-.admin-provider-reference-option small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-provider-reference-option small {
-  color: var(--aurora-muted);
-  font-size: 12px;
 }

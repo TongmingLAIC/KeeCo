@@ -114,7 +114,7 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     await waitFor(() => expect(screen.getByText('team-browser')).toBeDefined());
     fireEvent.click(screen.getByText('撤销'));
     await waitFor(() => expect(screen.getByText('撤销端点 team-browser？')).toBeDefined());
-    fireEvent.click(screen.getByText('确认'));
+    fireEvent.click(screen.getByText('确认撤销'));
     await waitFor(() =>
       expect(api.revoke).toHaveBeenCalledWith('0192f6a1-eeee-7d4e-8a2c-4d5e6f7a8301')
     );
@@ -125,7 +125,7 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
   it('shows the load failure honestly — never a fake list', async () => {
     api.list.mockRejectedValue(new Error('account_resolution_required'));
     renderPage();
-    await waitFor(() => expect(screen.getByText('无法加载企业端点')).toBeDefined());
+    await waitFor(() => expect(screen.getByText('无法加载企业浏览器端点')).toBeDefined());
     expect(screen.getByText(/account_resolution_required/)).toBeDefined();
     expect(screen.queryByText('team-browser')).toBeNull();
     expect(screen.queryByText('你的企业尚无生效的浏览器端点')).toBeNull();

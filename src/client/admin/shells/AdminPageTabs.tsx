@@ -1,6 +1,6 @@
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import {
@@ -75,8 +75,18 @@ export function AdminPageTabs({
       new Map(tabs.filter((tab) => !tab.detail).map((tab) => [tab.menuKey, tab.href]))
     );
   }, [tabs, onListLocationsChange]);
+  const navigationType = useNavigationType();
+  const lastKey = useRef<string | undefined>(undefined);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
   useLayoutEffect(() => {
     if (fallsBackToHome) return;
+    // A redirect replaces the page it left, so that page's tab does not stay behind.
+    const left = lastKey.current;
+    lastKey.current = key;
+    const replaced =
+      navigationType === 'REPLACE' && left && left !== key && left !== home.key ? left : undefined;
+    if (replaced) closed.current?.(new Set([replaced]));
     setTabs((previous) => {
       const tab = {
         key,
@@ -85,11 +95,25 @@ export function AdminPageTabs({
         detail: atHome ? undefined : detail
       };
       const existing = previous.find((item) => item.key === key);
-      if (!existing) return [...previous, tab];
-      if (existing.href === href && existing.menuKey === tab.menuKey) return previous;
-      return previous.map((item) => (item.key === key ? tab : item));
+      if (!existing)
+        return replaced && previous.some((item) => item.key === replaced)
+          ? previous.map((item) => (item.key === replaced ? tab : item))
+          : [...previous, tab];
+      const kept = replaced ? previous.filter((item) => item.key !== replaced) : previous;
+      if (existing.href === href && existing.menuKey === tab.menuKey) return kept;
+      return kept.map((item) => (item.key === key ? tab : item));
     });
-  }, [key, activeKey, atHome, fallsBackToHome, home.menuKey, href, detail]);
+  }, [
+    key,
+    activeKey,
+    atHome,
+    fallsBackToHome,
+    home.menuKey,
+    home.key,
+    href,
+    detail,
+    navigationType
+  ]);
   // The pinned home tab always leads; other pages follow in visit order. A home
   // visit registers under the home key, so it never duplicates the pinned tab.
   const visible = [

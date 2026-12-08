@@ -1,42 +1,40 @@
 import { nodePairingQrValue, type NodePairingQrPayload } from '@keeco/contracts';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { Plus, QrCode, Server } from 'lucide-react';
 import {
-  Alert,
   Button,
+  ConfirmActionButton,
+  ContentState,
+  CopyableText,
+  Drawer,
   Form,
   FormActions,
-  Grid,
   Input,
+  ListItemButton,
   QRCode,
   Select,
-  Space,
-  Table,
-  Typography
+  Skeleton,
+  StatusNotice,
+  Tag
 } from '@keeco/components/basic';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
+import { ManagementRouteButton } from '../ManagementRouteButton';
 import { DeviceConsolePage } from './DeviceConsolePage';
-import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { REGISTER_NODE } from './EnterpriseRegistryPage';
 import { ApiError } from '../../../shared/api/errors';
-import { ConfirmActionButton, CopyableText } from '@keeco/components/basic';
-import './GovernanceForms.css';
 import { nodePairingApi, type PairedNodeRow } from '../../../shared/api/interactions';
-import { ManagementToolbarContext } from '../../../shared/auth/ManagementScopeContext';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import './NodePairingGuidePage.css';
 
 /**
- * 节点配对引导页（slice ③，WP10 design §14）——属主（账号）视角。
- *
- * 配对三步：本页签发一次性配对码（只有摘要落库，码只在响应里出现一次）→
- * 节点机器上 `interaction-node pair --code` 消费（单次使用，过期作废，
- * 换取长期凭据写入 0600 文件）→ `interaction-node serve` 常驻运行。本页
- * 同时是节点台账：列出本账号全部节点（含撤销事实），可撤销凭据。
- *
- * 边界如实呈现：kinds/providers 是配对确认的能力范围（恰好此范围，绝不
- * 更宽）；撤销的是凭据（节点的活认证），设备行/配对账号是另一层事实。
- * 一切按键是权威账号——本页任何操作都以当前会话账号为属主。
+ * 所有操作都以当前会话的权威账号为属主。配对码只在签发响应里出现一次，
+ * 节点凭据恰好包含确认的 kinds/providers；撤销的是凭据，设备和配对记录保留。
  */
-const { Text } = Typography;
-
 const KIND_LABELS: Record<string, string> = {
   browser: '浏览器',
   computer: '桌面'
@@ -70,6 +68,10 @@ const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…
 const displayId = (id: string): string =>
   id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 const providerLabel = (provider: string): string => PROVIDER_LABELS[provider] ?? provider;
+const kindNames = (kinds: string[]) => kinds.map((kind) => KIND_LABELS[kind] ?? kind).join('、');
+const nodeName = (row: PairedNodeRow) => (kindNames(row.kinds) || '交互') + '节点';
+const revocationText = (reason: string | null) =>
+  reason ? (reason === REVOKE_REASON ? '所有者在控制台撤销' : reason) : '';
 const compactTime = (value: string): string =>
   formatFullDateTime(value)
     .replace(/^\d{4}-/, '')
@@ -85,7 +87,6 @@ interface IssuedPairing {
 }
 
 export default function TenantNodePairingGuidePage() {
-  const { md: wideLedger } = Grid.useBreakpoint();
   const [issuing, setIssuing] = useState(false);
   const [nodes, setNodes] = useState<PairedNodeRow[]>([]);
   const [unavailable, setUnavailable] = useState(false);
@@ -95,12 +96,22 @@ export default function TenantNodePairingGuidePage() {
     text: string;
   } | null>(null);
   const [issued, setIssued] = useState<IssuedPairing | null>(null);
-  const enterpriseName = useContext(ManagementToolbarContext)?.name ?? '';
   const [loading, setLoading] = useState(true);
   const issuingRequest = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [form] = Form.useForm<IssueFormValues>();
+  const [search, setSearch] = useSearchParams();
+  const { pathname } = useLocation();
+  const { tid } = useAdminRouteQuery();
+  const detailId = search.get('node') ?? '';
+  const setDetail = (nodeId: string) =>
+    setSearch((current) => {
+      const next = new URLSearchParams(current);
+      if (nodeId) next.set('node', nodeId);
+      else next.delete('node');
+      return next;
+    });
   const watchedKinds = Form.useWatch('kinds', form);
   const watchedProviders = Form.useWatch('providers', form);
   const watchedTtl = Form.useWatch('ttlMs', form);
@@ -207,12 +218,6 @@ export default function TenantNodePairingGuidePage() {
           text: `节点 ${shortId(node.nodeId)} 的凭据已撤销：该节点的命令通道立即失效。`
         });
         await refresh();
-      } catch (cause) {
-        setNotice({
-          type: 'error',
-          text: cause instanceof Error ? cause.message : String(cause)
-        });
-        throw cause;
       } finally {
         setRevokingId(null);
       }
@@ -231,250 +236,380 @@ export default function TenantNodePairingGuidePage() {
     setIssuing(false);
     setNotice(null);
   };
-  const ledgerFields = [
-    {
-      title: '节点 ID / 设备 ID',
-      key: 'node',
-      value: (row: PairedNodeRow) => (
-        <Space orientation="vertical" size={0}>
-          <CopyableText value={row.nodeId}>{displayId(row.nodeId)}</CopyableText>
-          <CopyableText value={row.deviceId}>{displayId(row.deviceId)}</CopyableText>
-        </Space>
-      )
-    },
-    {
-      title: '能力 / 驱动',
-      key: 'scope',
-      value: (row: PairedNodeRow) => (
-        <Space orientation="vertical" size={0}>
-          <span>{row.kinds.map((kind) => KIND_LABELS[kind] ?? kind).join('、')}</span>
-          <span>{row.providers.map(providerLabel).join('、')}</span>
-        </Space>
-      )
-    },
-    { title: '授权域', key: 'authorityDomain', value: (row: PairedNodeRow) => row.authorityDomain },
-    {
-      title: '凭据状态',
-      key: 'status',
-      value: (row: PairedNodeRow) =>
-        row.revokedAt === null ? (
-          <span>生效</span>
-        ) : (
-          <Space orientation="vertical" size={0}>
-            <span>已撤销</span>
-            <Text type="secondary" title={formatFullDateTime(row.revokedAt)}>
-              {compactTime(row.revokedAt)}
-            </Text>
-            {row.revocationReason ? (
-              <Text type="secondary">
-                {row.revocationReason === REVOKE_REASON
-                  ? '所有者在控制台撤销'
-                  : row.revocationReason}
-              </Text>
-            ) : null}
-          </Space>
-        )
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      value: (row: PairedNodeRow) =>
-        row.revokedAt === null ? (
-          <ConfirmActionButton
-            size="small"
-            loading={revokingId === row.nodeId}
-            confirmTitle={`撤销节点 ${shortId(row.nodeId)} 的凭据？`}
-            confirmContent="撤销后无法再向该节点发送命令，设备和配对记录保留。远端已有活动可能仍在运行。"
-            onConfirm={() => revoke(row)}
-          >
-            撤销凭据
-          </ConfirmActionButton>
-        ) : (
-          <Text type="secondary">—</Text>
-        )
-    }
-  ];
-
-  const content = (
-    <div className="keeco-pairing-page">
-      {!issuing && error ? (
-        <Alert
-          type="error"
-          showIcon
-          title={unavailable ? '节点配对不可用' : '无法加载节点台账'}
-          description={error}
-        />
-      ) : null}
-      {notice ? <Alert type={notice.type} showIcon title={notice.text} /> : null}
-
-      {issued ? (
-        <section className="keeco-pairing-issued" aria-label="配对码">
-          {issued.qr ? <QRCode value={issued.qr} /> : null}
-          <CopyableText value={issued.code} className="keeco-pairing-code">
-            {issued.code}
-          </CopyableText>
-          <p>
-            有效期至 {formatFullDateTime(new Date(issued.expiresMs).toISOString())}
-            。单次使用，过期后需重新签发。
-          </p>
-          <p>
-            {issued.kinds.map((kind) => KIND_LABELS[kind] ?? kind).join('、')}
-            {' · '}
-            {issued.providers.map(providerLabel).join('、')}
-          </p>
-          <CopyableText code value={`npm run cli -- interaction-node pair --code ${issued.code}`} />
-        </section>
-      ) : null}
-
-      {issuing && (
-        <Form
-          form={form}
-          layout="vertical"
-          onValuesChange={pageDraft.changed}
-          className="keeco-pairing-form"
-          disabled={submitting}
-          onFinish={(values) => void issue(values)}
-          initialValues={{ kinds: 'browser', providers: 'playwright', ttlMs: 10 * 60_000 }}
-          requiredMark={false}
-        >
-          <Form.Item label="所有者">
-            <Text>当前账号</Text>
-          </Form.Item>
-          <Form.Item
-            label="能力范围"
-            name="kinds"
-            rules={[{ required: true, message: '至少选择一种能力范围' }]}
-          >
-            <Select
-              options={Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }))}
-            />
-          </Form.Item>
-          <Form.Item
-            label="驱动"
-            name="providers"
-            rules={[{ required: true, message: '至少选择一个驱动' }]}
-          >
-            <Select options={KNOWN_PROVIDERS.map((value) => ({ value, label: 'Playwright' }))} />
-          </Form.Item>
-          <Form.Item label="配对码有效期" name="ttlMs">
-            <Select options={TTL_CHOICES} />
-          </Form.Item>
-          <Form.Item
-            label="复用设备 ID（可选）"
-            name="deviceId"
-            rules={[
-              {
-                validator: async (_, value: string | undefined) => {
-                  const trimmed = value?.trim() ?? '';
-                  if (trimmed !== '' && !DEVICE_ID.test(trimmed))
-                    throw new Error('请从节点台账复制完整的设备 ID');
-                }
-              }
-            ]}
-          >
-            <Input aria-label="复用设备 ID（可选）" placeholder="未填写 · 新设备配对" />
-          </Form.Item>
-          <p className="keeco-pairing-lifetime">单次使用；有效期可选 10、30 或 60 分钟。</p>
-          <section className="keeco-pairing-confirm">
-            <h2>确认配对范围</h2>
-            <p>
-              {`将为当前账号签发${selected(watchedKinds, ['browser'])
-                .map((kind) => KIND_LABELS[kind] ?? kind)
-                .join(
-                  '、'
-                )}、${selected(watchedProviders, KNOWN_PROVIDERS).map(providerLabel).join('、')}，有效期 ${
-                TTL_CHOICES.find((choice) => choice.value === (watchedTtl ?? 10 * 60_000))?.label ??
-                '10 分钟'
-              }。${
-                watchedDevice?.trim()
-                  ? `复用设备 ${watchedDevice.trim()}。`
-                  : '未填写设备 ID，按新设备配对。'
-              }`}
-            </p>
-            <p>配对后节点凭据仅包含所选能力和驱动。实际可执行能力仍受驱动支持范围限制。</p>
-            <p>配对码仅展示一次，离开后不可再次查看。</p>
-            <p>撤销凭据后，设备和配对记录保留；不代表远端所有活动已经停止。</p>
-          </section>
-          <FormActions>
-            <Button type="text" onClick={cancelIssuer}>
-              取消
-            </Button>
-            <Button type="primary" htmlType="submit" loading={submitting}>
-              签发配对码
-            </Button>
-          </FormActions>
-        </Form>
-      )}
-      {!issuing && (!error || nodes.length > 0) && (
-        <Table
-          rowKey="nodeId"
-          size="small"
-          loading={loading}
-          dataSource={nodes}
-          pagination={false}
-          scroll={wideLedger ? { x: 'max-content' } : undefined}
-          locale={{ emptyText: '本账号还没有配对节点——签发配对码并在节点机器完成配对' }}
-          showHeader={Boolean(wideLedger)}
-          columns={
-            wideLedger
-              ? ledgerFields.map(({ key, title, value }) => ({
-                  key,
-                  title,
-                  render: (_, row: PairedNodeRow) => value(row)
-                }))
-              : [
-                  {
-                    key: 'node',
-                    title: '配对节点',
-                    render: (_, row: PairedNodeRow) => (
-                      <dl className="keeco-pairing-record">
-                        {ledgerFields
-                          .filter((field) => field.key !== 'actions' || row.revokedAt === null)
-                          .map((field) => (
-                            <div key={field.key}>
-                              <dt>{field.title}</dt>
-                              <dd>{field.value(row)}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                    )
-                  }
-                ]
-          }
-        />
-      )}
-    </div>
+  const revokeButton = (row: PairedNodeRow, inDrawer: boolean) => (
+    <ConfirmActionButton
+      type={inDrawer ? 'default' : 'text'}
+      size={inDrawer ? undefined : 'small'}
+      loading={revokingId === row.nodeId}
+      confirmTitle={`撤销${nodeName(row)} ${shortId(row.nodeId)} 的凭据？`}
+      confirmLabel="确认撤销"
+      describeError={(cause) => (cause instanceof Error ? cause.message : String(cause))}
+      confirmContent="撤销后无法再向该节点发送命令，设备和配对记录保留。远端已有活动可能仍在运行。"
+      onConfirm={() => revoke(row)}
+    >
+      撤销凭据
+    </ConfirmActionButton>
   );
+  const credentialTag = (row: PairedNodeRow) =>
+    row.revokedAt === null ? (
+      <Tag color="success" bordered={false}>
+        生效
+      </Tag>
+    ) : (
+      <Tag bordered={false}>已撤销</Tag>
+    );
+  const ledgerHeadings = ['节点', '能力 / 驱动', '授权域', '凭据状态', '操作'];
+  const ledgerCells = (row: PairedNodeRow) => [
+    <div className="device-console-stack">
+      <ListItemButton
+        variant="cell"
+        className="device-console-name"
+        aria-label={`查看${nodeName(row)} ${displayId(row.nodeId)}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          setDetail(row.nodeId);
+        }}
+      >
+        {nodeName(row)}
+      </ListItemButton>
+      <span className="device-console-secondary" title={row.nodeId}>
+        {displayId(row.nodeId)}
+      </span>
+    </div>,
+    <div className="device-console-stack">
+      <span>{kindNames(row.kinds)}</span>
+      <span className="device-console-secondary">
+        {row.providers.map(providerLabel).join('、')}
+      </span>
+    </div>,
+    row.authorityDomain,
+    row.revokedAt === null ? (
+      credentialTag(row)
+    ) : (
+      <div className="device-console-stack">
+        <span>{credentialTag(row)}</span>
+        <span className="device-console-secondary" title={formatFullDateTime(row.revokedAt)}>
+          {compactTime(row.revokedAt)}
+          {row.revocationReason ? ' · ' + revocationText(row.revocationReason) : ''}
+        </span>
+      </div>
+    ),
+    row.revokedAt === null ? (
+      <span onClick={(event) => event.stopPropagation()}>{revokeButton(row, false)}</span>
+    ) : (
+      <span className="device-console-secondary">—</span>
+    )
+  ];
+  const detail = nodes.find((row) => row.nodeId === detailId);
+  const registerHref = (nodeId: string) =>
+    rebaseAdminHref(tenantRoute(tid, 'interaction-devices', { [REGISTER_NODE]: nodeId }), pathname);
+
+  const noticeBlock = notice ? (
+    <StatusNotice
+      as="div"
+      tone={notice.type}
+      role={notice.type === 'error' ? 'alert' : 'status'}
+      className="device-console-notice"
+    >
+      {notice.text}
+    </StatusNotice>
+  ) : null;
+
   if (issuing)
     return (
-      <div className="keeco-pairing-issue">
-        <div className="keeco-pairing-context">
-          <Button type="link" disabled={submitting} onClick={cancelIssuer}>
-            返回节点台账
-          </Button>
-          {enterpriseName ? <span>{enterpriseName}</span> : null}
+      <ProPageContainer surface="admin">
+        <div className="device-console-page">
+          <PageHeader
+            title="签发配对码"
+            description="为当前账号签发一次性配对码，在节点机器上完成配对。"
+            back={{ onBack: cancelIssuer, label: '返回节点配对' }}
+          />
+          {noticeBlock}
+          <PagePanel title="配对范围" description="节点凭据仅包含所选能力和驱动。">
+            <Form
+              form={form}
+              layout="vertical"
+              onValuesChange={pageDraft.changed}
+              className="node-pairing-form"
+              disabled={submitting}
+              onFinish={(values) => void issue(values)}
+              initialValues={{ kinds: 'browser', providers: 'playwright', ttlMs: 10 * 60_000 }}
+              requiredMark={false}
+            >
+              <Form.Item label="所有者">
+                <span>当前账号</span>
+              </Form.Item>
+              <Form.Item
+                label="能力范围"
+                name="kinds"
+                rules={[{ required: true, message: '至少选择一种能力范围' }]}
+              >
+                <Select
+                  options={Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }))}
+                />
+              </Form.Item>
+              <Form.Item
+                label="驱动"
+                name="providers"
+                rules={[{ required: true, message: '至少选择一个驱动' }]}
+              >
+                <Select
+                  options={KNOWN_PROVIDERS.map((value) => ({ value, label: 'Playwright' }))}
+                />
+              </Form.Item>
+              <Form.Item label="配对码有效期" name="ttlMs" extra="配对码单次使用，过期作废。">
+                <Select options={TTL_CHOICES} />
+              </Form.Item>
+              <Form.Item
+                label="复用设备 ID（可选）"
+                name="deviceId"
+                rules={[
+                  {
+                    validator: async (_, value: string | undefined) => {
+                      const trimmed = value?.trim() ?? '';
+                      if (trimmed !== '' && !DEVICE_ID.test(trimmed))
+                        throw new Error('请从节点台账复制完整的设备 ID');
+                    }
+                  }
+                ]}
+              >
+                <Input aria-label="复用设备 ID（可选）" placeholder="未填写 · 新设备配对" />
+              </Form.Item>
+              <section className="node-pairing-confirm" aria-labelledby="node-pairing-confirm">
+                <h3 id="node-pairing-confirm">确认配对范围</h3>
+                <p>
+                  {`将为当前账号签发${selected(watchedKinds, ['browser'])
+                    .map((kind) => KIND_LABELS[kind] ?? kind)
+                    .join(
+                      '、'
+                    )}、${selected(watchedProviders, KNOWN_PROVIDERS).map(providerLabel).join('、')}，有效期 ${
+                    TTL_CHOICES.find((choice) => choice.value === (watchedTtl ?? 10 * 60_000))
+                      ?.label ?? '10 分钟'
+                  }。${
+                    watchedDevice?.trim()
+                      ? `复用设备 ${watchedDevice.trim()}。`
+                      : '未填写设备 ID，按新设备配对。'
+                  }`}
+                </p>
+                <p>实际可执行能力仍受驱动支持范围限制。</p>
+                <p>配对码仅展示一次，离开后不可再次查看。</p>
+                <p>撤销凭据后，设备和配对记录保留；不代表远端所有活动已经停止。</p>
+              </section>
+              <FormActions>
+                <Button type="text" onClick={cancelIssuer}>
+                  取消
+                </Button>
+                <Button type="primary" htmlType="submit" loading={submitting}>
+                  签发配对码
+                </Button>
+              </FormActions>
+            </Form>
+          </PagePanel>
         </div>
-        <PageHeader title="签发配对码" />
-        {content}
-      </div>
+      </ProPageContainer>
     );
+
+  const ledgerReady = !loading || nodes.length > 0;
   return (
     <DeviceConsolePage
       active="pairing"
       title="节点配对"
+      description="签发一次性配对码，管理当前账号名下节点的凭据。"
       onRefresh={() => void refresh()}
       loading={loading}
-      actions={
-        <Button type="primary" disabled={loading || !!error} onClick={openIssuer}>
-          签发配对码
-        </Button>
+      primaryAction={
+        !error &&
+        (nodes.length > 0 || issued) && (
+          <Button
+            type="primary"
+            icon={<Plus size={16} aria-hidden />}
+            disabled={loading}
+            onClick={openIssuer}
+          >
+            签发配对码
+          </Button>
+        )
       }
     >
-      <p className="keeco-pairing-lifetime">节点归属 · 当前账号</p>
-      {content}
-      {!error && !loading && (
-        <Text type="secondary">凭据生效不代表节点在线。设备和配对记录会保留。</Text>
-      )}
+      {noticeBlock}
+      {issued ? (
+        <PagePanel aria-label="配对码">
+          <DetailSummary
+            icon={<QrCode size={20} />}
+            title="配对码"
+            meta={
+              <Tag color="processing" bordered={false}>
+                有效期至 {formatFullDateTime(new Date(issued.expiresMs).toISOString())}
+              </Tag>
+            }
+            subtitle="单次使用，过期后需重新签发。配对码仅展示一次，离开本页后不可再次查看。"
+          />
+          <div className="node-pairing-issued">
+            {issued.qr ? <QRCode value={issued.qr} size={184} /> : null}
+            <div className="node-pairing-issued-copy">
+              <CopyableText value={issued.code} className="node-pairing-code">
+                {issued.code}
+              </CopyableText>
+              <FieldGrid
+                items={[
+                  { label: '能力范围', value: kindNames(issued.kinds) },
+                  { label: '驱动', value: issued.providers.map(providerLabel).join('、') },
+                  {
+                    label: '设备',
+                    value: issued.deviceId ? displayId(issued.deviceId) : '新设备'
+                  },
+                  { label: '所有者', value: '当前账号' },
+                  {
+                    label: '在节点机器上执行',
+                    wide: true,
+                    value: (
+                      <CopyableText
+                        code
+                        value={`npm run cli -- interaction-node pair --code ${issued.code}`}
+                      />
+                    )
+                  }
+                ]}
+              />
+            </div>
+          </div>
+        </PagePanel>
+      ) : null}
+      <PagePanel
+        title="配对节点"
+        description="节点归属当前账号。凭据生效不代表节点在线，撤销后设备和配对记录会保留。"
+        flush
+        aria-busy={loading}
+      >
+        {error && nodes.length > 0 && (
+          <StatusNotice
+            as="div"
+            tone="error"
+            role="alert"
+            className="device-console-panel-notice"
+            actions={
+              <Button type="link" loading={loading} onClick={() => void refresh()}>
+                重试
+              </Button>
+            }
+          >
+            无法加载节点台账，当前显示上次读取的记录。{error}
+          </StatusNotice>
+        )}
+        {!ledgerReady ? (
+          <div role="status" aria-label="正在加载节点台账" className="device-console-loading">
+            <Skeleton active title={false} paragraph={{ rows: 3 }} />
+          </div>
+        ) : error && nodes.length === 0 ? (
+          <ContentState
+            tone="error"
+            title={unavailable ? '节点配对不可用' : '无法加载节点台账'}
+            description={error}
+            actions={unavailable ? undefined : <Button onClick={() => void refresh()}>重试</Button>}
+          />
+        ) : nodes.length === 0 ? (
+          <ContentState
+            icon={<QrCode size={32} aria-hidden />}
+            title="本账号还没有配对节点"
+            description="签发配对码，并在节点机器上完成配对。"
+            actions={
+              issued ? undefined : (
+                <Button type="primary" onClick={openIssuer}>
+                  签发配对码
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <table className="device-console-table" aria-label="配对节点">
+            <thead>
+              <tr>
+                {ledgerHeadings.map((label) => (
+                  <th scope="col" key={label}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {nodes.map((row) => (
+                <tr
+                  key={row.nodeId}
+                  data-row-link
+                  data-selected={row.nodeId === detailId || undefined}
+                  onClick={() => setDetail(row.nodeId)}
+                >
+                  {ledgerCells(row).map((cell, i) => (
+                    <td key={ledgerHeadings[i]}>
+                      <span className="device-console-cell-label" aria-hidden>
+                        {ledgerHeadings[i]}
+                      </span>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </PagePanel>
+      <Drawer
+        overlaySize="standard"
+        title="节点详情"
+        open={Boolean(detailId) && !loading}
+        destroyOnHidden
+        onClose={() => setDetail('')}
+      >
+        {detail ? (
+          <>
+            <DetailSummary
+              icon={<Server size={20} />}
+              title={nodeName(detail)}
+              meta={credentialTag(detail)}
+              subtitle={detail.authorityDomain}
+              actions={detail.revokedAt === null && revokeButton(detail, true)}
+            />
+            <DetailSection title="凭据">
+              <FieldGrid
+                items={[
+                  { label: '能力范围', value: kindNames(detail.kinds) },
+                  { label: '驱动', value: detail.providers.map(providerLabel).join('、') },
+                  { label: '授权域', value: detail.authorityDomain },
+                  { label: '所有者', value: '当前账号' },
+                  detail.revokedAt !== null && {
+                    label: '撤销时间',
+                    value: formatFullDateTime(detail.revokedAt)
+                  },
+                  detail.revokedAt !== null && {
+                    label: '撤销原因',
+                    value: revocationText(detail.revocationReason)
+                  },
+                  { label: '节点 ID', value: detail.nodeId, copy: true, wide: true },
+                  { label: '设备 ID', value: detail.deviceId, copy: true, wide: true }
+                ]}
+              />
+            </DetailSection>
+            {detail.revokedAt === null && (
+              <DetailSection
+                title="供企业成员使用"
+                description="注册为企业共享设备后，本企业有效成员可使用该节点；凭据和配对仍归当前账号。"
+              >
+                <div>
+                  <ManagementRouteButton variant="outlined" to={registerHref(detail.nodeId)}>
+                    注册为企业共享设备
+                  </ManagementRouteButton>
+                </div>
+              </DetailSection>
+            )}
+          </>
+        ) : (
+          <ContentState
+            title="没有这个节点"
+            description="它不在当前账号的节点台账中。"
+            actions={<Button onClick={() => setDetail('')}>返回节点配对</Button>}
+          />
+        )}
+      </Drawer>
     </DeviceConsolePage>
   );
 }

@@ -1,22 +1,24 @@
-import { useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Alert,
   App,
   Button,
   Checkbox,
-  CopyableText,
   Drawer,
   Form,
   Input,
   InputNumber,
   Modal,
   QueryState,
-  StatusTag,
+  Tag,
+  Tooltip,
   Typography
 } from '@keeco/components/basic';
 import { ComparisonSummary } from '@keeco/components/advanced';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { useCan } from '@keeco/shared/auth';
+import { ArrowUpRight, Building2 } from 'lucide-react';
 import type { TenantDTO, TenantQuota, UpdateTenantQuotaRequest } from '@keeco/shared/api';
 import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@keeco/shared/domain';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -38,9 +40,6 @@ interface TenantEditForm {
 }
 
 interface TenantQuotaForm {
-  maxUsers: number;
-  maxInstances: number;
-  maxRunningInstances: number;
   billingCycleDay: number;
   monthlyTokenLimit: number;
   monthlyCostLimitYuan: number;
@@ -48,34 +47,37 @@ interface TenantQuotaForm {
   acknowledged: boolean;
 }
 
-export function TenantRecordDetails({ id, onClose }: { id: string; onClose: () => void }) {
+export function TenantRecordDetails({
+  id,
+  onClose,
+  onFreeze
+}: {
+  id: string;
+  onClose: () => void;
+  onFreeze?: (tenant: TenantDTO) => void;
+}) {
   const { pathname } = useLocation();
   const canViewAudit = useCan('platform.audit.view');
   const [action, setAction] = useState<TenantRecordAction | null>(null);
   const detail = useTenantsTable({ page: 1, pageSize: 1, id });
   const tenant = detail.data?.data.find((row) => row.id === id);
+  const ready = Boolean(tenant && !detail.error);
   const consoleHref = rebaseAdminHref(
     tenantRoute(id),
     pathname.startsWith('/platform') ? '/console' : '/tenant'
   );
   const audit = useCenterAudit(
-    { enabled: Boolean(tenant && !detail.error && canViewAudit) },
+    { enabled: ready && canViewAudit },
     { tenantId: tenant?.id, limit: 3 }
   );
+  const quota = useCenterTenantQuota(tenant?.id, { enabled: ready });
+  const currentQuota = quota.data?.tenantId === tenant?.id ? quota.data : undefined;
+  const auditHref = (query: string) => rebaseAdminHref(`/center/audit?${query}`, pathname);
   return (
     <>
       <Drawer
         overlaySize="standard"
-        title={
-          tenant && !detail.error ? (
-            <div className="tenant-drawer-title">
-              {tenant.name}
-              <StatusTag value={tenant.status} />
-            </div>
-          ) : (
-            '企业详情'
-          )
-        }
+        title="企业详情"
         open
         onClose={onClose}
         footer={
@@ -88,13 +90,28 @@ export function TenantRecordDetails({ id, onClose }: { id: string; onClose: () =
               <Button variant="outlined" onClick={() => setAction({ kind: 'quota', tenant })}>
                 调整配额
               </Button>
-              <Button
-                type="primary"
-                disabled={tenant.status === 'suspended'}
-                onClick={() => window.open(consoleHref, '_blank', 'noopener,noreferrer')}
+              {onFreeze && tenant.status === 'active' && (
+                <Button variant="outlined" danger onClick={() => onFreeze(tenant)}>
+                  冻结企业
+                </Button>
+              )}
+              <Tooltip
+                title={tenant.status === 'suspended' ? '企业已冻结，无法进入控制台' : undefined}
               >
-                进入控制台
-              </Button>
+                <span>
+                  <Button
+                    type="primary"
+                    icon={<ArrowUpRight size={16} aria-hidden />}
+                    iconPlacement="end"
+                    disabled={tenant.status === 'suspended'}
+                    href={consoleHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    进入控制台
+                  </Button>
+                </span>
+              </Tooltip>
             </div>
           )
         }
@@ -108,87 +125,148 @@ export function TenantRecordDetails({ id, onClose }: { id: string; onClose: () =
           emptyDescription="企业不存在或已不可见"
         >
           {(tenant) => (
-            <div className="tenant-drawer-content">
-              <div className="tenant-drawer-id">
-                <span>企业 ID</span>
-                <CopyableText value={tenant.id} />
-              </div>
-              <section className="tenant-drawer-facts">
-                <Fact label="创建时间" value={formatFullDateTime(tenant.createdAt)} />
-                <Fact label="更新时间" value={formatFullDateTime(tenant.updatedAt)} />
-              </section>
-
-              <section className="tenant-detail-section">
-                <h2>资源与用量</h2>
-                <div className="tenant-drawer-resource-grid">
-                  <Fact label="活跃成员" value={tenant.summary?.activeMembers ?? '统计暂不可用'} />
-                  <Fact
-                    label="运行实例"
-                    value={tenant.summary?.runningInstances ?? '统计暂不可用'}
-                  />
-                  <Fact
-                    label="排队实例"
-                    value={tenant.summary?.queuedInstances ?? '暂无排队数据'}
-                  />
-                </div>
-                <div className="tenant-drawer-measurements">
-                  <Fact
-                    label="本月 Token"
-                    value={
-                      tenant.summary
+            <>
+              <DetailSummary
+                icon={tenant.name.trim().slice(0, 1) || <Building2 size={18} />}
+                title={tenant.name}
+                meta={
+                  <Tag variant="filled" color={tenant.status === 'active' ? 'success' : 'default'}>
+                    {tenant.status === 'active' ? '正常' : '已冻结'}
+                  </Tag>
+                }
+                subtitle={`创建于 ${formatFullDateTime(tenant.createdAt)}`}
+              />
+              <DetailSection
+                title="资源与用量"
+                description={tenant.summary ? undefined : '统计暂时无法读取，以「—」显示。'}
+              >
+                <FieldGrid
+                  items={[
+                    { key: 'members', label: '活跃成员', value: tenant.summary?.activeMembers },
+                    {
+                      key: 'running',
+                      label: '运行实例',
+                      value: tenant.summary?.runningInstances
+                    },
+                    {
+                      key: 'queued',
+                      label: '排队实例',
+                      value: tenant.summary?.queuedInstances
+                    },
+                    {
+                      key: 'tokens',
+                      label: '本月 Token',
+                      value: tenant.summary
                         ? tenant.summary.monthlyTokens === null
                           ? 'Token 计量不完整'
                           : formatTokens(tenant.summary.monthlyTokens, 'en')
-                        : '统计暂不可用'
-                    }
-                  />
-                  <Fact
-                    label="本月费用"
-                    value={
-                      tenant.summary
+                        : undefined
+                    },
+                    {
+                      key: 'cost',
+                      label: '本月费用',
+                      value: tenant.summary
                         ? tenant.summary.monthlyCostCents === null
                           ? '费用未完整计价'
                           : formatCostByCurrency(undefined, tenant.summary.monthlyCostCents)
-                        : '统计暂不可用'
+                        : undefined
                     }
-                  />
-                  <Fact label="健康状态" value="暂无健康数据" />
-                  <Fact label="风险评分" value="暂无风险数据" />
-                </div>
-              </section>
-              <section className="tenant-detail-section">
-                <h2>最近活动</h2>
-                {!canViewAudit ? (
-                  <Text type="secondary">无权查看</Text>
+                  ]}
+                />
+              </DetailSection>
+              <DetailSection
+                title="用量配额"
+                description="超出以下上限后，企业的模型调用会被限制。"
+              >
+                {quota.error ? (
+                  <SectionRetry text="配额暂时无法读取。" onRetry={() => void quota.refetch()} />
                 ) : (
-                  <QueryState
-                    isLoading={audit.isLoading}
-                    error={audit.error}
-                    data={audit.data}
-                    isEmpty={(rows) => !rows.length}
-                    onRetry={() => void audit.refetch()}
-                    emptyDescription="暂无审计记录"
-                  >
-                    {(rows) => (
-                      <div className="tenant-drawer-audit-list">
-                        {rows.map((entry) => {
-                          const activity = buildAuditActivitySummary(entry);
-                          return (
-                            <div key={entry.id} title={entry.action}>
-                              <Text strong>{activity.title}</Text>
-                              <Text type="secondary">
-                                <CopyableText value={entry.actorId} fallback="未记录" /> ·{' '}
-                                {activity.time}
-                              </Text>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </QueryState>
+                  <FieldGrid
+                    items={[
+                      {
+                        key: 'tokens',
+                        label: '每月 Token 上限',
+                        value: currentQuota && formatCount(Number(currentQuota.monthlyTokenLimit))
+                      },
+                      {
+                        key: 'cost',
+                        label: '每月费用上限',
+                        value:
+                          currentQuota &&
+                          formatCostByCurrency(
+                            undefined,
+                            Number(currentQuota.monthlyCostLimitCents)
+                          )
+                      },
+                      {
+                        key: 'cycle',
+                        label: '计费周期起始日',
+                        value: currentQuota && `每月 ${currentQuota.billingCycleDay} 日`
+                      }
+                    ]}
+                  />
                 )}
-              </section>
-            </div>
+              </DetailSection>
+              <DetailSection
+                title="最近活动"
+                extra={
+                  canViewAudit && (
+                    <Link to={auditHref(`auditTenantId=${encodeURIComponent(tenant.id)}`)}>
+                      查看全部审计
+                    </Link>
+                  )
+                }
+              >
+                {!canViewAudit ? (
+                  <Text type="secondary">无权查看审计记录</Text>
+                ) : audit.error ? (
+                  <SectionRetry
+                    text="审计记录暂时无法读取。"
+                    onRetry={() => void audit.refetch()}
+                  />
+                ) : !audit.data ? (
+                  <Text type="secondary">正在读取…</Text>
+                ) : audit.data.length === 0 ? (
+                  <Text type="secondary">暂无审计记录</Text>
+                ) : (
+                  <ul className="tenant-drawer-audit-list">
+                    {audit.data.map((entry) => {
+                      const activity = buildAuditActivitySummary(entry);
+                      return (
+                        <li key={entry.id}>
+                          <Link
+                            to={auditHref(`auditId=${encodeURIComponent(entry.id)}`)}
+                            title="在平台审计中查看这条记录"
+                          >
+                            <strong>{activity.title}</strong>
+                            <span>
+                              {entry.actorEmail || '操作者未记录邮箱'} · {activity.time}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </DetailSection>
+              <DetailSection title="标识与时间">
+                <FieldGrid
+                  items={[
+                    { key: 'id', label: '企业 ID', value: tenant.id, copy: true, wide: true },
+                    {
+                      key: 'created',
+                      label: '创建时间',
+                      value: formatFullDateTime(tenant.createdAt)
+                    },
+                    {
+                      key: 'updated',
+                      label: '更新时间',
+                      value: formatFullDateTime(tenant.updatedAt)
+                    }
+                  ]}
+                />
+              </DetailSection>
+            </>
           )}
         </QueryState>
       </Drawer>
@@ -240,10 +318,8 @@ export function TenantActionDialog({
 
   const submitQuota = async (values: TenantQuotaForm) => {
     if (!quotaTenant || !currentQuota || updateQuota.isPending) return;
+    // Member and instance caps are stored but not enforced, so they are not sent.
     const body: UpdateTenantQuotaRequest = {
-      maxUsers: values.maxUsers,
-      maxInstances: values.maxInstances,
-      maxRunningInstances: values.maxRunningInstances,
       billingCycleDay: values.billingCycleDay,
       monthlyTokenLimit: values.monthlyTokenLimit,
       monthlyCostLimitCents: Math.round(values.monthlyCostLimitYuan * 100),
@@ -336,28 +412,6 @@ export function TenantActionDialog({
               <div className="tenant-quota-layout">
                 <div className="tenant-quota-fields">
                   <Form.Item
-                    label="成员上限"
-                    name="maxUsers"
-                    rules={[{ required: true, message: '请输入成员上限' }]}
-                  >
-                    <InputNumber autoFocus min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item
-                    label="实例上限"
-                    name="maxInstances"
-                    rules={[{ required: true, message: '请输入实例上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item
-                    label="运行实例上限"
-                    name="maxRunningInstances"
-                    rules={[{ required: true, message: '请输入运行实例上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-
-                  <Form.Item
                     label="计费周期起始日"
                     name="billingCycleDay"
                     rules={[
@@ -366,12 +420,13 @@ export function TenantActionDialog({
                     ]}
                   >
                     <InputNumber
+                      autoFocus
                       min={1}
                       max={31}
                       precision={0}
                       prefix="每月"
                       suffix="日"
-                      style={{ width: '100%' }}
+                      className="tenant-quota-number"
                     />
                   </Form.Item>
                   <Form.Item
@@ -379,14 +434,14 @@ export function TenantActionDialog({
                     name="monthlyTokenLimit"
                     rules={[{ required: true, message: '请输入每月 Token 上限' }]}
                   >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                    <InputNumber min={0} precision={0} className="tenant-quota-number" />
                   </Form.Item>
                   <Form.Item
                     label="每月费用上限（元）"
                     name="monthlyCostLimitYuan"
                     rules={[{ required: true, message: '请输入费用上限' }]}
                   >
-                    <InputNumber min={0} precision={2} style={{ width: '100%' }} />
+                    <InputNumber min={0} precision={2} className="tenant-quota-number" />
                   </Form.Item>
                   <p>起始日为 1–31 日；当月没有该日期时，按月末计算。</p>
                 </div>
@@ -396,6 +451,26 @@ export function TenantActionDialog({
                   )}
                 </Form.Item>
               </div>
+              <DetailSection
+                title="未生效的上限"
+                description="以下数值已保存，但当前版本不会据此限制成员或实例，因此不在此调整。"
+              >
+                <FieldGrid
+                  items={[
+                    { key: 'users', label: '成员上限', value: formatCount(quota.maxUsers) },
+                    {
+                      key: 'instances',
+                      label: '实例上限',
+                      value: formatCount(quota.maxInstances)
+                    },
+                    {
+                      key: 'running',
+                      label: '运行实例上限',
+                      value: formatCount(quota.maxRunningInstances)
+                    }
+                  ]}
+                />
+              </DetailSection>
               <Form.Item
                 label="变更原因"
                 name="reason"
@@ -419,7 +494,7 @@ export function TenantActionDialog({
                   }
                 ]}
               >
-                <Checkbox>我已确认配额变化对成员、实例和模型预算的影响。</Checkbox>
+                <Checkbox>我已确认配额变化对企业模型用量与费用预算的影响。</Checkbox>
               </Form.Item>
               {quotaError && (
                 <Alert type="error" showIcon title="配额保存失败" description={quotaError} />
@@ -448,27 +523,6 @@ function QuotaDeltaPreview({
 }) {
   if (!current) return null;
   const rows = [
-    {
-      key: 'maxUsers',
-      label: '成员上限',
-      current: current.maxUsers,
-      next: next?.maxUsers,
-      format: (value: number) => value.toLocaleString(interfaceLocale())
-    },
-    {
-      key: 'maxInstances',
-      label: '实例上限',
-      current: current.maxInstances,
-      next: next?.maxInstances,
-      format: (value: number) => value.toLocaleString(interfaceLocale())
-    },
-    {
-      key: 'maxRunningInstances',
-      label: '运行实例上限',
-      current: current.maxRunningInstances,
-      next: next?.maxRunningInstances,
-      format: (value: number) => value.toLocaleString(interfaceLocale())
-    },
     {
       key: 'billingCycleDay',
       label: '计费起始日',
@@ -519,11 +573,12 @@ function QuotaDeltaPreview({
   );
 }
 
+function formatCount(value: number) {
+  return value.toLocaleString(interfaceLocale());
+}
+
 function quotaToForm(quota: TenantQuota): TenantQuotaForm {
   return {
-    maxUsers: quota.maxUsers,
-    maxInstances: quota.maxInstances,
-    maxRunningInstances: quota.maxRunningInstances,
     billingCycleDay: quota.billingCycleDay,
     monthlyTokenLimit: Number(quota.monthlyTokenLimit),
     monthlyCostLimitYuan: Number(quota.monthlyCostLimitCents) / 100,
@@ -532,11 +587,13 @@ function quotaToForm(quota: TenantQuota): TenantQuotaForm {
   };
 }
 
-function Fact({ label, value }: { label: string; value: ReactNode }) {
+function SectionRetry({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
-    <span>
-      <small>{label}</small>
-      <strong>{value}</strong>
-    </span>
+    <Text type="secondary">
+      {text}
+      <Button type="link" size="small" onClick={onRetry}>
+        重试
+      </Button>
+    </Text>
   );
 }

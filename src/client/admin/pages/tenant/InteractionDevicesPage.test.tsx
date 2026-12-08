@@ -8,9 +8,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
 
 const managed = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8391';
-function renderPage() {
+function renderPage(entry = '/tenant/interaction-devices') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <ManagementScopeContext.Provider value={{ tenantId: managed }}>
         <InteractionDevicesPage />
       </ManagementScopeContext.Provider>
@@ -95,6 +95,24 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     expect(await screen.findByText(/设备已注册/)).toBeDefined();
   });
 
+  it('opens the registration detail with names first and ids as copy fields', async () => {
+    api.list.mockResolvedValue({ manageableTenantId: managed, devices: [device()] });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: '查看设备 前台 MacBook' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByRole('heading', { name: '前台 MacBook' })).toBeDefined();
+    expect(drawer.getByText('示例团队 · 团队')).toBeDefined();
+    expect(drawer.getByText(NODE_ID)).toBeDefined();
+    expect(drawer.getByRole('button', { name: '撤销设备' })).toBeDefined();
+  });
+
+  it('opens registration with the node handed over from pairing', async () => {
+    api.list.mockResolvedValue({ manageableTenantId: managed, devices: [] });
+    renderPage(`/tenant/interaction-devices?registerNode=${NODE_ID}`);
+    const field = await screen.findByRole('textbox', { name: '节点 ID' });
+    expect((field as HTMLInputElement).value).toBe(NODE_ID);
+  });
+
   it('registers with a trimmed label when provided', async () => {
     api.list.mockResolvedValue({ manageableTenantId: managed, devices: [] });
     api.register.mockResolvedValue({
@@ -127,7 +145,7 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     await waitFor(() => expect(screen.getByText('前台 MacBook')).toBeDefined());
     fireEvent.click(screen.getByText('撤销'));
     await waitFor(() => expect(screen.getByText('撤销设备 前台 MacBook？')).toBeDefined());
-    fireEvent.click(screen.getByText('确认'));
+    fireEvent.click(screen.getByText('确认撤销'));
     expect(await screen.findByText('操作未完成，请重试。')).toBeDefined();
     const confirmation = within(screen.getByRole('dialog'));
     expect(confirmation.getByText('服务暂不可用')).toBeDefined();
@@ -144,7 +162,7 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     renderPage();
     expect(await screen.findByText('前台 MacBook')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
-    expect(await screen.findByText('无法加载共享设备')).toBeDefined();
+    expect(await screen.findByText('无法加载企业共享设备')).toBeDefined();
     expect(screen.queryByText('前台 MacBook')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByText('断网')).toBeDefined();
@@ -155,7 +173,7 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
   it('shows the load failure honestly — never a fake list', async () => {
     api.list.mockRejectedValue(new Error('tenant_not_eligible'));
     renderPage();
-    await waitFor(() => expect(screen.getByText('无法加载共享设备')).toBeDefined());
+    await waitFor(() => expect(screen.getByText('无法加载企业共享设备')).toBeDefined());
     expect(screen.getByText(/tenant_not_eligible/)).toBeDefined();
     expect(screen.queryByText('前台 MacBook')).toBeNull();
     expect(screen.queryByText('你的企业尚无生效的共享设备')).toBeNull();

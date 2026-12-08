@@ -1,16 +1,18 @@
+import { TableActionGroup } from '@keeco/components';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
-import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
+import type { ProColumns } from '@keeco/components/advanced/ProControls';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import {
-  App,
   Button,
+  ContentState,
   Modal,
-  Segmented,
   Select,
   Space,
   Tag,
-  Tooltip,
   Typography
 } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import '@keeco/plugins/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
 import { WorkflowCreateModal } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal';
 import {
@@ -25,27 +27,19 @@ import {
   type WorkflowAttentionFilter,
   type WorkflowReleaseFilter
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation';
-import {
-  useUpdateWorkflowAuthorizationMode,
-  useWorkflowAuthorizationMode,
-  useWorkflows
-} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import { useWorkflows } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { ExternalWorkflowImportForm } from '@keeco/plugins/authoring/client/workflowImport';
-import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api/types/workflow';
+import type { Workflow } from '@keeco/shared/api/types/workflow';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { useUsers } from '@keeco/shared/hooks';
-import { FileUp, Plus } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { tenantRoute, useAdminRouteQuery } from '../../../routing';
+import { FileUp, Plus, Workflow as WorkflowIcon } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { rebaseAdminHref, useAdminRouteQuery } from '../../../routing';
 import { workflowEditorPath } from './agentRoutes';
 
 const { Text } = Typography;
-
-interface WorkflowQueryForm {
-  keyword?: string;
-}
 
 function isInteractiveTableTarget(event: { target: EventTarget | null }) {
   const target = event.target;
@@ -90,31 +84,73 @@ function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
   );
 }
 
+const RELEASE_OPTIONS: { value: WorkflowReleaseFilter; label: string }[] = [
+  { value: 'all', label: '全部发布状态' },
+  { value: 'not_released', label: '未发布' },
+  { value: 'stable', label: '正式版已发布' },
+  { value: 'beta', label: '测试版已发布' },
+  { value: 'canary', label: '灰度版已发布' },
+  { value: 'revoked', label: '已撤销' }
+];
+const ATTENTION_OPTIONS: { value: WorkflowAttentionFilter; label: string }[] = [
+  { value: 'all', label: '全部草稿状态' },
+  { value: 'unchecked', label: '尚未检查' },
+  { value: 'issues', label: '待处理' },
+  { value: 'ready', label: '检查通过' },
+  { value: 'blocked', label: '草稿异常' },
+  { value: 'empty', label: '尚未编排' }
+];
+
+function optionValue<T extends string>(options: { value: T }[], value: string | null): T {
+  return options.find((option) => option.value === value)?.value ?? options[0]!.value;
+}
+
 export default function WorkflowListPage() {
-  const { message } = App.useApp();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { tid: tenantId } = useAdminRouteQuery();
   const workflowsQuery = useWorkflows();
-  const authorizationModeQuery = useWorkflowAuthorizationMode({ staleTime: 10_000 });
-  const updateAuthorizationMode = useUpdateWorkflowAuthorizationMode();
   const canReadMembers = useCan('user.create');
   const membersQuery = useUsers({
     enabled: canReadMembers && Boolean(workflowsQuery.data?.length),
     staleTime: 60_000
   });
   const currentUser = useCurrentUser();
-  const canManageAuthorizationMode = useCan('agent.manage');
-  const workflows = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : [];
+  const workflowList = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : undefined;
+  const workflows = useMemo(() => workflowList ?? [], [workflowList]);
   const usersById = useMemo(
     () => workflowUsersById(canReadMembers ? membersQuery.data : undefined, currentUser),
     [canReadMembers, currentUser, membersQuery.data]
   );
   const [importOpen, setImportOpen] = useState(false);
-  const [keyword, setKeyword] = useState('');
-  const [releaseFilter, setReleaseFilter] = useState<WorkflowReleaseFilter>('all');
-  const [attentionFilter, setAttentionFilter] = useState<WorkflowAttentionFilter>('all');
-  const queryFormRef = useRef<ProFormInstance<WorkflowQueryForm> | undefined>(undefined);
+  const keyword = searchParams.get('q') ?? '';
+  const releaseFilter = optionValue(RELEASE_OPTIONS, searchParams.get('release'));
+  const attentionFilter = optionValue(ATTENTION_OPTIONS, searchParams.get('attention'));
+  const filtersActive = Boolean(
+    keyword.trim() || releaseFilter !== 'all' || attentionFilter !== 'all'
+  );
+  const href = useCallback((path: string) => rebaseAdminHref(path, pathname), [pathname]);
+
+  function setFilter(values: Partial<Record<'q' | 'release' | 'attention', string>>) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(values)) {
+          if (value && value !== 'all') next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }
+  const clearFilters = () => setFilter({ q: '', release: 'all', attention: 'all' });
+  const openCreate = () => {
+    const next = new URLSearchParams(searchParams);
+    next.set('create', 'workflow');
+    setSearchParams(next);
+  };
 
   const filteredWorkflows = useMemo(
     () =>
@@ -128,30 +164,8 @@ export default function WorkflowListPage() {
     [attentionFilter, keyword, releaseFilter, usersById, workflows]
   );
 
-  async function changeAuthorizationMode(mode: WorkflowAuthorizationMode) {
-    if (!canManageAuthorizationMode || mode === authorizationModeQuery.data?.mode) return;
-    try {
-      await updateAuthorizationMode.mutateAsync(mode);
-      void message.success(
-        mode === 'enforce' ? '全局授权已切换为强制执行模式' : '全局授权已切换为观察模式'
-      );
-    } catch (error) {
-      void message.error(error instanceof Error ? error.message : '授权模式切换失败');
-    }
-  }
-
   const columns: ProColumns<Workflow>[] = useMemo(
     () => [
-      {
-        title: '搜索',
-        dataIndex: 'keyword',
-        key: 'keyword',
-        hideInTable: true,
-        fieldProps: {
-          allowClear: true,
-          placeholder: '名称、目标或节点'
-        }
-      },
       {
         title: '工作流',
         dataIndex: 'name',
@@ -169,7 +183,11 @@ export default function WorkflowListPage() {
         width: 140,
         render: (_dom, workflow) => {
           const status = presentWorkflowReleaseStatus(workflow.releaseStatus);
-          return <Tag color={status.color}>{status.label}</Tag>;
+          return (
+            <Tag color={status.color ?? 'default'} bordered={false}>
+              {status.label}
+            </Tag>
+          );
         }
       },
       {
@@ -207,175 +225,190 @@ export default function WorkflowListPage() {
         fixed: 'right',
         disable: true,
         render: (_dom, workflow) => (
-          <Space size={4}>
-            <Button
-              type="text"
-              onClick={() => navigate(workflowEditorPath(tenantId, workflow.id, { view: 'debug' }))}
-            >
-              调试
-            </Button>
-            <Button
-              type="text"
-              onClick={() =>
-                navigate(workflowEditorPath(tenantId, workflow.id, { view: 'release' }))
+          <TableActionGroup
+            className="agent-directory-actions"
+            size="middle"
+            actions={[
+              {
+                key: 'debug',
+                label: '调试',
+                ariaLabel: `调试 · ${workflow.name}`,
+                onClick: () =>
+                  navigate(href(workflowEditorPath(tenantId, workflow.id, { view: 'debug' })))
+              },
+              {
+                key: 'release',
+                label: '版本',
+                ariaLabel: `版本 · ${workflow.name}`,
+                onClick: () =>
+                  navigate(href(workflowEditorPath(tenantId, workflow.id, { view: 'release' })))
               }
-            >
-              版本
-            </Button>
-          </Space>
+            ]}
+          />
         )
       }
     ],
-    [navigate, tenantId, usersById]
+    [href, navigate, tenantId, usersById]
   );
 
+  const ready = workflowList !== undefined;
+
   return (
-    <ProPageContainer surface="admin" className="agent-governance-page agent-workflow-list-page">
-      <WorkflowCreateModal
-        open={searchParams.get('create') === 'workflow'}
-        onCancel={() => {
-          const next = new URLSearchParams(searchParams);
-          next.delete('create');
-          setSearchParams(next, { replace: true });
-        }}
-        onCreated={(workflow) =>
-          navigate(workflowEditorPath(tenantId, workflow.id), { replace: true })
-        }
-      />
-      <Modal
-        open={importOpen}
-        title="导入工作流"
-        footer={null}
-        onCancel={() => setImportOpen(false)}
-        destroyOnHidden
-        overlaySize="standard"
-      >
-        <ExternalWorkflowImportForm
-          onImported={(id) => navigate(workflowEditorPath(tenantId, id), { replace: true })}
+    <ProPageContainer surface="admin">
+      <div className="governance-page">
+        <WorkflowCreateModal
+          open={searchParams.get('create') === 'workflow'}
+          onCancel={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete('create');
+            setSearchParams(next, { replace: true });
+          }}
+          onCreated={(workflow) =>
+            navigate(href(workflowEditorPath(tenantId, workflow.id)), { replace: true })
+          }
         />
-      </Modal>
-      <div className="workflow-console-auth-line">
-        <Text>
-          全局授权 · {authorizationModeQuery.data?.mode === 'enforce' ? '强制执行' : '观察'}
-        </Text>
-        <Tooltip
-          title={
-            authorizationModeQuery.data?.mode === 'enforce'
-              ? '强制执行：拒绝、待确认或授权服务不可用时，能力节点不会调用 Provider。'
-              : '观察模式：记录授权结论，但不会阻止能力节点继续执行。'
-          }
+        <Modal
+          open={importOpen}
+          title="导入工作流"
+          footer={null}
+          onCancel={() => setImportOpen(false)}
+          destroyOnHidden
+          overlaySize="standard"
         >
-          <Segmented
-            aria-label="全局授权"
-            value={authorizationModeQuery.data?.mode ?? 'observe'}
-            disabled={
-              authorizationModeQuery.isLoading ||
-              updateAuthorizationMode.isPending ||
-              !canManageAuthorizationMode
-            }
-            options={[
-              { label: '观察', value: 'observe' },
-              { label: '强制执行', value: 'enforce' }
-            ]}
-            onChange={(value) => void changeAuthorizationMode(value as WorkflowAuthorizationMode)}
-          />
-        </Tooltip>
-        <Link to={tenantRoute(tenantId, 'capability-policies')}>查看授权策略</Link>
-      </div>
-      <DataProTable<Workflow, WorkflowQueryForm>
-        rowKey="id"
-        className="agent-lifecycle-workflow-table"
-        formRef={queryFormRef}
-        columns={columns}
-        dataSource={workflowsQuery.error ? [] : filteredWorkflows}
-        loading={workflowsQuery.isLoading}
-        headerTitle={false}
-        columnsStateKey="tenant-workflow-list-v4"
-        scroll={{ x: 'max-content' }}
-        pagination={{ defaultPageSize: 20 }}
-        onSubmit={(values) => setKeyword(values.keyword?.trim() ?? '')}
-        onReset={() => {
-          queryFormRef.current?.setFieldsValue({ keyword: undefined });
-          setKeyword('');
-          setReleaseFilter('all');
-          setAttentionFilter('all');
-        }}
-        loadError={
-          workflowsQuery.error
-            ? {
-                message: '工作流列表加载失败',
-                onRetry: () => void workflowsQuery.refetch()
-              }
-            : null
-        }
-        options={{ reload: () => void workflowsQuery.refetch() }}
-        toolBarRender={() => [
-          <Select<WorkflowReleaseFilter>
-            key="release-filter"
-            aria-label="全部发布状态"
-            value={releaseFilter}
-            onChange={setReleaseFilter}
-            options={[
-              { value: 'all', label: '全部发布状态' },
-              { value: 'not_released', label: '未发布' },
-              { value: 'stable', label: '正式版已发布' },
-              { value: 'beta', label: '测试版已发布' },
-              { value: 'canary', label: '灰度版已发布' },
-              { value: 'revoked', label: '已撤销' }
-            ]}
-          />,
-          <Select<WorkflowAttentionFilter>
-            key="attention-filter"
-            aria-label="全部关注项"
-            value={attentionFilter}
-            onChange={setAttentionFilter}
-            options={[
-              { value: 'all', label: '全部关注项' },
-              { value: 'unchecked', label: '尚未检查' },
-              { value: 'issues', label: '待处理' },
-              { value: 'ready', label: '检查通过' },
-              { value: 'blocked', label: '草稿异常' },
-              { value: 'empty', label: '尚未编排' }
-            ]}
-          />,
-          <Button
-            key="import-workflow"
-            variant="outlined"
-            icon={<FileUp size={15} />}
-            onClick={() => setImportOpen(true)}
-          >
-            导入
-          </Button>,
-          <Button
-            key="create-workflow"
-            type="primary"
-            icon={<Plus size={15} />}
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.set('create', 'workflow');
-              setSearchParams(next);
+          <ExternalWorkflowImportForm
+            onImported={(id) => {
+              setImportOpen(false);
+              navigate(href(workflowEditorPath(tenantId, id)));
             }}
-          >
-            新建工作流
-          </Button>
-        ]}
-        rowClassName="admin-row-clickable"
-        onRow={(workflow) => ({
-          onClick: (event) => {
-            if (isInteractiveTableTarget(event)) return;
-            navigate(workflowEditorPath(tenantId, workflow.id));
+          />
+        </Modal>
+        <PageHeader
+          title="工作流管理"
+          description="编排、调试和发布企业工作流。"
+          actions={
+            <>
+              <Button icon={<FileUp size={16} aria-hidden />} onClick={() => setImportOpen(true)}>
+                导入
+              </Button>
+              <Button
+                loading={workflowsQuery.isFetching}
+                onClick={() => void workflowsQuery.refetch()}
+              >
+                刷新
+              </Button>
+            </>
           }
-        })}
-        locale={{
-          emptyText: (
-            <Text type="secondary">
-              {keyword.trim()
-                ? '没有匹配的工作流，请调整搜索条件'
-                : '暂无工作流，可新建或导入后进入画布编排'}
-            </Text>
-          )
-        }}
-      />
+          primaryAction={
+            <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+              新建工作流
+            </Button>
+          }
+        />
+        <PagePanel flush aria-label="工作流列表" aria-busy={workflowsQuery.isLoading}>
+          <div className="governance-filter-bar">
+            <UnifiedSearchInput
+              className="governance-filter-search"
+              aria-label="搜索工作流"
+              placeholder="搜索名称、目标或节点"
+              value={keyword}
+              onChange={(q) => setFilter({ q })}
+            />
+            <Select<WorkflowReleaseFilter>
+              aria-label="发布状态"
+              className="governance-filter-select"
+              value={releaseFilter}
+              onChange={(release) => setFilter({ release })}
+              options={RELEASE_OPTIONS}
+            />
+            <Select<WorkflowAttentionFilter>
+              aria-label="草稿状态"
+              className="governance-filter-select"
+              value={attentionFilter}
+              onChange={(attention) => setFilter({ attention })}
+              options={ATTENTION_OPTIONS}
+            />
+            {filtersActive && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
+          </div>
+          {workflowsQuery.error && ready && (
+            <StatusNotice as="div" tone="error" className="governance-panel-notice" role="alert">
+              刷新失败，当前显示上次结果。
+              <Button
+                type="link"
+                loading={workflowsQuery.isFetching}
+                onClick={() => void workflowsQuery.refetch()}
+              >
+                重试
+              </Button>
+            </StatusNotice>
+          )}
+          {!workflowsQuery.isLoading && !ready ? (
+            <ContentState
+              tone="error"
+              title="工作流列表加载失败"
+              description={workflowsQuery.error?.message || undefined}
+              actions={
+                <Button
+                  loading={workflowsQuery.isFetching}
+                  onClick={() => void workflowsQuery.refetch()}
+                >
+                  重试
+                </Button>
+              }
+            />
+          ) : ready && filteredWorkflows.length === 0 ? (
+            <ContentState
+              icon={<WorkflowIcon size={32} aria-hidden />}
+              title={filtersActive ? '没有匹配的工作流' : '还没有工作流'}
+              description={
+                filtersActive
+                  ? '调整搜索词或状态后再试。'
+                  : '新建或导入工作流后，即可在画布中编排节点。'
+              }
+              actions={
+                filtersActive ? (
+                  <Button onClick={clearFilters}>清除筛选</Button>
+                ) : (
+                  <Button type="primary" onClick={openCreate}>
+                    新建工作流
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <DataProTable<Workflow>
+              rowKey="id"
+              className="governance-table"
+              search={false}
+              cardBordered={false}
+              columns={columns}
+              dataSource={filteredWorkflows}
+              loading={workflowsQuery.isLoading}
+              columnsStateKey="tenant-workflow-list-v4"
+              scroll={{ x: 'max-content' }}
+              pagination={{
+                defaultPageSize: 20,
+                showSizeChanger: false,
+                hideOnSinglePage: true,
+                showTotal: (total) => `共 ${total} 个`
+              }}
+              options={false}
+              toolBarRender={false}
+              rowClassName="admin-row-clickable"
+              onRow={(workflow) => ({
+                onClick: (event) => {
+                  if (isInteractiveTableTarget(event)) return;
+                  navigate(href(workflowEditorPath(tenantId, workflow.id)));
+                }
+              })}
+            />
+          )}
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }

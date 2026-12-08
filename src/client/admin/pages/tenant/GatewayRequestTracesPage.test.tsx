@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayRequestTrace } from '@keeco/shared/api';
 import GatewayRequestTracesPage from './GatewayRequestTracesPage';
+import GatewayRequestsRedirect from './GatewayRequestsRedirect';
 import SpanDetailPage from './SpanDetailPage';
 import TraceDetailPage from './TraceDetailPage';
 
@@ -218,7 +219,7 @@ describe('GatewayRequestTracesPage', () => {
     expect(screen.queryByText('Coding Agent')).toBeNull();
   });
 
-  it('requests and advances the server page with one form-level query action', async () => {
+  it('requests and advances the server page without a separate query action', async () => {
     renderPage();
 
     expect(hookMocks.useGatewayRequestTraces.mock.calls[0]?.[0]).toEqual(
@@ -228,13 +229,11 @@ describe('GatewayRequestTracesPage', () => {
     expect(screen.getByText('API')).toBeTruthy();
     expect(screen.getByText('BaseAgent')).toBeTruthy();
     expect(screen.queryByText('API Key')).toBeNull();
-    expect(screen.getAllByText(/未记录/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/unknown\s*·\s*unknown/i)).toBeNull();
     const queryButtons = Array.from(document.querySelectorAll('button')).filter(
       (button) => button.textContent?.replace(/\s+/g, '') === '查询'
     );
-    expect(queryButtons).toHaveLength(1);
-    expect(screen.queryByLabelText('查询网关请求')).toBeNull();
+    expect(queryButtons).toHaveLength(0);
 
     const previousPageButton = document.querySelector('[aria-label="left"]')?.closest('button');
     expect(previousPageButton).toBeTruthy();
@@ -246,6 +245,88 @@ describe('GatewayRequestTracesPage', () => {
       const latestCall = hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0];
       expect(latestCall).toEqual(expect.objectContaining({ page: 2, pageSize: 20 }));
     });
+  });
+
+  it('applies the search after typing pauses and selects immediately, then clears them', async () => {
+    renderPage('/tenant/traces?tid=TenantA');
+
+    fireEvent.change(screen.getByLabelText('搜索请求'), { target: { value: 'gpt-5' } });
+    expect(hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0]?.search).toBeUndefined();
+    await waitFor(() =>
+      expect(hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({ search: 'gpt-5', page: 1 })
+      )
+    );
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '状态' }));
+    fireEvent.click(
+      await waitFor(() => {
+        const option = document.querySelector<HTMLElement>('.ant-select-item-option[title="失败"]');
+        if (!option) throw new Error('status option not rendered');
+        return option;
+      })
+    );
+    expect(hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ search: 'gpt-5', status: 'failed' })
+    );
+    expect(hookMocks.useGatewayRequestTraceStatistics.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ search: 'gpt-5', status: 'failed' })
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: '清除筛选' })[0]!);
+    const cleared = hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0];
+    expect(cleared).toEqual(expect.objectContaining({ status: undefined }));
+    expect(cleared?.search).toBeUndefined();
+    expect(cleared?.from).toBeTruthy();
+    expect((screen.getByLabelText('搜索请求') as HTMLInputElement).value).toBe('');
+  });
+
+  it('redirects legacy links on the entered prefix and keeps the list filters', () => {
+    hookMocks.useGatewayRequestTrace.mockReturnValue({
+      data: trace,
+      error: null,
+      isLoading: false,
+      refetch: vi.fn()
+    });
+    render(
+      <AntdApp>
+        <MemoryRouter
+          initialEntries={[
+            '/console/gateway-requests?tid=TenantA&status=failed&requestId=20260715123456requesttrace'
+          ]}
+        >
+          <Routes>
+            <Route path="/console/gateway-requests" element={<GatewayRequestsRedirect />} />
+            <Route path="/console/traces" element={<GatewayRequestTracesPage />} />
+            <Route path="/console/traces/detail" element={<TraceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '返回请求列表' }));
+    expect(hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ status: 'failed' })
+    );
+  });
+
+  it('opens a request from its keyboard-reachable time link', () => {
+    hookMocks.useGatewayRequestTrace.mockReturnValue({
+      data: trace,
+      error: null,
+      isLoading: false,
+      refetch: vi.fn()
+    });
+    renderPage('/tenant/traces?tid=TenantA&status=failed');
+
+    const link = getElement('.gateway-request-open');
+    expect(link.getAttribute('href')).toContain('/tenant/traces/detail?');
+    expect(link.getAttribute('href')).toContain(`request=${trace.requestId}`);
+    fireEvent.click(link);
+    fireEvent.click(screen.getByRole('button', { name: '返回请求列表' }));
+    expect(hookMocks.useGatewayRequestTraces.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ status: 'failed' })
+    );
   });
 
   it('shows the semantic caller once and keeps access details secondary', () => {
@@ -270,11 +351,10 @@ describe('GatewayRequestTracesPage', () => {
 
     expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
     expect(screen.getByText('API')).toBeTruthy();
-    expect(screen.getAllByText(/应用/).length).toBeGreaterThan(0);
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
-    expect(screen.queryByText(/^Agent$/)).toBeNull();
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '记录信息'));
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-record'), 'tab', '调用方'));
+    expect(screen.getByText('TL-Agent')).toBeTruthy();
+    fireEvent.click(getElement('.gateway-request-open'));
+    expect(screen.queryByRole('tab', { name: '智能体上下文' })).toBeNull();
+    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '调用方'));
     expect(screen.getByText('接入信息')).toBeTruthy();
   });
 
@@ -336,17 +416,16 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
-    expect(screen.getByText('0.125 s')).toBeTruthy();
+    expect(screen.getAllByText('0.125 s').length).toBeGreaterThan(0);
     expect(screen.getByText('模型供应商暂时不可用')).toBeTruthy();
-    expect(screen.getByText('历史记录未采集阶段与 Span 数据')).toBeTruthy();
+    expect(screen.getByText('未记录执行链路')).toBeTruthy();
     const moreInformation = getElement('.gateway-trace-more');
     fireEvent.click(getRoleElement(moreInformation, 'tab', '输入输出'));
-    expect(screen.getByText('历史记录未采集该摘要')).toBeTruthy();
-    fireEvent.click(getRoleElement(moreInformation, 'tab', '记录信息'));
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-record'), 'tab', '模型与路由'));
-    expect(screen.getByText('历史记录未采集路由决策')).toBeTruthy();
+    expect(screen.getByText('这条请求没有记录输入摘要。')).toBeTruthy();
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '模型与路由'));
+    expect(screen.getByText('这条请求没有记录路由决策。')).toBeTruthy();
     expect(screen.queryByText('model provider was unavailable')).toBeNull();
     expect(screen.queryByText('{}')).toBeNull();
   });
@@ -408,9 +487,9 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', 'Agent'));
+    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '智能体上下文'));
     expect(screen.getByText('memory')).toBeTruthy();
     expect(screen.getByText('order-search')).toBeTruthy();
     expect(screen.getByText('lookup_order')).toBeTruthy();
@@ -460,7 +539,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
     expect(screen.getAllByText('search_catalog').length).toBeGreaterThan(0);
     expect(screen.queryByText('model.tool_call')).toBeNull();
@@ -527,7 +606,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '原始上下文'));
     expect(screen.getAllByText('llm_request').length).toBeGreaterThan(0);
@@ -597,7 +676,7 @@ describe('GatewayRequestTracesPage', () => {
     });
 
     renderPage();
-    fireEvent.click(getElement('button[aria-label="查看请求"]'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '原始上下文'));
     expect(screen.getByText('Trace 采集不完整')).toBeTruthy();
@@ -605,5 +684,40 @@ describe('GatewayRequestTracesPage', () => {
     expect(document.querySelector('.gateway-llm-context')?.textContent).toContain(
       'still-queryable'
     );
+  });
+
+  it('says when cost and raw model context were not recorded instead of showing zeros', () => {
+    hookMocks.useGatewayRequestTrace.mockReturnValue({
+      data: { ...trace, costCents: 0 },
+      error: null,
+      isLoading: false,
+      refetch: vi.fn()
+    });
+    hookMocks.useGatewayLLMContext.mockReturnValue({
+      data: {
+        requestId: trace.requestId,
+        capture: {
+          status: 'unavailable',
+          requestBytes: 0,
+          responseBytes: 0,
+          responseChunks: 0,
+          error: ''
+        },
+        data: [],
+        pagination: { nextAfterId: 0, hasMore: false }
+      },
+      error: null,
+      isFetching: false,
+      isLoading: false,
+      refetch: vi.fn()
+    });
+
+    renderPage();
+    fireEvent.click(getElement('.gateway-request-open'));
+
+    expect(screen.getByText('网关没有记录这条请求的计费金额')).toBeTruthy();
+    expect(screen.queryByText('￥0.00')).toBeNull();
+    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '原始上下文'));
+    expect(screen.getByText('没有原始模型上下文')).toBeTruthy();
   });
 });

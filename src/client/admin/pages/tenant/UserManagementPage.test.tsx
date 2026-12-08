@@ -144,17 +144,30 @@ describe('UserManagementPage', () => {
     expect(screen.queryByText('统一管理租户用户、登录安全状态与登录记录。')).toBeNull();
     expect(screen.getByRole('button', { name: '邀请成员' })).toBeTruthy();
     expect(screen.getByText('星河科技')).toBeTruthy();
-    const record = screen.getByRole('button', { name: '测试用户' });
+    const record = screen.getByRole('link', { name: '测试用户' });
     expect(record.textContent).toContain('user@example.com');
     expect(record.textContent).toContain('团队：研发中心 / 平台组 / 后端团队');
     expect(record.textContent).toContain('企业角色：成员');
-    expect(record.textContent).toContain('成员状态：启用');
+    expect(record.textContent).toContain('启用');
     expect(record.textContent).toContain('最近登录：尚未登录');
     expect(record.textContent).not.toContain('…');
     expect(screen.getByText('共 1 条')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '上一页' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '下一页' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
     expect(loginEventsHook).not.toHaveBeenCalled();
+  });
+
+  it('opens a member from the list and returns to it', async () => {
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '测试用户' }));
+    expect(await screen.findByRole('heading', { name: '测试用户' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回用户列表' }));
+    expect(await screen.findByRole('link', { name: '测试用户' })).toBeTruthy();
   });
 
   it('invites an existing account instead of setting a shared initial password', async () => {
@@ -311,8 +324,7 @@ describe('UserManagementPage', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByText('测试用户'));
-    fireEvent.click(screen.getByText('登录安全操作'));
-    expect(screen.getByText('暂不可用，统一账号密码由账号本人管理。')).toBeTruthy();
+    expect(screen.getByText('密码由账号本人在账号设置中管理，管理端不重置密码。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '读取临时密码' })).toBeNull();
     expect(deliveryMutate).not.toHaveBeenCalled();
   });

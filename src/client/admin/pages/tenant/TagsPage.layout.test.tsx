@@ -2,10 +2,10 @@
  * TagsPage 列表头部布局测试（设计稿 154:810，issue #9）
  *
  * 覆盖：
- * 1. 头部三行结构：标题+刷新/新增标签 → 描述 → 筛选行（搜索/类型/状态/查询/重置）+ 列设置
+ * 1. 页头：标题+刷新/新增标签+描述；面板内筛选行（搜索/类型/状态）+ 列设置
  * 2. ProTable 内置搜索表单与工具栏不再渲染（避免卡片内多余一行）
- * 3. URL 筛选恢复与重置（导航上下文保持）
- * 4. 查询按钮提交关键词、刷新按钮触发重新读取
+ * 3. URL 筛选恢复与清除（导航上下文保持）
+ * 4. 搜索输入停顿后生效、刷新按钮触发重新读取
  * 5. 列设置弹层隐藏/恢复列并写入既有持久化键
  */
 import { renderWithQueryClient as render } from '../../../shared/test/renderWithQueryClient';
@@ -147,28 +147,25 @@ describe('TagsPage layout（设计稿 154:810）', () => {
     vi.unstubAllGlobals();
   });
 
-  it('头部为三行结构：标题+操作、描述、筛选行+列设置', () => {
+  it('页头给出菜单同名标题与说明，筛选行即时生效且无查询按钮', () => {
     renderTagsPage();
 
-    // 行 1：标题与右侧刷新 / 新增标签
     const title = document.querySelector('.keeco-page-header h1');
-    expect(title?.textContent).toBe('平台共享标签');
+    expect(title?.textContent).toBe('全局标签');
     expect(getButton('刷新')).toBeTruthy();
     expect(getButton('新增标签')).toBeTruthy();
+    expect(screen.getByText(/只用于标注和筛选模型与智能体，不改变它们的行为/)).toBeTruthy();
 
-    // 行 2：描述
-    expect(screen.getByText('修改会影响各处引用，不受当前企业筛选限制。')).toBeTruthy();
-
-    // 行 3：筛选控件（无前导文本）与右侧列设置
-    expect(screen.getByRole('textbox', { name: '标签名称、徽标或描述' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '搜索标签' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: '类型' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: '状态' })).toBeTruthy();
-    expect(getButton('查询')).toBeTruthy();
-    expect(getButton('重置')).toBeTruthy();
+    expect(queryButton('查询')).toBeNull();
+    expect(queryButton('清除筛选')).toBeNull();
     expect(getButton('列设置')).toBeTruthy();
   });
 
   it('不再渲染 ProTable 内置搜索表单与卡片内工具栏', () => {
+    tagRows.push(tagFixture());
     renderTagsPage();
 
     expect(document.querySelector('.ant-pro-table-search')).toBeNull();
@@ -191,7 +188,7 @@ describe('TagsPage layout（设计稿 154:810）', () => {
     );
     expect(screen.getByDisplayValue('官方')).toBeTruthy();
 
-    fireEvent.click(getButton('重置'));
+    fireEvent.click(getButton('清除筛选'));
     await waitFor(() => {
       expect(tagQuery).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -202,19 +199,20 @@ describe('TagsPage layout（设计稿 154:810）', () => {
         })
       );
     });
-    expect(
-      (screen.getByRole('textbox', { name: '标签名称、徽标或描述' }) as HTMLInputElement).value
-    ).toBe('');
+    expect((screen.getByRole('textbox', { name: '搜索标签' }) as HTMLInputElement).value).toBe('');
   });
 
-  it('查询按钮提交搜索框草稿，刷新按钮重新读取列表', () => {
+  it('搜索输入停顿后生效，刷新按钮重新读取列表', async () => {
     renderTagsPage();
 
-    const searchBox = screen.getByRole('textbox', { name: '标签名称、徽标或描述' });
-    fireEvent.change(searchBox, { target: { value: '徽标' } });
+    const searchBox = screen.getByRole('textbox', { name: '搜索标签' });
     tagQuery.mockClear();
-    fireEvent.click(getButton('查询'));
-    expect(tagQuery).toHaveBeenCalledWith(expect.objectContaining({ search: '徽标' }));
+    fireEvent.change(searchBox, { target: { value: '徽标' } });
+    expect(tagQuery).not.toHaveBeenCalledWith(expect.objectContaining({ search: '徽标' }));
+    await waitFor(() =>
+      expect(tagQuery).toHaveBeenCalledWith(expect.objectContaining({ search: '徽标' }))
+    );
+    expect((searchBox as HTMLInputElement).value).toBe('徽标');
 
     fireEvent.click(getButton('刷新'));
     expect(refetch).toHaveBeenCalled();

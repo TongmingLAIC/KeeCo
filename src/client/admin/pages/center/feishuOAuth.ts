@@ -1,1 +1,0 @@
-export { isFeishuCallbackUrl } from './hostOAuth';

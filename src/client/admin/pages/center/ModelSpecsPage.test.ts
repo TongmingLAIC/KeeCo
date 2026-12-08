@@ -5,7 +5,6 @@ import type { CommunityModelAsset } from '@keeco/shared/hooks/useCommunityModelH
 import type { ModelSpecView } from '@keeco/shared/api';
 import {
   AssetPriceDetail,
-  buildModelSpecPayload,
   filterModelSpecs,
   formatOfficialTokenLimit,
   formatReferenceAmount,
@@ -41,28 +40,6 @@ describe('ModelSpecsPage helpers', () => {
     expect(
       filterModelSpecs([model], { keyword: '', status: 'preview', modelSource: 'all' })
     ).toEqual([]);
-  });
-
-  it('normalizes a CRUD form payload without exposing builtin', () => {
-    expect(
-      buildModelSpecPayload({
-        ...model,
-        id: ' zai/glm-5.2 ',
-        vendor: ' zai ',
-        openDocUrl: ' https://docs.z.ai/guides/llm/glm-5.2 '
-      })
-    ).toEqual(
-      expect.objectContaining({
-        id: 'zai/glm-5.2',
-        vendor: 'zai',
-        openDocUrl: 'https://docs.z.ai/guides/llm/glm-5.2'
-      })
-    );
-    expect(buildModelSpecPayload(model)).not.toHaveProperty('builtin');
-    expect(buildModelSpecPayload(model)).not.toHaveProperty('defaultModelId');
-    expect(buildModelSpecPayload(model)).not.toHaveProperty('upstreamModelIds');
-    expect(buildModelSpecPayload(model)).not.toHaveProperty('aliases');
-    expect(buildModelSpecPayload({ ...model, releaseDate: null }).releaseDate).toBeNull();
   });
 
   it('renders officially undisclosed token limits without inventing zero-token limits', () => {

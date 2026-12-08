@@ -1,7 +1,9 @@
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import { Button, InlineTabs } from '@keeco/components/basic';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { AuthContext } from '../../../shared/auth/AuthContext';
 import { hasPermission } from '../../../shared/auth/rbac';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
@@ -17,17 +19,19 @@ const pages = [
 
 export function DeviceConsolePage({
   title,
+  description,
   active,
   onRefresh,
   loading,
-  actions,
+  primaryAction,
   children
 }: {
   title: string;
+  description: string;
   active: (typeof pages)[number]['key'];
   onRefresh: () => void;
   loading: boolean;
-  actions?: ReactNode;
+  primaryAction?: ReactNode;
   children: ReactNode;
 }) {
   const auth = useContext(AuthContext);
@@ -43,36 +47,41 @@ export function DeviceConsolePage({
   }, [location.key, location.state]);
 
   return (
-    <div className="device-console-page">
-      <PageHeader
-        title={title}
-        actions={
-          <>
-            <Button type="link" loading={loading} onClick={onRefresh}>
+    <ProPageContainer surface="admin">
+      <div className="device-console-page">
+        <PageHeader
+          title={title}
+          description={description}
+          actions={
+            <Button
+              icon={<RefreshCw size={16} aria-hidden />}
+              loading={loading}
+              onClick={onRefresh}
+            >
               刷新
             </Button>
-            {actions}
-          </>
-        }
-      />
-      <div ref={nav} className="device-console-tabs">
-        <InlineTabs
-          aria-label="设备与交互"
-          activeKey={active}
-          items={pages
-            .filter((page) => !('protected' in page) || canInspect || page.key === active)
-            .map(({ key, label }) => ({ key, label }))}
-          onChange={(key) => {
-            const target = pages.find((page) => page.key === key);
-            if (target)
-              navigate(rebaseAdminHref(tenantRoute(tid, target.route), location.pathname), {
-                state: { focusDeviceTab: true }
-              });
-          }}
+          }
+          primaryAction={primaryAction}
         />
+        <div ref={nav} className="device-console-tabs">
+          <InlineTabs
+            aria-label="设备与交互"
+            activeKey={active}
+            items={pages
+              .filter((page) => !('protected' in page) || canInspect || page.key === active)
+              .map(({ key, label }) => ({ key, label }))}
+            onChange={(key) => {
+              const target = pages.find((page) => page.key === key);
+              if (target)
+                navigate(rebaseAdminHref(tenantRoute(tid, target.route), location.pathname), {
+                  state: { focusDeviceTab: true }
+                });
+            }}
+          />
+        </div>
+        {children}
       </div>
-      <div className="device-console-content">{children}</div>
-    </div>
+    </ProPageContainer>
   );
 }
 export default DeviceConsolePage;

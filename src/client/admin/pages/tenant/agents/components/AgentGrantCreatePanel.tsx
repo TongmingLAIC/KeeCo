@@ -1,15 +1,18 @@
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { Alert, App, Button, Form, Select, Space, Typography } from '@keeco/components/basic';
+import { App, Button, ContentState, Form, Select, Typography } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import type { AgentVisibilityScope } from '@keeco/shared/api';
 import {
   useAgentReleaseCatalog,
   useCreateAgentGrant
 } from '@keeco/plugins/agents/client/hooks/catalog';
+import { presentReleaseChannel } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
+import { formatActivityDateTime } from '@keeco/shared/format';
 import { useUsers } from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 
@@ -19,7 +22,14 @@ interface GrantValues {
   userIds?: string[];
 }
 
-export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
+export function AgentGrantCreatePanel({
+  agent,
+  publishHref
+}: {
+  agent: Agent;
+  /** Where this agent can be published; omitted when the console cannot publish it. */
+  publishHref?: string;
+}) {
   const { message } = App.useApp();
   const releasesQuery = useAgentReleaseCatalog();
   const createGrant = useCreateAgentGrant();
@@ -47,7 +57,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
         }
       });
       pageDraft.saved();
-      void message.success('授权已创建');
+      void message.success('授权已创建，所选成员现在可以使用此智能体');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '授权失败，请重试');
     }
@@ -55,29 +65,40 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
 
   if (releasesQuery.error) {
     return (
-      <Alert
-        type="error"
-        showIcon
+      <ContentState
+        tone="error"
         title="发布版本加载失败"
-        action={<Button onClick={() => void releasesQuery.refetch()}>重试</Button>}
+        description={releasesQuery.error.message || undefined}
+        actions={<Button onClick={() => void releasesQuery.refetch()}>重试</Button>}
       />
     );
   }
   if (!releasesQuery.isLoading && releases.length === 0) {
     return (
-      <Alert
-        type="info"
-        showIcon
+      <ContentState
         title="请先发布智能体"
-        description="发布后即可设置可见范围。"
-        action={<Button onClick={() => void releasesQuery.refetch()}>刷新发布版本</Button>}
+        description="发布正式版、测试版或灰度版后，才能设置成员的使用范围。"
+        actions={
+          <>
+            <Button onClick={() => void releasesQuery.refetch()}>刷新发布版本</Button>
+            {publishHref && (
+              <Link className="agent-grant-publish-link" to={publishHref}>
+                去发布
+              </Link>
+            )}
+          </>
+        }
       />
     );
   }
 
   return (
-    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      {error ? <Alert type="error" showIcon title={error} /> : null}
+    <div className="agent-grant-panel">
+      {error ? (
+        <StatusNotice as="div" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <Form<GrantValues>
         onValuesChange={pageDraft.changed}
         form={form}
@@ -97,7 +118,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
             loading={releasesQuery.isLoading}
             options={releases.map((release) => ({
               value: release.releaseId,
-              label: `${release.channel} · ${new Date(release.publishedAt).toLocaleString(interfaceLocale())} · ${release.releaseId.slice(-8)}`
+              label: `${presentReleaseChannel(release.channel)} · ${formatActivityDateTime(release.publishedAt)}`
             }))}
           />
         </Form.Item>
@@ -128,10 +149,10 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
         >
           创建授权
         </PrimaryActionButton>
-        <Typography.Text type="secondary">
+        <Typography.Paragraph type="secondary" className="agent-grant-note">
           授权不自动开放模型、应用或数据访问；实际执行仍受发起人权限和企业资源策略约束。
-        </Typography.Text>
+        </Typography.Paragraph>
       </Form>
-    </Space>
+    </div>
   );
 }
