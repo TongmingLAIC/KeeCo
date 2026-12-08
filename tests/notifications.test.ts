@@ -103,6 +103,12 @@ function contractSuite(
       expect(later.title).toBe(first.title);
       expect(later.readAt).toEqual(read.readAt);
       expect((await service.list(owner.tenantId, owner.userId, 20)).data).toHaveLength(1);
+      expect('sourceKey' in first).toBe(false);
+      expect('sourceKey' in retry).toBe(false);
+      expect('sourceKey' in read).toBe(false);
+      expect('sourceKey' in (await service.list(owner.tenantId, owner.userId, 20)).data[0]!).toBe(
+        false
+      );
     });
 
     it('scopes strictly by owner and rejects unknown reads', async () => {
