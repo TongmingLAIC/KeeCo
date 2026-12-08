@@ -12,7 +12,9 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     computer: '电脑操作',
     git: '源代码管理',
     'project-files': '文件',
-    'project-environment': '项目依赖'
+    'project-environment': '项目依赖',
+    'editor-container': '编辑器',
+    'browser-container': '浏览器'
   };
   if (tab.kind === 'plugin') {
     const label = interfaceCopy(tab.title);
