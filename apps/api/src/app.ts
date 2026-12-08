@@ -43,7 +43,6 @@ import {
   ConnectorConnectionInteractions,
   ConnectorToolTarget,
   NativeAutomationExecution,
-  PgCoreMemoryProvider,
   PgWorkflowRuntime,
   SessionWorkflowProjection,
   WorkflowAgentPinAuthority,
@@ -367,7 +366,6 @@ import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
 import { registerSkillStorePublication } from './skill-store-publication.js';
-import { CatalogSpeechModels } from './speech-models.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 import {
   createPgChannelBindingAuditWriter,
@@ -399,7 +397,7 @@ import {
   runMatchesComposition,
   type ModelClient
 } from '@keeco/agent-runtime';
-import { AsrError, AsrService, PgAsrStore } from '@keeco/asr';
+import { AsrError } from '@keeco/asr';
 import {
   ChannelError,
   ChannelHostTokenSigner,
@@ -426,13 +424,7 @@ import type { AppConfig } from '@keeco/config';
 import type { OwnerScopeRef } from '@keeco/contracts';
 import type { SystemStatus } from '@keeco/contracts';
 import type { Fiber } from '@keeco/cordis';
-import {
-  DocumentError,
-  HostTokenSigner,
-  PgDocumentStore,
-  createDocumentPlugin,
-  type DocumentActor
-} from '@keeco/document';
+import { DocumentError, HostTokenSigner, type DocumentActor } from '@keeco/document';
 import {
   PgSessionArtifacts,
   PgSessionModelMessages,
@@ -556,7 +548,6 @@ import {
 import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
   PgSkillStore,
   SkillImportService,
@@ -593,7 +584,6 @@ import { registerCoreMemoryRoutes } from './core-memory.js';
 import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
-import { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
 import { registerHighlightsRoutes } from './highlights.js';
@@ -661,7 +651,7 @@ import {
   WorkflowLifecycleService,
   type AgentAuthoringAuthorization
 } from '@keeco/plugins/agents';
-import { KNOWLEDGE_PERM_CONTENT_MANAGE, createKnowledgeService } from '@keeco/plugins/knowledge';
+import { KNOWLEDGE_PERM_CONTENT_MANAGE } from '@keeco/plugins/knowledge';
 import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
 import { ResearchTools } from '@keeco/plugins/research';
 import { PgHubContributionStore } from '@keeco/plugins/skills';
@@ -837,6 +827,7 @@ import { assembleSkillsHub } from './composition/web/skills-hub-assembly.js';
 import { assemblePluginPlatform } from './composition/web/plugin-platform-assembly.js';
 import { assembleRunOrchestration } from './composition/web/run-orchestration-assembly.js';
 import { assembleMcp, registerInstalledMcpExecutors } from './composition/web/mcp-assembly.js';
+import { assembleContentServices } from './composition/web/content-services-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1659,63 +1650,33 @@ async function buildAppCore(
   const nativeAgentBuild = agentPlatformStore
     ? new NativeAgentBuildService(agentPlatformStore, authorizeAgentAuthoring)
     : null;
-  // Document authority (P14 batch 2): the Host callback surface mounts only
-  // with the database (revision/proposal/receipt store), a configured host
-  // token key, and the artifact plane carrying attachment bytes — the legacy
-  // constructor refused to build the handler without all three.
-  const documentFiber = pool
-    ? await composition.mount({
-        name: '@keeco/document',
-        plugin: createDocumentPlugin(
-          new PgDocumentStore(pool, createDocumentContentStore(config.artifacts))
-        )
-      })
-    : null;
-  const documentPluginHost = documentFiber ? runtime.context.document : null;
-  if (documentPluginHost) startupCleanup.borrow('document', () => documentPluginHost.close());
-  const documentStore = documentPluginHost?.store ?? null;
-  // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
-  const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
-  // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
-  // access exists. Without a database the routes stay unmounted (honest 404).
-  // The fibers are disposed on shutdown before the pool ends.
-  const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
+  const {
+    documentFiber,
+    documentPluginHost,
+    documentStore,
+    notifications,
+    coreMemory,
+    knowledge,
+    asr,
+    enterpriseSpeechBinding,
+    speechModels
+  } = await assembleContentServices({
+    pool,
+    runtime,
+    startupCleanup,
+    artifacts: config.artifacts,
+    knowledge: config.knowledge,
+    secretsBox,
+    catalogStore,
+    catalogCredentials,
+    modelPolicy,
+    ...(options.speechModelDial ? { speechModelDial: options.speechModelDial } : {}),
+    traceSink,
+    quotaGuard: () => quotaGuard,
+    usageMeter: () => usageMeter
+  });
   let websearch: WebSearchService | null = null;
   let memoryFiber: Fiber | null = null;
-  // Knowledge bases (P16 batches 3+4): the builtin module owns construction —
-  // the engine assembles from configuration (unset = degraded mode; an unknown
-  // type fails configuration parsing rather than silently degrading).
-  const knowledge = pool ? createKnowledgeService(pool, config.knowledge) : null;
-
-  // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
-  // credentials, so the surface needs both the database and the secrets box;
-  // without them the routes stay unmounted (honest 404, never faked).
-  const asr =
-    pool && secretsBox
-      ? new AsrService(
-          new PgAsrStore(pool, {
-            seal: (plaintext) => secretsBox.encrypt(plaintext),
-            open: (ciphertext) => secretsBox.decrypt(ciphertext)
-          })
-        )
-      : null;
-  const enterpriseSpeechBinding =
-    pool && catalogStore ? new EnterpriseSpeechBinding(pool, catalogStore) : undefined;
-  const speechModels =
-    catalogStore && modelPolicy && catalogCredentials
-      ? new CatalogSpeechModels({
-          ...(enterpriseSpeechBinding ? { enterpriseBinding: enterpriseSpeechBinding } : {}),
-          ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
-          store: catalogStore,
-          policy: modelPolicy,
-          credentials: catalogCredentials,
-          quotaGuard: { enforceRequest: (input) => quotaGuard.enforceRequest(input) },
-          get usageMeter() {
-            return usageMeter;
-          },
-          ...(traceSink ? { traceSink } : {})
-        })
-      : undefined;
   let registerDeviceSpeech: (() => void) | undefined;
   // Applications contribute verified message protocols through the shared registry.
   // The host owns identity binding, durable delivery and credential storage; each
