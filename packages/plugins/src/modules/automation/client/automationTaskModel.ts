@@ -47,6 +47,7 @@ export interface AutomationTask {
   frequency: AutomationFrequency;
   enabled: boolean;
   source: AutomationSource;
+  creationSession?: AutomationTaskWire['creationSession'];
   /** 2026-11 自动化设计: 完成后通知,映射 wire 的 notifyOnCompletion。 */
   notifyOnCompletion: boolean;
   createdAt: string;
@@ -194,6 +195,7 @@ export function fromAutomationTaskWire(
     enabled: wire.enabled,
     observation: wire.observation,
     source: sourceFromWire[wire.source] ?? 'manual',
+    creationSession: wire.creationSession,
     notifyOnCompletion: wire.notifyOnCompletion === true,
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
