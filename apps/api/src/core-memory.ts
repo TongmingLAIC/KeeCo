@@ -1,25 +1,29 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 import {
   CoreMemory,
   CoreMemoryError,
   memoryOrganizationPlugin,
-  previewMemoryRecall
+  memoryRoutes,
+  memoryUnavailable,
+  type MemoryRouteContext
 } from '@keeco/plugins/memory';
 import type { Context } from '@keeco/cordis';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
-  memoryRecallPreviewSchema,
   memoryScopeRefSchema,
   saveScopedMemorySchema,
-  deleteScopedMemorySchema,
-  saveMemoryDocumentSchema,
+  personalMemoryEntryCommandSchema,
   saveProjectMemorySchema
 } from '@keeco/contracts';
 
 type MemoryRouteService = Pick<
   CoreMemory<ScopedMemoryActor>,
   | 'scopes'
+  | 'listPersonalEntries'
+  | 'writePersonalEntry'
   | 'list'
   | 'save'
   | 'forget'
@@ -38,6 +42,8 @@ export async function registerCoreMemoryRoutes(
   const current = () => (typeof sourceService === 'function' ? sourceService() : sourceService);
   const service: MemoryRouteService = {
     scopes: (...args) => current().scopes(...args),
+    listPersonalEntries: (...args) => current().listPersonalEntries(...args),
+    writePersonalEntry: (...args) => current().writePersonalEntry(...args),
     list: (...args) => current().list(...args),
     save: (...args) => current().save(...args),
     forget: (...args) => current().forget(...args),
@@ -95,14 +101,25 @@ export async function registerCoreMemoryRoutes(
         return reply.code(status).send({
           error: {
             code: error.code,
-            message: status === 403 ? '当前没有此范围的权限。' : '记忆已发生变化，请刷新后重试。'
+            message:
+              status === 403
+                ? '当前没有此范围的权限。'
+                : error.code === 'memory_duplicate'
+                  ? '已有相同的记忆条目。'
+                  : '记忆已发生变化，请刷新后重试。'
           }
         });
       }
     };
   app.get(
-    '/api/v1/memory/scopes',
-    use(async (source) => ({ scopes: await service.scopes(source) }))
+    '/api/v1/memory/entries',
+    use(async (source) => ({ entries: await service.listPersonalEntries(source) }))
+  );
+  app.post(
+    '/api/v1/memory/entries',
+    use((source, request) =>
+      service.writePersonalEntry(source, personalMemoryEntryCommandSchema.parse(request.body))
+    )
   );
   // Compatibility URLs for older clients; writes now replace the one scope document.
   app.get(
@@ -121,71 +138,6 @@ export async function registerCoreMemoryRoutes(
       const input = saveScopedMemorySchema.parse(request.body);
       if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
       return service.save(source, input);
-    })
-  );
-  app.post(
-    '/api/v1/memory/records/forget',
-    use((source, request) => {
-      const input = deleteScopedMemorySchema.parse(request.body);
-      if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
-      return service.forget(source, input);
-    })
-  );
-  app.get(
-    '/api/v1/memory/document',
-    use((source, request) => service.document(source, memoryScopeRefSchema.parse(request.query)))
-  );
-  app.post(
-    '/api/v1/memory/document',
-    { bodyLimit: 4_100_000 },
-    use((source, request) =>
-      service.saveDocument(source, saveMemoryDocumentSchema.parse(request.body))
-    )
-  );
-  app.get(
-    '/api/v1/memory/document/history',
-    use(async (source, request) => ({
-      history: await service.history(source, memoryScopeRefSchema.parse(request.query))
-    }))
-  );
-  app.get(
-    '/api/v1/memory/document/history/index',
-    use(async (source, request) => {
-      const { kind, id, ...page } = memoryScopeRefSchema
-        .extend({
-          beforeRevision: z.coerce.number().int().positive().optional(),
-          limit: z.coerce.number().int().min(1).max(50).optional()
-        })
-        .strict()
-        .parse(request.query);
-      return service.historyIndex(
-        source,
-        { kind, id },
-        {
-          ...(page.beforeRevision !== undefined ? { beforeRevision: page.beforeRevision } : {}),
-          ...(page.limit !== undefined ? { limit: page.limit } : {})
-        }
-      );
-    })
-  );
-  app.get(
-    '/api/v1/memory/document/history/version',
-    use(async (source, request, reply) => {
-      const { kind, id, revision } = memoryScopeRefSchema
-        .extend({
-          revision: z.coerce.number().int().positive()
-        })
-        .strict()
-        .parse(request.query);
-      const version = await service.historyVersion(source, { kind, id }, revision);
-      if (!version)
-        return reply.code(404).send({
-          error: {
-            code: 'memory_history_version_missing',
-            message: '此版本已不可用，请重新读取版本历史。'
-          }
-        });
-      return { version };
     })
   );
   if (context)
@@ -208,21 +160,31 @@ export async function registerCoreMemoryRoutes(
         return { base, ...result };
       })
     );
-  if (context)
-    app.post(
-      '/api/v1/memory/recall-preview',
-      use(async (source, request) => {
-        const policy = context.get('contextPolicy');
-        if (!policy) throw new Error('context_policy_unavailable');
-        return previewMemoryRecall(
-          service,
-          source,
-          memoryRecallPreviewSchema.parse(request.body),
-          policy,
-          AbortSignal.timeout(5000)
-        );
-      })
-    );
+  mountHostRoutes(app, memoryRoutes, {
+    context(request): MemoryRouteContext {
+      const source = actor(request);
+      if (!source) throw new RouteError(401, 'authentication_required', '请先登录。');
+      const memory = context?.get('memory');
+      if (context && (!memory || memory.closed)) throw memoryUnavailable();
+      return {
+        memory: {
+          scopes: () => service.scopes(source),
+          document: (scope) => service.document(source, scope),
+          saveDocument: (input) => service.saveDocument(source, input),
+          forget: (input) => service.forget(source, input),
+          history: (scope) => service.history(source, scope),
+          historyIndex: (scope, page) => service.historyIndex(source, scope, page),
+          historyVersion: (scope, revision) => service.historyVersion(source, scope, revision)
+        },
+        selection: () => context?.get('contextPolicy') ?? undefined
+      };
+    },
+    invalid: () => new RouteError(400, 'memory_invalid', '请检查记忆内容。'),
+    failure(error) {
+      throw error;
+    },
+    refusal: (error) => ({ error: { code: error.code, message: error.message } })
+  });
   const projectScope = (request: FastifyRequest) => ({
     kind: 'project' as const,
     id: z.object({ projectId: z.string().min(1) }).parse(request.params).projectId

@@ -84,7 +84,6 @@ switch (process.argv[2]) {
   case 'documents': {
     run('npm', ['run', 'check:public-source']);
     run('npm', ['run', 'check:documentation']);
-    run(process.execPath, ['src/documentation/scripts/verify-docs-map.mjs']);
     run(process.execPath, ['scripts/check-boundaries.mjs']);
     const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');
     const documents = sources.filter(isDocumentationPath);
@@ -108,6 +107,15 @@ switch (process.argv[2]) {
       code.filter((file) => !file.startsWith('src/client/'))
     );
     run(process.execPath, ['scripts/check-boundaries.mjs']);
+    for (const check of [
+      'host-routes',
+      'mobile-routes',
+      'plugin-platforms',
+      'platform-branches',
+      'host-capabilities',
+      'storage-engines'
+    ])
+      run(process.execPath, [`scripts/check-${check}.mjs`]);
     run(process.execPath, ['scripts/check-style-tokens.mjs', '--system']);
     await lint(
       client,

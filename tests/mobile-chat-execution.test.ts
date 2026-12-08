@@ -331,7 +331,11 @@ async function ok(
       `entry ${entry} failed: ${JSON.stringify(settlement.failure)} (payload ${JSON.stringify(payload)})`
     );
   }
-  return settlement.result as Record<string, unknown>;
+  const result = settlement.result as Record<string, unknown>;
+  // A shared route answers `{ ok, status, body }` when its status is not 200.
+  return result?.['ok'] === true && typeof result['status'] === 'number' && 'body' in result
+    ? (result['body'] as Record<string, unknown>)
+    : result;
 }
 
 async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Promise<unknown> {
@@ -471,7 +475,7 @@ async function configureModel(host: TrustedEngineHost): Promise<void> {
     apiKey: PROVIDER_API_KEY
   });
   await ok(host, 'model.model.save', {
-    providerId: (provider['provider'] as Record<string, unknown>)['id'],
+    providerId: (provider['data'] as Record<string, unknown>)['id'],
     modelId: MODEL_ID,
     displayName: 'GLM Test'
   });
@@ -1477,6 +1481,23 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
 });
 
 describe('shared Harness mobile controls', () => {
+  it('refuses to check a personal model, which this host cannot govern', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        await configureModel(engine.host);
+        expect(await ok(engine.host, 'model.check', {})).toMatchObject({
+          ok: false,
+          status: 503,
+          code: 'model_check_unavailable'
+        });
+        expect(engine.http.opened).toHaveLength(0);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
   it('retires completion/recovery preferences and finishes without creating a loop decision', async () => {
     await withFile(async (path) => {
       let engine = await freshChatHost(path, Date.now());
@@ -1842,8 +1863,7 @@ it('carries the queue controls and their anchor through the trusted chat entry',
         beforeInputId: null,
         position: 1
       })) as Settlement;
-      expect(foreign.ok).toBe(false);
-      expect(foreign.failure?.code).toBe('trusted_payload_invalid');
+      expect(foreign.result).toMatchObject({ ok: false, status: 400, code: 'invalid_request' });
     } finally {
       await engine.close();
     }

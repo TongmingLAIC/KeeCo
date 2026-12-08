@@ -1,6 +1,5 @@
 import {
   projectEnvironmentQuerySchema,
-  projectSessionBatchSchema,
   projectEnvironmentStartSchema,
   projectRecoveryResolveSchema,
   projectExecutionQuerySchema,
@@ -12,7 +11,15 @@ import {
   type ProjectFileChange,
   type ProjectFileView
 } from '@keeco/contracts';
+import { RouteError } from '@keeco/contracts/host-route';
+import {
+  projectNavigationRoutes,
+  projectRefusalStatus,
+  type ProjectNavigationPort,
+  type ProjectNavigationRouteContext
+} from '@keeco/contracts/project-routes';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { mountHostRoutes } from './host-routes.js';
 import { groupLocalProjectNavigation } from './project-navigation.js';
 import type {
   ProjectApplicationGuard,
@@ -164,6 +171,47 @@ export function registerProjectRoutes(
   };
   // The lines a mutation reports belong to the conversation receipt; the file API returns the view.
   const fileView = ({ changes: _changes, ...file }: ProjectFileChange): ProjectFileView => file;
+  const actorOf = (request: FastifyRequest): ProjectActor | null => {
+    const local = request.localActor;
+    const user =
+      request.sessionPrincipal?.user ??
+      (local ? { id: local.userId, tenantId: local.tenantId } : undefined);
+    return user ? { tenantId: user.tenantId, userId: user.id } : null;
+  };
+  const admitted = async <T>(
+    request: FastifyRequest,
+    actor: ProjectActor,
+    required: readonly ProjectApplicationPermission[],
+    execute: () => Promise<T>
+  ): Promise<T> => {
+    const checked = required.filter(
+      (p) => p === 'projects.read' || p === 'projects.files.read' || p === 'projects.files.write'
+    );
+    const authorized = () =>
+      projectApplication ? projectApplication.withPermissions(actor, required, execute) : execute();
+    return applications?.withProjectAccess && checked.length
+      ? applications.withProjectAccess(
+          request,
+          actor,
+          checked,
+          authorized,
+          required.some((p) => p !== 'projects.read' && p !== 'projects.files.read')
+        )
+      : authorized();
+  };
+  const refusalOf = (error: unknown): RouteError => {
+    if (error instanceof OfficeServiceError)
+      return new RouteError(OFFICE_HTTP_ERROR_STATUS[error.code], error.code, error.message);
+    const application = projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
+    if (application)
+      return new RouteError(application.status, application.code, application.message);
+    if (error instanceof ProjectSandboxError)
+      return new RouteError(503, 'project_sandbox_unavailable', error.message);
+    if (error instanceof z.ZodError)
+      return new RouteError(400, 'project_invalid', '请检查请求内容。');
+    if (!(error instanceof ProjectError)) throw error;
+    return new RouteError(projectRefusalStatus(error.code), error.code, error.message);
+  };
   const use =
     (
       required: readonly ProjectApplicationPermission[],
@@ -175,69 +223,18 @@ export function registerProjectRoutes(
     ) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
-      const local = request.localActor;
-      const user =
-        request.sessionPrincipal?.user ??
-        (local ? { id: local.userId, tenantId: local.tenantId } : undefined);
-      if (!user)
+      const actor = actorOf(request);
+      if (!actor)
         return reply
           .code(401)
           .send({ error: { code: 'authentication_required', message: '请先登录。' } });
       try {
-        const actor = { tenantId: user.tenantId, userId: user.id };
-        const execute = () => operation(actor, request, reply);
-        const checked = required.filter(
-          (p) =>
-            p === 'projects.read' || p === 'projects.files.read' || p === 'projects.files.write'
-        );
-        const authorized = () =>
-          projectApplication
-            ? projectApplication.withPermissions(actor, required, execute)
-            : execute();
-        return applications?.withProjectAccess && checked.length
-          ? await applications.withProjectAccess(
-              request,
-              actor,
-              checked,
-              authorized,
-              required.some((p) => p !== 'projects.read' && p !== 'projects.files.read')
-            )
-          : await authorized();
+        return await admitted(request, actor, required, () => operation(actor, request, reply));
       } catch (error) {
-        if (error instanceof OfficeServiceError)
-          return reply
-            .code(OFFICE_HTTP_ERROR_STATUS[error.code])
-            .send({ error: { code: error.code, message: error.message } });
-        const application =
-          projectApplicationFailureOf(error) ?? sessionApplicationFailureOf(error);
-        if (application)
-          return reply
-            .code(application.status)
-            .send({ error: { code: application.code, message: application.message } });
-        if (error instanceof ProjectSandboxError)
-          return reply
-            .code(503)
-            .send({ error: { code: 'project_sandbox_unavailable', message: error.message } });
-        if (error instanceof z.ZodError)
-          return reply
-            .code(400)
-            .send({ error: { code: 'project_invalid', message: '请检查请求内容。' } });
-        if (!(error instanceof ProjectError)) throw error;
-        const status =
-          error.code === 'project_environment_invalid'
-            ? 422
-            : error.code === 'project_denied' || error.code === 'project_archived'
-              ? 403
-              : error.code === 'project_unavailable'
-                ? 503
-                : error.code === 'project_file_invalid_path'
-                  ? 400
-                  : error.code === 'project_file_not_found'
-                    ? 404
-                    : error.code === 'project_file_too_large' || error.code === 'project_file_quota'
-                      ? 413
-                      : 409;
-        return reply.code(status).send({ error: { code: error.code, message: error.message } });
+        const refusal = refusalOf(error);
+        return reply
+          .code(refusal.status)
+          .send({ error: { code: refusal.code, message: refusal.message } });
       }
     };
   const idOf = (request: FastifyRequest) =>
@@ -377,39 +374,6 @@ export function registerProjectRoutes(
     })
   );
   app.get(
-    '/api/v1/projects',
-    use(['projects.read'], async (actor, request) => {
-      const pages = await Promise.all(
-        (request.resourceActors ?? [actor]).map(async (subject) => {
-          const page = await projects.list(subject);
-          const sources = await nativeSources?.sources(
-            subject,
-            'project',
-            page.projects.map((p) => p.id)
-          );
-          const entries = page.projects.map((project) => ({
-            ...project,
-            ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
-          }));
-          return {
-            ...page,
-            projects:
-              request.localActor && localFolders
-                ? await groupLocalProjectNavigation(entries)
-                : entries
-          };
-        })
-      );
-      return {
-        available: pages.some((page) => page.available),
-        ...(localFolders ? { localFoldersAvailable: true } : {}),
-        projects: pages
-          .flatMap((page) => page.projects)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      };
-    })
-  );
-  app.get(
     '/api/v1/session-folders',
     use([], async (_actor, request) => ({
       available: Boolean(request.localActor && localFolders && storage.workspaceFilesAvailable?.())
@@ -458,6 +422,47 @@ export function registerProjectRoutes(
           return policy ? policy.withPermissions(actor, ['sessions.manage'], bind) : bind();
         })
       );
+      const grantedFolderParams = z.object({ sessionId: z.uuidv7(), folderId: z.uuidv7() });
+      app.get(
+        '/api/v1/sessions/:sessionId/granted-folders',
+        use(['projects.files.read'], async (actor, request) => {
+          if (!request.localActor) throw new ProjectError('project_denied', '需要当前设备的身份。');
+          const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
+          return readSessions(request, actor, async () => ({
+            folders: await localFolders.grantedFolders(actor, sessionId)
+          }));
+        })
+      );
+      app.post(
+        '/api/v1/sessions/:sessionId/granted-folders',
+        use(['projects.files.read'], async (actor, request) => {
+          requireLocalOrigin(request);
+          const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
+          const { selectionToken, access } = z
+            .strictObject({
+              selectionToken: z.string().min(32).max(100),
+              access: z.enum(['read', 'write'])
+            })
+            .parse(request.body);
+          const grant = async () => ({
+            folders: await localFolders.grantFolder(actor, sessionId, selectionToken, access)
+          });
+          const policy = sessionPolicy(request);
+          return policy ? policy.withPermissions(actor, ['sessions.manage'], grant) : grant();
+        })
+      );
+      app.post(
+        '/api/v1/sessions/:sessionId/granted-folders/:folderId/delete',
+        use(['projects.files.read'], async (actor, request) => {
+          requireLocalOrigin(request);
+          const { sessionId, folderId } = grantedFolderParams.parse(request.params);
+          const revoke = async () => ({
+            folders: await localFolders.revokeFolder(actor, sessionId, folderId)
+          });
+          const policy = sessionPolicy(request);
+          return policy ? policy.withPermissions(actor, ['sessions.manage'], revoke) : revoke();
+        })
+      );
     }
     app.post(
       '/api/v1/projects/local-folder/choose',
@@ -499,67 +504,84 @@ export function registerProjectRoutes(
     );
   }
   app.post(
-    '/api/v1/projects',
-    use(['projects.create'], async (actor, request) => ({
-      project: await projects.create(actor, projectCreateSchema.parse(request.body))
-    }))
-  );
-  app.get(
-    '/api/v1/projects/:projectId',
-    use(['projects.read'], async (actor, request) => ({
-      project: await withSource(actor, await projects.get(actor, idOf(request)))
-    }))
-  );
-  app.post(
     '/api/v1/projects/:projectId/update',
     use(['projects.manage'], async (actor, request) => ({
       project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
     }))
   );
-  app.post(
-    '/api/v1/projects/session-pages',
-    use(['projects.read'], async (actor, request) =>
-      readSessions(request, actor, async () => {
-        const input = projectSessionBatchSchema.parse(request.body);
-        const pages = await projects.sessionPages(actor, input.queries);
-        const ids = pages.flatMap((page) => (page.ok ? page.sessions.map((s) => s.id) : []));
-        const sources = await nativeSources?.sources(actor, 'session', ids);
-        const automation = await storage.automationSessions?.(actor, ids);
-        return {
-          pages: pages.map((page) =>
-            page.ok
-              ? {
-                  ...page,
-                  sessions: page.sessions.map((session) => ({
-                    ...session,
-                    ...automation?.[session.id],
-                    ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
-                  }))
-                }
-              : page
-          )
-        };
-      })
-    )
-  );
-  app.get(
-    '/api/v1/projects/:projectId/sessions',
-    use(['projects.read'], async (actor, request) =>
-      readSessions(request, actor, async () => {
-        const sessions = await projects.sessions(actor, idOf(request));
-        const ids = sessions.map((s) => s.id);
-        const sources = await nativeSources?.sources(actor, 'session', ids);
-        const automation = await storage.automationSessions?.(actor, ids);
-        return {
-          sessions: sessions.map((session) => ({
-            ...session,
-            ...automation?.[session.id],
-            ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
-          }))
-        };
-      })
-    )
-  );
+  const decorated = async <S extends { id: string }>(actor: ProjectActor, sessions: S[]) => {
+    const ids = sessions.map((s) => s.id);
+    const sources = await nativeSources?.sources(actor, 'session', ids);
+    const automation = await storage.automationSessions?.(actor, ids);
+    return sessions.map((session) => ({
+      ...session,
+      ...automation?.[session.id],
+      ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+    }));
+  };
+  mountHostRoutes(app, projectNavigationRoutes, {
+    context(request): ProjectNavigationRouteContext {
+      const actor = actorOf(request);
+      if (!actor) throw new RouteError(401, 'authentication_required', '请先登录。');
+      const bound: ProjectNavigationPort = {
+        async list() {
+          const pages = await Promise.all(
+            (request.resourceActors ?? [actor]).map(async (subject) => {
+              const page = await projects.list(subject);
+              const sources = await nativeSources?.sources(
+                subject,
+                'project',
+                page.projects.map((p) => p.id)
+              );
+              const entries = page.projects.map((project) => ({
+                ...project,
+                ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
+              }));
+              return {
+                ...page,
+                projects:
+                  request.localActor && localFolders
+                    ? await groupLocalProjectNavigation(entries)
+                    : entries
+              };
+            })
+          );
+          return {
+            available: pages.some((page) => page.available),
+            ...(localFolders ? { localFoldersAvailable: true } : {}),
+            projects: pages
+              .flatMap((page) => page.projects)
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          };
+        },
+        create: (input) => projects.create(actor, input),
+        get: async (id) => withSource(actor, await projects.get(actor, id)),
+        sessions: (id) =>
+          readSessions(request, actor, async () =>
+            decorated(actor, await projects.sessions(actor, id))
+          ),
+        sessionPages: (queries) =>
+          readSessions(request, actor, async () => {
+            const pages = await projects.sessionPages(actor, queries);
+            const sessions = await decorated(
+              actor,
+              pages.flatMap((page) => (page.ok ? page.sessions : []))
+            );
+            const byId = new Map(sessions.map((session) => [session.id, session]));
+            return pages.map((page) =>
+              page.ok ? { ...page, sessions: page.sessions.map((s) => byId.get(s.id) ?? s) } : page
+            );
+          })
+      };
+      return {
+        admitted: (permission, action) =>
+          admitted(request, actor, [permission], () => action(bound))
+      };
+    },
+    invalid: () => new RouteError(400, 'project_invalid', '请检查请求内容。'),
+    failure: refusalOf,
+    refusal: (error) => ({ error: { code: error.code, message: error.message } })
+  });
   app.get(
     '/api/v1/projects/:projectId/materials',
     use(['projects.read'], async (actor, request) => ({

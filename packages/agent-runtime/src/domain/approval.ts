@@ -168,6 +168,20 @@ export function approvalDigest(run: RunRecord, call: CallRecord): string {
   return requireDefaultAgentRuntimeHash().sha256Hex(text);
 }
 
+/** Whether a call's pending approval can still be decided for this run. */
+export function callApprovalActionable(run: RunRecord, call: CallRecord, now: number): boolean {
+  return (
+    call.approval?.status === 'pending' &&
+    call.status === 'intended' &&
+    run.status === 'running' &&
+    !run.barrier.active &&
+    call.generation === run.leaseGeneration &&
+    (run.budget.runDeadlineMs === null ||
+      now - run.createdAt.getTime() <= run.budget.runDeadlineMs) &&
+    call.approval.requestDigest === approvalDigest(run, call)
+  );
+}
+
 /**
  * Why an otherwise approvable call needs no human decision. `session-owned`:
  * the call only changes state the session itself produced (a document the

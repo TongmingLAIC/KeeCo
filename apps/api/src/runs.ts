@@ -4,7 +4,17 @@ import {
   type GenuiService,
   type GenuiConnectionInteractionsPort
 } from '@keeco/plugins/interactions';
-import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
+import {
+  permissionDigest,
+  runApprovalRoutes,
+  runPermissionDecision,
+  type BridgedApprovals,
+  type BridgedApprovalRecordView,
+  type CapabilityPermissions,
+  type RunApprovalRouteContext
+} from '@keeco/execution-plane';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
@@ -16,8 +26,6 @@ import {
   runSubmitSchema,
   toolApprovalDecisionSchema
 } from '@keeco/contracts';
-import { runApprovalModeChangeSchema } from '@keeco/contracts';
-import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import type {
   AgentRunService,
   EventsPage,
@@ -94,46 +102,12 @@ export interface RunRoutesOptions {
    * routes by which store carries the call. Structurally typed: the API
    * needs only the surface operations, not the port's in-loop waiter.
    */
-  bridgedApprovals?: {
-    listApprovals(runId: string): Promise<readonly BridgedApprovalRecordView[]>;
-    decideApproval(input: {
-      readonly runId: string;
-      readonly callId: string;
-      readonly decision: 'approved' | 'rejected';
-      readonly requestDigest: string;
-      readonly decidedBy: string;
-      readonly now: Date;
-    }): Promise<
-      | { readonly outcome: 'decided'; readonly record: BridgedApprovalRecordView }
-      | {
-          readonly outcome: 'refused';
-          readonly reason: 'not-found' | 'not-pending' | 'expired' | 'digest-mismatch';
-        }
-    >;
-  };
+  bridgedApprovals?: BridgedApprovals;
   /** Best-effort read-model convergence after an approval decision. */
   onApprovalDecided?: (run: RunRecord) => Promise<void>;
 }
 
-/**
- * Read-side projection of one durable bridged approval row (P11). Mirrors
- * the harness record's surface fields; `cancelled` covers expiry and
- * terminal-run convergence, which the legacy pending/approved/rejected
- * vocabulary has no word for.
- */
-export interface BridgedApprovalRecordView {
-  readonly approvalReason?:
-    'mandatory-confirmation' | 'operation-confirmation' | 'delegation-required';
-  readonly callId: string;
-  readonly toolName: string;
-  readonly argumentsDigest: string;
-  readonly argumentsJson: string | null;
-  readonly status: 'pending' | 'approved' | 'rejected' | 'cancelled';
-  readonly requestedAt: string;
-  readonly expiresAt: string;
-  readonly decidedAt: string | null;
-  readonly decidedBy: string | null;
-}
+export type { BridgedApprovalRecordView };
 
 /**
  * E01 refusal → HTTP status. Authority degradations are retryable (503);
@@ -234,53 +208,6 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           run.input.principal.subject.id === principal.subject.id))
     );
   };
-
-  app.get('/api/v1/runs/:runId/approval-mode', async (request, reply) => {
-    const { runId } = request.params as { runId: string };
-    const run = await store.getRun(runId);
-    const principal = principalOf?.(request);
-    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
-      return reply
-        .code(404)
-        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
-    return {
-      mode: effectiveApprovalMode(run) ?? 'on_demand',
-      revision: run.approvalPolicy?.revision ?? 0
-    };
-  });
-
-  app.post('/api/v1/runs/:runId/approval-mode', async (request, reply) => {
-    const { runId } = request.params as { runId: string };
-    const run = await store.getRun(runId);
-    const principal = principalOf?.(request);
-    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
-      return reply
-        .code(404)
-        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
-    const parsed = runApprovalModeChangeSchema.safeParse(request.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' } });
-    if (!store.changeApprovalMode)
-      return reply
-        .code(503)
-        .send({ error: { code: 'UNAVAILABLE', message: '当前执行器暂不支持切换权限' } });
-    const result = await store.changeApprovalMode({
-      ...parsed.data,
-      runId,
-      principal,
-      now: new Date()
-    });
-    if (result.outcome === 'rejected')
-      return reply.code(result.reason === 'not-found' ? 404 : 409).send({
-        error: { code: 'APPROVAL_MODE_CONFLICT', message: '任务或权限状态已变化，请刷新后重试' }
-      });
-    kickExecution();
-    const current = await store.getRun(runId);
-    if (current) await refreshApprovalActivity(current);
-    return { mode: result.mode, revision: result.revision };
-  });
 
   app.post('/api/v1/runs', async (request, reply) => {
     const parsed = runSubmitSchema.safeParse(request.body);
@@ -415,71 +342,6 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       });
     }
     return { progress };
-  });
-
-  app.get('/api/v1/runs/:runId/approvals', async (request, reply) => {
-    const { runId } = request.params as { runId: string };
-    const run = await store.getRun(runId);
-    const principal = principalOf?.(request);
-    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
-      return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
-      });
-    }
-    const calls = await store.listCalls(runId);
-    // P11/V94: bridged (DSH-loop) asks merge beside the legacy run_calls
-    // surface — same item shape, from the durable agent_run_tool_approvals
-    // rows. The two stores are disjoint by loop (I-12): a bridged run has no
-    // legacy calls, a legacy run records no bridged asks. Bridged items carry
-    // exactly the fields the durable row truthfully owns — no fabricated
-    // capability version or side-effect classification — and the generation
-    // is the run's lease generation (the sealed loop that would execute).
-    const bridged = options.bridgedApprovals
-      ? await options.bridgedApprovals.listApprovals(runId)
-      : [];
-    return {
-      approvals: [
-        ...calls
-          .filter((call) => call.approval)
-          .map((call) => ({
-            callId: call.id,
-            generation: call.generation,
-            capabilityId: call.capabilityId,
-            capabilityVersion: call.capabilityVersion,
-            arguments: toolUserArguments(call.input),
-            sideEffect: call.sideEffect,
-            ...call.approval,
-            actionable:
-              call.approval?.status === 'pending' &&
-              call.status === 'intended' &&
-              run.status === 'running' &&
-              !run.barrier.active &&
-              call.generation === run.leaseGeneration &&
-              (run.budget.runDeadlineMs === null ||
-                Date.now() - run.createdAt.getTime() <= run.budget.runDeadlineMs) &&
-              call.approval.requestDigest === approvalDigest(run, call)
-          })),
-        ...bridged.map((record) => ({
-          callId: record.callId,
-          generation: run.leaseGeneration,
-          capabilityId: record.toolName,
-          arguments:
-            record.argumentsJson === null
-              ? {}
-              : (JSON.parse(record.argumentsJson) as Record<string, unknown>),
-          requestDigest: record.argumentsDigest,
-          status: record.status,
-          requestedAt: record.requestedAt,
-          decidedAt: record.decidedAt,
-          decidedBy: record.decidedBy,
-          actionable:
-            record.status === 'pending' &&
-            run.status === 'running' &&
-            !run.barrier.active &&
-            Date.parse(record.expiresAt) > Date.now()
-        }))
-      ]
-    };
   });
 
   const genuiInteractions =
@@ -661,106 +523,35 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   app.post('/api/v1/runs/:runId/approvals/:callId/remember', retiredTaskAuthorization);
   if (options.bindInteractions !== false)
     genuiInteractions.bind({
-      permission: async ({ runId, callId, requestDigest, decision, principal }) => {
-        // Per-run authorization stays in the authoritative execution store.
-        const run = await store.getRun(runId);
-        if (
-          !run ||
-          run.tenantId !== principal.tenantId ||
-          run.workspaceId !== principal.workspaceId ||
-          run.input.principal?.subject.id !== principal.subject.id
-        )
-          return { ok: false, missing: true, reason: 'not-found' };
-        if (decision === 'rejected' && options.capabilityPermissions) {
-          try {
-            await options.capabilityPermissions.reject(run, callId, requestDigest, principal);
-          } catch {
-            return { ok: false, missing: false, reason: 'permission_request_stale' };
-          }
+      permission: runPermissionDecision({
+        store,
+        capabilityPermissions: options.capabilityPermissions,
+        bridgedApprovals: options.bridgedApprovals,
+        decided: async (run) => {
           kickExecution();
           await refreshApprovalActivity(run);
-          return { ok: true, result: { outcome: 'decided' } };
         }
-        if (options.bridgedApprovals) {
-          const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
-            (row) => row.callId === callId
-          );
-          if (bridged) {
-            const decided = await options.bridgedApprovals.decideApproval({
-              runId,
-              callId,
-              requestDigest,
-              decision,
-              decidedBy: principal.subject.id,
-              now: new Date()
-            });
-            if (decided.outcome === 'refused')
-              return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
-            await refreshApprovalActivity(run);
-            return {
-              ok: true,
-              result: {
-                outcome: decided.outcome,
-                approval: {
-                  requestDigest: decided.record.argumentsDigest,
-                  status: decided.record.status,
-                  requestedAt: decided.record.requestedAt,
-                  decidedAt: decided.record.decidedAt,
-                  decidedBy: decided.record.decidedBy
-                }
-              }
-            };
-          }
+      })
+    });
+  mountHostRoutes(app, runApprovalRoutes, {
+    context(request): RunApprovalRouteContext {
+      const principal = principalOf?.(request) ?? null;
+      return {
+        store,
+        bridgedApprovals: options.bridgedApprovals,
+        owner: async (run) => (principal && visible(request, run) ? principal : null),
+        decide: (input) => genuiInteractions.decidePermission(input),
+        changed: async (run) => {
+          kickExecution();
+          await refreshApprovalActivity(run);
         }
-        const result = await store.decideApproval({
-          runId,
-          callId,
-          requestDigest,
-          decision,
-          principal,
-          now: new Date()
-        });
-        if (result.outcome === 'rejected')
-          return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
-        kickExecution();
-        await refreshApprovalActivity(run);
-        return { ok: true, result };
-      }
-    });
-  for (const url of [
-    '/api/v1/genui/runs/:runId/permissions/:callId',
-    '/api/v1/runs/:runId/approvals/:callId'
-  ])
-    app.post(url, async (request, reply) => {
-      const { runId, callId } = request.params as { runId: string; callId: string };
-      const run = await store.getRun(runId);
-      const principal = principalOf?.(request);
-      if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
-        return reply.code(404).send({
-          error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
-        });
-      }
-      const parsed = toolApprovalDecisionSchema.safeParse(request.body);
-      if (!parsed.success)
-        return reply.code(400).send({
-          error: {
-            code: 'INVALID_APPROVAL',
-            message: 'A decision and exact request digest are required',
-            requestId: request.id
-          }
-        });
-      const decided = await genuiInteractions.decidePermission({
-        runId,
-        callId,
-        ...parsed.data,
-        principal
-      });
-      if (!decided.ok)
-        return reply.code(decided.missing ? 404 : 409).send({
-          error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id }
-        });
-      return decided.result;
-    });
+      };
+    },
+    invalid: () => new RouteError(400, 'INVALID_APPROVAL', 'The request is not valid'),
+    failure(error) {
+      throw error;
+    }
+  });
 
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {
     const { runId } = request.params as { runId: string };
