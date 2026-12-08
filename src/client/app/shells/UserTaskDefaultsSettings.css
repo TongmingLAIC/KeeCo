@@ -107,7 +107,7 @@
   font-weight: 600;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .app-settings-page-body {
     padding: 24px 20px 40px;
   }

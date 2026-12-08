@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { AccountConnectionCode } from './AccountConnectionCode';
+import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 import { ApiError } from '@keeco/shared/api/errors';
 const { request, copy } = vi.hoisted(() => ({ request: vi.fn(), copy: vi.fn() }));
 vi.mock('@keeco/components/basic', async (original) => ({

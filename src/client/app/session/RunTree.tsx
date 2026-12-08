@@ -336,6 +336,7 @@ function ToolCallTree({
   const change = view.changeStat;
   // The provider is named on the row only where the session recorded it as a loaded plugin.
   const source = view.provider ? recordedPlugin(view.provider, descendants) : undefined;
+  const detailSource = summaryOnly && category !== 'command' && !source ? view.provider : undefined;
   // What the row names after its verb: the file, or else the command.
   const named =
     subject ?? (!fileTarget && typeof commandText === 'string' ? commandText : undefined);
@@ -487,10 +488,16 @@ function ToolCallTree({
               <div className={css.imageMeta}>
                 <span>{view.renderPreview.mediaType}</span>
                 <span>{formatBytes(view.renderPreview.sizeBytes)}</span>
+                {detailSource && (
+                  <span>
+                    {interfaceCopy('工具来源')} {detailSource}
+                  </span>
+                )}
               </div>
             </div>
           ) : (
             <ToolBody
+              source={detailSource}
               structured={Boolean(
                 view.rowDisplay?.structured && (structuredFields?.length || inputText === undefined)
               )}
@@ -579,19 +586,11 @@ function ToolCallTree({
               ) : null}
             </ToolBody>
           )}
-          {category !== 'command' && (
+          {!summaryOnly && category !== 'command' && !view.rowDisplay?.structured && (
             <div className="sess-tool-attribution">
-              {/* A provider the row does not name is still read in the details. */}
-              {summaryOnly && view.provider && !source ? (
-                <span aria-label={interfaceCopy('工具来源')}>
-                  <ToolPluginLink name={view.provider} identity={view.identity} />
-                </span>
-              ) : null}
-              {!view.rowDisplay?.structured && (
-                <span aria-label={interfaceCopy('调用工具')}>
-                  {view.identity || interfaceCopy('未记录工具名称')}
-                </span>
-              )}
+              <span aria-label={interfaceCopy('调用工具')}>
+                {view.identity || interfaceCopy('未记录工具名称')}
+              </span>
             </div>
           )}
         </div>

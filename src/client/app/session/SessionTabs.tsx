@@ -1,4 +1,4 @@
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceGuideButton as Button } from '@keeco/components/advanced/WorkspaceGuideButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Dropdown } from '@keeco/components/basic';
@@ -27,7 +27,7 @@ export function SessionTabStart({
   children?: import('react').ReactNode;
 }) {
   useInterfaceLanguage();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   return (
     <section
       className="sess-tab-start"

@@ -66,9 +66,12 @@ function useFolderState(host: DesktopLocalFiles | undefined) {
     });
   }
 
-  function select(token: string) {
+  function select(token: string | null) {
     setState((current) =>
-      current.roots.some((root) => root.token === token) ? { ...current, selected: token } : current
+      token === current.selected ||
+      (token !== null && !current.roots.some((root) => root.token === token))
+        ? current
+        : { ...current, selected: token }
     );
   }
   function update(token: string, patch: { parts: string[] } | { trusted: boolean }) {

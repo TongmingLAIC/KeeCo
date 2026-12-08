@@ -135,8 +135,8 @@ vi.mock('./WorkspaceSearch', () => ({
     mocks.searchClose && props.open ? <button onClick={props.onClose}>关闭搜索</button> : null
 }));
 vi.mock('../session/SessionRecommendations', () => ({ SessionRecommendations: () => null }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => mocks.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => mocks.compact
 }));
 
 function Destination() {

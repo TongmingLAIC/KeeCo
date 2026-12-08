@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OpenDocumentDialog } from './OpenDocumentDialog';
 import { readFileDirectory, type FileEntry } from './FileEntries';
@@ -34,7 +34,7 @@ it('opens one document from a transient picker and keeps failures available for 
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(onOpen).toHaveBeenLastCalledWith(doc);
   expect(screen.queryByRole('tablist')).toBeNull();
-  expect(screen.queryByRole('button', { name: '文件操作' })).toBeNull();
+  expect(screen.getByRole('navigation', { name: '文件夹路径' })).toBeTruthy();
 });
 it('navigates a folder without opening a tab, filters its names, then returns to the parent', async () => {
   vi.mocked(readFileDirectory).mockImplementation(async (id) => ({
@@ -45,18 +45,19 @@ it('navigates a folder without opening a tab, filters its names, then returns to
   }));
   const onOpen = vi.fn();
   render(<OpenDocumentDialog onOpen={onOpen} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole('button', { name: /资料.*文件夹/ }));
-  await screen.findByRole('button', { name: /方案\.docx/ });
+  const list = within(screen.getByLabelText('产物文件区域'));
+  fireEvent.click(await list.findByRole('button', { name: '资料' }));
+  await list.findByRole('button', { name: doc.name });
   expect(onOpen).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /^资料$/ }));
-  expect(screen.getByRole('button', { name: /方案\.docx/ })).toBeTruthy();
-  fireEvent.change(screen.getByRole('textbox', { name: '筛选当前文件夹' }), {
-    target: { value: '其他' }
-  });
-  expect(screen.queryByRole('button', { name: /方案\.docx/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '返回上级文件夹' }));
-  await screen.findByRole('button', { name: /资料.*文件夹/ });
-  expect(screen.getByRole('textbox', { name: '筛选当前文件夹' })).toHaveProperty('value', '');
+  const path = within(screen.getByRole('navigation', { name: '文件夹路径' }));
+  fireEvent.click(path.getByRole('button', { name: '资料' }));
+  expect(list.getByRole('button', { name: doc.name })).toBeTruthy();
+  const search = screen.getByRole<HTMLInputElement>('textbox', { name: '查找当前列表' });
+  fireEvent.change(search, { target: { value: '其他' } });
+  expect(list.queryByText(doc.name)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '上级文件夹' }));
+  await list.findByText('资料');
+  expect(search.value).toBe('');
 });
 it('does not open multiple documents or dismiss the picker while a selected document is opening', async () => {
   vi.mocked(readFileDirectory).mockResolvedValue({
@@ -78,7 +79,7 @@ it('does not open multiple documents or dismiss the picker while a selected docu
   fireEvent.click(entry);
   fireEvent.click(entry);
   expect(onOpen).toHaveBeenCalledOnce();
-  expect(entry.hasAttribute('disabled')).toBe(true);
+  expect(entry.closest('[inert]')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '关闭' })).toBeNull();
   finish(true);
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());

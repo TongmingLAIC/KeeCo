@@ -4,6 +4,7 @@ export { createdAutomationTaskId } from '@keeco/plugins/automation/client/sessio
 import { textOf, clip } from '@keeco/shared/pluginUI/callValues';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
+  currentCapabilityId,
   externalAgentNames,
   type ExternalAgentProvider,
   type ToolApprovalMode
@@ -120,8 +121,8 @@ function describeApprovalDetails(
     typeof approval.mode === 'string' && approval.mode in approvalModeLabels
       ? (approval.mode as ApprovalMode)
       : undefined;
-  if (view.identity === 'project.shell.run' && typeof file?.script === 'string') {
-    const cwd = typeof file.cwd === 'string' ? file.cwd : interfaceCopy('项目根目录');
+  if (currentCapabilityId(view.identity) === 'shell.run' && typeof file?.script === 'string') {
+    const cwd = typeof file.cwd === 'string' ? file.cwd : interfaceCopy('根目录');
     const hosts = Array.isArray(file.httpsHosts)
       ? file.httpsHosts.join(', ')
       : interfaceCopy('离线');
@@ -310,9 +311,11 @@ export function describeApprovalResult(item: SessionItemView, items: readonly Se
   if (item.kind !== 'call' || !status) return null;
   const request = describeApprovalDetails(item, items, false);
   if (!request) return null;
-  const submittedBy = record(record(item.payload)?.approval)?.decidedBy;
+  const decidedAt = record(record(item.payload)?.approval)?.decidedAt;
   return {
-    ...(typeof submittedBy === 'string' && submittedBy ? { submittedBy } : {}),
+    ...(typeof decidedAt === 'string' && Number.isFinite(Date.parse(decidedAt))
+      ? { decidedAt }
+      : {}),
     status,
     title: [request.action, request.target].filter(Boolean).join(' · '),
     result: interfaceCopy({ approved: '已允许', rejected: '已拒绝', cancelled: '已取消' }[status])

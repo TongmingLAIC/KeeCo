@@ -13,7 +13,7 @@ import { Button } from '@keeco/components/basic';
 import { Check, Circle, CircleAlert, Clock3, LoaderCircle } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { dependencyLayout } from '@keeco/shared/graph/dependencyLayout';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { taskStatus, type CollaborationTask } from './collaborationTasks';
 import '@xyflow/react/dist/style.css';
 import './taskDependencyGraph.css';
@@ -84,7 +84,7 @@ export default function TaskDependencyGraph({
   current: string | undefined;
   select: (id: string) => void;
 }) {
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const { columns, edges } = useMemo(() => taskLayout(tasks), [tasks]);
   const nodes: TaskNode[] = columns.flatMap((column, layer) =>
     column.map((task, i) => {

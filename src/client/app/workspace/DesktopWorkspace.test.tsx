@@ -4,7 +4,7 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { workspaceNavEntries } from './workspaceNavEntries';
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { lazy, useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, useContext, useEffect, useState } from 'react';
 import { SettingsCenter } from '../settings/SettingsCenter';
 import {
   createMemoryRouter,
@@ -19,10 +19,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
-import SessionLayout, {
-  useSharedSessionLayout,
-  type SessionLayoutContext
-} from '../session/SessionLayout';
+import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayout';
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
@@ -53,7 +50,6 @@ const state = vi.hoisted(() => ({
   },
   appearance: { style: 'web', compact: false },
   emptyHistory: false,
-  homeStartup: undefined as Promise<void> | undefined,
   historyStartup: undefined as Promise<void> | undefined
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -92,26 +88,13 @@ vi.mock('../desktop/WorkspaceSearch', () => ({
     ) : null
 }));
 vi.mock('../desktop/DesktopHome', () => ({ default: MockHome }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => state.appearance.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => state.appearance.compact
 }));
 
 function MockHome({ unified, openingText }: { unified?: boolean; openingText?: string }) {
   const opening = useContext(HomeSessionOpeningContext);
   const navigate = useNavigate();
-  const reportStartup = useSharedSessionLayout()?.reportHomeStartupPending;
-  useLayoutEffect(() => {
-    if (!reportStartup || !state.homeStartup) return;
-    let active = true;
-    reportStartup(true);
-    void state.homeStartup.then(() => {
-      if (active) reportStartup(false);
-    });
-    return () => {
-      active = false;
-      reportStartup(undefined);
-    };
-  }, [reportStartup]);
   return (
     <div aria-label="首页内容">
       <label>
@@ -193,6 +176,7 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     { path: '/settings', element: <Editor name="设置" /> },
     { path: '/memory/personal', element: <Editor name="记忆" /> },
     { path: '/automations', element: <Editor name="自动化" /> },
+    { path: '/kee', element: <Editor name="Kee" /> },
     { path: '/projects', element: <Editor name="项目" /> },
     { path: '/applications', element: <Editor name="应用" /> },
     {
@@ -229,30 +213,27 @@ afterEach(() => {
   };
   state.appearance = { style: 'web', compact: false };
   state.emptyHistory = false;
-  state.homeStartup = undefined;
   state.historyStartup = undefined;
 });
 
-it('keeps one startup skeleton until the first home and visible history reads both settle', async () => {
-  let finishHome!: () => void;
+it('keeps the home draft editable while history loads independently', async () => {
   let finishHistory!: () => void;
-  state.homeStartup = new Promise((resolve) => {
-    finishHome = resolve;
-  });
   state.historyStartup = new Promise((resolve) => {
     finishHistory = resolve;
   });
   setup();
-  const indicator = screen.getByRole('status', { name: '加载中' });
-  const workspace = screen.getByLabelText('首页草稿').closest('.sess-root');
-  expect(workspace?.hasAttribute('inert')).toBe(true);
-  expect(screen.queryByText('读取中…', { exact: true })).toBeNull();
-  await act(async () => finishHome());
-  expect(screen.getByRole('status', { name: '加载中' })).toBe(indicator);
-  expect(workspace?.hasAttribute('inert')).toBe(true);
+  const rail = screen.getByRole('navigation', { name: '主导航' });
+  const draft = await screen.findByLabelText<HTMLInputElement>('首页草稿');
+  expect(rail.closest('[inert]')).toBeNull();
+  expect(draft.closest('[inert]')).toBeNull();
+  expect(
+    within(screen.getByRole('navigation', { name: '会话历史' })).getByRole('status').textContent
+  ).toBe('读取中…');
+  fireEvent.change(draft, { target: { value: '等待时输入' } });
   await act(async () => finishHistory());
-  expect(screen.queryByRole('status', { name: '加载中' })).toBeNull();
-  expect(workspace?.hasAttribute('inert')).toBe(false);
+  expect(screen.getByLabelText('首页草稿')).toBe(draft);
+  expect(draft.value).toBe('等待时输入');
+  expect(screen.getByRole('navigation', { name: '主导航' })).toBe(rail);
   expect(screen.getByRole('link', { name: '已有会话' })).toBeTruthy();
 });
 
@@ -262,9 +243,9 @@ it('opens project management as its own retained surface', async () => {
   const entries = rail.querySelectorAll('.workspace-rail-primary > a');
   expect(
     Array.from(entries)
-      .slice(0, 3)
+      .slice(0, 5)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', '项目', '资料']);
+  ).toEqual(['主页', 'Kee', '项目', '文件', '知识']);
   fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
   await screen.findByLabelText('项目草稿');
   expect(
@@ -273,6 +254,20 @@ it('opens project management as its own retained surface', async () => {
   expect(within(rail).getByRole('link', { name: '项目' }).getAttribute('aria-current')).toBe(
     'page'
   );
+});
+
+it('opens Kee from the rail and retains its selected view across session navigation', async () => {
+  const router = setup();
+  const rail = screen.getByRole('navigation', { name: '主导航' });
+  const link = within(rail).getByRole('link', { name: 'Kee' });
+  fireEvent.click(link);
+  await screen.findByLabelText('Kee草稿');
+  expect(router.state.location.pathname).toBe('/kee');
+  expect(link.getAttribute('aria-current')).toBe('page');
+  await act(() => router.navigate('/kee?view=activity'));
+  await act(() => router.navigate('/session/one'));
+  fireEvent.click(link);
+  expect(router.state.location.pathname + router.state.location.search).toBe('/kee?view=activity');
 });
 
 it('shares the workspace notice across session routes and history, and hides it in other apps', async () => {
@@ -318,7 +313,7 @@ it('keeps the sending conversation visible while the new session opens in the ba
     { path: '/', element: <HomeRoute /> },
     { path: '/session/created', element: <OpeningSession /> }
   ]);
-  const home = screen.getByLabelText('首页内容');
+  const home = await screen.findByLabelText('首页内容');
   fireEvent.click(screen.getByRole('button', { name: '发送首条消息' }));
   const loading = await screen.findByText('正在读取会话记录…');
   expect(router.state.location.pathname).toBe('/session/created');
@@ -344,6 +339,20 @@ describe('unified application shell', () => {
       await screen.findByRole('navigation', { name: '会话历史' })
     );
     expect(shell?.querySelector('.sess-main .unified-surface-content')?.contains(home)).toBe(true);
+  });
+
+  it('supplies both rail icon states without an image request', () => {
+    setup('/files');
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    const icons = rail.querySelectorAll<HTMLElement>('[data-icon]');
+    expect(icons.length).toBeGreaterThan(0);
+    for (const icon of icons) {
+      if (icon.querySelector('svg')) continue;
+      for (const variant of ['default', 'active']) {
+        const mask = icon.style.getPropertyValue(`--navigation-icon-${variant}`);
+        expect(mask, `${icon.dataset.icon} ${variant}`).toContain('data:image/svg+xml');
+      }
+    }
   });
 
   it('opens capability management directly from the rail', async () => {
@@ -391,7 +400,11 @@ describe('unified application shell', () => {
   it('toggles the capability sidebar from the rail and keeps its state on return', async () => {
     const router = setup('/market/plugins?search=插件');
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const panel = screen.getByRole('navigation', { name: '能力分类' }).closest('aside');
+    const navigation = screen.getByRole('navigation', { name: '能力分类' });
+    expect(within(navigation).getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
+      '/market/models'
+    );
+    const panel = navigation.closest('aside');
     const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
     const home = within(rail).getByRole('link', { name: '主页' });
     const draft = (await screen.findByLabelText('商店草稿')) as HTMLInputElement;
@@ -521,28 +534,34 @@ describe('unified application shell', () => {
     );
   });
 
-  it('toggles the materials sidebar independently of Home and retains it across materials pages', async () => {
+  it('retains independent file and knowledge sidebar visibility', async () => {
     const router = setup('/files');
     const draft = await screen.findByLabelText('文件草稿');
+    expect(screen.queryByLabelText('首页内容')).toBeNull();
     fireEvent.change(draft, { target: { value: '文件草稿内容' } });
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const homeEntry = within(rail).getByRole('link', { name: '主页' });
     const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
-    const panel = screen.getByRole('navigation', { name: '资料分类' });
+    const panel = screen.getByRole('navigation', { name: '文件位置' });
     expect(rail.querySelector('img')).toBeNull();
     expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
     fireEvent.click(toggle);
     expect(panel.hidden).toBe(true);
     expect(router.state.location.pathname).toBe('/files');
     expect(screen.getByLabelText('文件草稿')).toBe(draft);
-    await act(async () => {
-      await router.navigate('/knowledge');
-    });
+    fireEvent.click(within(rail).getByRole('link', { name: '知识' }));
+    const knowledge = await screen.findByRole('navigation', { name: '知识分类' });
     expect(panel.hidden).toBe(true);
+    expect(knowledge.hidden).toBe(false);
+    expect(toggle.getAttribute('aria-controls')).toBe(knowledge.id);
+    fireEvent.click(toggle);
+    fireEvent.click(within(rail).getByRole('link', { name: '文件' }));
     expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
     fireEvent.click(toggle);
-    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(panel);
+    expect(screen.getByRole('navigation', { name: '文件位置' })).toBe(panel);
+    expect(knowledge.hidden).toBe(true);
+    expect(screen.getByLabelText('文件草稿')).toBe(draft);
     fireEvent.click(homeEntry);
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(within(rail).getByRole('link', { name: '主页' })).toBe(homeEntry);
@@ -556,7 +575,7 @@ describe('unified application shell', () => {
     const sidebar = screen.getByRole('complementary', { name: '主导航' });
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(sidebar).getByRole('link', { name: '资料' }));
+    fireEvent.click(within(sidebar).getByRole('link', { name: '文件' }));
     await screen.findByLabelText('文件草稿');
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
@@ -657,7 +676,7 @@ describe('unified application shell', () => {
     fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
-    fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
+    fireEvent.click(within(open()).getByRole('link', { name: '文件' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '主页' }));
@@ -690,33 +709,41 @@ describe('unified application shell', () => {
     );
   });
 
-  it('restores the last resource location from the rail and keeps all resource destinations reachable', async () => {
+  it('restores file and knowledge locations independently from the rail', async () => {
     const router = setup('/files?id=first');
     await screen.findByLabelText('文件草稿');
-    const categories = screen.getByRole('navigation', { name: '资料分类' });
+    const categories = screen.getByRole('navigation', { name: '文件位置' });
+    const rail = within(screen.getByRole('navigation', { name: '主导航' }));
+    const files = rail.getByRole('link', { name: '文件' });
+    const knowledge = rail.getByRole('link', { name: '知识' });
+    const browser = within(screen.getByRole('region', { name: '文件' }));
     const templates = within(categories).getByRole('link', { name: '模板' });
     expect(templates.getAttribute('href')).toBe('/files?section=templates');
     expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
       false
     );
-    expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
-      '/highlights'
-    );
-    expect(within(categories).getByRole('link', { name: '知识库' }).getAttribute('href')).toBe(
-      '/knowledge'
-    );
-    fireEvent.change(screen.getByLabelText('文件草稿'), { target: { value: '文件草稿内容' } });
-    await act(async () => {
-      await router.navigate('/settings');
-    });
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
-        name: applicationCatalog.files.name
-      })
-    );
+    expect(
+      within(categories)
+        .getAllByRole('link')
+        .map((item) => item.textContent)
+    ).toEqual(['产物', '模板']);
+    fireEvent.change(browser.getByLabelText('文件草稿'), { target: { value: '文件草稿内容' } });
+    fireEvent.click(knowledge);
+    const knowledgeCategories = within(await screen.findByRole('navigation', { name: '知识分类' }));
+    expect(knowledgeCategories.getAllByRole('link').map((item) => item.textContent)).toEqual([
+      '知识库',
+      '记忆',
+      '收藏夹',
+      '共享资料',
+      '已接入资料'
+    ]);
+    fireEvent.click(knowledgeCategories.getByRole('link', { name: '共享资料' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?section=tenant'));
+    expect(knowledge.getAttribute('aria-current')).toBe('page');
+    expect(files.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(files);
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
-    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
-    expect(within(categories).getAllByRole('link')[0]?.textContent).toBe('会话产物');
+    expect((browser.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
     expect(within(categories).queryByText('资料空间')).toBeNull();
     expect(within(categories).queryByRole('searchbox')).toBeNull();
     expect(within(categories).queryByRole('button', { name: '创建' })).toBeNull();
@@ -729,8 +756,13 @@ describe('unified application shell', () => {
     expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
       true
     );
-    expect(screen.getByLabelText('文件地址').textContent).toBe('/files?section=templates');
-    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
+    expect(browser.getByLabelText('文件地址').textContent).toBe('/files?section=templates');
+    expect((browser.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
+    fireEvent.click(knowledge);
+    await waitFor(() => expect(router.state.location.search).toBe('?section=tenant'));
+    expect(
+      knowledgeCategories.getByRole('link', { name: '共享资料' }).getAttribute('aria-current')
+    ).toBe('page');
   });
 
   it('keeps the marketplace in one surface and supports browser back', async () => {
@@ -776,8 +808,9 @@ describe('unified application shell', () => {
         )
       }
     ]);
-    const nav = screen.getByRole('navigation', { name: '资料分类' });
-    fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(rail).getByRole('link', { name: '知识' }));
+    const nav = await screen.findByRole('navigation', { name: '知识分类' });
     expect(await screen.findByText('正在读取资料…')).toBeTruthy();
     const heading = screen.getByRole('heading', { name: '知识库' });
 
@@ -785,7 +818,7 @@ describe('unified application shell', () => {
     expect(screen.getByText('正在读取文档')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '搜索文档' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '知识库' })).toBe(heading);
-    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(nav);
+    expect(screen.getByRole('navigation', { name: '知识分类' })).toBe(nav);
 
     act(finishRead);
     expect(screen.getByText('样例文档')).toBeTruthy();
@@ -897,8 +930,13 @@ describe('unified application shell', () => {
   });
 
   it('assigns resources and historical management links to their authoritative applications', () => {
-    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe(
-      applicationForLocation({ pathname: '/files', search: '' }).id
+    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe('knowledge');
+    expect(applicationForLocation({ pathname: '/files/sources', search: '' }).id).toBe('knowledge');
+    expect(applicationForLocation({ pathname: '/files', search: '?section=tenant' }).id).toBe(
+      'knowledge'
+    );
+    expect(applicationForLocation({ pathname: '/files', search: '?section=templates' }).id).toBe(
+      'files'
     );
     expect(
       applicationForLocation({ pathname: '/tenant/settings', search: '?section=appearance' }).id

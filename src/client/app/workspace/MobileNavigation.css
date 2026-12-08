@@ -12,7 +12,7 @@
     display: flex;
     flex-direction: column;
     background: var(--sess-subtle, var(--keeco-color-bg-layout));
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    padding: var(--keeco-safe-top) 0 var(--keeco-safe-bottom);
     box-sizing: border-box;
     overflow: hidden;
     overscroll-behavior: contain;
@@ -113,8 +113,7 @@
     background: var(--keeco-color-primary-soft);
   }
   .mobile-menu-footer > :is(a, button),
-  .mobile-menu-heading button,
-  .mobile-page-header button {
+  .mobile-menu-heading button {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
@@ -136,32 +135,13 @@
   .workspace-mobile-sidebar .sess-history-tools {
     display: flex;
   }
-  .mobile-page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    padding: env(safe-area-inset-top) 12px 0;
-    min-height: 54px;
-    gap: 8px;
-    border-bottom: 1px solid var(--sess-border);
-  }
-  .mobile-page-header h1 {
-    margin: 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 17px;
-    font-weight: 600;
-  }
   .mobile-session-home {
     height: 100%;
     min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--sess-surface);
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--keeco-safe-top);
     box-sizing: border-box;
   }
   .mobile-session-home .home-mobile-header {
@@ -252,7 +232,7 @@
   .mobile-home-composer {
     flex-shrink: 0;
     min-height: 0;
-    padding: 10px 20px max(16px, env(safe-area-inset-bottom, 0px));
+    padding: 10px 20px max(16px, var(--keeco-safe-bottom));
   }
   .mobile-home-composer[hidden] {
     display: none;

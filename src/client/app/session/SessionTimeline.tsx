@@ -39,7 +39,7 @@ import { ModelRoutingDecisionRow } from '@keeco/plugins/model-routing/client';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
@@ -91,6 +91,8 @@ import {
   CircleAlert,
   Check,
   Copy,
+  CornerUpLeft,
+  Link2,
   Split,
   ListChecks,
   Target,
@@ -188,6 +190,7 @@ interface SessionTimelineProps {
   callExtensions?: boolean;
   openBrowserResource?: (resourceId: string) => Promise<void>;
   agentProfile?: { name: string; avatarUrl?: string };
+  scrollIntro?: ReactNode;
   children?: ReactNode;
   /** Renders the scroll hint and active run timer above the composer. */
   tail?: (
@@ -196,6 +199,7 @@ interface SessionTimelineProps {
   ) => ReactNode;
   state: SessionViewState;
   draft: boolean;
+  emptyMessage?: string | undefined;
   sessionKey?: string;
   bottomRequest?: number;
   inheritedMessages?: SessionForkOriginView['messages'];
@@ -472,7 +476,15 @@ const messageTextOf = (item: SessionItemView): string | undefined =>
     ? interfaceCopy('目标自动续行')
     : (payloadOf(item).text ?? payloadOf(item).excerpt);
 
-function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
+function CopyButton({
+  text,
+  label,
+  icon = <Copy size={14} aria-hidden />
+}: {
+  text: string;
+  label: string;
+  icon?: ReactNode;
+}): JSX.Element {
   useInterfaceLanguage();
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
@@ -501,7 +513,7 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
         }
       }}
     >
-      {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      {copied === 'copied' ? <Check size={14} aria-hidden /> : icon}
     </MessageActionButton>
   );
 }
@@ -895,106 +907,51 @@ function AgentMessageItem({
   );
 }
 
-function RouterAgentAnswerSource({
-  answer,
-  request,
-  loadOlder
-}: {
-  answer: SessionItemView;
-  request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
-}) {
+function OriginalRequestLink({ itemId, search }: { itemId: string; search: string }) {
+  return (
+    <MessageActionButton
+      href={messageSourceHref(search, itemId)}
+      aria-label={interfaceCopy('查看原始请求')}
+    >
+      <CornerUpLeft size={14} aria-hidden />
+    </MessageActionButton>
+  );
+}
+
+function RoutedOriginalRequestLink({ itemId }: { itemId: string }) {
   const { search } = useLocation();
-  return (
-    <AgentAnswerSourceView
-      answer={answer}
-      request={request}
-      loadOlder={loadOlder}
-      search={search}
-    />
-  );
+  return <OriginalRequestLink itemId={itemId} search={search} />;
 }
 
-function AgentAnswerSource({
-  answer,
-  request,
-  loadOlder
+function ReplyLinkActions({
+  reply,
+  request
 }: {
-  answer: SessionItemView;
+  reply: SessionItemView;
   request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
 }) {
+  useInterfaceLanguage();
   const routed = useInRouterContext();
-  if (!answer.contribution) return null;
-  if (routed)
-    return <RouterAgentAnswerSource answer={answer} request={request} loadOlder={loadOlder} />;
-  return (
-    <AgentAnswerSourceView
-      answer={answer}
-      request={request}
-      loadOlder={loadOlder}
-      search={window.location.search}
-    />
-  );
-}
-
-function AgentAnswerSourceView({
-  answer,
-  request,
-  loadOlder,
-  search
-}: {
-  answer: SessionItemView;
-  request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
-  search: string;
-}) {
-  const viewer = useContext(AuthContext)?.user;
   const remote = useRemoteSession();
-  const source = answer.contribution;
-  if (!source) return null;
-  const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
-    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
+    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(reply.sessionId),
     window.location.origin
   );
-  permalink.searchParams.set('highlightItem', answer.itemId);
+  permalink.searchParams.set('highlightItem', reply.itemId);
   return (
-    <Disclosure className="sess-reasoning sess-answer-source" aria-label="答复来源">
-      <Disclosure.Summary>查看答复来源</Disclosure.Summary>
-      <dl>
-        <dt>执行智能体</dt>
-        <dd>
-          {source.name} · <code>{source.agentId}</code>
-        </dd>
-        <dt>执行时的版本</dt>
-        <dd>
-          <code>{source.revisionId}</code>
-        </dd>
-        <dt>运行记录</dt>
-        <dd>
-          <code>{source.runId}</code>
-        </dd>
-        {request && actor && (
-          <>
-            <dt>发起请求的成员</dt>
-            <dd>
-              <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
-              · <a href={messageSourceHref(search, request.itemId)}>查看原始请求</a>
-            </dd>
-          </>
-        )}
-      </dl>
-      <CopyTextButton value={permalink.href}>复制答复链接</CopyTextButton>
-      {!request &&
-        (loadOlder ? (
-          <ActionButton htmlType="button" onClick={loadOlder}>
-            从更早的会话记录查找请求
-          </ActionButton>
+    <>
+      <CopyButton
+        text={permalink.href}
+        label={interfaceCopy('复制答复链接')}
+        icon={<Link2 size={14} aria-hidden />}
+      />
+      {request &&
+        (routed ? (
+          <RoutedOriginalRequestLink itemId={request.itemId} />
         ) : (
-          <p>当前可见记录中没有关联的成员请求。</p>
+          <OriginalRequestLink itemId={request.itemId} search={window.location.search} />
         ))}
-    </Disclosure>
+    </>
   );
 }
 
@@ -1018,7 +975,7 @@ function PlanItem({
   completedOnly?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
   if (payload.goalId)
@@ -1157,7 +1114,11 @@ function AgentTurn({
   toolPreviews?: ReadonlySet<string>;
   runtime?: TurnRuntimeSummary | undefined;
   turn: TurnEntry;
-  renderEntry: (entry: TimelineEntry, projectFileAction?: ProjectFileAction) => JSX.Element | null;
+  renderEntry: (
+    entry: TimelineEntry,
+    projectFileAction?: ProjectFileAction,
+    linksInTurnActions?: boolean
+  ) => JSX.Element | null;
   projectId?: string | null | undefined;
   onOpenArtifact?: OpenSessionArtifact | undefined;
   state: SessionViewState;
@@ -1172,20 +1133,22 @@ function AgentTurn({
   );
   const fileCount = artifacts.length + (fileAction ? (turn.projectFiles?.length ?? 0) : 0);
   const fileList = fileCount > 5;
-  const renderStep = (entry: TimelineEntry) =>
-    entry.kind === 'item' && entry.item.kind === 'plan' ? (
+  const renderStep = (entry: TimelineEntry) => {
+    if (entry.kind === 'item' && entry.item.kind === 'plan') {
       // Only the running checklist moves to the status row; a settled one stays as the record.
-      hoistLivePlan && entry === turn.plan ? null : (
+      return hoistLivePlan && entry === turn.plan ? null : (
         <PlanItem
           key={entry.item.itemId}
           item={entry.item}
           live={entry === turn.plan}
           completedOnly={!!incomplete}
         />
-      )
-    ) : (
-      renderEntry(entry, entry === turn.answer ? fileAction : undefined)
-    );
+      );
+    }
+    if (entry === turn.answer)
+      return renderEntry(entry, fileAction, !compact && !incomplete && !turn.running);
+    return renderEntry(entry);
+  };
   const showProcess = !compact || turn.process?.attention;
   const live = turn.live ?? ({ kind: 'running' } as const);
   const liveStatus = turn.running && (
@@ -1829,6 +1792,7 @@ function renderTurnActions(params: {
   presentation: 'full' | 'assistant' | 'member';
   runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
   onBranch?: ((from: BranchFrom) => void) | undefined;
   draft: boolean;
   remoteSession: ReturnType<typeof useRemoteSession>;
@@ -1840,6 +1804,7 @@ function renderTurnActions(params: {
     presentation,
     runtime,
     state,
+    memberRequests,
     onBranch,
     draft,
     remoteSession,
@@ -1859,16 +1824,18 @@ function renderTurnActions(params: {
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
   ) : null;
   if (turn.running) return usage;
-  if (!text && !modelName && !hasUsage) return null;
+  const links = renderReplyLinkActions(reply, memberRequests);
+  if (!text && !modelName && !hasUsage && !links) return null;
   const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
   return (
     <div
       className="sess-turn-actions"
       role="group"
       aria-label={interfaceCopy('回复操作')}
-      tabIndex={text ? undefined : 0}
+      tabIndex={text || links ? undefined : 0}
     >
       {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
+      {links}
       {presentation !== 'member' && !remoteSession && text && !draft && reply && feedbackItemId ? (
         <ReplyFeedback
           key={`${reply.sessionId}:${feedbackItemId}`}
@@ -1895,6 +1862,14 @@ function renderTurnActions(params: {
       {usage}
     </div>
   );
+}
+
+function renderReplyLinkActions(
+  reply: SessionItemView | undefined,
+  memberRequests: ReadonlyMap<string, SessionItemView>
+) {
+  if (!reply?.contribution) return null;
+  return <ReplyLinkActions reply={reply} request={memberRequests.get(reply.contribution.runId)} />;
 }
 
 interface SessionRoundRowProps {
@@ -1930,8 +1905,6 @@ interface SessionRoundRowProps {
   openBrowserResource?: ((resourceId: string) => Promise<void>) | undefined;
   remoteSession: ReturnType<typeof useRemoteSession>;
   draft: boolean;
-  hasOlder: boolean;
-  loadingOlder: boolean;
   interfaceLanguage: string;
   branching?: string | undefined;
   restoring?: number | undefined;
@@ -1939,7 +1912,6 @@ interface SessionRoundRowProps {
   approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
   renderApprovalInteraction?: ((approvals: readonly ApprovalRequest[]) => ReactNode) | undefined;
   renderInteraction?: ((itemId: string) => ReactNode) | undefined;
-  onLoadOlder?: (() => Promise<void>) | undefined;
   onSurfaceApplied: () => void;
   onOpenArtifact?:
     ((resourceId: string, versionRef: string, mode?: 'snapshot') => void) | undefined;
@@ -2624,16 +2596,13 @@ function areSessionRoundPropsEqual(
     prev.openBrowserResource === next.openBrowserResource &&
     prev.remoteSession === next.remoteSession &&
     prev.draft === next.draft &&
-    prev.hasOlder === next.hasOlder &&
-    prev.loadingOlder === next.loadingOlder &&
     prev.interfaceLanguage === next.interfaceLanguage &&
     prev.renderInteraction === next.renderInteraction &&
     prev.onSurfaceApplied === next.onSurfaceApplied &&
     prev.onOpenArtifact === next.onOpenArtifact &&
     prev.onBranch === next.onBranch &&
     prev.onContinueRead === next.onContinueRead &&
-    prev.onRestore === next.onRestore &&
-    prev.onLoadOlder === next.onLoadOlder
+    prev.onRestore === next.onRestore
   );
 }
 
@@ -2668,15 +2637,12 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     openBrowserResource,
     remoteSession,
     draft,
-    hasOlder,
-    loadingOlder,
     branching,
     restoring,
     restoreDisabled,
     approvalsByItemId,
     renderApprovalInteraction,
     renderInteraction,
-    onLoadOlder,
     onSurfaceApplied,
     onOpenArtifact,
     onBranch,
@@ -2695,7 +2661,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
 
   const renderEntry = (
     entry: PresentationEntry,
-    projectFileAction?: ProjectFileAction
+    projectFileAction?: ProjectFileAction,
+    linksInTurnActions = false
   ): JSX.Element | null => {
     if (entry.kind === 'item') {
       if (entry.memberArrival && hasCollaboration && collaborationOnOpen) {
@@ -2745,6 +2712,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             presentation,
             runtime: usageByTurnKey.get(entry.key),
             state,
+            memberRequests,
             onBranch,
             draft,
             remoteSession,
@@ -2861,28 +2829,32 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             />
           );
         }
+        const links = linksInTurnActions ? null : renderReplyLinkActions(item, memberRequests);
         return (
-          <Fragment key={item.itemId}>
-            <AgentMessageItem
-              item={item}
-              projectFileAction={projectFileAction}
-              memberReport={presentation === 'member'}
-              compactFailure={
-                entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
-              }
-              deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
-              pageLabel={savedPages.get(
-                JSON.stringify([payload.runId, record(item.payload)?.callId])
-              )}
-            />
-            {item.contribution && (
-              <AgentAnswerSource
-                answer={item}
-                request={memberRequests.get(item.contribution.runId)}
-                loadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
-              />
+          <AgentMessageItem
+            key={item.itemId}
+            item={item}
+            projectFileAction={projectFileAction}
+            memberReport={presentation === 'member'}
+            compactFailure={
+              entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
+            }
+            deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
+            pageLabel={savedPages.get(
+              JSON.stringify([payload.runId, record(item.payload)?.callId])
             )}
-          </Fragment>
+            actions={
+              links && (
+                <div
+                  className="sess-message-actions"
+                  role="group"
+                  aria-label={interfaceCopy('回复操作')}
+                >
+                  {links}
+                </div>
+              )
+            }
+          />
         );
       }
       case 'call':
@@ -3218,6 +3190,7 @@ export default function SessionTimeline({
   callExtensions,
   openBrowserResource,
   draft,
+  emptyMessage,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
   inheritedMessages = EMPTY_INHERITED_MESSAGES,
@@ -3235,6 +3208,7 @@ export default function SessionTimeline({
   restoring,
   restoreDisabled,
   onOpenSession,
+  scrollIntro,
   children,
   tail
 }: SessionTimelineProps): JSX.Element {
@@ -3275,7 +3249,6 @@ export default function SessionTimeline({
     onContinueRead,
     openBrowserResource,
     onRestore,
-    onLoadOlder,
     collaborationOnOpen: collaboration?.onOpen
   });
   useLayoutEffect(() => {
@@ -3286,7 +3259,6 @@ export default function SessionTimeline({
       onContinueRead,
       openBrowserResource,
       onRestore,
-      onLoadOlder,
       collaborationOnOpen: collaboration?.onOpen
     };
   });
@@ -3314,24 +3286,24 @@ export default function SessionTimeline({
   const handleRestore = useCallback((inputSeq: number) => {
     actionHandlersRef.current.onRestore?.(inputSeq);
   }, []);
-  const handleLoadOlder = useCallback(
-    () => actionHandlersRef.current.onLoadOlder?.() ?? Promise.resolve(),
-    []
-  );
   const handleCollaborationOpen = useCallback((key: string, name: string) => {
     actionHandlersRef.current.collaborationOnOpen?.(key, name);
   }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [pinned, setPinned] = useState(true);
-  const pinnedRef = useRef(true);
+  const hasIntro = Boolean(scrollIntro);
+  const [pinned, setPinned] = useState(!hasIntro);
+  const pinnedRef = useRef(!hasIntro);
   const programmaticTop = useRef<number | undefined>(undefined);
   const previousScrollTop = useRef(0);
   const touchStartY = useRef<number | undefined>(undefined);
   const historyWheel = useRef<{ at: number; requested: boolean } | undefined>(undefined);
   const prefetchingHistory = useRef(false);
   const previousSessionKey = useRef(sessionKey);
+  const previousBottomRequest = useRef(bottomRequest);
+  const historyStart = () => introRef.current?.offsetHeight ?? 0;
   const setFollowing = (following: boolean) => {
     if (following) prefetchingHistory.current = false;
     pinnedRef.current = following;
@@ -3439,7 +3411,14 @@ export default function SessionTimeline({
     target: EventTarget,
     request: () => void = requestOlder
   ) => {
-    if (!hasOlder || olderHistoryFailed || node.scrollTop > 1) return;
+    const start = historyStart();
+    if (
+      !hasOlder ||
+      olderHistoryFailed ||
+      node.scrollTop > start + 1 ||
+      (start > 0 && node.scrollTop + node.clientHeight <= start)
+    )
+      return;
     for (
       let inner = target instanceof HTMLElement ? target : null;
       inner && inner !== node;
@@ -3574,10 +3553,14 @@ export default function SessionTimeline({
       historyWheel.current = undefined;
     }
     readingPosition.current = undefined;
-    setFollowing(true);
+    prefetchingHistory.current = false;
+    const following = !hasIntro || previousBottomRequest.current !== bottomRequest;
+    previousBottomRequest.current = bottomRequest;
+    setFollowing(following);
     setNewContent(false);
-    followBottom();
-  }, [sessionKey, bottomRequest]);
+    if (following) followBottom();
+    else moveTo(0);
+  }, [sessionKey, bottomRequest, hasIntro]);
 
   const updateReadingPosition = (node: HTMLDivElement) => {
     const top = node.scrollTop;
@@ -3587,7 +3570,12 @@ export default function SessionTimeline({
     previousScrollTop.current = top;
     if ((expected !== undefined && Math.abs(top - expected) <= 1) || delta === 0) return;
 
-    const readingEarlier = delta < 0 && hasOlder && top <= Math.max(240, node.clientHeight);
+    const start = historyStart();
+    const readingEarlier =
+      delta < 0 &&
+      hasOlder &&
+      (start === 0 || top + node.clientHeight > start) &&
+      top <= start + Math.max(240, node.clientHeight);
     if (delta > 0) prefetchingHistory.current = false;
     const following =
       !readingEarlier && node.scrollHeight - top - node.clientHeight <= followThreshold;
@@ -3756,9 +3744,10 @@ export default function SessionTimeline({
 
     // Keep a screen of history available on open. While browsing, replenish before
     // reaching the top and leave room for more than one scroll gesture.
+    const start = historyStart();
     const needsHistoryBuffer = pinnedRef.current
-      ? node.scrollHeight < 2 * node.clientHeight
-      : prefetchingHistory.current && node.scrollTop < 2 * node.clientHeight;
+      ? node.scrollHeight - start < 2 * node.clientHeight
+      : prefetchingHistory.current && node.scrollTop - start < 2 * node.clientHeight;
     if (!needsHistoryBuffer) prefetchingHistory.current = false;
     const lead = rounds[0]?.key === 'lead' ? rounds[0] : undefined;
     const leadBounds =
@@ -3827,8 +3816,9 @@ export default function SessionTimeline({
     });
     observer.observe(contentRef.current);
     if (scrollRef.current) observer.observe(scrollRef.current);
+    if (introRef.current) observer.observe(introRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [hasIntro]);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -4106,7 +4096,7 @@ export default function SessionTimeline({
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
-      {!draft && presentation !== 'assistant' ? (
+      {!hasIntro && !draft && presentation !== 'assistant' ? (
         <SessionNavigation
           key={sessionKey}
           entries={navigationEntries}
@@ -4163,7 +4153,7 @@ export default function SessionTimeline({
           if (event.touches.length !== 1) touchStartY.current = undefined;
           const start = touchStartY.current;
           if (start === undefined || event.touches[0].clientY - start < 10) return;
-          if (event.currentTarget.scrollTop > 1) return;
+          if (event.currentTarget.scrollTop > historyStart() + 1) return;
           touchStartY.current = undefined;
           readEarlierAtEdge(event.currentTarget, event.target);
         }}
@@ -4177,6 +4167,11 @@ export default function SessionTimeline({
             readEarlierAtEdge(event.currentTarget, event.target);
         }}
       >
+        {hasIntro && (
+          <div className="sess-timeline-intro" ref={introRef}>
+            {scrollIntro}
+          </div>
+        )}
         {openingHistory ? (
           <div className="sess-history-opening">
             <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
@@ -4203,6 +4198,18 @@ export default function SessionTimeline({
                   {interfaceCopy('重试')}
                 </ActionButton>
               </>
+            ) : hasIntro && onLoadOlder ? (
+              <ActionButton
+                size="small"
+                htmlType="button"
+                onClick={() => {
+                  setFollowing(false);
+                  rememberPosition();
+                  requestOlder();
+                }}
+              >
+                {interfaceCopy('加载更早的对话')}
+              </ActionButton>
             ) : null}
           </div>
         ) : null}
@@ -4237,7 +4244,7 @@ export default function SessionTimeline({
             items.length === 0 &&
             !streamingItemIds.length ? (
               <div className="sess-empty">
-                <p>{interfaceCopy('还没有消息')}</p>
+                <p>{emptyMessage || interfaceCopy('还没有消息')}</p>
               </div>
             ) : null}
             {!draft
@@ -4368,14 +4375,11 @@ export default function SessionTimeline({
                       }
                       remoteSession={remoteSession}
                       draft={draft}
-                      hasOlder={hasOlder}
-                      loadingOlder={loadingOlder}
                       interfaceLanguage={interfaceLanguage}
                       branching={branching}
                       restoring={restoring}
                       restoreDisabled={restoreDisabled}
                       renderInteraction={renderInteraction}
-                      onLoadOlder={onLoadOlder ? handleLoadOlder : undefined}
                       onSurfaceApplied={handleSurfaceApplied}
                       onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
                       onBranch={onBranch ? handleBranch : undefined}

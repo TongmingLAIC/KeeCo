@@ -9,6 +9,7 @@ import type { ProjectView, ProjectWorkspaceStateView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { Modal, Dropdown, IconButton, Button as TextButton } from '@keeco/components/basic';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
@@ -74,6 +75,10 @@ export function ProjectDetails({
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
+  const { hoisted, chrome } = useMobilePageChrome({
+    title: interfaceCopy('项目'),
+    back: { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') }
+  });
   const requestedView = new URLSearchParams(location.search).get('tab');
   const [view, setView] = useState('sessions');
   const [search, setSearch] = useState('');
@@ -192,27 +197,6 @@ export function ProjectDetails({
   const shownSessions = [...sessions]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((item) => item.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  function sessionEntries(items: typeof sessions) {
-    return items.map((item) => (
-      <SessionProjectMenu key={item.id} session={{ ...item, projectId }}>
-        <Link
-          className="sess-history-entry"
-          draggable={false}
-          to={'/session/' + encodeURIComponent(item.id)}
-        >
-          <span>
-            {item.title || interfaceCopy('未命名会话')}
-            {item.lifecycle === 'archived' ? <small>{interfaceCopy(' · 已归档')}</small> : null}
-          </span>
-          <NativeAgentBadge
-            fallback={item.scheduledTask ? 'automation' : 'keeco'}
-            source={item.externalAgent}
-          />
-          <small>{new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}</small>
-        </Link>
-      </SessionProjectMenu>
-    ));
-  }
   const panelContent = project ? (
     <div className="sess-project-panel-content">
       {contribution && view === contribution.key ? contribution.content : null}
@@ -237,21 +221,14 @@ export function ProjectDetails({
       ) : null}
       {view === 'highlights' ? <ProjectHighlights projectId={project.id} /> : null}
       {view === 'files' ? (
-        <>
-          <div className="project-files-location">
-            <span>{project.localFolder?.path ?? interfaceCopy('未关联文件夹')}</span>
-            <TextButton type="text" onClick={() => selectView('settings')}>
-              {interfaceCopy('项目设置')}
-            </TextButton>
-          </div>
-          <div className="project-files-mount" id={'project-files-' + project.id} tabIndex={-1}>
-            <ProjectFiles
-              key={project.id}
-              projectId={project.id}
-              archived={project.lifecycle !== 'active'}
-            />
-          </div>
-        </>
+        <div className="project-files-mount" id={'project-files-' + project.id} tabIndex={-1}>
+          <ProjectFiles
+            key={project.id}
+            projectId={project.id}
+            folderPath={project.localFolder?.path}
+            archived={project.lifecycle !== 'active'}
+          />
+        </div>
       ) : null}
       {view === 'changes' ? <ProjectWorkspacePanel projectId={project.id} /> : null}
       {view === 'settings' ? (
@@ -316,7 +293,44 @@ export function ProjectDetails({
               </TextButton>
             </StatusNotice>
           ) : null}
-          {sessionEntries(shownSessions)}
+          {shownSessions.length > 0 && (
+            <ul className="project-session-list" role="list">
+              {shownSessions.map((item) => {
+                const title = item.title || interfaceCopy('未命名会话');
+                return (
+                  <li key={item.id}>
+                    <SessionProjectMenu session={{ ...item, projectId }} alwaysShowActions>
+                      <Link
+                        className="project-session-card"
+                        draggable={false}
+                        to={'/session/' + encodeURIComponent(item.id)}
+                      >
+                        <span className="project-session-card-heading">
+                          <span className="project-session-card-title" title={title}>
+                            {title}
+                          </span>
+                        </span>
+                        <span className="project-session-card-meta">
+                          <NativeAgentBadge
+                            fallback={item.scheduledTask ? 'automation' : 'keeco'}
+                            source={item.externalAgent}
+                          />
+                          {item.lifecycle === 'archived' && (
+                            <span className="project-session-card-status">
+                              {interfaceCopy('已归档')}
+                            </span>
+                          )}
+                          <time dateTime={item.updatedAt}>
+                            {new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}
+                          </time>
+                        </span>
+                      </Link>
+                    </SessionProjectMenu>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       ) : null}
       {view === 'sessions' && !sessionsLoading && !sessionsError && !shownSessions.length ? (
@@ -345,32 +359,53 @@ export function ProjectDetails({
   ];
   return (
     <section className="sess-project-overview" aria-label={interfaceCopy('项目详情')}>
+      {chrome}
       <header className="project-detail-heading">
-        <IconButton
-          label={interfaceCopy('全部项目')}
-          icon={<ChevronLeft size={20} aria-hidden />}
-          onClick={() => navigate(backHref)}
-        />
-        <div className="project-detail-name">
-          <h1 className="sess-project-title">
-            {project && <ProjectMark appearance={project.appearance} size={24} />}
-            {project?.name ?? interfaceCopy('项目')}
-          </h1>
-          {project && <NativeAgentBadge source={project.externalAgent} />}
-        </div>
+        {!hoisted && (
+          <IconButton
+            className="project-detail-back"
+            label={interfaceCopy('全部项目')}
+            icon={<ChevronLeft size={20} aria-hidden />}
+            onClick={() => navigate(backHref)}
+          />
+        )}
+        {project && <ProjectMark appearance={project.appearance} size={24} />}
+        <h1 className="sess-project-title">{project?.name ?? interfaceCopy('项目')}</h1>
         {project && (
-          <Dropdown
-            autoFocus
-            trigger={['click']}
-            placement="bottomRight"
-            menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
-          >
-            <IconButton
-              label={interfaceCopy('项目操作')}
-              aria-haspopup="menu"
-              icon={<MoreHorizontal size={18} aria-hidden />}
+          <>
+            {(view !== 'files' || project.externalAgent) && (
+              <div className="project-detail-meta">
+                {view !== 'files' && (
+                  <span className="project-detail-path" title={project.localFolder?.path}>
+                    {project.localFolder?.path ?? interfaceCopy('未关联文件夹')}
+                  </span>
+                )}
+                <NativeAgentBadge source={project.externalAgent} />
+              </div>
+            )}
+            <ViewTabs
+              id={viewId}
+              panelId={`${viewId}-panel`}
+              label={interfaceCopy('项目详情')}
+              appearance="pills"
+              value={view}
+              onChange={selectView}
+              items={views}
             />
-          </Dropdown>
+            <Dropdown
+              autoFocus
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
+            >
+              <IconButton
+                className="project-detail-menu"
+                label={interfaceCopy('项目操作')}
+                aria-haspopup="menu"
+                icon={<MoreHorizontal size={18} aria-hidden />}
+              />
+            </Dropdown>
+          </>
         )}
       </header>
       {error ? (
@@ -393,11 +428,11 @@ export function ProjectDetails({
       ) : null}
       {project ? (
         <>
-          <ListToolbar
-            className="project-detail-toolbar"
-            divided
-            actions={
-              view === 'sessions' ? (
+          {view === 'sessions' && (
+            <ListToolbar
+              className="project-detail-toolbar"
+              divided
+              actions={
                 <TextButton
                   type="primary"
                   icon={<Plus size={16} aria-hidden />}
@@ -406,28 +441,19 @@ export function ProjectDetails({
                 >
                   {interfaceCopy('新建会话')}
                 </TextButton>
-              ) : undefined
-            }
-          >
-            <ViewTabs
-              id={viewId}
-              panelId={`${viewId}-panel`}
-              label={interfaceCopy('项目详情')}
-              appearance="pills"
-              value={view}
-              onChange={selectView}
-              items={views}
-            />
-            {view === 'sessions' && sessions.length > 0 && (
-              <UnifiedSearchInput
-                className="project-detail-search"
-                aria-label={interfaceCopy('搜索项目会话')}
-                placeholder={interfaceCopy('搜索项目会话')}
-                value={search}
-                onChange={setSearch}
-              />
-            )}
-          </ListToolbar>
+              }
+            >
+              {sessions.length > 0 && (
+                <UnifiedSearchInput
+                  className="project-detail-search"
+                  aria-label={interfaceCopy('搜索项目会话')}
+                  placeholder={interfaceCopy('搜索项目会话')}
+                  value={search}
+                  onChange={setSearch}
+                />
+              )}
+            </ListToolbar>
+          )}
           <div
             className="project-detail-panel"
             role="tabpanel"
@@ -496,9 +522,11 @@ type ProjectSelection =
 
 export function ProjectFiles({
   projectId,
+  folderPath,
   archived = false
 }: {
   projectId: string;
+  folderPath?: string | undefined;
   archived?: boolean;
 }) {
   const host = useProjectOpen();
@@ -506,7 +534,7 @@ export function ProjectFiles({
   const [selected, select] = useState<ProjectSelection>();
   if (host)
     return (
-      <ProjectFilesNavigation projectId={projectId} archived={archived} presentation="directory" />
+      <ProjectFilesNavigation projectId={projectId} folderPath={folderPath} archived={archived} />
     );
   const title =
     selected?.kind === 'file'
@@ -543,8 +571,8 @@ export function ProjectFiles({
       <div className="project-management-files">
         <ProjectFilesNavigation
           projectId={projectId}
+          folderPath={folderPath}
           archived={archived}
-          presentation="directory"
           selectedPath={
             selected?.kind === 'file'
               ? selected.path

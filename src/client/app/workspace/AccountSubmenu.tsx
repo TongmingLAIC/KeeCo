@@ -6,7 +6,7 @@ import {
   moveSidebarMenuFocus,
   sidebarMenuItems
 } from '@keeco/components/advanced/SidebarNavigation';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 
 export function AccountSubmenu({
   label,
@@ -21,7 +21,7 @@ export function AccountSubmenu({
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);

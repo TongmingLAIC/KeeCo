@@ -18,6 +18,7 @@ import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useSta
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
+import { apiProblemCode } from '@keeco/shared/api/errors';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
@@ -150,7 +151,8 @@ export interface UseSessionViewResult {
 
 export function useSessionView(
   sessionId: string | null,
-  embedded?: { scope: string; onCreated: (id: string) => void }
+  embedded?: { scope: string; onCreated: (id: string) => void },
+  onAdmissionBlocked?: (blocked: boolean) => void
 ): UseSessionViewResult {
   const sessionApi = useSessionApi();
   const { sendSessionInput } = useSessionSubmission();
@@ -945,8 +947,8 @@ export function useSessionView(
         ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
         : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
+      const actor = entryActor.current;
       try {
-        const actor = entryActor.current;
         let targetSessionId = sessionId;
         if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
           const resourceIds = [...new Set(input.websiteResourceIds)];
@@ -1021,6 +1023,8 @@ export function useSessionView(
               }
             : {})
         });
+        if (actor === entryActor.current && activeSession.current === sessionId)
+          onAdmissionBlocked?.(false);
         if (sessionId && state.session?.externalAgent && actor === entryActor.current)
           window.dispatchEvent(new Event('keeco-projects-changed'));
         if (!sessionId) {
@@ -1086,6 +1090,13 @@ export function useSessionView(
           disposition: result.disposition
         };
       } catch (error) {
+        if (
+          actor === entryActor.current &&
+          activeSession.current === sessionId &&
+          error instanceof ApiError &&
+          apiProblemCode(error) === 'model_admission_refused'
+        )
+          onAdmissionBlocked?.(true);
         const message = presentSessionSubmissionError(error);
         return {
           ok: false,
@@ -1109,6 +1120,7 @@ export function useSessionView(
       location.search,
       location.state,
       loadDetail,
+      onAdmissionBlocked,
       state.liveRun,
       state.session
     ]

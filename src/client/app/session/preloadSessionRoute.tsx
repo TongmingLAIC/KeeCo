@@ -1,19 +1,27 @@
 import { use, type ComponentType } from 'react';
+import type { SessionPageProps } from './SessionPage';
 
-function routeModule(load: () => Promise<{ default: ComponentType }>) {
-  let loaded: ComponentType | undefined;
-  let loading: Promise<ComponentType> | undefined;
+export function routeModule<Props extends object>(
+  load: () => Promise<{ default: ComponentType<Props> }>
+) {
+  let loaded: ComponentType<Props> | undefined;
+  let loading: Promise<ComponentType<Props>> | undefined;
   function loadPage() {
     return (loading ??= load().then((module) => (loaded = module.default)));
   }
   return {
-    Component() {
+    Component(props: Props) {
       const Page = loaded ?? use(loadPage());
-      return <Page />;
+      return <Page {...props} />;
+    },
+    warm() {
+      // Rendering the matched page owns the error and its retry UI.
+      void loadPage().catch(() => {});
     },
     async preload() {
       try {
         await loadPage();
+        return null;
       } catch (error) {
         loading = undefined;
         throw error;
@@ -22,9 +30,24 @@ function routeModule(load: () => Promise<{ default: ComponentType }>) {
   };
 }
 
+export const desktopHomeRoute = routeModule(() => import('../desktop/DesktopHome'));
 export const appLayoutRoute = routeModule(() => import('../shells/AppLayout'));
 export const sessionLayoutRoute = routeModule(() => import('./SessionLayout'));
-export const sessionPageRoute = routeModule(() => import('./SessionPage'));
+export const sessionPageRoute = routeModule<SessionPageProps>(() => import('./SessionPage'));
+
+export function workspacePage<Props extends object>(
+  load: () => Promise<{ default: ComponentType<Props> }>
+) {
+  const page = routeModule(load);
+  return {
+    Component: page.Component,
+    loader() {
+      appLayoutRoute.warm();
+      page.warm();
+      return null;
+    }
+  };
+}
 
 // The route loader keeps the current page visible until the destination can
 // render synchronously, including the nested layouts of the workspace surface.

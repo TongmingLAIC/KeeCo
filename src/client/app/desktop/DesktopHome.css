@@ -579,7 +579,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   background: var(--keeco-color-bg-fill);
   backdrop-filter: blur(20px);
   border-top: 1px solid #fff;
-  padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  padding: 10px 10px max(10px, var(--keeco-safe-bottom));
 }
 .os-mobile-navigation a {
   display: flex;
@@ -596,12 +596,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-accent);
   font-weight: 600;
 }
-@media (max-width: 1190px) and (min-width: 768px) {
-  .os-desktop-shortcuts {
-    display: none !important;
-  }
-}
-@media (max-width: 540px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .os-mobile .os-topbar {
     padding: 20px 16px 8px;
   }

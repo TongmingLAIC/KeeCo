@@ -16,11 +16,12 @@ import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useHostFeature } from '../../shared/host/useHostFeature';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import './WorkspaceAccountMenu.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export function WorkspaceAccountMenu({
   rail = false,
@@ -30,7 +31,7 @@ export function WorkspaceAccountMenu({
   beforeNavigate?: () => boolean;
 }) {
   const Trigger = rail ? SidebarRailButton : Button;
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   useInterfaceLanguage();
   const { user, status, logout } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -43,7 +44,7 @@ export function WorkspaceAccountMenu({
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const signedIn = status === 'authenticated';
-  const localOwner = user?.kind === 'local-owner';
+  const localOwner = isLocalOwner(user);
   const management = useManagementScopes(user);
   const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
   const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
@@ -189,7 +190,7 @@ export function WorkspaceAccountMenu({
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </SidebarLink>
-          {open && !hasMobileNativeCarrier() && <WorkspaceApplicationMenu />}
+          {open && hostCapability('applicationDownloads') && <WorkspaceApplicationMenu />}
           <SidebarLink kind="menu" to="/docs/app/" reloadDocument role="menuitem">
             <NavigationIcon name="help" />
             <span>{interfaceCopy('帮助')}</span>

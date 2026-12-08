@@ -285,19 +285,6 @@
 .collaboration-event-divider {
   color: var(--app-text-tertiary, var(--app-subtle));
 }
-@media (max-width: 600px) {
-  .collaboration-author-message {
-    column-gap: 9px;
-  }
-  .collaboration-think-body {
-    margin-left: 36px;
-  }
-  .collaboration-agent-span-body {
-    margin-left: 18px;
-    padding-left: 12px;
-  }
-}
-
 /* Adjacent turns by the same author read as a continuation, without merging identities. */
 .collaboration-run-stream.collaboration-author-continuation {
   margin-top: -12px;

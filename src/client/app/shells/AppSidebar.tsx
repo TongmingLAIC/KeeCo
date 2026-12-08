@@ -11,6 +11,7 @@ import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
 import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 export function AppSidebar({
   collapsed,
@@ -50,21 +51,23 @@ export function AppSidebar({
 
   const menuItems = useMemo(
     () =>
-      appNavItems.map((item) => {
-        const Icon = item.icon;
-        const label = item.to ? (
-          <Link to={item.to} aria-label={item.label}>
-            {item.label}
-          </Link>
-        ) : (
-          item.label
-        );
-        return {
-          key: item.key,
-          icon: <ApplicationGlyph icon={Icon} className="app-app-sidebar-item-icon" size={18} />,
-          label
-        };
-      }),
+      appNavItems
+        .filter((item) => item.key !== 'kee' || hostCapability('keeApplication'))
+        .map((item) => {
+          const Icon = item.icon;
+          const label = item.to ? (
+            <Link to={item.to} aria-label={item.label}>
+              {item.label}
+            </Link>
+          ) : (
+            item.label
+          );
+          return {
+            key: item.key,
+            icon: <ApplicationGlyph icon={Icon} className="app-app-sidebar-item-icon" size={18} />,
+            label
+          };
+        }),
     [location.pathname, location.search]
   );
 

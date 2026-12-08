@@ -77,7 +77,7 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .session-plugin-composer {
     grid-template-columns: 1fr;
     gap: 12px;

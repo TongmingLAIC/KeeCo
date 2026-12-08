@@ -169,15 +169,16 @@ export function PublishedPluginResourceRecord({
               <Button variant="outlined" onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
-            ) : currentInstallations.length ? (
-              <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
-                {copy('管理')}
-              </Button>
             ) : (
-              install
+              currentInstallations.length > 0 && (
+                <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
+                  {copy('管理')}
+                </Button>
+              )
             )}
           </>
         }
+        primaryAction={!management && !currentInstallations.length && install}
         sections={sections}
         factsHeading={copy('关于')}
         facts={[

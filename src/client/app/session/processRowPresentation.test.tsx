@@ -301,13 +301,15 @@ describe('the plugin that ran a call', () => {
     // The row already names it: the details do not repeat it.
     fireEvent.click(screen.getByRole('button', { name: /检索资料/ }));
     expect(screen.queryByLabelText('工具来源')).toBeNull();
+    expect(screen.queryByText('knowledge.query')).toBeNull();
   });
 
   it('stays in the details when the session recorded no plugin for the provider', () => {
     render(conversation(query, []));
     expect(document.querySelector('.sess-plugin-source')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /检索资料/ }));
-    expect(screen.getByLabelText('工具来源').textContent).toBe('知识订阅');
+    expect(screen.getByLabelText('工具来源').textContent).toContain('知识订阅');
+    expect(document.querySelector('.sess-plugin-source')).toBeNull();
   });
 
   it('is still recognized from an older adoption fact that carries no lifecycle', () => {
@@ -339,6 +341,84 @@ describe('the plugin that ran a call', () => {
       )
     );
     expect(document.querySelector('.sess-plugin-source')).toBeNull();
+  });
+
+  it('keeps the source of an automation lookup inside its expanded result card', () => {
+    const { container } = render(
+      conversation({
+        tool: 'automation.catalog',
+        status: 'succeeded',
+        toolDisplay: { provider: '自动化任务', operation: '查找自动化执行对象' },
+        receipt: { output: { agents: [{ name: '示例智能体' }], plans: [] } }
+      })
+    );
+    const row = screen.getByRole('button', { name: '查找自动化执行对象，已完成' });
+    expect(screen.queryByText('自动化任务')).toBeNull();
+    fireEvent.click(row);
+
+    const output = screen.getByRole('region', { name: '执行输出' });
+    const source = screen.getByLabelText('工具来源');
+    expect(output.textContent).toContain('示例智能体');
+    expect(output.parentElement?.contains(source)).toBe(true);
+    expect(source.textContent).toContain('自动化任务');
+    expect(container.querySelector('.sess-plugin-source')).toBeNull();
+    expect(screen.queryByText('automation.catalog')).toBeNull();
+  });
+
+  it('shows the memory operation, decision time and result from a saved MCP call', () => {
+    const tool = `linkeemem_memory_save_${'a'.repeat(20)}`;
+    const decidedBy = '01900000-0000-7000-8000-000000000007';
+    const intentId = '01900000-0000-7000-8000-000000000008';
+    const decidedAt = '2026-12-02T06:00:00.000Z';
+    const { container } = render(
+      conversation({
+        runId: 'fixture-run',
+        callId: 'fixture-call',
+        tool,
+        title: `使用工具 ${tool}`,
+        activity: {
+          version: 1,
+          action: 'tool',
+          identity: tool,
+          name: `使用工具 ${tool}`,
+          source: 'call'
+        },
+        status: 'succeeded',
+        approval: { status: 'approved', requestDigest: 'digest', decidedBy, decidedAt },
+        detail: JSON.stringify({
+          parameters: JSON.stringify({ content: '示例记录' }),
+          output: JSON.stringify({
+            isError: false,
+            content: [],
+            value: {
+              intentId,
+              state: 'succeeded',
+              sendAttempts: 1,
+              wireRequestIds: ['fixture-wire-request'],
+              result: { content: [{ type: 'text', text: '已保存示例记录' }] }
+            }
+          })
+        })
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '保存记忆，已完成' }));
+
+    const approval = screen.getByLabelText('授权结果');
+    expect(approval.querySelector('summary')?.textContent).toBe('保存记忆已允许');
+    expect(approval.querySelector('time')?.dateTime).toBe(decidedAt);
+    expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('示例记录');
+    expect(screen.getByRole('region', { name: '执行输出' }).textContent).toContain(
+      '已保存示例记录'
+    );
+    for (const identifier of [
+      tool,
+      decidedBy,
+      intentId,
+      'wireRequestIds',
+      'fixture-wire-request'
+    ]) {
+      expect(container.textContent).not.toContain(identifier);
+    }
   });
 });
 

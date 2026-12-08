@@ -88,8 +88,8 @@ vi.mock('@keeco/plugins/authoring/client/session/useSessionOptimizations', () =>
   })
 }));
 vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => mocks.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => mocks.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' })
@@ -955,7 +955,7 @@ it('keeps historical and ordinary new files collapsed until explicitly opened', 
   const view = render(page());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   openChanges();
-  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   putFile('file-one', 'v2');
   view.rerender(page());
@@ -1106,7 +1106,7 @@ it('places creation results in the shared right panel even without files', async
   expect(document.querySelector('.sess-conversation .sess-creations')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
   expect(mocks.decideCreation).toHaveBeenCalledWith(job, 'publish');
-  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.creations = [{ ...job, version: 2 }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
@@ -1121,7 +1121,7 @@ it('places creation results in the shared right panel even without files', async
   expect(screen.getByRole('region', { name: '产物与进展提示' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '中文摘要 等待你确认发布' }));
   expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.creations = [{ ...job, confirmation: undefined, state: 'draft' }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
@@ -1173,14 +1173,14 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   expect(document.querySelector('.sess-conversation .sess-optimizations')).toBeNull();
   const budget = screen.getByLabelText('候选数');
   fireEvent.change(budget, { target: { value: '3' } });
-  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.optimizations = [{ ...job, version: 2 }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   expect(screen.queryByRole('tablist')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '技能优化 待设置' }));
   expect(screen.getByLabelText('候选数')).toHaveProperty('value', '3');
-  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.optimizations = [
     {
       ...job,

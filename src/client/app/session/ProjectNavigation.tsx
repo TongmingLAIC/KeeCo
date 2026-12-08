@@ -41,7 +41,7 @@ import {
   Plus,
   SquarePen
 } from 'lucide-react';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
@@ -67,6 +67,7 @@ import {
   readDraggedId,
   reorderedIds
 } from './sessionOrganization';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export type ProjectDisplayMode = 'project' | 'recent';
 interface NavigationPreferences {
@@ -137,7 +138,7 @@ export function SidebarProjects({
   knownSessions = []
 }: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
   const [recentExpanded, setRecentExpanded] = useState<string[]>([]);
   const groupedProjects = useMemo(
@@ -575,7 +576,7 @@ function ProjectTreeRow({
   reload: number;
 }) {
   useInterfaceLanguage();
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const titleId = useId();
   const activityId = titleId + '-activity';
   const projectActivity = useProjectActivity(project.members.map((member) => member.id));
@@ -902,7 +903,7 @@ function ProjectRowPreview({
 
   const path = project.localFolder?.path || project.externalAgent?.projectPath;
   const device =
-    project.localFolder && user?.kind === 'local-owner'
+    project.localFolder && isLocalOwner(user)
       ? user.deviceName || interfaceCopy('本机')
       : undefined;
   return (

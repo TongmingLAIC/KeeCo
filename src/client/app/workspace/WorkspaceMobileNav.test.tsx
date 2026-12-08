@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
+import { workspaceNavEntries } from './workspaceNavEntries';
 const state = vi.hoisted(() => ({
   activate: vi.fn(),
   toggle: vi.fn(),
@@ -45,6 +46,7 @@ function show(path = '/files', returnTo?: string) {
       ]}
     >
       <WorkspaceMobileNav
+        entries={workspaceNavEntries.filter(({ key }) => key !== 'kee' || !state.native)}
         surfaces={[
           {
             id: 'market',
@@ -95,7 +97,7 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '能力', '自动化']) {
+  for (const name of ['文件', '知识', '能力', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
   for (const name of ['应用商店', '考拉', '授权']) {

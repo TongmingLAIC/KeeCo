@@ -104,8 +104,8 @@
     flex-shrink: 0;
   }
   .sess-root[data-mobile-conversation='true'] .sess-conversation-header {
-    min-height: calc(54px + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
+    min-height: calc(54px + var(--keeco-safe-top));
+    padding-top: var(--keeco-safe-top);
   }
   .sess-conversation-actions {
     gap: 4px;

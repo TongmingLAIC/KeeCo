@@ -8,14 +8,25 @@ import detail from '@keeco/components/advanced/conversation/dsh/ToolDetails.modu
 export function ToolBody({
   structured,
   input,
+  source,
   children
 }: {
   structured: boolean;
   input: ReactNode;
+  source?: string | undefined;
   children: ReactNode;
 }) {
   const inputLabel = interfaceCopy('输入');
   const outputLabel = interfaceCopy('执行输出');
+  const sourceLabel = interfaceCopy('工具来源');
+  const attribution = source && (
+    <dl className={detail.fields} aria-label={sourceLabel}>
+      <div className={detail.field}>
+        <dt>{sourceLabel}</dt>
+        <dd>{source}</dd>
+      </div>
+    </dl>
+  );
   if (structured)
     return (
       <div className={detail.root}>
@@ -28,6 +39,7 @@ export function ToolBody({
           <li className={detail.item}>
             <section aria-label={outputLabel}>{children}</section>
           </li>
+          {attribution && <li className={detail.item}>{attribution}</li>}
         </ul>
       </div>
     );
@@ -50,6 +62,12 @@ export function ToolBody({
         </span>
         <div className={css.ioText}>{children}</div>
       </section>
+      {attribution && (
+        <>
+          <span className={css.ioDivider} aria-hidden />
+          <div className={css.ioSource}>{attribution}</div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { storedBuiltinPackageName } from '@keeco/contracts';
 import { AtSign, type LucideIcon } from 'lucide-react';
@@ -38,7 +38,6 @@ import {
   type PluginPackage
 } from '../pages/pluginLibraryPresentation';
 import { loadStandardPluginPackages } from '../pages/standardPluginPackages';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import {
   agentMentionNavigationState,
   type AgentMentionNavigationState
@@ -51,6 +50,7 @@ import {
 import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
 import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const recommendedPlugins = [
   { packageKey: '@keeco/plugins/linkee-community', icon: communityIcon },
@@ -70,12 +70,10 @@ function isMemoryWorkspace(entry: HomeRecentEntry) {
 export function HomeWelcome({
   active = true,
   composer,
-  reportStartupPending,
   pluginMentions
 }: {
   active?: boolean;
   composer?: ReactNode;
-  reportStartupPending?: ((pending: boolean | undefined) => void) | undefined;
   pluginMentions?: SessionComposerSurface['pluginMentions'];
 }) {
   const language = useInterfaceLanguage();
@@ -96,7 +94,7 @@ export function HomeWelcome({
   ];
   const hasRecentPlugins = recent.some((item) => item.kind === 'plugin');
   // Mobile recents already resolve through the live session plugin catalog.
-  const usePluginDirectory = !hasMobileNativeCarrier();
+  const usePluginDirectory = hostCapability('managedPlugins');
   const hasRecentSessionPlugins = recent.some(
     (item) => item.kind === 'plugin' && !isMemoryWorkspace(item)
   );
@@ -130,11 +128,6 @@ export function HomeWelcome({
       (hasRecentPlugins && directory.isLoading) ||
       (hasRecentSessionPlugins && executionCatalog.isLoading) ||
       (hasRecentMemory && memoryWorkspaceStatus === 'loading'));
-  useLayoutEffect(
-    () => reportStartupPending?.(loadingRecent),
-    [reportStartupPending, loadingRecent]
-  );
-  useLayoutEffect(() => () => reportStartupPending?.(undefined), [reportStartupPending]);
   function mentionsFor(packageKey: string, installationId?: string) {
     const options = pluginMentions?.options ?? [];
     const matches = options.filter(
@@ -240,8 +233,7 @@ export function HomeWelcome({
         ];
       })
     : shortcuts;
-  const loadingCards =
-    (loadingRecent && !reportStartupPending) || (active && recommended && directory.isLoading);
+  const loadingCards = loadingRecent || (active && recommended && directory.isLoading);
   return (
     <div className="home-welcome" data-inline-composer={composer ? true : undefined}>
       <div className="home-welcome-content">

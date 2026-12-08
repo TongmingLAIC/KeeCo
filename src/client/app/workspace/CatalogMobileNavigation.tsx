@@ -8,7 +8,7 @@ export function CatalogMobileNavigation({
   children,
   className = ''
 }: {
-  title: ReactNode;
+  title?: ReactNode;
   label: string;
   current: string | undefined;
   children: ReactNode;

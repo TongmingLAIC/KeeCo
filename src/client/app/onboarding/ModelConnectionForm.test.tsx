@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   selfMaasProvidersApi,
@@ -10,6 +10,8 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
 import { ApiError } from '@keeco/shared/api/errors';
+import { arkModelConnectionApi } from '@keeco/plugins/volcengine-ark/client';
+import { modelServiceDirectory } from '@keeco/contracts/omniroute/model-service-setup';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
 import { changedConnectionEndpoint } from '@keeco/components/advanced/ProviderConnectionFields';
@@ -50,6 +52,7 @@ beforeEach(() => {
     data: [{ id: 'model-a', displayName: 'Friendly' }, { id: 'model-b' }]
   });
   vi.spyOn(selfMaasCatalogApi, 'create');
+  vi.spyOn(arkModelConnectionApi, 'available').mockResolvedValue({ data: { available: false } });
 });
 afterEach(() => {
   cleanup();
@@ -324,15 +327,144 @@ it('configures a Coding Plan key without requesting a URL, protocol or model nam
   );
 });
 
+it('registers an Ark inference endpoint ID through the guided setup', async () => {
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValueOnce({
+    id: 'catalog-ark'
+  } as SelfMaasCatalogView);
+  vi.mocked(checkModelReadiness).mockResolvedValueOnce({
+    status: 'unavailable',
+    failure: { code: 'modelhub_not_found', status: 404 }
+  } as ModelReadiness);
+
+  mount();
+  chooseProvider('火山方舟通用 API（北京）');
+  expect(screen.getByRole('button', { name: '加载模型' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('方舟 API Key'), { target: { value: 'test-ark-key' } });
+  fireEvent.change(screen.getByLabelText('默认模型（选填）'), {
+    target: { value: 'ep-fixture' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+
+  await waitFor(() => expect(checkModelReadiness).toHaveBeenCalledWith('catalog-ark'));
+  expect(selfMaasProvidersApi.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      apiKey: 'test-ark-key'
+    })
+  );
+  expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      providerId: provider.id,
+      upstreamModelId: 'ep-fixture',
+      protocol: 'openai.chat'
+    })
+  );
+  expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['volcengine-ark', '火山方舟通用 API（北京）', '/api/v3'],
+  ['volcengine-coding-plan', '火山方舟 Coding Plan', '/api/coding/v3']
+])('reuses the %s browser authorization to load models', async (presetId, name, path) => {
+  const imported = {
+    ...provider,
+    name,
+    baseUrl: `https://ark.cn-beijing.volces.com${path}`
+  };
+  const id = 'browser-authorization';
+  vi.mocked(arkModelConnectionApi.available).mockResolvedValue({ data: { available: true } });
+  vi.spyOn(arkModelConnectionApi, 'start').mockResolvedValue({
+    data: { id, status: 'authorizing' }
+  });
+  vi.spyOn(arkModelConnectionApi, 'view').mockResolvedValue({
+    data: {
+      id,
+      status: 'ready',
+      profiles: [{ name: 'main', region: 'cn-beijing', project: 'workspace' }]
+    }
+  });
+  vi.spyOn(arkModelConnectionApi, 'importProfile').mockResolvedValue({ data: imported });
+  vi.mocked(selfMaasProvidersApi.update).mockResolvedValue(imported);
+
+  mount(presetId);
+  fireEvent.click(await screen.findByRole('button', { name: '在浏览器登录方舟' }));
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '方舟配置' }));
+  fireEvent.click((await screen.findAllByText('main · workspace'))[0]!);
+  fireEvent.click(screen.getByRole('button', { name: '导入连接' }));
+  await screen.findByRole('button', { name: '更换密钥' });
+  expect(arkModelConnectionApi.start).toHaveBeenCalledWith(presetId);
+  expect(arkModelConnectionApi.importProfile).toHaveBeenCalledWith(id, 'main', expect.any(String));
+  load();
+  await screen.findByText('Friendly · model-a');
+  expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledWith(imported.id, 'openai.chat');
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(vi.mocked(selfMaasProvidersApi.update).mock.calls[0]?.[1]).not.toHaveProperty('apiKey');
+});
+
+it('registers a Seedance model for the video gateway from a saved Ark connection', async () => {
+  const existing = {
+    ...provider,
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    providerKey: 'ark-fixture'
+  };
+  vi.spyOn(arkModelConnectionApi, 'foundationModels').mockResolvedValue({
+    data: {
+      providerId: existing.id,
+      queryId: 'base-models',
+      source: 'provider',
+      scope: 'foundation-models',
+      models: [
+        { id: 'doubao-seedance-fixture', domain: 'VideoGeneration' },
+        { id: 'text-fixture', domain: 'LLM' }
+      ]
+    }
+  });
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({ id: 'video-1' } as SelfMaasCatalogView);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          fixedChoice="volcengine-ark"
+          embedded
+          existingProvider={existing}
+          storageKey="ark-media-models"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const directory = within(screen.getByRole('region', { name: '方舟媒体和向量模型' }));
+  const browse = directory.getByRole('button', { name: '浏览模型' }) as HTMLButtonElement;
+  await waitFor(() => expect(browse.disabled).toBe(false));
+  fireEvent.click(browse);
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '方舟基础模型' }));
+  expect(screen.queryByText('text-fixture')).toBeNull();
+  fireEvent.click((await screen.findAllByText('视频 · doubao-seedance-fixture'))[0]!);
+  fireEvent.click(directory.getByRole('button', { name: '添加模型' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: existing.id,
+        upstreamModelId: 'doubao-seedance-fixture',
+        protocol: 'ark.video',
+        modelTypes: ['video']
+      })
+    )
+  );
+});
+
 it('requires a new key and saves a separate connection when switching providers after discovery', async () => {
   mount();
   chooseProvider('智谱标准 API（中国）');
-  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'first-test-key' } });
+  fireEvent.change(screen.getByLabelText('标准 API Key'), { target: { value: 'first-test-key' } });
   load();
   await screen.findByText('Friendly · model-a');
   fireEvent.click(screen.getByText('Friendly · model-a'));
   chooseProvider('DeepSeek');
-  expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('');
+  expect(((await screen.findByLabelText('API Key')) as HTMLInputElement).value).toBe('');
   load();
   await screen.findByText('请填写 API Key');
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
@@ -691,6 +823,69 @@ it('stores the first model the provider directory returned, without a local capa
   const created = vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0];
   expect(created).not.toHaveProperty('contextLength');
   expect(created).not.toHaveProperty('protocolCapabilities');
+});
+
+it('renders the connection content a service declares with the host controls', async () => {
+  const host = modelServiceDirectory.builtin();
+  modelServiceDirectory.configure(undefined, {
+    builtin: host.map((registration) =>
+      registration.service.id !== 'Model/keeco/deepseek'
+        ? registration
+        : {
+            ...registration,
+            service: {
+              ...registration.service,
+              endpoints: registration.service.endpoints.map((endpoint) => ({
+                ...endpoint,
+                connection: {
+                  credentialUrl: 'https://console.acme.example/keys',
+                  credentialHelp: '在控制台创建密钥。',
+                  modelIdHelp: '填写部署名称。',
+                  documentationUrl: 'https://docs.acme.example/models',
+                  i18n: { 'en-US': { modelIdHelp: 'Enter the deployment name.' } }
+                }
+              }))
+            }
+          }
+    )
+  });
+  try {
+    mount('deepseek');
+    expect(screen.getByText('在控制台创建密钥。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /获取 API Key/ }).getAttribute('href')).toBe(
+      'https://console.acme.example/keys'
+    );
+    expect(screen.getByText('console.acme.example')).toBeTruthy();
+    expect(screen.getByText('填写部署名称。')).toBeTruthy();
+    expect(screen.queryByText('可直接输入模型名称。加载列表时会保存连接。')).toBeNull();
+    expect(screen.getByRole('link', { name: /模型文档/ }).getAttribute('href')).toBe(
+      'https://docs.acme.example/models'
+    );
+    cleanup();
+    await i18n.changeLanguage('en-US');
+    mount('deepseek');
+    expect(screen.getByText('Enter the deployment name.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Get an API key/ })).toBeTruthy();
+    cleanup();
+    mount('volcengine-ark');
+    expect(screen.getByLabelText('Ark API Key')).toBeTruthy();
+  } finally {
+    cleanup();
+    await i18n.changeLanguage('zh-CN');
+    modelServiceDirectory.configure(undefined, { builtin: host });
+  }
+});
+
+it('names the credential an endpoint declares and lists every key it accepts', () => {
+  mount();
+  chooseProvider('智谱 Coding Plan（中国）');
+  expect(screen.getByLabelText('API Key')).toBeTruthy();
+  expect(
+    screen.getByText('可使用：个人 Coding Plan API Key / 团队 Coding Plan API Key')
+  ).toBeTruthy();
+  cleanup();
+  mount('volcengine-ark');
+  expect(screen.getByLabelText('方舟 API Key')).toBeTruthy();
 });
 
 it('saves a brand-new connection before handing it to the host model dialog', async () => {

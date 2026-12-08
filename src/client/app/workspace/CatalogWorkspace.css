@@ -106,9 +106,6 @@
   border-bottom: 1px solid var(--keeco-color-split);
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .catalog-page-header .keeco-page-header-main {
-    padding-block: var(--keeco-space-3);
-  }
   .catalog-view-links a {
     min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
     box-sizing: border-box;

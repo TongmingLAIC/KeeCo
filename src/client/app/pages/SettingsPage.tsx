@@ -1,11 +1,11 @@
 import { settingsSectionFor } from '../settings/settingsNavigation';
 import { Navigate, useLocation } from 'react-router-dom';
 import { UserTaskDefaultsSettingsPage } from '../shells/UserTaskDefaultsSettings';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 
 export default function SettingsPage() {
   const location = useLocation();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const migratedHref = migratedSettingsHref(location.search);
   if (migratedHref) return <Navigate to={migratedHref} replace />;
   const requested = compact

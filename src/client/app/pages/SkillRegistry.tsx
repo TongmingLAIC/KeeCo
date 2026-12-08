@@ -320,6 +320,7 @@ type Skill = {
   key?: string;
   name: string;
   description?: string;
+  localPath?: string;
   status: string;
   latestRevisionId?: string;
   latestRevisionStatus?: string;
@@ -338,7 +339,7 @@ export function useSkillRegistry(enabled: boolean, identity: string, search: str
       return data.filter(
         (s) =>
           s.createdByCurrentUser &&
-          (s.origin === 'authored' || s.key?.startsWith('creator.')) &&
+          (s.origin === 'authored' || s.key?.startsWith('creator.') || Boolean(s.localPath)) &&
           s.status === 'active' &&
           s.latestRevisionId &&
           s.latestRevisionStatus === 'ready' &&
@@ -374,25 +375,40 @@ export function CreatedSkills({
   if (query.isError)
     return <LoadFailure title={copy('无法读取 KeeCo 创建的技能')} onRetry={query.refetch} />;
   if (!rows.length) return null;
+  const authored = rows.filter(
+    ({ skill }) => skill.origin === 'authored' || skill.key?.startsWith('creator.')
+  );
+  const local = rows.filter((row) => !authored.includes(row));
+  const groups = [
+    [copy('本机技能'), local],
+    [copy('KeeCo 创建的技能'), authored]
+  ] as const;
   return (
-    <CapabilityList title={copy('KeeCo 创建的技能')}>
-      {rows.map(({ skill, name, description }) => (
-        <CapabilityListItem
-          key={skill.id}
-          name={name}
-          description={description}
-          icon={<CapabilityCatalogMark category="skills" />}
-        >
-          {frameworkOwner && (
-            <FrameworkSkillDisclosure
-              key={skill.latestRevisionId}
-              owner={frameworkOwner}
-              initiallyOpen={false}
-              detail={{ skillId: skill.id, revisionId: skill.latestRevisionId! }}
-            />
-          )}
-        </CapabilityListItem>
-      ))}
-    </CapabilityList>
+    <>
+      {groups.map(
+        ([title, group]) =>
+          group.length > 0 && (
+            <CapabilityList key={title} title={title}>
+              {group.map(({ skill, name, description }) => (
+                <CapabilityListItem
+                  key={skill.id}
+                  name={name}
+                  description={description || skill.localPath}
+                  icon={<CapabilityCatalogMark category="skills" />}
+                >
+                  {frameworkOwner && (
+                    <FrameworkSkillDisclosure
+                      key={skill.latestRevisionId}
+                      owner={frameworkOwner}
+                      initiallyOpen={false}
+                      detail={{ skillId: skill.id, revisionId: skill.latestRevisionId! }}
+                    />
+                  )}
+                </CapabilityListItem>
+              ))}
+            </CapabilityList>
+          )
+      )}
+    </>
   );
 }

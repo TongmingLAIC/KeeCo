@@ -1,8 +1,3 @@
-import { lazy } from 'react';
-import { McpManagementContentContext } from '@keeco/shared/pluginUI/catalogManagement';
-import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
-import { ApplicationUIProvider } from './plugins/runtime';
-import './plugins/permissionSlots';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
@@ -19,15 +14,7 @@ import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/teleme
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { enforceUserTimingBudget } from './userTimingBudget';
 import { router } from './routes';
-
-// Authorized file bytes can be previewed before the document editing plugin is activated.
-const OfficeBytesPreview = lazy(() =>
-  import('@keeco/plugins/documents/client/OfficeBytesPreview').then((module) => ({
-    default: module.OfficeBytesPreview
-  }))
-);
-
-const McpManagementContent = lazy(() => import('./pages/McpManagementContent'));
+import { StartupScreen } from './StartupScreen';
 
 setClientApp('app');
 setupI18n();
@@ -43,14 +30,8 @@ function startApplication() {
     // Re-enable StrictMode after that upstream lifecycle issue is resolved.
     <QueryClientProvider client={queryClient}>
       <BrandingProvider app="app">
-        <AuthProvider>
-          <ApplicationUIProvider synchronize>
-            <OfficePreviewContext.Provider value={OfficeBytesPreview}>
-              <McpManagementContentContext.Provider value={McpManagementContent}>
-                <RouterProvider router={router} />
-              </McpManagementContentContext.Provider>
-            </OfficePreviewContext.Provider>
-          </ApplicationUIProvider>
+        <AuthProvider startupFallback={<StartupScreen />}>
+          <RouterProvider router={router} />
         </AuthProvider>
       </BrandingProvider>
     </QueryClientProvider>

@@ -8,9 +8,11 @@ import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { MobileChromeScope, useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
+import type { MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import './CapabilitiesWorkspace.css';
 
@@ -19,15 +21,27 @@ const HeadingSlot = createContext<HTMLDivElement | null>(null);
 export function CapabilityCatalogHeader({
   title,
   leading,
-  actions
+  back,
+  actions,
+  primaryAction
 }: {
   title: string;
   leading?: ReactNode;
+  /** With `leading`, the top bar's way back on mobile; the leading control stays on desktop. */
+  back?: MobileBack | undefined;
   actions?: ReactNode;
+  primaryAction?: ReactNode;
 }) {
   const target = useContext(HeadingSlot);
   const header = (
-    <PageHeader className="catalog-page-header" title={title} leading={leading} actions={actions} />
+    <PageHeader
+      className="catalog-page-header"
+      title={title}
+      leading={leading}
+      back={back}
+      actions={actions}
+      primaryAction={primaryAction}
+    />
   );
   return target ? createPortal(header, target) : header;
 }
@@ -42,7 +56,7 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   useInterfaceLanguage();
   const location = useLocation();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const sidebar = useWorkspaceSidebar('capabilities');
   const sidebarCollapsed = !compact && sidebar?.open === false;
   const selected = capabilitySection(location.pathname);
@@ -51,6 +65,7 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   const updateLabel = updateCount
     ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
     : undefined;
+  const { hoisted, chrome } = useMobilePageChrome({ title: interfaceCopy('能力') }, compact);
   const updateBadge = updateLabel && (
     <Badge
       className="capabilities-update-count"
@@ -62,9 +77,10 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   );
   return (
     <div className="capabilities-workspace" data-sidebar-collapsed={sidebarCollapsed || undefined}>
+      {chrome}
       {compact ? (
         <CatalogMobileNavigation
-          title={<strong>{interfaceCopy('能力')}</strong>}
+          title={hoisted ? undefined : <strong>{interfaceCopy('能力')}</strong>}
           label={interfaceCopy('能力分类')}
           current={selected?.key}
         >
@@ -105,7 +121,9 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
         <div className="capabilities-content">
           <ContentLoadingIsolation>
             <HeadingSlot.Provider value={heading}>
-              <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+              <SidebarSlot.Provider value={slot}>
+                <MobileChromeScope>{children}</MobileChromeScope>
+              </SidebarSlot.Provider>
             </HeadingSlot.Provider>
           </ContentLoadingIsolation>
         </div>

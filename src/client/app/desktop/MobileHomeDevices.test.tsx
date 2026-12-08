@@ -24,8 +24,8 @@ const state = vi.hoisted(() => ({
     }>
   }
 }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => state.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => state.compact
 }));
 vi.mock('../session/useRemoteSessionGroups', () => ({ useRemoteSessionGroups: () => state }));
 vi.mock('../session/SessionLayout', () => ({ useSharedSessionLayout: () => undefined }));
