@@ -11,7 +11,9 @@ import type {
   SessionPreviewFrame,
   SessionStreamEnvelope
 } from '@keeco/contracts';
-import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
+import { MemoryCallError, memoryCallRoute, type MemoryCallReader } from '@keeco/execution-plane';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 import { officeSessionActivity } from '@keeco/plugins/documents';
 import { readKleinSessionActivity } from '@keeco/plugins/klein';
 import {
@@ -139,36 +141,33 @@ export function registerSessionEventRoutes(
   options: SessionEventRouteOptions
 ): void {
   const { store, reader, projection, hub, resolveActor } = options;
-  app.get('/api/v1/sessions/:sessionId/memory-calls/:itemId', async (request, reply) => {
-    reply.header('cache-control', 'private, no-store');
-    const actor = resolveActor(request);
-    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
-    const denied = await applicationDenied(request, actor, ['sessions.read']);
-    if (denied) return failure(request, reply, denied);
-    const service = options.memoryCalls?.();
-    if (!service) return reply.code(503).send({ error: { code: 'memory_call_unavailable' } });
-    const { sessionId, itemId } = request.params as { sessionId: string; itemId: string };
-    try {
-      const result = await sessionApplicationFor(options, request).withPermissions(
-        actor,
-        ['sessions.read'],
-        () => service.read(actor, sessionId, itemId)
-      );
-      const revoked = await applicationDenied(request, actor, ['sessions.read']);
-      return revoked ? failure(request, reply, revoked) : result;
-    } catch (error) {
+  mountHostRoutes(app, [memoryCallRoute], {
+    context(request) {
+      const actor = resolveActor(request);
+      if (!actor) throw new RouteError(401, 'authentication_required', 'Authentication required.');
+      const refuse = (denied: RouteFailure | undefined) => {
+        if (denied) throw new RouteError(denied.status, denied.code, denied.message);
+      };
+      return {
+        async read(sessionId, itemId) {
+          refuse(await applicationDenied(request, actor, ['sessions.read']));
+          const service = options.memoryCalls?.();
+          if (!service) throw new MemoryCallError('memory_call_unavailable');
+          const result = await sessionApplicationFor(options, request).withPermissions(
+            actor,
+            ['sessions.read'],
+            () => service.read(actor, sessionId, itemId)
+          );
+          refuse(await applicationDenied(request, actor, ['sessions.read']));
+          return result;
+        }
+      };
+    },
+    invalid: () => new RouteError(400, 'invalid_request', 'Invalid request.'),
+    failure(error) {
       const application = sessionApplicationFailureOf(error);
-      if (application) return failure(request, reply, application);
-      if (!(error instanceof MemoryCallError)) throw error;
-      return reply
-        .code(
-          error.code === 'memory_call_denied'
-            ? 403
-            : error.code === 'memory_call_unavailable'
-              ? 503
-              : 409
-        )
-        .send({ error: { code: error.code, message: '无法读取本次记忆记录，请刷新后重试。' } });
+      if (!application) throw error;
+      return new RouteError(application.status, application.code, application.message);
     }
   });
   const maxStreams = options.maxStreams ?? 200;

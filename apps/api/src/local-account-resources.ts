@@ -1,15 +1,21 @@
 import { requestAccountTodos } from '@keeco/plugins/todos/remote';
-import { requestAccountResource } from '@keeco/plugins/enterprise-link/flow';
-import { accountResourceRequestSchema, mobileAccountTodoSchema } from '@keeco/contracts';
+import {
+  accountResourceRoute,
+  requestAccountResource,
+  type AccountResourceRouteContext
+} from '@keeco/plugins/enterprise-link/flow';
+import { mobileAccountTodoSchema } from '@keeco/contracts';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { OutboundCredentialPort, SqliteAccountConnections } from '@keeco/identity';
+import type { OutboundCredentialPort, AccountConnections } from '@keeco/identity';
 
 /** The trusted local host owns the remote address and credential. The UI can
  * select only an existing connection and an explicitly supported resource-use operation. */
 export function registerLocalAccountResources(
   app: FastifyInstance,
   deps: {
-    links: SqliteAccountConnections;
+    links: AccountConnections;
     credentials: OutboundCredentialPort;
     actor(request: FastifyRequest): { ownerId?: string } | null;
     fetchImpl?: typeof fetch;
@@ -36,29 +42,17 @@ export function registerLocalAccountResources(
       return reply.code(Number(result.status)).send({ error: result });
     return result;
   });
-  // The coverage ledger discovers the individual HTTP routes from this list.
-  for (const action of [
-    'catalog',
-    'summary',
-    'model',
-    'agent',
-    'result',
-    'cancel',
-    'approval'
-  ] as const) {
-    app.post(`/api/v1/account/resources/${action}`, async (request, reply) => {
-      reply.header('cache-control', 'private, no-store');
+  mountHostRoutes(app, [accountResourceRoute], {
+    context(request): AccountResourceRouteContext {
       const owner = async () => deps.actor(request)?.ownerId ?? null;
-      if (!(await owner())) return reply.code(401).send();
-      if (request.headers.origin !== `${request.protocol}://${request.host}`)
-        return reply.code(403).send();
-      const parsed = accountResourceRequestSchema.safeParse(request.body);
-      if (!parsed.success)
-        return reply
-          .code(400)
-          .send({ error: { code: 'invalid_resource_request', message: '资源请求格式无效。' } });
-      const result = await requestAccountResource({ ...deps, owner }, { action, ...parsed.data });
-      return reply.code(result.status).send(result.body);
-    });
-  }
+      if (!deps.actor(request)?.ownerId)
+        throw new RouteError(401, 'unauthenticated', '没有有效会话');
+      return { request: (command) => requestAccountResource({ ...deps, owner }, command) };
+    },
+    invalid: () => new RouteError(400, 'invalid_resource_request', '资源请求格式无效。'),
+    failure(error) {
+      throw error;
+    },
+    refusal: (error) => ({ error: { code: error.code, message: error.message } })
+  });
 }

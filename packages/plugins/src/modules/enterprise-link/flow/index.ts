@@ -20,11 +20,17 @@ import { z } from 'zod';
 import { isEntityId, isAccountReferenceIncludingLegacy } from '@keeco/ids';
 import { decodeBase64Text } from '@keeco/contracts/base64';
 import { pairingConsumedSchema } from '@keeco/contracts/connection-transport';
-import type { AccountResourceCommand, AccountResourceResult } from '@keeco/contracts';
+import {
+  accountResourceActionSchema,
+  accountResourceRequestSchema,
+  type AccountResourceCommand,
+  type AccountResourceResult
+} from '@keeco/contracts';
+import { RouteError, RouteReply, type HostRoute } from '@keeco/contracts/host-route';
 import type {
   AccountConnection,
   OutboundCredentialPort,
-  SqliteAccountConnections
+  AccountConnections
 } from '@keeco/identity/portable';
 
 const entity = z.string().refine(isEntityId);
@@ -153,7 +159,7 @@ export async function verifyConnectionInstance(
 
 export async function requestAccountResource(
   deps: {
-    links: Pick<SqliteAccountConnections, 'list' | 'finish'>;
+    links: Pick<AccountConnections, 'list' | 'finish'>;
     credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
     owner: () => Promise<string | null>;
     fetchImpl?: typeof fetch;
@@ -260,9 +266,30 @@ export async function requestAccountResource(
   }
 }
 
+export interface AccountResourceRouteContext {
+  /** Uses the caller's own connection with the credential this host holds for it. */
+  request(command: AccountResourceCommand): Promise<AccountResourceResult>;
+}
+
+export const accountResourceRoute = {
+  method: 'POST',
+  path: '/api/v1/account/resources/:action',
+  operation: 'account.resources' as const,
+  sameOrigin: true,
+  async handler(ctx, { params, body }) {
+    const action = accountResourceActionSchema.safeParse((params as { action?: unknown }).action);
+    if (!action.success) throw new RouteError(404, 'not_found', '资源操作不存在。');
+    const parsed = accountResourceRequestSchema.safeParse(body);
+    if (!parsed.success)
+      throw new RouteError(400, 'invalid_resource_request', '资源请求格式无效。');
+    const result = await ctx.request({ action: action.data, ...parsed.data });
+    return new RouteReply(result.status, result.body);
+  }
+} satisfies HostRoute<AccountResourceRouteContext>;
+
 export interface DeviceAuthorizationFlowDeps {
   signal?: AbortSignal;
-  links: SqliteAccountConnections;
+  links: AccountConnections;
   credentials: OutboundCredentialPort;
   fetchImpl?: typeof fetch;
   /** 32 random bytes as unpadded base64url — the presented device-key proof. */

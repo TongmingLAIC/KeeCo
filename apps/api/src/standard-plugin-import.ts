@@ -1,3 +1,4 @@
+import { requestOwner } from './host.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { PluginOwner } from '@keeco/contracts';
 import {
@@ -22,7 +23,11 @@ import {
 import type { ManagedPluginService } from '@keeco/plugin-platform';
 import {
   StandardPluginError,
+  StandardPluginRefusal,
+  standardPluginControlRoutes,
+  standardPluginRefusal,
   type StandardActor,
+  type StandardPluginRouteContext,
   type StandardPackageSupply,
   type StandardPluginService
 } from '@keeco/plugin-platform';
@@ -47,6 +52,7 @@ import {
 } from '@keeco/plugins/memory/public';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { mountHostRoutes } from './host-routes.js';
 import {
   initializeHostBundle,
   isHostBundleInstallation,
@@ -68,14 +74,10 @@ import {
 
 import { connectedComponentIds, mcpRegistry, type McpRegistrySources } from './mcp-registry.js';
 
-function personalCatalogOwner(request: FastifyRequest): PluginOwner | null {
-  if (request.localActor) return { kind: 'local-owner', id: request.localActor.ownerId };
-  const id =
-    request.accountPrincipal?.authentication.accountId ?? request.sessionPrincipal?.accountId;
-  return id ? { kind: 'account', id } : null;
-}
+const personalCatalogOwner = (request: FastifyRequest): PluginOwner | null => requestOwner(request);
 
 export interface StandardPluginRoutesOptions {
+  localFiles?: import('./local-resource-directory.js').LocalResourceView;
   mcpRegistry?: McpRegistrySources;
   memoryServer?: {
     detect?(): Promise<{ url: string; requiresAuthorization?: true } | undefined>;
@@ -157,19 +159,6 @@ const installSchema = z.strictObject({
   scopeKind: z.enum(['tenant', 'workspace', 'user']).optional(),
   scopeId: z.string().min(1).nullable().optional()
 });
-const lifecycleSchema = z.strictObject({
-  expectedControlVersion: z.number().int().positive(),
-  targetPackageId: z.string().min(1).optional(),
-  reason: z.string().max(500).optional()
-});
-const revokeSchema = lifecycleSchema.extend({ removeLocalFiles: z.boolean().optional() });
-const enableSchema = lifecycleSchema.extend({
-  approvedDigest: z
-    .string()
-    .regex(/^sha256:[a-f0-9]{64}$/)
-    .optional()
-});
-const paramsSchema = z.strictObject({ id: z.string().min(1) });
 function error(
   reply: FastifyReply,
   code: string,
@@ -367,140 +356,137 @@ export function registerStandardPluginRoutes(
       return { import: true, catalog: true };
     })
   );
-  app.get(
-    '/api/v1/standard-plugins/cordis',
-    handler(async (actor, _request, reply) => {
-      await options.service.assertAction(actor, 'read');
-      if (!options.cordisInventory) return error(reply, 'cordis_catalog_unavailable', 503);
-      return { items: await options.cordisInventory(actor) };
-    })
-  );
-  app.get(
-    '/api/v1/standard-plugins/packages',
-    handler(async (actor) => {
-      const revisions = (await options.service.listRevisions(actor)).filter(
-        (revision) => storedBuiltinPackageName(revision.packageKey) !== '@keeco/plugins/files'
+  const listPackages = async (actor: StandardActor) => {
+    const files = await options.localFiles?.({
+      tenantId: actor.tenantId,
+      userId: actor.subjectId
+    });
+    const revisions = (await options.service.listRevisions(actor)).filter(
+      (revision) =>
+        storedBuiltinPackageName(revision.packageKey) !== '@keeco/plugins/files' &&
+        (!files?.has(revision.packageId) || files.get(revision.packageId)?.state === 'available')
+    );
+    const previousMemory =
+      coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
+    const mounted = options.platformEntries?.(actor) ?? [];
+    const runtimeControl = async (key: string) => {
+      const control = await options.runtimeControls?.view(key);
+      if (control?.available)
+        return {
+          key: control.key,
+          revision: control.revision,
+          active: control.active,
+          status: control.status
+        };
+    };
+    const memoryControl =
+      coreOffer &&
+      mounted.some((row) => row.registered && row.runtime?.key === memoryManagement.key)
+        ? await runtimeControl(memoryManagement.key)
+        : undefined;
+    const memoryLifecycle = memoryControl ? { runtimeControl: memoryControl } : {};
+    // Developing a package is a fact about the package: a release imported plainly later keeps it.
+    const authored = new Set(
+      revisions
+        .filter(
+          (revision) =>
+            revision.acquisition?.channel === 'authored' ||
+            revision.acquisition?.channel === 'generated'
+        )
+        .map((revision) => revision.packageKey)
+    );
+    // An imported head keeps its own manifest and installation/upgrade path.
+    const catalogOffers = offers.filter((offer) => {
+      if ('bundle' in offer || offer.managedService) return true;
+      const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
+      return (
+        !head ||
+        head.digest === offer.supply.digest ||
+        (offer === coreOffer && isShippedLinkeeMemDigest(head.digest))
       );
-      const previousMemory =
-        coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
-      const mounted = options.platformEntries?.(actor) ?? [];
-      const runtimeControl = async (key: string) => {
-        const control = await options.runtimeControls?.view(key);
-        if (control?.available)
-          return {
-            key: control.key,
-            revision: control.revision,
-            active: control.active,
-            status: control.status
-          };
-      };
-      const memoryControl =
-        coreOffer &&
-        mounted.some((row) => row.registered && row.runtime?.key === memoryManagement.key)
-          ? await runtimeControl(memoryManagement.key)
-          : undefined;
-      const memoryLifecycle = memoryControl ? { runtimeControl: memoryControl } : {};
-      // Developing a package is a fact about the package: a release imported plainly later keeps it.
-      const authored = new Set(
-        revisions
-          .filter(
-            (revision) =>
-              revision.acquisition?.channel === 'authored' ||
-              revision.acquisition?.channel === 'generated'
-          )
-          .map((revision) => revision.packageKey)
-      );
-      // An imported head keeps its own manifest and installation/upgrade path.
-      const catalogOffers = offers.filter((offer) => {
-        if ('bundle' in offer || offer.managedService) return true;
-        const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
-        return (
-          !head ||
-          head.digest === offer.supply.digest ||
-          (offer === coreOffer && isShippedLinkeeMemDigest(head.digest))
+    });
+    const packages = await Promise.all(
+      revisions.map(async (revision) => {
+        const disk = files?.get(revision.packageId);
+        const host = offers.find(
+          (row) =>
+            row.supply.packageKey === revision.packageKey &&
+            (row.supply.digest === revision.digest ||
+              (row === coreOffer && isShippedLinkeeMemDigest(revision.digest)))
         );
-      });
-      const packages = await Promise.all(
-        revisions.map(async (revision) => {
-          const host = offers.find(
-            (row) =>
-              row.supply.packageKey === revision.packageKey &&
-              (row.supply.digest === revision.digest ||
-                (row === coreOffer && isShippedLinkeeMemDigest(revision.digest)))
+        return {
+          packageId: revision.packageId,
+          packageKey: revision.components.some((part) => part.kind === 'bundle-host')
+            ? storedBuiltinPackageName(revision.packageKey)
+            : revision.packageKey,
+          ...(options.sharedMcpPackages?.includes(revision.packageKey)
+            ? { sharesMcpTools: true }
+            : {}),
+          originalVersion: revision.originalVersion,
+          digest: revision.digest,
+          ...(disk ? { localPath: disk.path } : {}),
+          ...(authored.has(revision.packageKey) ? { authored: true } : {}),
+          ...(host
+            ? {
+                ...host.managedService?.catalog,
+                ...(host === coreOffer ? memoryLifecycle : {}),
+                builtin: host.key,
+                ...(await host.presentation?.(actor))
+              }
+            : {}),
+          ...standardPluginCatalogEntry(revision, bundles, host?.supply)
+        };
+      })
+    );
+    const platformPlugins = (
+      await Promise.all(
+        platformProducts.map(async ({ entries, inactiveState, product }) => {
+          const roots = entries.map((entry) =>
+            mounted.find((row) => row.id === entry.id && row.name === entry.name)
           );
+          if (!roots.every((root) => root?.registered)) return null;
+          const runtime = roots.length === 1 ? roots[0]?.runtime : undefined;
+          const control = runtime?.management ? await runtimeControl(runtime.key) : undefined;
+          const platformState =
+            control?.status === 'disabled'
+              ? 'installed_disabled'
+              : control?.status === 'failed'
+                ? 'failed'
+                : (control?.active ?? roots.every((root) => root?.active))
+                  ? 'active'
+                  : inactiveState;
           return {
-            packageId: revision.packageId,
-            packageKey: revision.components.some((part) => part.kind === 'bundle-host')
-              ? storedBuiltinPackageName(revision.packageKey)
-              : revision.packageKey,
-            ...(options.sharedMcpPackages?.includes(revision.packageKey)
-              ? { sharesMcpTools: true }
-              : {}),
-            originalVersion: revision.originalVersion,
-            digest: revision.digest,
-            ...(authored.has(revision.packageKey) ? { authored: true } : {}),
-            ...(host
-              ? {
-                  ...host.managedService?.catalog,
-                  ...(host === coreOffer ? memoryLifecycle : {}),
-                  builtin: host.key,
-                  ...(await host.presentation?.(actor))
-                }
-              : {}),
-            ...standardPluginCatalogEntry(revision, bundles, host?.supply)
+            ...product,
+            platformState,
+            ...(control ? { runtimeControl: control } : {})
           };
         })
-      );
-      const platformPlugins = (
-        await Promise.all(
-          platformProducts.map(async ({ entries, inactiveState, product }) => {
-            const roots = entries.map((entry) =>
-              mounted.find((row) => row.id === entry.id && row.name === entry.name)
-            );
-            if (!roots.every((root) => root?.registered)) return null;
-            const runtime = roots.length === 1 ? roots[0]?.runtime : undefined;
-            const control = runtime?.management ? await runtimeControl(runtime.key) : undefined;
-            const platformState =
-              control?.status === 'disabled'
-                ? 'installed_disabled'
-                : control?.status === 'failed'
-                  ? 'failed'
-                  : (control?.active ?? roots.every((root) => root?.active))
-                    ? 'active'
-                    : inactiveState;
-            return {
-              ...product,
-              platformState,
-              ...(control ? { runtimeControl: control } : {})
-            };
-          })
-        )
-      ).filter((product) => product !== null);
-      // Which connection plugins run for this user decides which sources the catalog offers.
-      const connections = capabilityConnections(await options.service.listInstallations(actor));
-      return {
-        packages,
-        connections,
-        ...(platformPlugins.length ? { platformPlugins } : {}),
-        ...(catalogOffers.length
-          ? {
-              builtins: catalogOffers.map(({ key, supply, managedService }) => {
-                const revision = key === coreOffer?.key && previousMemory ? previousMemory : supply;
-                return {
-                  ...standardPluginCatalogEntry(revision, bundles, supply),
-                  ...managedService?.catalog,
-                  ...(key === coreOffer?.key ? memoryLifecycle : {}),
-                  key,
-                  packageKey: revision.packageKey,
-                  digest: revision.digest,
-                  version: revision.originalVersion
-                };
-              })
-            }
-          : {})
-      };
-    })
-  );
+      )
+    ).filter((product) => product !== null);
+    // Which connection plugins run for this user decides which sources the catalog offers.
+    const connections = capabilityConnections(await options.service.listInstallations(actor));
+    return {
+      packages,
+      connections,
+      ...(platformPlugins.length ? { platformPlugins } : {}),
+      ...(catalogOffers.length
+        ? {
+            builtins: catalogOffers.map(({ key, supply, managedService }) => {
+              const revision = key === coreOffer?.key && previousMemory ? previousMemory : supply;
+              return {
+                ...standardPluginCatalogEntry(revision, bundles, supply),
+                ...managedService?.catalog,
+                ...(key === coreOffer?.key ? memoryLifecycle : {}),
+                key,
+                packageKey: revision.packageKey,
+                digest: revision.digest,
+                version: revision.originalVersion
+              };
+            })
+          }
+        : {})
+    };
+  };
   async function readCatalogAsset(
     actor: StandardActor,
     asset: { artifactId: string; sizeBytes: number; digest: string },
@@ -774,67 +760,64 @@ export function registerStandardPluginRoutes(
       )
     }))
   );
-  app.get(
-    '/api/v1/standard-plugins/installations',
-    handler(async (actor, request) => {
-      const rows = (await options.service.listInstallations(actor)).filter(
-        (row) => storedBuiltinPackageName(row.revision.packageKey) !== '@keeco/plugins/files'
-      );
-      const inventory = (request.query as { inventory?: string }).inventory;
-      const memory =
-        coreOffer && rows.some((row) => isShippedLinkeeMemDigest(row.revision.digest))
-          ? await options.memoryServer?.status(actor)
-          : undefined;
-      const ready =
-        inventory === 'mcp' &&
-        rows.some((row) => row.revision.components.some((c) => c.kind === 'mcp-server'))
-          ? ((await options.connectedMcp?.(actor)) ?? [])
-          : [];
-      const origins = inventory === 'skills' ? ((await options.skillOrigins?.(request)) ?? []) : [];
+  const listInstallations = async (actor: StandardActor, request: FastifyRequest) => {
+    const rows = (await options.service.listInstallations(actor)).filter(
+      (row) => storedBuiltinPackageName(row.revision.packageKey) !== '@keeco/plugins/files'
+    );
+    const inventory = (request.query as { inventory?: string }).inventory;
+    const memory =
+      coreOffer && rows.some((row) => isShippedLinkeeMemDigest(row.revision.digest))
+        ? await options.memoryServer?.status(actor)
+        : undefined;
+    const ready =
+      inventory === 'mcp' &&
+      rows.some((row) => row.revision.components.some((c) => c.kind === 'mcp-server'))
+        ? ((await options.connectedMcp?.(actor)) ?? [])
+        : [];
+    const origins = inventory === 'skills' ? ((await options.skillOrigins?.(request)) ?? []) : [];
 
-      const shipped = new Map(
-        options.hostBundles?.map(({ supply }) => [supply.packageKey, supply.digest])
+    const shipped = new Map(
+      options.hostBundles?.map(({ supply }) => [supply.packageKey, supply.digest])
+    );
+    return rows.map((row) => {
+      const { installation, revision } = row;
+      const digest = shipped.get(revision.packageKey);
+      const skillOrigin = origins.find(
+        (o) => o.installationId === installation.id && o.packageId === revision.packageId
       );
-      return rows.map((row) => {
-        const { installation, revision } = row;
-        const digest = shipped.get(revision.packageKey);
-        const skillOrigin = origins.find(
-          (o) => o.installationId === installation.id && o.packageId === revision.packageId
-        );
-        const inventoryRow = {
-          ...row,
-          ...(options.service.canRemoveLocalFiles(actor, installation, revision)
-            ? { localFilesRemovable: true }
-            : {}),
-          ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey) &&
-          memory?.installationId !== installation.id
-            ? { standaloneMcp: true }
-            : {}),
-          ...(revision.components.some((part) => part.kind === 'bundle-host')
-            ? {
-                revision: { ...revision, packageKey: storedBuiltinPackageName(revision.packageKey) }
-              }
-            : {}),
-          ...(memory?.installationId === installation.id && memory.endpoint
-            ? { memoryEndpoint: memory.endpoint }
-            : {}),
-          ...(skillOrigin ? { skillOrigin: skillOrigin.label } : {}),
-          ...(inventory === 'mcp'
-            ? {
-                connectedComponentIds: connectedComponentIds(row, ready)
-              }
-            : {})
-        };
-        return options.syncShippedRevisions &&
-          digest &&
-          installation.scopeKind === 'user' &&
-          installation.scopeId === actor.subjectId &&
-          isHostBundleInstallation(installation.idempotencyKey, revision.packageKey, 'user')
-          ? { ...inventoryRow, managedRevisionDigest: digest }
-          : inventoryRow;
-      });
-    })
-  );
+      const inventoryRow = {
+        ...row,
+        ...(options.service.canRemoveLocalFiles(actor, installation, revision)
+          ? { localFilesRemovable: true }
+          : {}),
+        ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey) &&
+        memory?.installationId !== installation.id
+          ? { standaloneMcp: true }
+          : {}),
+        ...(revision.components.some((part) => part.kind === 'bundle-host')
+          ? {
+              revision: { ...revision, packageKey: storedBuiltinPackageName(revision.packageKey) }
+            }
+          : {}),
+        ...(memory?.installationId === installation.id && memory.endpoint
+          ? { memoryEndpoint: memory.endpoint }
+          : {}),
+        ...(skillOrigin ? { skillOrigin: skillOrigin.label } : {}),
+        ...(inventory === 'mcp'
+          ? {
+              connectedComponentIds: connectedComponentIds(row, ready)
+            }
+          : {})
+      };
+      return options.syncShippedRevisions &&
+        digest &&
+        installation.scopeKind === 'user' &&
+        installation.scopeId === actor.subjectId &&
+        isHostBundleInstallation(installation.idempotencyKey, revision.packageKey, 'user')
+        ? { ...inventoryRow, managedRevisionDigest: digest }
+        : inventoryRow;
+    });
+  };
   app.get(
     '/api/v1/standard-plugins/mcp-registry',
     handler(async (actor, request, reply) => {
@@ -1159,20 +1142,14 @@ export function registerStandardPluginRoutes(
     })
   );
   app.post(
-    '/api/v1/standard-plugins/packages/:id/code-approval',
-    handler(async (actor, request) => {
-      const { id } = paramsSchema.parse(request.params);
-      const body = z
-        .strictObject({ digest: z.string().regex(/^sha256:[a-f0-9]{64}$/), approved: z.boolean() })
-        .parse(request.body);
-      await options.service.setCodeApproval(actor, id, body.digest, body.approved);
-      return { approved: body.approved, digest: body.digest };
-    })
-  );
-  app.post(
     '/api/v1/standard-plugins/installations',
     handler(async (actor, request, reply) => {
       const body = installSchema.parse(request.body);
+      const local = (
+        await options.localFiles?.({ tenantId: actor.tenantId, userId: actor.subjectId })
+      )?.get(body.packageId);
+      if (local && (local.state === 'missing' || local.state === 'invalid'))
+        return error(reply, 'local_package_unavailable', 409);
       const { installation: installed, revision } = await options.service.installWithRevision(
         actor,
         {
@@ -1325,49 +1302,33 @@ export function registerStandardPluginRoutes(
       return options.service.capabilityAccess(actor, id, change.capability, change.digest, change);
     })
   );
-  app.get(
-    '/api/v1/standard-plugins/installations/:id',
-    handler(async (actor, request) =>
-      options.service.inspect(actor, paramsSchema.parse(request.params).id)
-    )
-  );
-  for (const action of ['enable', 'disable', 'upgrade', 'revoke', 'recover'] as const) {
-    app.post(
-      `/api/v1/standard-plugins/installations/:id/${action}`,
-      handler(async (actor, request) => {
-        const { id } = paramsSchema.parse(request.params);
-        if (action === 'enable') {
-          const body = enableSchema.parse(request.body);
-          return options.service.enable(
-            actor,
-            id,
-            body.expectedControlVersion,
-            body.approvedDigest
-          );
-        }
-        if (action === 'revoke') {
-          const body = revokeSchema.parse(request.body);
-          return options.service.revoke(
-            actor,
-            id,
-            body.expectedControlVersion,
-            body.reason ?? '',
-            body.removeLocalFiles
-          );
-        }
-        const body = lifecycleSchema.parse(request.body);
-        if (action === 'upgrade') {
-          if (!body.targetPackageId)
-            throw new StandardPluginError('invalid_package', 'Explicit target required');
-          return options.service.upgrade(
-            actor,
-            id,
-            body.expectedControlVersion,
-            body.targetPackageId
-          );
-        }
-        return options.service[action](actor, id, body.expectedControlVersion);
-      })
-    );
-  }
+  mountHostRoutes(app, standardPluginControlRoutes, {
+    async context(request): Promise<StandardPluginRouteContext> {
+      if (options.service.durability === 'memory')
+        throw new StandardPluginRefusal(503, 'persistent_platform_required');
+      const actor = await options.resolveActor(request);
+      if (!actor) throw new StandardPluginRefusal(401, 'unauthenticated');
+      const inventory = options.cordisInventory;
+      return {
+        actor,
+        service: options.service,
+        packages: () => listPackages(actor),
+        installations: () => listInstallations(actor, request),
+        cordis: inventory ? () => inventory(actor) : null
+      };
+    },
+    invalid: () => new StandardPluginRefusal(400, 'invalid_request'),
+    failure: standardPluginRefusal,
+    refusal: (refused) => ({
+      error: {
+        code: refused.code,
+        ...(refused instanceof StandardPluginRefusal && refused.reason
+          ? { reason: refused.reason }
+          : {}),
+        ...(refused instanceof StandardPluginRefusal && refused.detail
+          ? { message: refused.detail }
+          : {})
+      }
+    })
+  });
 }
