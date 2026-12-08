@@ -1000,6 +1000,7 @@ export function OfficeSheetTools({
                         headings: sheet.printOptions?.headings,
                         horizontalCentered: sheet.printOptions?.horizontalCentered,
                         verticalCentered: sheet.printOptions?.verticalCentered,
+                        leftToRight: sheet.printOptions?.leftToRight,
                         disabled: locked,
                         onToggle: (patch) =>
                           void session.run('transact', {

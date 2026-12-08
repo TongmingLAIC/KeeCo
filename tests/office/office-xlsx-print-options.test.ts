@@ -31,7 +31,7 @@ function fixture(printOptions = ''): Uint8Array {
 function printOptionsOf(document: Uint8Array) {
   const engine = new XlsxFormatEngine();
   const sheets = engine.inspect(document).metadata['sheets'] as Array<{
-    printOptions?: { gridLines?: boolean; headings?: boolean };
+    printOptions?: { gridLines?: boolean; headings?: boolean; leftToRight?: boolean };
   }>;
   return sheets[0]!.printOptions;
 }
@@ -50,6 +50,14 @@ test('keeps the other flag when toggling one on an existing element', () => {
     { type: 'setPrintOptions', sheetId: 's1', headings: false }
   ]);
   expect(printOptionsOf(saved.document)).toEqual({ gridLines: true, headings: false });
+});
+
+test('turns on left-to-right print order without dropping other flags', () => {
+  const engine = new XlsxFormatEngine();
+  const saved = engine.apply(fixture('<printOptions gridLines="1"/>'), [
+    { type: 'setPrintOptions', sheetId: 's1', leftToRight: true }
+  ]);
+  expect(printOptionsOf(saved.document)).toEqual({ gridLines: true, leftToRight: true });
 });
 
 test('declares setPrintOptions in capabilities', () => {

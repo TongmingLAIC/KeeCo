@@ -420,6 +420,8 @@ export interface XlsxSheet {
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    /** Print left-to-right even on a right-to-left sheet (printOptions@leftToRight). */
+    leftToRight?: boolean;
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;

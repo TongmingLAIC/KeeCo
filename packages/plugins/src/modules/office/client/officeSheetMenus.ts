@@ -557,11 +557,13 @@ export function officeSheetViewItems(
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    leftToRight?: boolean;
     onToggle?: (patch: {
       gridLines?: boolean;
       headings?: boolean;
       horizontalCentered?: boolean;
       verticalCentered?: boolean;
+      leftToRight?: boolean;
     }) => void;
     disabled?: boolean;
   },
@@ -843,6 +845,12 @@ export function officeSheetViewItems(
               label: (print.verticalCentered ? '✓ ' : '') + interfaceCopy('垂直居中'),
               disabled: print.disabled,
               onClick: () => print.onToggle!({ verticalCentered: !print.verticalCentered })
+            },
+            {
+              key: 'view-print:left-to-right',
+              label: (print.leftToRight ? '✓ ' : '') + interfaceCopy('从左到右打印'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ leftToRight: !print.leftToRight })
             }
           ]
         }
