@@ -345,6 +345,13 @@ export function OfficeSheetTools({
       commands: [{ type: 'insertRows', sheetId: sheet.sheetId, atRow: at, count }]
     });
   };
+  const insertColumnsDisabled = locked || !selected || !commands.includes('insertColumns');
+  const insertColumns = ({ at, count }: { at: number; count: number }) => {
+    if (insertColumnsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertColumns', sheetId: sheet.sheetId, atCol: at, count }]
+    });
+  };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -814,7 +821,8 @@ export function OfficeSheetTools({
                   chartDisabled
                     ? undefined
                     : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
-                  insertRowsDisabled ? undefined : insertRows
+                  insertRowsDisabled ? undefined : insertRows,
+                  insertColumnsDisabled ? undefined : insertColumns
                 )
               },
               {
@@ -1562,6 +1570,7 @@ export function OfficeSheetTools({
               : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
           }
           insertRows={insertRowsDisabled ? undefined : insertRows}
+          insertColumns={insertColumnsDisabled ? undefined : insertColumns}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1710,12 +1719,14 @@ function OfficeSheetInsertMenu({
   range,
   insertChart,
   chartOptions,
-  insertRows
+  insertRows,
+  insertColumns
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
   insertRows?: (edit: { at: number; count: number }) => void;
+  insertColumns?: (edit: { at: number; count: number }) => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1727,7 +1738,14 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, chartOptions, insertRows),
+        items: officeSheetInsertItems(
+          range,
+          true,
+          insertChart,
+          chartOptions,
+          insertRows,
+          insertColumns
+        ),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

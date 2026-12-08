@@ -64,7 +64,8 @@ export function officeSheetInsertItems(
   quick = false,
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
-  insertRows?: (edit: { at: number; count: number }) => void
+  insertRows?: (edit: { at: number; count: number }) => void,
+  insertColumns?: (edit: { at: number; count: number }) => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -119,32 +120,40 @@ export function officeSheetInsertItems(
     : pending('insert-chart', interfaceCopy('图表'));
   const aboveLabel = interfaceCopy('在上方插入{{v0}}行', { v0: rows });
   const belowLabel = interfaceCopy('在下方插入{{v0}}行', { v0: rows });
-  // Row insertion is implemented; column insertion is not, so only the two row
-  // entries go live when a handler and a selection are present.
-  const rowChildren: Items =
+  const leftLabel = interfaceCopy('在左侧插入{{v0}}列', { v0: columns });
+  const rightLabel = interfaceCopy('在右侧插入{{v0}}列', { v0: columns });
+  // Each entry goes live only when its handler and a selection are present; the
+  // rest stay pending.
+  const rowChildren: Items = [
     insertRows && selected
-      ? [
-          {
-            key: 'insert-rows:0',
-            label: aboveLabel,
-            onClick: () => insertRows({ at: selected.top, count: rows })
-          },
-          {
-            key: 'insert-rows:1',
-            label: belowLabel,
-            onClick: () => insertRows({ at: selected.bottom + 1, count: rows })
-          },
-          ...pendingItems('insert-columns', [
-            interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
-            interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
-          ])
-        ]
-      : pendingItems('insert-rows', [
-          aboveLabel,
-          belowLabel,
-          interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
-          interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
-        ]);
+      ? {
+          key: 'insert-rows:0',
+          label: aboveLabel,
+          onClick: () => insertRows({ at: selected.top, count: rows })
+        }
+      : pending('insert-rows:0', aboveLabel),
+    insertRows && selected
+      ? {
+          key: 'insert-rows:1',
+          label: belowLabel,
+          onClick: () => insertRows({ at: selected.bottom + 1, count: rows })
+        }
+      : pending('insert-rows:1', belowLabel),
+    insertColumns && selected
+      ? {
+          key: 'insert-columns:0',
+          label: leftLabel,
+          onClick: () => insertColumns({ at: selected.left, count: columns })
+        }
+      : pending('insert-columns:0', leftLabel),
+    insertColumns && selected
+      ? {
+          key: 'insert-columns:1',
+          label: rightLabel,
+          onClick: () => insertColumns({ at: selected.right + 1, count: columns })
+        }
+      : pending('insert-columns:1', rightLabel)
+  ];
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),

@@ -261,6 +261,54 @@ it('keeps the insert row entries disabled when the engine lacks insertRows', asy
   }
 });
 
+it('inserts columns left and right of the selection when the engine supports insertColumns', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertColumns'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="B2"
+        range="B2:D4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '行列' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在左侧插入3列' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertColumns', sheetId: 's1', atCol: 2, count: 3 }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '行列' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在右侧插入3列' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertColumns', sheetId: 's1', atCol: 5, count: 3 }]
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('sorts the selection by its first column through reorderRangeRows', async () => {
   vi.stubGlobal(
     'ResizeObserver',

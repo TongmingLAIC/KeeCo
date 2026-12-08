@@ -323,6 +323,7 @@ type CellEdit =
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'insertRows'; sheetId: string; atRow: number; count: number }
+  | { type: 'insertColumns'; sheetId: string; atCol: number; count: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
   | { type: 'setSheetZeroHeight'; sheetId: string; zeroHeight: boolean }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
@@ -439,6 +440,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRowHidden',
         'setRowHeight',
         'insertRows',
+        'insertColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -1233,6 +1235,15 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet row insertion is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'insertColumns') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'atCol', 'count'].includes(key)) ||
+        boundedInteger(command['atCol'], 1, 16_384) === null ||
+        boundedInteger(command['count'], 1, 16_384) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column insertion is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setDefaultRowHeight') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'height'].includes(key)) ||
@@ -1476,6 +1487,54 @@ function shiftSqrefRows(value: string, at: number, count: number): string | null
   const shifted: string[] = [];
   for (const token of tokens) {
     const next = shiftReferenceRows(token, at, count);
+    if (next === null) return null;
+    shifted.push(next);
+  }
+  return shifted.join(' ');
+}
+
+/** The column-axis twin of shiftReferenceRows: shift one A1 token (optionally
+ *  absolute) or `A1:B2` range by an insert of `count` columns at `at`. Columns
+ *  at or right of `at` move right; a range straddling `at` grows to absorb the
+ *  new columns. Returns null when a token is unparseable or a result overflows
+ *  the sheet, so the caller refuses rather than writing a bad address. */
+function shiftReferenceColumns(ref: string, at: number, count: number): string | null {
+  const parts = ref.split(':');
+  if (parts.length > 2) return null;
+  const parse = (
+    token: string
+  ): { absCol: string; col: string; absRow: string; row: number } | null => {
+    const match = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6})$/.exec(token);
+    if (!match) return null;
+    const column = columnPosition(match[2]!);
+    const row = Number(match[4]);
+    if (column === null || !Number.isInteger(row) || row < 1 || row > 1_048_576) return null;
+    return { absCol: match[1]!, col: match[2]!, absRow: match[3]!, row };
+  };
+  const lo = parse(parts[0]!);
+  const hi = parts.length === 2 ? parse(parts[1]!) : lo;
+  if (!lo || !hi) return null;
+  const shift = (column: number): number => (column >= at ? column + count : column);
+  const newLo = shift(columnPosition(lo.col)!);
+  const newHi = shift(columnPosition(hi.col)!);
+  if (newLo > 16_384 || newHi > 16_384) return null;
+  const letters = (column: number): string => cellName(1, column).replace(/[0-9]+$/, '');
+  const token = (absCol: string, column: number, absRow: string, row: number): string =>
+    `${absCol}${letters(column)}${absRow}${row}`;
+  const head = token(lo.absCol, newLo, lo.absRow, lo.row);
+  return parts.length === 2 ? `${head}:${token(hi.absCol, newHi, hi.absRow, hi.row)}` : head;
+}
+
+/** Shift a whitespace-separated `sqref` list on the column axis. */
+function shiftSqrefColumns(value: string, at: number, count: number): string | null {
+  const tokens = value
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== '');
+  if (!tokens.length) return null;
+  const shifted: string[] = [];
+  for (const token of tokens) {
+    const next = shiftReferenceColumns(token, at, count);
     if (next === null) return null;
     shifted.push(next);
   }
@@ -8850,10 +8909,11 @@ function patchRangeValues(
 }
 
 /** Reject a worksheet that carries drawing objects (shapes, pictures, OLE
- *  controls). Their anchors are EMU coordinates that a row insert would leave
+ *  controls). Their anchors are EMU coordinates that an insert would leave
  *  pointing at the wrong cells; the package guard already refuses workbooks
- *  with charts, tables or pivots, so this covers the sheet-only drawing case. */
-function refuseInsertDrawing(root: XmlElement): void {
+ *  with charts, tables or pivots, so this covers the sheet-only drawing case.
+ *  `axis` names the inserted direction (行/列) in the message. */
+function refuseInsertDrawing(root: XmlElement, axis: string): void {
   for (const name of [
     'drawing',
     'legacyDrawing',
@@ -8865,12 +8925,12 @@ function refuseInsertDrawing(root: XmlElement): void {
     if (directChildren(root, SHEET, name).length > 0)
       throw new OfficeError(
         'operationUnsupported',
-        '工作表含有图形或对象，插入行会使其位置失效，原文件未修改。'
+        `工作表含有图形或对象，插入${axis}会使其位置失效，原文件未修改。`
       );
 }
 
 /** Formula bodies and internal hyperlink destinations need cell-reference rewrites too. */
-function refuseInsertInlineReferences(root: XmlElement): void {
+function refuseInsertInlineReferences(root: XmlElement, axis: string): void {
   const hasFormula = (element: XmlElement): boolean =>
     element.children.some(
       (node) =>
@@ -8884,22 +8944,22 @@ function refuseInsertInlineReferences(root: XmlElement): void {
   if (formulaRanges.some(hasFormula))
     throw new OfficeError(
       'operationUnsupported',
-      '工作表含有条件公式或验证公式，插入行未改写这些引用，原文件未修改。'
+      `工作表含有条件公式或验证公式，插入${axis}未改写这些引用，原文件未修改。`
     );
   if (directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) => attr(link, 'location')))
     throw new OfficeError(
       'operationUnsupported',
-      '工作表含有内部超链接目标，插入行未改写这些引用，原文件未修改。'
+      `工作表含有内部超链接目标，插入${axis}未改写这些引用，原文件未修改。`
     );
 }
 
 /** Refuse a sheet with any formula: the engine rewrites only sheet names inside
- *  formulas, not cell references, so a row insert would silently corrupt them. */
-function refuseInsertFormulas(parsed: ParsedSheet): void {
+ *  formulas, not cell references, so an insert would silently corrupt them. */
+function refuseInsertFormulas(parsed: ParsedSheet, axis: string): void {
   if (parsed.formula)
     throw new OfficeError(
       'operationUnsupported',
-      '工作表包含公式，插入行会破坏公式引用，原文件未修改。'
+      `工作表包含公式，插入${axis}会破坏公式引用，原文件未修改。`
     );
 }
 
@@ -8914,8 +8974,8 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
     throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
-  refuseInsertDrawing(root);
-  refuseInsertInlineReferences(root);
+  refuseInsertDrawing(root, '行');
+  refuseInsertInlineReferences(root, '行');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
@@ -9065,6 +9125,231 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
   const rowBreaks = child(root, 'rowBreaks');
   if (rowBreaks)
     for (const brk of directChildren(rowBreaks, SHEET, 'brk')) {
+      const id = Number(attr(brk, 'id'));
+      if (!Number.isInteger(id) || id <= 0) continue;
+      if (id >= at) shiftOpen(brk, 'id', String(id + count));
+    }
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
+/** Insert `count` blank columns before `atCol`, shifting every column at or
+ *  right of it to the right. The `<row>` elements and their cell order stay;
+ *  each cell whose column is at/right of `at` is re-emitted with its column
+ *  letters shifted, keeping its raw bytes otherwise. `<cols>` ranges that
+ *  straddle `at` are split so the new columns take the default width while the
+ *  left segment keeps its own. Worksheet-level references (merges, auto filter,
+ *  conditional formats, validations, hyperlinks, column page breaks, dimension)
+ *  are shifted on their open tags. Mirrors patchInsertRows. */
+function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '列');
+  refuseInsertInlineReferences(root, '列');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(source.subarray(element.start, element.end));
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const shiftRef = (value: string): string => {
+    const next = shiftReferenceColumns(value, at, count);
+    if (next === null)
+      throw new OfficeError('operationUnsupported', '现有引用地址无法安全平移，原文件未修改。');
+    return next;
+  };
+  const shiftSqref = (value: string): string => {
+    const next = shiftSqrefColumns(value, at, count);
+    if (next === null)
+      throw new OfficeError('operationUnsupported', '现有引用地址无法安全平移，原文件未修改。');
+    return next;
+  };
+
+  // <dimension ref> is advisory but cheap to keep consistent.
+  const dimension = child(root, 'dimension');
+  const dimensionRef = dimension ? attr(dimension, 'ref') : undefined;
+  if (dimension && dimensionRef) {
+    const next = shiftRef(dimensionRef);
+    if (next !== dimensionRef) shiftOpen(dimension, 'ref', next);
+  }
+
+  // <cols>: split any range straddling `at`; shift ranges at/right of it.
+  const { container, ranges } = columnRanges(root);
+  if (container && ranges.length) {
+    const cols: string[] = [];
+    for (const range of ranges) {
+      if (range.max < at) {
+        cols.push(raw(range.element));
+        continue;
+      }
+      if (range.min < at) {
+        // Left segment keeps its own width up to at-1; right segment moves.
+        cols.push(columnMarkup(range.element, { min: String(range.min), max: String(at - 1) }));
+        if (range.max + count > 16_384)
+          throw new OfficeError('operationInvalid', '插入列超出工作表边界，原文件未修改。');
+        cols.push(
+          columnMarkup(range.element, {
+            min: String(at + count),
+            max: String(range.max + count)
+          })
+        );
+        continue;
+      }
+      if (range.max + count > 16_384)
+        throw new OfficeError('operationInvalid', '插入列超出工作表边界，原文件未修改。');
+      cols.push(
+        columnMarkup(range.element, {
+          min: String(range.min + count),
+          max: String(range.max + count)
+        })
+      );
+    }
+    if (container.end === container.openEnd)
+      patches.push({
+        start: container.start,
+        end: container.end,
+        bytes: encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${cols.join('')}</${container.rawName}>`
+        )
+      });
+    else
+      patches.push({
+        start: container.openEnd,
+        end: container.closeStart,
+        bytes: encode(cols.join(''))
+      });
+  }
+
+  // <sheetData>: each row keeps its number; shift the cells at/right of `at`.
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const output: string[] = [];
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    const cells = directChildren(row, SHEET, 'c');
+    // Columns are only rewritten when a cell sits at/right of the insert; rows
+    // wholly left of it keep their exact bytes.
+    let touches = false;
+    const positions: number[] = [];
+    let previousColumn = 0;
+    for (const cell of cells) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      positions.push(column);
+      if (column >= at) touches = true;
+    }
+    if (!touches) {
+      output.push(raw(row));
+      continue;
+    }
+    const open = openMarkup(row, {});
+    const body = cells
+      .map((cell, index) => {
+        const column = positions[index]!;
+        if (column < at) return raw(cell);
+        const cellOpen = openMarkupWithout(cell, [], { r: cellName(number, column + count) });
+        const inner =
+          cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+        return cellOpen + inner;
+      })
+      .join('');
+    output.push(`${open}${body}</${row.rawName}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // <mergeCell ref>
+  const mergeCells = child(root, 'mergeCells');
+  if (mergeCells)
+    for (const merge of directChildren(mergeCells, SHEET, 'mergeCell')) {
+      const ref = attr(merge, 'ref');
+      if (!ref) continue;
+      const next = shiftRef(ref);
+      if (next !== ref) shiftOpen(merge, 'ref', next);
+    }
+
+  // <autoFilter ref>
+  const autoFilter = child(root, 'autoFilter');
+  const autoFilterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
+  if (autoFilter && autoFilterRef) {
+    const next = shiftRef(autoFilterRef);
+    if (next !== autoFilterRef) shiftOpen(autoFilter, 'ref', next);
+  }
+
+  // <conditionalFormatting sqref>
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const next = shiftSqref(sqref);
+    if (next !== sqref) shiftOpen(block, 'sqref', next);
+  }
+
+  // <dataValidations><dataValidation sqref>
+  const validations = child(root, 'dataValidations');
+  if (validations)
+    for (const validation of directChildren(validations, SHEET, 'dataValidation')) {
+      const sqref = attr(validation, 'sqref');
+      if (!sqref) continue;
+      const next = shiftSqref(sqref);
+      if (next !== sqref) shiftOpen(validation, 'sqref', next);
+    }
+
+  // <hyperlinks><hyperlink ref>
+  const hyperlinks = child(root, 'hyperlinks');
+  if (hyperlinks)
+    for (const link of directChildren(hyperlinks, SHEET, 'hyperlink')) {
+      const ref = attr(link, 'ref');
+      if (!ref) continue;
+      const next = shiftRef(ref);
+      if (next !== ref) shiftOpen(link, 'ref', next);
+    }
+
+  // <colBreaks><brk id> — only ids at/right of the insert move; `max` is the
+  // opposite-axis extent and stays.
+  const colBreaks = child(root, 'colBreaks');
+  if (colBreaks)
+    for (const brk of directChildren(colBreaks, SHEET, 'brk')) {
       const id = Number(attr(brk, 'id'));
       if (!Number.isInteger(id) || id <= 0) continue;
       if (id >= at) shiftOpen(brk, 'id', String(id + count));
@@ -11152,6 +11437,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       atRow: { type: 'integer', minimum: 1, maximum: 1048576 },
       count: { type: 'integer', minimum: 1, maximum: 1048576 }
     }
+  },
+  insertColumns: {
+    type: 'object',
+    required: ['type', 'sheetId', 'atCol', 'count'],
+    additionalProperties: false,
+    description:
+      'Insert count blank columns before column atCol, shifting atCol and every column to its right. Column widths, hidden flags and outline levels move with their columns; a width range straddling atCol is split so the new columns take the default width. Merged cells, column page breaks, the auto filter, conditional formats, validations, hyperlinks and the used range shift too. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots, because those references cannot be shifted safely.',
+    properties: {
+      type: { const: 'insertColumns' },
+      sheetId: { type: 'string' },
+      atCol: { type: 'integer', minimum: 1, maximum: 16384 },
+      count: { type: 'integer', minimum: 1, maximum: 16384 }
+    }
   }
 };
 
@@ -11210,6 +11508,7 @@ export class XlsxFormatEngine {
         'setRowHidden',
         'setRowHeight',
         'insertRows',
+        'insertColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -12438,7 +12737,7 @@ export class XlsxFormatEngine {
         const count = command.count;
         if (at <= parsed.rowCount && parsed.rowCount + count > 1_048_576)
           throw new OfficeError('operationInvalid', '插入行超出工作表边界，原文件未修改。');
-        refuseInsertFormulas(parsed);
+        refuseInsertFormulas(parsed, '行');
         if (safety.namedReferences)
           throw new OfficeError(
             'operationUnsupported',
@@ -12458,6 +12757,39 @@ export class XlsxFormatEngine {
             catalog.findIndex((item) => item.id === entry.id),
             entry.name,
             { ...filterBounds, top: newTop, bottom: newBottom },
+            true
+          );
+          updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        } else updated = archive.replace(entry.part, sheet);
+        continue;
+      } else if (command.type === 'insertColumns') {
+        const at = command.atCol;
+        const count = command.count;
+        if (at <= parsed.columnCount && parsed.columnCount + count > 16_384)
+          throw new OfficeError('operationInvalid', '插入列超出工作表边界，原文件未修改。');
+        refuseInsertFormulas(parsed, '列');
+        if (safety.namedReferences)
+          throw new OfficeError(
+            'operationUnsupported',
+            '工作簿含有命名区域或打印区域，插入列未改写这些引用，原文件未修改。'
+          );
+        assertDocumentResources(
+          (parsed.cells.length + parsed.columnCount + 1) * 128,
+          'Excel 插入列'
+        );
+        const sheet = patchInsertColumns(archive.part(entry.part), at, count);
+        // Keep the auto filter's _FilterDatabase name in step with its shifted
+        // range; a straddling filter grows its right edge just like the sheet.
+        const filterBounds = parsed.autoFilter ? rangeBounds(parsed.autoFilter) : null;
+        if (filterBounds) {
+          const newLeft = filterBounds.left >= at ? filterBounds.left + count : filterBounds.left;
+          const newRight =
+            filterBounds.right >= at ? filterBounds.right + count : filterBounds.right;
+          const workbook = patchFilterName(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            { ...filterBounds, left: newLeft, right: newRight },
             true
           );
           updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });

@@ -542,6 +542,28 @@ it('keeps every insert row and column entry pending without a handler', () => {
   expect(rows.children!.every((item) => item.onClick === undefined)).toBe(true);
 });
 
+it('inserts columns left and right of the selection when a handler is supplied', () => {
+  const insertColumns = vi.fn();
+  const items = officeSheetInsertItems(
+    'A2:C4',
+    false,
+    undefined,
+    undefined,
+    undefined,
+    insertColumns
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  // The two column entries are live; the two row entries stay pending.
+  expect(rows.children![0]!.disabled).toBe(true);
+  expect(rows.children![1]!.disabled).toBe(true);
+  expect(rows.children![2]!.disabled).toBeUndefined();
+  expect(rows.children![3]!.disabled).toBeUndefined();
+  rows.children![2]!.onClick!();
+  expect(insertColumns).toHaveBeenLastCalledWith({ at: 1, count: 3 });
+  rows.children![3]!.onClick!();
+  expect(insertColumns).toHaveBeenLastCalledWith({ at: 4, count: 3 });
+});
+
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();
   const onShowAll = vi.fn();
