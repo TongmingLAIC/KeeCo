@@ -139,6 +139,7 @@ const SERIAL_FILES = [
   'tests/repository-clones.test.ts',
   'tests/repository-push-host.test.ts',
   'tests/speech-model-enterprise.pg.test.ts',
+  'tests/startup-progress-ring.test.ts',
   'tests/todos-application-declarations.test.ts',
   'tests/whiteboard-material-boundaries.test.ts',
   'tests/whiteboard-native-declarations.test.ts',
