@@ -1,0 +1,26 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KeeCo 织星",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./starmap": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./starmap/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./starmap"
+      }
+    }
+  }
+}

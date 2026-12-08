@@ -1,0 +1,789 @@
+.starmap-workspace {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1520px;
+  margin-inline: auto;
+  padding: var(--keeco-space-6) var(--keeco-space-8);
+}
+
+.starmap-workspace > .keeco-page-header .keeco-page-header-main {
+  justify-content: flex-start;
+}
+
+.starmap-workspace > .keeco-page-header .keeco-page-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.starmap-workspace[data-embedded] {
+  padding: 0;
+}
+
+.starmap-workspace[data-embedded] > .keeco-page-header {
+  margin-block-end: var(--keeco-space-4);
+}
+
+.plugin-detail-document:has(
+  > .plugin-detail-reading > .plugin-detail-section[data-kind='starmap']
+) {
+  width: 100%;
+}
+
+.connection-topology[data-workspace='embedded'] .connection-topology-workspace {
+  --starmap-canvas-height: clamp(388px, 58dvh, 560px);
+}
+
+.starmap-host-status {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+
+.starmap-host-status > span {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-text-tertiary);
+}
+
+.starmap-host-status[data-host-tone='ready'] > span {
+  background: var(--keeco-color-success);
+}
+
+.starmap-host-status[data-host-tone='warning'] > span {
+  background: var(--keeco-color-warning);
+}
+
+.connection-topology {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+  container-type: inline-size;
+}
+
+.connection-topology-hint {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.connection-topology-workspace {
+  display: grid;
+  align-items: start;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+
+.connection-topology-surface {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  overflow: hidden;
+  background: var(--keeco-color-bg-container);
+}
+
+.connection-topology-search-actions {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: var(--keeco-space-3);
+  inset-inline-end: var(--keeco-space-3);
+  display: flex;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-search-actions > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.connection-topology-surface[data-view='list'] {
+  padding-block-start: calc(44px + var(--keeco-space-6));
+}
+
+.connection-topology-search-dialog {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-search-dialog > p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.connection-topology-search-dialog .connection-topology-list {
+  max-height: min(50dvh, 380px);
+  overflow: auto;
+}
+
+.connection-topology[data-workspace] .connection-topology-canvas {
+  height: var(--starmap-canvas-height, clamp(336px, 53vh, 560px));
+}
+
+.connection-topology-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connection-topology-list li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-list li > .keeco-list-item-button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--keeco-color-text-body);
+  font: inherit;
+  font-size: var(--keeco-font-label);
+  text-align: start;
+  cursor: pointer;
+}
+
+.connection-topology-list li > .keeco-list-item-button:hover {
+  background: var(--keeco-color-bg-fill);
+}
+
+.connection-topology-list li > .keeco-list-item-button[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+
+.connection-topology-list li > .keeco-list-item-button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+
+.connection-topology-list-name {
+  display: grid;
+  gap: var(--keeco-space-1);
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-list-name small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-canvas {
+  height: clamp(320px, 44vh, 460px);
+  background: var(--keeco-color-bg-layout);
+}
+
+.connection-topology-canvas .react-flow__handle {
+  visibility: hidden;
+}
+
+.connection-topology-node {
+  --topology-icon-bg: var(--keeco-color-bg-fill);
+  --topology-icon-color: var(--keeco-color-text-secondary);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  min-height: 76px;
+  padding: var(--keeco-space-3);
+  text-align: start;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.connection-topology-node.keeco-list-item-button[data-variant='row'] {
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+}
+
+.connection-topology-node[data-current] {
+  --topology-icon-bg: var(--keeco-color-primary);
+  --topology-icon-color: var(--keeco-color-on-primary);
+  min-height: 84px;
+  border-color: var(--keeco-color-primary);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 55%,
+    var(--keeco-color-bg-container)
+  );
+}
+
+.connection-topology-node[data-kind='service']:not([data-current]) {
+  --topology-icon-bg: var(--keeco-color-info-soft);
+  --topology-icon-color: var(--keeco-color-info-on-soft);
+}
+
+.connection-topology-node[data-kind='agent'] {
+  border-radius: var(--keeco-radius-xl);
+}
+
+.connection-topology-node[data-kind='agent-client'] {
+  background: var(--keeco-color-bg-fill);
+}
+
+.connection-topology-node-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: var(--keeco-radius-md);
+  background: var(--topology-icon-bg);
+  color: var(--topology-icon-color);
+}
+
+.connection-topology-node[data-kind='agent'] .connection-topology-node-icon {
+  border-radius: var(--keeco-radius-round);
+}
+
+.connection-topology-canvas[data-compact] .connection-topology-node {
+  gap: var(--keeco-space-2);
+  padding-inline: var(--keeco-space-2);
+  min-height: 72px;
+}
+
+.connection-topology-canvas[data-compact] .connection-topology-node-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.connection-topology-canvas[data-compact] .connection-topology-node-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.connection-topology-node-copy strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+  line-height: 1.25;
+}
+
+.connection-topology-node-copy small {
+  display: block;
+  margin-top: var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-node[data-current] .connection-topology-node-copy strong {
+  font-size: var(--keeco-font-content);
+}
+
+.connection-topology-edge {
+  position: absolute;
+  display: grid;
+  min-width: 36px;
+  min-height: 36px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  padding: var(--keeco-space-1);
+  border: 0;
+  border-radius: var(--keeco-radius-pill);
+  background: transparent;
+  color: var(--keeco-color-text-body);
+  font: inherit;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.connection-topology-edge.keeco-list-item-button[data-variant='row'] {
+  padding: var(--keeco-space-1);
+}
+
+.connection-topology-edge-line {
+  cursor: pointer;
+}
+
+.connection-topology-edge-light {
+  box-sizing: content-box;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--keeco-color-bg-container);
+  border-radius: var(--keeco-radius-round);
+  background: var(--topology-status-color, var(--keeco-color-text-tertiary));
+}
+
+.connection-topology-edge-count {
+  display: grid;
+  min-width: 22px;
+  min-height: 22px;
+  place-items: center;
+  padding-inline: var(--keeco-space-1);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-container);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-topology-edge:is(:hover, [aria-pressed='true']) > span {
+  outline: 1px solid var(--keeco-color-primary);
+}
+
+.connection-topology-popover-content {
+  width: min(calc(100vw - var(--keeco-space-12)), var(--keeco-width-side));
+  max-height: min(50dvh, 360px);
+  overflow: auto;
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-popover-route {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.connection-topology-popover-route svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+
+.connection-topology-popover-route span {
+  min-width: 0;
+}
+
+.connection-topology-popover-link {
+  margin-block-start: var(--keeco-space-2);
+  padding-block-start: var(--keeco-space-2);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-popover-link strong {
+  font-weight: var(--keeco-weight-medium);
+}
+
+.connection-topology-popover-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin: var(--keeco-space-1) 0 0;
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-popover-facts dt {
+  color: var(--keeco-color-text-secondary);
+}
+
+.connection-topology-popover-facts dd {
+  margin: 0;
+}
+
+:is(.connection-topology, .connection-topology-popover) [data-tone='success'] {
+  --topology-status-color: var(--keeco-color-success);
+}
+
+:is(.connection-topology, .connection-topology-popover) [data-tone='warning'] {
+  --topology-status-color: var(--keeco-color-warning);
+}
+
+.connection-topology-link-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  text-align: start;
+}
+
+.connection-topology-link-status::before {
+  content: '';
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--topology-status-color, var(--keeco-color-text-tertiary));
+}
+
+.connection-topology-node:is(:hover, [aria-pressed='true']) {
+  border-color: var(--keeco-color-primary);
+}
+
+.connection-topology-node:focus-visible,
+.connection-topology-edge:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+
+.connection-topology-canvas .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+  --xy-controls-button-background-color: var(--keeco-color-bg-container);
+  --xy-controls-button-background-color-hover: var(--keeco-color-bg-fill);
+  --xy-controls-button-color: var(--keeco-color-text-body);
+  --xy-controls-button-border-color: var(--keeco-color-border);
+}
+
+.connection-topology-canvas[data-compact] .react-flow__controls-button {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+}
+
+.connection-topology-card,
+.connection-topology-hint {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+
+.connection-topology-details,
+.connection-topology-summary {
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-3);
+}
+
+.connection-topology-detail-heading h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-detail-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-details h3,
+.connection-topology-details h4,
+.connection-topology-details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-details h3 {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.connection-topology-details h4 {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.connection-topology-details p {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.connection-topology-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--keeco-space-3);
+  margin: 0;
+}
+
+.connection-topology-fact-wide {
+  grid-column: 1 / -1;
+}
+
+.connection-topology-facts dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-facts dd {
+  margin: var(--keeco-space-1) 0 0;
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-supply-section,
+.connection-topology-supply > section {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-supply {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--keeco-space-4);
+}
+
+.connection-topology-enterprise-supply {
+  padding: 0;
+  overflow: hidden;
+}
+
+.connection-topology-supply-summary {
+  padding: var(--keeco-space-3);
+}
+
+.connection-topology-supply-heading,
+.connection-topology-resource-counts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+
+.connection-topology-supply-heading {
+  justify-content: space-between;
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-resource-counts {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-resource-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+
+.connection-topology-resource-counts dd {
+  margin: 0;
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-topology-supply-status {
+  align-items: center;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+
+.connection-topology-supply-status > .state-icon {
+  margin-block-start: 0;
+}
+
+.connection-topology-supplier {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-supplier > h4 {
+  padding: var(--keeco-space-3) var(--keeco-space-3) 0;
+}
+
+.connection-topology-resource-groups,
+.connection-topology-resource-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connection-topology-resource-groups > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-resource-group > .keeco-disclosure-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-label);
+}
+
+.connection-topology-resource-group > .keeco-disclosure-summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.connection-topology-resource-count {
+  color: var(--keeco-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-topology-resource-list {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-inline: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-resource-list > li {
+  padding-block: var(--keeco-space-2);
+}
+
+.connection-topology-resource-list > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-node-links,
+.connection-topology-grant-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connection-topology-node-links li + li,
+.connection-topology-grant-list li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.connection-topology-node-links li > .keeco-list-item-button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--keeco-space-2);
+  border: 0;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  color: var(--keeco-color-text-body);
+  font: inherit;
+  font-size: var(--keeco-font-label);
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.connection-topology-node-links li > .keeco-list-item-button:hover {
+  background: var(--keeco-color-bg-fill);
+}
+
+.connection-topology-node-links li > .keeco-list-item-button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+
+.connection-topology-node-links small {
+  display: block;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.connection-topology-grants {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+
+.connection-topology-grants h5 {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.connection-topology-grant-card .connection-topology-grant-list > li:last-child {
+  padding-block-end: 0;
+}
+
+.connection-topology-grant-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-content: space-between;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
+  font-size: var(--keeco-font-label);
+}
+
+.connection-topology-grant-scope {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 860px) {
+  .connection-topology[data-workspace] .connection-topology-workspace {
+    --starmap-canvas-height: clamp(476px, calc(100dvh - 156px), 800px);
+    grid-template-columns: minmax(0, 1fr) minmax(316px, 31%);
+  }
+
+  .connection-topology[data-workspace='embedded'] .connection-topology-workspace {
+    --starmap-canvas-height: max(440px, calc(100dvh - 236px));
+    grid-template-columns: minmax(0, 1fr) minmax(var(--keeco-width-side), 24%);
+  }
+
+  .connection-topology[data-workspace]
+    .connection-topology-workspace[data-resource-overview]
+    > .connection-topology-overview {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .connection-topology[data-workspace]
+    .connection-topology-workspace[data-resource-overview]
+    > .connection-topology-surface {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .connection-topology[data-workspace]
+    .connection-topology-workspace
+    > .connection-topology-details {
+    max-height: var(--starmap-canvas-height);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .connection-topology[data-workspace]
+    .connection-topology-workspace[data-view='graph']
+    .connection-topology-supply {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .starmap-workspace:not([data-embedded]) {
+    padding: var(--keeco-space-4);
+  }
+}
+
+@container (max-width: 460px) {
+  .connection-topology-supply {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connection-topology-canvas {
+    height: clamp(296px, 43vh, 360px);
+  }
+
+  .connection-topology[data-workspace] .connection-topology-canvas {
+    height: var(--starmap-canvas-height, clamp(388px, 53vh, 460px));
+  }
+}

@@ -41,6 +41,31 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       const list = await call(first, '/api/v1/standard-plugins/installations');
       expect(list.statusCode, list.body).toBe(200);
       const installations = list.json();
+      const starmap = installations.find(
+        (row: { revision: { packageKey: string } }) =>
+          row.revision.packageKey === '@keeco/plugins/starmap'
+      );
+      expect(starmap?.installation.observedState).toBe('active');
+      const starmapActive = async (cookie: string) => {
+        const state = await call(cookie, '/api/v1/ui-plugins');
+        expect(state.statusCode, state.body).toBe(200);
+        return state
+          .json()
+          .bindings.some(
+            (binding: { pluginKey: string; active: boolean }) =>
+              binding.pluginKey === 'keeco.starmap' && binding.active
+          );
+      };
+      expect(await starmapActive(first)).toBe(true);
+      expect(await starmapActive(second)).toBe(true);
+      const stopStarmap = await call(
+        first,
+        `/api/v1/standard-plugins/installations/${starmap.installation.id}/disable`,
+        { expectedControlVersion: starmap.installation.controlVersion }
+      );
+      expect(stopStarmap.statusCode, stopStarmap.body).toBe(200);
+      expect(await starmapActive(first)).toBe(false);
+      expect(await starmapActive(second)).toBe(true);
       expect(
         installations.some(
           (row: { revision: { packageKey: string } }) =>
@@ -73,6 +98,8 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         expect([403, 404]).toContain(foreign.statusCode);
       }
       await world.restart();
+      expect(await starmapActive(first)).toBe(false);
+      expect(await starmapActive(second)).toBe(true);
       for (const route of readableRoutes) {
         expect((await call(first, route)).statusCode).toBe(200);
         expect((await call(second, route)).statusCode).toBe(200);
