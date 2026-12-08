@@ -210,7 +210,7 @@ it('shows task preparation inline and keeps the running clock above the composer
   expect(view.container.querySelector('.sess-status-run')).toBeNull();
 });
 
-it('reveals the executing revision and only links the visible human request for that Run', () => {
+it('keeps reply actions in the toolbar and only links a visible request for that run', () => {
   const source = {
     ...item('input:brief', 'user_message', { inputSeq: 1, excerpt: '核对签收日期' }),
     requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
@@ -225,6 +225,7 @@ it('reveals the executing revision and only links the visible human request for 
       callId: 'proof',
       answeringInputSeq: 1,
       status: 'succeeded',
+      phase: 'final_answer',
       text: '原收条的签收日期为空。',
       lastEventType: 'agent.message.committed'
     }),
@@ -239,19 +240,28 @@ it('reveals the executing revision and only links the visible human request for 
   const view = render(
     <SessionTimeline {...props} state={stateWith([source, answer, unrelated])} />
   );
-  fireEvent.click(screen.getByText('查看答复来源'));
-  const details = screen.getByLabelText('答复来源');
-  expect(within(details).getByText('published-version')).toBeTruthy();
-  expect(within(details).getByText(/ditor-id/)).toBeTruthy();
+  const actions = within(screen.getByRole('group', { name: '回复操作' }));
+  expect(actions.getByRole('button', { name: '复制答复链接' })).toBeTruthy();
+  expect(screen.queryByText('查看答复来源')).toBeNull();
+  expect(screen.queryByText('published-version')).toBeNull();
   expect(
     view.container.querySelector('[data-item-id="input:brief"] [title="editor-id"]')
   ).toBeTruthy();
-  expect(
-    within(details).getByRole('link', { name: '查看原始请求' }).getAttribute('href')
-  ).toContain('highlightItem=input%3Abrief');
-  view.rerender(<SessionTimeline {...props} state={stateWith([answer, unrelated])} />);
+  expect(actions.getByRole('link', { name: '查看原始请求' }).getAttribute('href')).toContain(
+    'highlightItem=input%3Abrief'
+  );
+  view.rerender(
+    <SessionTimeline
+      {...props}
+      state={stateWith([answer, unrelated])}
+      hasOlder
+      onLoadOlder={async () => undefined}
+    />
+  );
+  expect(screen.getByRole('button', { name: '复制答复链接' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: '查看原始请求' })).toBeNull();
-  expect(screen.getByText('当前可见记录中没有关联的成员请求。')).toBeTruthy();
+  expect(screen.queryByText('查看答复来源')).toBeNull();
+  expect(screen.queryByText('从更早的会话记录查找请求')).toBeNull();
 });
 
 it('reopens a copied reply link with its paired device grant and reply selected', async () => {
@@ -294,7 +304,6 @@ it('reopens a copied reply link with its paired device grant and reply selected'
       />
     )
   );
-  fireEvent.click(screen.getByText('查看答复来源'));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '复制答复链接' })));
   expect(writeText).toHaveBeenCalledTimes(1);
   const permalink = new URL(writeText.mock.calls[0]![0]);
@@ -1203,6 +1212,34 @@ describe('SessionTimeline', () => {
     const bare = render(<SessionTimeline {...props} />);
     const bareScroll = within(bare.container).getByLabelText('会话时间线');
     expect(bareScroll.querySelector('.sess-scroll-tail')?.childElementCount).toBe(0);
+  });
+
+  it('opens a timeline with an overview at the top and follows the next explicit send', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const state = stateWith([current]);
+    const onLoadOlder = vi.fn(async () => undefined);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn(), hasOlder: true, onLoadOlder };
+    const view = render(<SessionTimeline {...props} bottomRequest={1} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 600;
+    const scrollIntro = <h2>工作总览</h2>;
+    view.rerender(<SessionTimeline {...props} bottomRequest={1} scrollIntro={scrollIntro} />);
+    expect(scroll.firstElementChild?.textContent).toBe('工作总览');
+    expect(scroll.scrollTop).toBe(0);
+    expect(within(scroll).getByRole('button', { name: '加载更早的对话' })).toBeTruthy();
+
+    const updated = stateWith([{ ...current, revision: 2 }]);
+    view.rerender(
+      <SessionTimeline {...props} bottomRequest={1} state={updated} scrollIntro={scrollIntro} />
+    );
+    expect(scroll.scrollTop).toBe(0);
+
+    view.rerender(<SessionTimeline {...props} bottomRequest={2} scrollIntro={scrollIntro} />);
+    expect(scroll.scrollTop).toBe(600);
   });
 
   it('keeps the latest question fully visible when only the bottom padding would clip it', () => {
@@ -4741,14 +4778,19 @@ it('keeps authorization results in order through decision, execution, collapse a
     payload: {
       ...(approval.payload as object),
       status: 'running',
-      approval: { status: 'approved', requestDigest: 'd', decidedBy: 'human' }
+      approval: {
+        status: 'approved',
+        requestDigest: 'd',
+        decidedBy: 'human',
+        decidedAt: '2026-12-02T06:00:00.000Z'
+      }
     }
   };
   view.rerender(<SessionTimeline {...props} state={stateWith([decided], active)} />);
   const card = screen.getByLabelText('授权结果');
   expect(card.textContent).toContain('创建文档 · 全景.pptx');
   expect(card.textContent).toContain('已允许');
-  expect(within(card).getByText('授权')).toBeTruthy();
+  expect(card.querySelector('time')?.dateTime).toBe('2026-12-02T06:00:00.000Z');
   const question = item('q', 'question', {
     askedByRun: 'r',
     status: 'answered',
@@ -5341,7 +5383,6 @@ it('links the original request without carrying forward an artifact snapshot tar
       </Routes>
     </MemoryRouter>
   );
-  fireEvent.click(screen.getByText('查看答复来源'));
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');

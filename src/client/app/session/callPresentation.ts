@@ -21,7 +21,7 @@ import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
-import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
+import { currentCapabilityId, migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import {
@@ -32,6 +32,7 @@ import {
   type SessionActivity
 } from '@keeco/contracts';
 import { resourceVersionLabel } from '../../shared/domain/artifactPayload';
+import { isOpaqueToolName, mcpCallLabel, mcpOutcome, mcpOutput } from './mcpCallPresentation';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =
   | 'running'
@@ -268,9 +269,10 @@ function fallbackToolLabel(tool: string | undefined, language: string): string {
     const name = externalAgentNames[external[1] as ExternalAgentProvider];
     return `${name} ${external[2] === 'run' ? interfaceCopy('执行任务', {}, language) : interfaceCopy('查看连接状态', {}, language)}`;
   }
-  // A recorded callable name is useful evidence even without display metadata.
-  return tool?.trim()
-    ? interfaceCopy('使用工具 {{v0}}', { v0: tool.trim() }, language)
+  const name = tool?.trim();
+  if (name && isOpaqueToolName(name)) return interfaceCopy('调用工具', {}, language);
+  return name
+    ? interfaceCopy('使用工具 {{v0}}', { v0: name }, language)
     : interfaceCopy('未识别的工具调用', {}, language);
 }
 // Localization follows semantic actions from the server, not provider function names.
@@ -384,13 +386,16 @@ export function presentCall(value: unknown, language = i18n.language) {
   const envelope = record(parameters);
   const operation = typeof envelope?.operation === 'string' ? envelope.operation : undefined;
   const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
+  const mcpLabel = mcpCallLabel(tool, receipt, operation, language);
+  const mcp = mcpLabel ? mcpOutcome(producerValue) : undefined;
+  const opaqueTool = tool && (mcpLabel || isOpaqueToolName(tool)) ? tool : undefined;
   const title = typeof payload.title === 'string' ? payload.title : undefined;
   const identity =
     payload.kind === 'model' || receipt?.kind === 'model'
       ? 'model.generate'
       : (operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
   const humanTitle =
-    title && /[\u3400-\u9fff]/u.test(title)
+    title && (!opaqueTool || !title.includes(opaqueTool)) && /[\u3400-\u9fff]/u.test(title)
       ? (names[title] ?? title.trim().slice(0, 80))
       : undefined;
   const preparingPlugin = title?.startsWith('载入插件 ');
@@ -402,6 +407,11 @@ export function presentCall(value: unknown, language = i18n.language) {
       : payload.toolDisplay
   );
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
+  const activityTitle = localizedAssetField(activity, 'name', language);
+  const activityName =
+    opaqueTool && activityTitle.includes(opaqueTool)
+      ? undefined
+      : readableToolName(activityTitle, language);
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const reportedVerdict =
@@ -451,8 +461,9 @@ export function presentCall(value: unknown, language = i18n.language) {
           ? toolDisplay
             ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
             : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
-              readableToolName(localizedAssetField(activity, 'name', language), language) ??
+              activityName ??
               humanTitle ??
+              mcpLabel ??
               fallbackToolLabel(tool, language))
           : interfaceCopy(activityLabels[activity.action][0], {}, language)
         : preparingPlugin
@@ -463,6 +474,7 @@ export function presentCall(value: unknown, language = i18n.language) {
               ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
               : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
                 humanTitle ??
+                mcpLabel ??
                 fallbackToolLabel(tool, language)));
   const semanticAction = declaredAction ?? fileActivity;
   const category = ['tools.load', 'capabilities.search'].includes(identity)
@@ -500,10 +512,10 @@ export function presentCall(value: unknown, language = i18n.language) {
                           : [
                                 'exec_command',
                                 'shell.execute',
-                                'project.shell.run',
-                                'project.shell.wait',
-                                'project.shell.stop'
-                              ].includes(identity)
+                                'shell.run',
+                                'shell.wait',
+                                'shell.stop'
+                              ].includes(currentCapabilityId(identity))
                             ? 'command'
                             : raw === 'waiting_question'
                               ? 'question'
@@ -524,6 +536,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       ? 'superseded'
       : reportedSuccess
         ? (nativeOutput?.isError === true && !reportedVerdict) ||
+          mcp?.state === 'tool-error' ||
           incompleteKnowledge ||
           browserOpenFailed
           ? 'failed'
@@ -567,6 +580,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         : nativeOutput.content;
   }
   const callResult = output;
+  if (mcp) output = mcpOutput(mcp.result);
   let surfaceStreams: string[] | undefined;
   let surfaceActions: { label: string; ttlMs?: number }[] | undefined;
   if (identity === 'session.surface.publish') {
@@ -760,7 +774,8 @@ export function presentCall(value: unknown, language = i18n.language) {
     category,
     officeOperation: office ? operation : undefined,
     rowDisplay,
-    showsCompletionStatus: !!verdict || (category === 'tool' && (office || !!toolDisplay)),
+    showsCompletionStatus:
+      !!verdict || (category === 'tool' && (office || !!toolDisplay || !!mcpLabel)),
     renderPreview,
     activity,
     activityAction: semanticAction,
@@ -774,11 +789,9 @@ export function presentCall(value: unknown, language = i18n.language) {
                 label,
                 toolDisplay ? localizedAsset(toolDisplay, language).name : '',
                 toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
-              ].includes(
-                readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
-              )
+              ].includes(activityName ?? '')
                 ? undefined
-                : readableToolName(localizedAssetField(activity, 'name', language), language),
+                : activityName,
               resourceCall ||
               identity === 'skill.read' ||
               skillRevisionRead ||

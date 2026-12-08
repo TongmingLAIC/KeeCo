@@ -29,6 +29,7 @@ import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 type Category =
   | 'all'
@@ -92,7 +93,7 @@ const categories: { id: Category; label: string }[] = [
   {
     id: 'knowledge',
     get label() {
-      return applicationCatalog.knowledge.name;
+      return interfaceCopy('知识库');
     }
   },
   {
@@ -254,7 +255,7 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
     if (category !== 'all' && category !== 'other') return [];
     const needle = query.trim().toLowerCase();
     const accessContext = {
-      localOwner: user?.kind === 'local-owner',
+      localOwner: isLocalOwner(user),
       managementScopes: management.scopes,
       managementEnabled: hasManagementEntry(user),
       signedIn,

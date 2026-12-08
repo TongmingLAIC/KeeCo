@@ -5,14 +5,10 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { useLocation } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ResourcesCenter.css';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 
-import {
-  MaterialsMobileHead,
-  MaterialsNavigation,
-  materialSections,
-  materialSection
-} from './MaterialsNavigation';
+import { MaterialsMobileHead, MaterialsNavigation } from './MaterialsNavigation';
+import { fileSections, knowledgeSections, materialArea, materialSection } from './materialSections';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import './CatalogWorkspace.css';
 import { HeadingToolsContext } from './MaterialsCatalog';
@@ -20,8 +16,9 @@ import { HeadingToolsContext } from './MaterialsCatalog';
 export function ResourcesCenter({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const section = materialSection(location.pathname, location.search);
+  const area = materialArea(location.pathname, location.search) ?? 'knowledge';
   const params = new URLSearchParams(location.search);
   const memoryDetail = section === 'memory' && params.has('scope');
   const hasOwnHeading =
@@ -30,16 +27,18 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   // The files surface hands its heading tools to the materials navigation and
   // lets the session tabs own the whole main area (issue #93).
   const filesSurface = location.pathname === '/files' || location.pathname.startsWith('/files/');
-  const entry = materialSections.find((item) => item.key === section);
+  const entry = (area === 'files' ? fileSections : knowledgeSections).find(
+    (item) => item.key === section
+  );
   const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
   return (
     <div className="resources-center">
       <HeadingToolsContext.Provider value={toolsNode}>
         {!shellNavigation &&
           (compact ? (
-            !memoryDetail && <MaterialsMobileHead current={section} />
+            !memoryDetail && <MaterialsMobileHead area={area} current={section} />
           ) : (
-            <MaterialsNavigation current={section} />
+            <MaterialsNavigation area={area} current={section} />
           ))}
         <div className="resources-center-main">
           {!compact && !hasOwnHeading && !filesSurface && (

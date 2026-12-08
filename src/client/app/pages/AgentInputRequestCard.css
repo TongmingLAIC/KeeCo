@@ -154,7 +154,7 @@
   padding-top: 2px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .agent-input-request-card > footer {
     flex-wrap: wrap;
   }

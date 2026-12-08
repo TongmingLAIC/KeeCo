@@ -1,6 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { SessionMemberNote } from './SessionMemberNote';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -22,6 +21,7 @@ import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { discussionAuthor } from './discussionAuthor';
 
 import type { SessionDetail, SessionItemView, SessionMemberView } from './types';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const roleNames: Record<string, string> = {
   owner: '所有者',
@@ -148,7 +148,8 @@ export default function ParticipantPane({
       )}
       {allowNotes &&
         members &&
-        (!hasMobileNativeCarrier() || members.filter((m) => m.status === 'active').length > 1) &&
+        (hostCapability('hostProcesses') ||
+          members.filter((m) => m.status === 'active').length > 1) &&
         (role === 'owner' || role === 'editor') &&
         typeof policyRevision === 'number' && (
           <SessionMemberNote

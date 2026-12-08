@@ -84,7 +84,7 @@ describe('describeApproval', () => {
   it('shows the entire script, working directory and exact allowed hosts for project shell approvals', () => {
     const script = 'echo first\n' + '# padding\n'.repeat(25) + 'echo last';
     const pending = item('shell', {
-      tool: 'project.shell.run',
+      tool: 'shell.run',
       status: 'intended',
       runId: 'run',
       callId: 'shell',
@@ -562,17 +562,18 @@ describe('durable authorization results', () => {
     ['rejected', '已拒绝'],
     ['cancelled', '已取消']
   ])('shows %s independently of execution outcome', (status, result) => {
+    const decidedAt = '2026-12-02T06:00:00.000Z';
     const decided = item('create', {
       tool: 'office.create',
       runId: 'run',
       callId: 'call',
       status: 'failed',
-      approval: { status, requestDigest: digest, decidedBy: 'human' },
+      approval: { status, requestDigest: digest, decidedBy: 'human', decidedAt },
       receipt: { parameters: { title: '技术全景', format: 'pptx' } }
     });
     expect(describeApprovalResult(decided, [])).toEqual({
       status,
-      submittedBy: 'human',
+      decidedAt,
       title: '创建文档 · 技术全景.pptx',
       result
     });

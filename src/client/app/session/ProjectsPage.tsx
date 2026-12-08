@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Archive, Brain, Folder, MessagesSquare, Plus } from 'lucide-react';
+import type { ProjectView } from '@keeco/contracts';
 import { Button, ContentState } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { PageHeader, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
@@ -80,7 +81,7 @@ function ProjectManagement() {
         <>
           <PageHeader
             title={interfaceCopy('项目')}
-            actions={
+            primaryAction={
               <Button
                 type="primary"
                 icon={<Plus size={16} aria-hidden />}
@@ -92,7 +93,6 @@ function ProjectManagement() {
             }
           />
           <ListToolbar
-            divided
             actions={
               <UnifiedSearchInput
                 aria-label={interfaceCopy('搜索项目')}
@@ -145,37 +145,17 @@ function ProjectManagement() {
           ) : (
             <ul
               className="project-management-list"
+              role="list"
               aria-label={interfaceCopy('全部项目')}
               aria-busy={catalog.loading || undefined}
             >
               {shown.map((project) => (
-                <li key={project.id}>
-                  <Link className="project-management-project" to={detailHref(project.id)}>
-                    <ProjectMark appearance={project.appearance} size={24} />
-                    <span className="project-management-copy">
-                      <strong>{project.name}</strong>
-                      {project.description || project.localFolder ? (
-                        <span>{project.description || project.localFolder?.path}</span>
-                      ) : null}
-                    </span>
-                  </Link>
-                  <div className="project-management-row-actions">
-                    <NativeAgentBadge source={project.externalAgent} />
-                    {project.lifecycle === 'archived' && <small>{interfaceCopy('已归档')}</small>}
-                    <Link
-                      to={detailHref(project.id)}
-                      aria-label={interfaceCopy('{{v0}} 的会话', { v0: project.name })}
-                    >
-                      {interfaceCopy('会话')} <span>{project.sessionCount}</span>
-                    </Link>
-                    <Link
-                      to={detailHref(project.id, 'memory')}
-                      aria-label={interfaceCopy('{{v0}} 的记忆', { v0: project.name })}
-                    >
-                      {interfaceCopy('记忆')}
-                    </Link>
-                  </div>
-                </li>
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  sessionsHref={detailHref(project.id)}
+                  memoryHref={detailHref(project.id, 'memory')}
+                />
               ))}
             </ul>
           )}
@@ -190,5 +170,65 @@ function ProjectManagement() {
         }}
       />
     </div>
+  );
+}
+
+function ProjectCard({
+  project,
+  sessionsHref,
+  memoryHref
+}: {
+  project: ProjectView;
+  sessionsHref: string;
+  memoryHref: string;
+}) {
+  const countId = useId();
+  const archived = project.lifecycle === 'archived';
+  return (
+    <li className="project-management-card" data-archived={archived || undefined}>
+      <Link className="project-management-project" to={sessionsHref}>
+        <ProjectMark appearance={project.appearance} size={22} />
+        <div className="project-management-copy">
+          <div className="project-management-title">
+            <strong>{project.name}</strong>
+            {archived && (
+              <span className="project-management-archived">
+                <Archive size={12} aria-hidden />
+                {interfaceCopy('已归档')}
+              </span>
+            )}
+            <NativeAgentBadge source={project.externalAgent} />
+          </div>
+          {project.description && (
+            <div className="project-management-description" title={project.description}>
+              {project.description}
+            </div>
+          )}
+          {project.localFolder && (
+            <div className="project-management-folder" title={project.localFolder.path}>
+              <Folder size={14} aria-hidden />
+              <span>{project.localFolder.path}</span>
+            </div>
+          )}
+        </div>
+      </Link>
+      <div className="project-management-card-actions">
+        <Link
+          to={sessionsHref}
+          aria-label={interfaceCopy('{{v0}} 的会话', { v0: project.name })}
+          aria-describedby={countId}
+        >
+          <MessagesSquare size={16} aria-hidden />
+          {interfaceCopy('会话')}
+          <span className="project-management-session-count" id={countId}>
+            {project.sessionCount}
+          </span>
+        </Link>
+        <Link to={memoryHref} aria-label={interfaceCopy('{{v0}} 的记忆', { v0: project.name })}>
+          <Brain size={16} aria-hidden />
+          {interfaceCopy('记忆')}
+        </Link>
+      </div>
+    </li>
   );
 }

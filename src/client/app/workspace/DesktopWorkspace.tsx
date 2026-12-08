@@ -18,19 +18,15 @@ import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackI
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
 import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
-import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
+import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import {
-  MaterialsMobileHead,
-  MaterialsNavigation,
-  MaterialHistory,
-  materialSection
-} from './MaterialsNavigation';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { MaterialsMobileHead, MaterialsNavigation, MaterialHistory } from './MaterialsNavigation';
+import { fileSections, materialSection } from './materialSections';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
@@ -40,7 +36,7 @@ interface Surface {
   application?: DesktopApplication;
   location: Location;
 }
-const homeLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'home' };
+const DesktopHome = desktopHomeRoute.Component;
 function surfaceFor(location: Location): Surface {
   if (isDesktopHome(location)) return { id: 'home', location };
   const application = applicationForLocation(location);
@@ -109,9 +105,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
     () => ({ begin: beginOpening, complete: completeOpening }),
     [beginOpening, completeOpening]
   );
-  const [surfaces, setSurfaces] = useState<Surface[]>(() =>
-    current.id === 'home' ? [current] : [{ id: 'home', location: homeLocation }, current]
-  );
+  const [surfaces, setSurfaces] = useState<Surface[]>(() => [current]);
   const [lastLocation, setLastLocation] = useState(location);
   const warnings = useRef(new Map<string, string>());
   if (lastLocation !== location) {
@@ -153,6 +147,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
       <SessionLayout
         historyAvailable={homeActive}
+        historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
         routeBackRefusal={routeBackRefusal}
         navigation={
           <WorkspaceNavigation
@@ -215,18 +210,29 @@ function SurfacePanel({
 }) {
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
-  const compactViewport = useCompactViewport();
-  const materialsSidebar = useWorkspaceSidebar('materials');
+  const { status } = useAuth();
+  const compactViewport = useMobileForm();
+  const area = surface.id === 'files' || surface.id === 'knowledge' ? surface.id : undefined;
+  const materialsSidebar = useWorkspaceSidebar(area);
   const home = surface.id === 'home';
-  const resources = surface.id === 'files';
+  const section = area && materialSection(surface.location.pathname, surface.location.search);
+  const fileChrome =
+    area === 'files' && !compactViewport && fileSections.some((item) => item.key === section);
   const showing = active || visible;
   const [overlay, setOverlay] = useState({ showing, generation: 0 });
   if (overlay.showing !== showing) {
     setOverlay({ showing, generation: overlay.generation + 1 });
   }
+  const titlebar = !home && (
+    <div
+      className="unified-page-toolbar"
+      data-file-chrome={(fileChrome && status === 'authenticated') || undefined}
+      ref={setTitlebarElement}
+    />
+  );
   const content = (
     <>
-      {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
+      {!fileChrome && titlebar}
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
@@ -237,7 +243,9 @@ function SurfacePanel({
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }
         >
-          {home ? (
+          {status === 'loading' ? (
+            <ContentState layout="fill" busy title={interfaceCopy('加载中')} />
+          ) : home ? (
             <DesktopHome unified openingText={openingText} />
           ) : (
             <RouteContent routes={routes} location={surface.location} />
@@ -246,6 +254,22 @@ function SurfacePanel({
       </div>
     </>
   );
+  const panel =
+    area && section ? (
+      <>
+        {fileChrome && titlebar}
+        <div className="materials-shell">
+          {compactViewport ? (
+            <MaterialsMobileHead area={area} current={section} />
+          ) : (
+            <MaterialsNavigation area={area} current={section} sidebar={materialsSidebar} />
+          )}
+          <div className="materials-shell-main">{content}</div>
+        </div>
+      </>
+    ) : (
+      content
+    );
   return (
     <section
       className="unified-surface"
@@ -269,25 +293,7 @@ function SurfacePanel({
                   applicationForLocation({ pathname, search }).id !== surface.id)
             }}
           >
-            {resources ? (
-              <MaterialHistory>
-                <div className="materials-shell">
-                  {compactViewport ? (
-                    <MaterialsMobileHead
-                      current={materialSection(surface.location.pathname, surface.location.search)}
-                    />
-                  ) : (
-                    <MaterialsNavigation
-                      current={materialSection(surface.location.pathname, surface.location.search)}
-                      sidebar={materialsSidebar}
-                    />
-                  )}
-                  <div className="materials-shell-main">{content}</div>
-                </div>
-              </MaterialHistory>
-            ) : (
-              content
-            )}
+            {area === 'files' ? <MaterialHistory>{panel}</MaterialHistory> : panel}
           </DesktopWindowProvider>
         </Activity>
       </OverlayLifecycleContext.Provider>

@@ -114,6 +114,64 @@ it('unwraps native success values without treating content envelopes as business
   });
 });
 
+it('uses saved MCP display metadata or the recorded operation for an opaque model tool name', () => {
+  const tool = 'mcp.custom-mcp-0123456789.mcp:repo.list_issues';
+  const receipt = { capability: { operation: 'list_issues' } };
+  expect(presentCall({ tool, receipt }).label).toBe('list issues');
+  expect(
+    presentCall({ tool, receipt, toolDisplay: { provider: '项目仓库', operation: '查看议题' } })
+      .label
+  ).toBe('项目仓库 · 查看议题');
+  expect(presentCall({ tool }).label).toBe('调用工具');
+  expect(
+    presentCall({
+      tool: `plugin.plugin-${'b'.repeat(40)}`,
+      receipt: { parameters: { operation: 'list_issues', arguments: {} } }
+    }).label
+  ).toBe('list issues');
+  expect(presentCall({ tool: 'app.01900000-0000-7000-8000-000000000007' }).label).toBe('调用工具');
+  expect(presentCall({ tool: `linkeemem_memory_save_${'a'.repeat(20)}` }, 'en-US').label).toBe(
+    'Save memory'
+  );
+});
+
+it('preserves business identifiers and the canonical MCP receipt when presenting a structured result', () => {
+  const result = { id: 'issue-15', title: '更新文档' };
+  const output = {
+    intentId: 'internal-intent',
+    state: 'succeeded',
+    sendAttempts: 1,
+    wireRequestIds: [1],
+    result: { structuredContent: result, content: [] }
+  };
+  const receipt = { output };
+  expect(
+    presentCall({ tool: 'mcp.repo.mcp:repo.read', status: 'succeeded', receipt })
+  ).toMatchObject({
+    output: result,
+    callResult: output,
+    technical: receipt
+  });
+  expect(presentCall({ tool: 'app.issue', status: 'succeeded', receipt }).output).toBe(output);
+});
+
+it('presents a recorded MCP tool error with the peer’s returned message', () => {
+  const output = {
+    intentId: 'internal-intent',
+    state: 'tool-error',
+    sendAttempts: 1,
+    wireRequestIds: [1],
+    result: { isError: true, content: [{ type: 'text', text: '请填写标题' }] }
+  };
+  expect(
+    presentCall({
+      tool: 'mcp.repo.mcp:repo.create',
+      status: 'succeeded',
+      receipt: { output: { isError: false, value: output, content: [] } }
+    })
+  ).toMatchObject({ status: 'failed', output: '请填写标题', callResult: output });
+});
+
 function presentRecordedKleinCall(payload: Record<string, unknown>, language?: string) {
   return presentCall(
     { ...payload, activity: deriveSessionActivity(payload, readKleinSessionActivity) },

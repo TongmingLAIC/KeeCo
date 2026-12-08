@@ -1,52 +1,10 @@
 .open-document-picker {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--keeco-space-2);
   min-width: 0;
 }
-.open-document-path,
-.open-document-path > span {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.open-document-browser {
+  block-size: min(480px, 56dvh);
   min-width: 0;
-  gap: 2px;
-}
-.open-document-path .keeco-button {
-  max-width: 100%;
-}
-.open-document-path .keeco-button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.open-document-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.open-document-list .keeco-button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 42px;
-  text-align: left;
-}
-.open-document-list .keeco-button > svg {
-  flex-shrink: 0;
-  color: var(--ant-color-text-secondary);
-}
-.open-document-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.open-document-kind,
-.open-document-notice {
-  color: var(--ant-color-text-secondary);
-  font-size: 12px;
-}
-.open-document-kind {
-  flex-shrink: 0;
 }

@@ -1,6 +1,7 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { LucideIcon } from 'lucide-react';
 import { applicationCatalog, type ApplicationId } from '../../shared/applications/catalog';
+import { materialArea } from '../workspace/materialSections';
 
 export type AppRootNavAction = 'automation';
 
@@ -14,8 +15,10 @@ export interface AppRootNavItem {
 }
 
 const rootApplications = [
+  'kee',
   'session',
   'files',
+  'knowledge',
   'automation'
 ] as const satisfies readonly ApplicationId[];
 export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
@@ -45,6 +48,8 @@ export function isAppRootNavActive(item: AppRootNavItem, pathname: string, searc
   if (item.key === 'session') {
     return pathname === '/session' || pathname.startsWith('/session/');
   }
+  if (item.key === 'files' || item.key === 'knowledge')
+    return materialArea(pathname, search) === item.key;
   const purpose = new URLSearchParams(search).get('purpose')?.trim();
   if (item.key === 'automation' && pathname === '/' && purpose === 'automation') return true;
   if (item.key === 'market') {

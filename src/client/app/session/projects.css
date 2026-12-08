@@ -139,26 +139,6 @@
   max-height: 240px;
   overflow: auto;
 }
-.sess-project-sessions h3 {
-  font-size: 13px;
-  margin: 20px 0 8px;
-  font-weight: 500;
-}
-.sess-project-sessions a {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 9px 2px;
-  color: inherit;
-  text-decoration: none;
-}
-.sess-project-sessions a:hover {
-  color: var(--sess-accent, #5e4bc8);
-}
-.sess-project-sessions small {
-  white-space: nowrap;
-  color: var(--sess-muted, #737981);
-}
 .sess-project-assignment {
   display: flex;
   flex-wrap: wrap;
@@ -243,16 +223,13 @@
   gap: 4px;
   font-size: 12px;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .sess-project-overview {
     padding: 20px 14px 8px;
   }
   .sess-project-overview > header {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .sess-project-sessions a {
-    gap: 8px;
   }
 }
 
@@ -365,7 +342,7 @@
     display: none;
   }
 }
-@media (hover: none), (max-width: 720px) {
+@media (hover: none), (max-width: 767px) {
   .sess-project-tree-name {
     min-height: 44px;
   }
@@ -419,6 +396,17 @@
   max-width: 100%;
   white-space: normal;
   text-align: left;
+}
+.sess-granted-folders {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+}
+.sess-granted-folder-access {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .sess-project-git-summary {
   overflow: hidden;
@@ -602,7 +590,7 @@
     opacity: 1;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .sess-project-overview {
     padding: 20px 16px 12px;
   }
@@ -620,12 +608,6 @@
   line-height: 1.6;
   margin-top: 18px;
 }
-@media (max-width: 540px) {
-  .sess-project-section-heading {
-    flex-wrap: wrap;
-  }
-}
-
 .sess-project-folder {
   display: flex;
   align-items: center;
@@ -655,7 +637,7 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .sess-project-folder {
     flex-wrap: wrap;
     align-items: flex-start;
@@ -701,10 +683,93 @@
   font-size: 17px;
 }
 
-.sess-project-sessions .sess-history-entry > span {
-  min-width: 0;
+.project-session-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--keeco-space-4);
+  max-inline-size: var(--keeco-width-page);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-session-list > li {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.project-session-list .sess-history-row {
+  flex: 1;
+  align-items: stretch;
+}
+.project-session-list .sess-history-row > .sess-history-more {
+  inset-block-start: var(--keeco-space-2);
+  right: var(--keeco-space-2);
+  min-width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+}
+.project-session-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  flex: 1;
+  min-inline-size: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+.project-session-card:hover {
+  border-color: color-mix(in srgb, var(--keeco-color-primary) 36%, var(--keeco-color-split));
+  background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
+}
+.project-session-list .project-session-card:focus-visible {
+  border-radius: var(--keeco-radius-lg);
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.project-session-card-heading {
+  min-block-size: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  padding-block: var(--keeco-space-4);
+  padding-inline: var(--keeco-space-4) calc(var(--keeco-space-12) + var(--keeco-space-1));
+}
+.project-session-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+.project-session-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.project-session-card-meta .native-agent-badge {
+  color: inherit;
+  font-size: inherit;
+}
+.project-session-card-status {
+  padding-inline: var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-container);
+}
+.project-session-card-meta time {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .sess-project-folder-compact {
@@ -722,29 +787,15 @@
 }
 
 .project-management-files {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
-  min-height: 380px;
+  min-height: 0;
   min-width: 0;
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-md);
-  overflow: hidden;
 }
 .project-management-files .workspace-file-editor {
   height: auto;
   min-height: 0;
-}
-
-.project-files-location {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-2);
-  margin: 0 0 var(--keeco-space-1);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}
-.project-files-location > span {
-  overflow-wrap: anywhere;
 }
 
 .sess-project-preview-overlay .sess-project-preview-surface {

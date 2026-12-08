@@ -22,9 +22,8 @@ import {
 } from '@keeco/plugins/knowledge/client/KnowledgeBaseFormModal';
 import { useHostFeature } from '../../../shared/host/useHostFeature';
 import { useFileReadOnlyPresentation } from '../../../shared/hooks/useFileReadOnlyPresentation';
-import { MaterialPreviewLayout } from '../../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { MaterialsHeadingTools } from '../../workspace/MaterialsCatalog';
-import { FileSystemExplorer } from '../../workspace/FileSystemExplorer';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { formatMaterialTime } from '../../workspace/PersonalFilesBrowser';
 
 type ScopedBase = { base: KnowledgeBase; scope: 'self' | 'tenant' };
@@ -156,10 +155,12 @@ export default function KnowledgeHubPage() {
           {createButton}
         </MaterialsHeadingTools>
       )}
-      <MaterialPreviewLayout
-        onReturn={closeDetail}
-        preview={
-          active ? (
+      <DocumentBrowser
+        replaceList={false}
+        preview={{
+          key: activeId,
+          onReturn: closeDetail,
+          content: active ? (
             <KnowledgeBaseDetail
               scope={active.scope}
               base={active.base}
@@ -178,55 +179,49 @@ export default function KnowledgeHubPage() {
               </StatusNotice>
             </>
           ) : undefined
+        }}
+        chrome={false}
+        label={interfaceCopy('知识库')}
+        items={items}
+        columns={['source', 'modified', 'content']}
+        columnLabels={{
+          modified: interfaceCopy('最近更新'),
+          content: interfaceCopy('内容')
+        }}
+        onOpen={(item) => openDetail(item.id)}
+        loading={loading}
+        error={errorText}
+        centerEmpty
+        emptyActions={
+          search ? (
+            <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
+          ) : (
+            emptyCatalog && createButton
+          )
         }
-      >
-        <div className="materials-listing">
-          <FileSystemExplorer
-            browse
-            chrome={false}
-            label={interfaceCopy('知识库')}
-            items={items}
-            columns={['source', 'modified', 'content']}
-            columnLabels={{
-              modified: interfaceCopy('最近更新'),
-              content: interfaceCopy('内容')
-            }}
-            onOpen={(item) => openDetail(item.id)}
-            loading={loading}
-            error={errorText}
-            centerEmpty
-            emptyActions={
-              search ? (
-                <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
-              ) : (
-                emptyCatalog && createButton
-              )
-            }
-            emptyText={interfaceCopy(
-              !knowledgeAvailable
-                ? '当前设备尚未接入团队知识库'
-                : search
-                  ? '没有匹配的知识库'
-                  : '暂无知识库'
-            )}
-            footer={
-              partialFailure || errorText ? (
-                <StatusNotice as="span" tone="error" role="status">
-                  {partialFailure && interfaceCopy('部分知识库暂时无法加载')}{' '}
-                  <Button
-                    onClick={() => {
-                      void tenantQuery.refetch();
-                      void selfQuery.refetch();
-                    }}
-                  >
-                    {interfaceCopy('重试')}
-                  </Button>
-                </StatusNotice>
-              ) : undefined
-            }
-          />
-        </div>
-      </MaterialPreviewLayout>
+        emptyText={interfaceCopy(
+          !knowledgeAvailable
+            ? '当前设备尚未接入团队知识库'
+            : search
+              ? '没有匹配的知识库'
+              : '暂无知识库'
+        )}
+        footer={
+          partialFailure || errorText ? (
+            <StatusNotice as="span" tone="error" role="status">
+              {partialFailure && interfaceCopy('部分知识库暂时无法加载')}{' '}
+              <Button
+                onClick={() => {
+                  void tenantQuery.refetch();
+                  void selfQuery.refetch();
+                }}
+              >
+                {interfaceCopy('重试')}
+              </Button>
+            </StatusNotice>
+          ) : undefined
+        }
+      />
       <KnowledgeBaseFormModal
         open={createOpen}
         editing={null}

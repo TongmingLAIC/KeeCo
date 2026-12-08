@@ -318,7 +318,9 @@ it('adds a speech model from the services view of a connected provider', async (
   await waitFor(() => expect(addModel.disabled).toBe(false));
   fireEvent.click(addModel);
   expect(await screen.findByRole('dialog', { name: '添加模型' })).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
+  const type = screen.getByRole('combobox', { name: '类型' });
+  fireEvent.mouseDown(type);
+  fireEvent.change(type, { target: { value: '语音合成' } });
   fireEvent.click(await screen.findByText('语音合成'));
   fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'tts-1' } });
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
@@ -333,7 +335,8 @@ it('adds a speech model from the services view of a connected provider', async (
   );
 });
 
-it('collapses authorized models in services and opens matches while searching', () => {
+it('keeps the model services view and its search scoped to personal connections', () => {
+  state.providers.data = [service];
   state.available.data = [
     {
       modelId: 'enterprise-model',
@@ -342,19 +345,20 @@ it('collapses authorized models in services and opens matches while searching', 
       providerName: 'Example'
     }
   ];
-  const { container } = render(
+  render(
     <App>
       <PersonalModelSettings view="services" />
     </App>
   );
   expect(screen.queryByText('会话默认模型')).toBeNull();
   expect(screen.queryByText('账号授权')).toBeNull();
-  expect(container.querySelector('details')?.open).toBe(false);
+  expect(screen.queryByText('企业提供')).toBeNull();
+  expect(screen.getByRole('button', { name: /我的服务/ })).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型或服务' }), {
-    target: { value: 'Example' }
+    target: { value: 'Example Model' }
   });
-  expect(container.querySelector('details')?.open).toBe(true);
-  expect(screen.getByRole('button', { name: /Example Model/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Example Model/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /我的服务/ })).toBeNull();
 });
 
 it('attributes metered calls to their exact connection and model, keeping unpriced usage visible', () => {

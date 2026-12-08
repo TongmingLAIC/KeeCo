@@ -716,12 +716,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   border: 0;
 }
 
-@media (max-width: 600px) {
-  .collaboration-experience-active :is(.agent-input-request-card, .ask-human-help-card) {
-    padding: 14px;
-  }
-}
-
 .collaboration-experience-active .message-file-attachment {
   width: min(100%, 460px);
   max-width: 100%;
@@ -1094,19 +1088,10 @@ details.collaboration-task-process > .collaboration-task-process-body {
   padding-left: 0;
 }
 
-@media (max-width: 600px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) {
   .collaboration-experience-active .agent-home-reply-actions button {
     min-width: 44px;
     height: 44px;
-  }
-}
-
-@media (max-width: 600px) {
-  .collaboration-experience-active .agent-home-task-content {
-    row-gap: 20px;
-  }
-  .collaboration-experience-active .agent-home-user-message > div {
-    max-width: 100%;
   }
 }
 .collaboration-experience-active .agent-home-user-message .message-file-attachment {

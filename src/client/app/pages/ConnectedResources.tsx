@@ -15,7 +15,7 @@ import {
   isResourceConnectionAvailable,
   requestResource,
   type ResourceConnection as Connection
-} from './accountResourceCatalog';
+} from '@keeco/shared/api/accountResourceCatalog';
 import './ConnectedResources.css';
 
 export interface Receipt {

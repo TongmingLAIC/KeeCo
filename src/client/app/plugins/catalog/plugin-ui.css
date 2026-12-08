@@ -20,7 +20,7 @@
 .plugin-catalog-list[data-viewport='narrow'] {
   grid-template-columns: minmax(0, 1fr);
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .plugin-catalog-list[data-layout='grid'] {
     grid-template-columns: minmax(0, 1fr);
   }

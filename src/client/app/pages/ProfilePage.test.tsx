@@ -525,7 +525,7 @@ describe('ProfilePage', () => {
     );
 
     expect(screen.getAllByText('张小明').length).toBeGreaterThan(0);
-    expect(screen.getByText(/235\.00万 \/ 500\.00万/)).toBeTruthy();
+    expect(screen.getByText(/235万 \/ 500万/)).toBeTruthy();
     expect(screen.getByText(/￥268\.00 \/ ￥500\.00/)).toBeTruthy();
     expect(screen.queryByText('用量建议')).toBeNull();
     const postcard = screen.getByLabelText('个人明信片');
@@ -557,7 +557,7 @@ describe('ProfilePage', () => {
     expect(within(usageMetricGroup).getByRole('button', { name: /费用/ })).toBeTruthy();
     expect(within(usageMetricGroup).getByRole('button', { name: /请求数/ })).toBeTruthy();
     expect(
-      within(usageMetricGroup).getByRole('button', { name: /Token 用量\s*70\.00万/ })
+      within(usageMetricGroup).getByRole('button', { name: /Token 用量\s*70万/ })
     ).toBeTruthy();
     expect(within(usageMetricGroup).getByRole('button', { name: /费用\s*￥74\.00/ })).toBeTruthy();
     expect(within(usageMetricGroup).getByRole('button', { name: /请求数\s*288 次/ })).toBeTruthy();

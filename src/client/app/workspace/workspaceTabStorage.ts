@@ -135,6 +135,8 @@ function descriptor(value: unknown): SessionTab | undefined {
           id: entry.id,
           name: entry.name,
           kind: entry.kind as 'document' | 'attachment',
+          ...(entry.localFile === true ? { localFile: true as const } : {}),
+          ...(entry.localOnly === true ? { localOnly: true as const } : {}),
           ...(typeof entry.parentId === 'string' || entry.parentId === null
             ? { parentId: entry.parentId }
             : {}),

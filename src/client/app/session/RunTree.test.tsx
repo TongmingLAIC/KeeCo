@@ -78,7 +78,7 @@ it.each([
   expect(screen.getByText(status).closest('.' + tone)).toBeTruthy();
   expect(screen.getByText(summary).closest('.' + tone)).toBeTruthy();
 });
-it('leads with the action and keeps the internal provider in expanded details', () => {
+it('leads with the action and keeps the provider as text in expanded details', () => {
   render(
     <RunTree
       executionRelation
@@ -92,7 +92,7 @@ it('leads with the action and keeps the internal provider in expanded details', 
   expect(screen.queryByText('项目文件与执行环境')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /浏览项目文件/ }));
   expect(screen.getByLabelText('工具来源').textContent).toContain('项目文件与执行环境');
-  expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.list');
+  expect(screen.queryByText('project.files.list')).toBeNull();
 });
 it('presents the actual discovery operation without relabeling a completed call as preparation', () => {
   render(
@@ -108,7 +108,8 @@ it('presents the actual discovery operation without relabeling a completed call 
   expect(screen.queryByText('会话与任务协作')).toBeNull();
   expect(screen.queryByText('准备执行')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /发现可用工具/ }));
-  expect(screen.getByLabelText('调用工具').textContent).toContain('tools.load');
+  expect(screen.getByLabelText('工具来源').textContent).toContain('会话与任务协作');
+  expect(screen.queryByText('tools.load')).toBeNull();
 });
 it.each([
   ['application_call_declaration_required', '内部执行授权校验未通过，此操作尚未执行。'],
@@ -961,7 +962,7 @@ describe('tool permission record', () => {
     const shield = screen.getByRole('button', { name: '权限审查记录' });
     const row = screen.getByRole('button', { expanded: false });
     fireEvent.click(row);
-    expect(screen.getByLabelText('调用工具').textContent).toBe(capability);
+    expect(screen.queryByLabelText('调用工具')).toBeNull();
     expect(screen.queryByText(/已申报|declaration-reference/)).toBeNull();
     fireEvent.focus(shield);
     expect((await screen.findByRole('tooltip')).textContent).toBe(

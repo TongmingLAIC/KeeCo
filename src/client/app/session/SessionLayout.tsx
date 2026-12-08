@@ -6,7 +6,6 @@ import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
-import { HomeStartupSkeleton } from '../desktop/HomeStartupSkeleton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   SidebarLink,
@@ -40,12 +39,15 @@ import {
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
-import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
+import {
+  MobileShellActionBar,
+  MobileShellProvider,
+  MobileShellTopBar
+} from '@keeco/components/mobile/MobileShell';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { SidebarProjects, type ProjectDisplayMode } from './ProjectNavigation';
@@ -88,7 +90,6 @@ export interface SessionLayoutContext {
     error?: string | undefined;
   };
   mobileSidebarHistory?: ReactNode;
-  reportHomeStartupPending?: ((pending: boolean | undefined) => void) | undefined;
   reportWorkspaceOpen?: (open: boolean) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
@@ -137,6 +138,7 @@ interface SessionLayoutProps {
   navigation?: ReactNode;
   /** Session/project navigation belongs to the home area, not other applications. */
   historyAvailable?: boolean;
+  historyVisited?: boolean;
   /**
    * Host-owned refusal for a native hardware-BACK route pop (the workspace
    * host's document-dirty warnings). Returning false refuses the pop, the
@@ -171,6 +173,7 @@ function SessionLayoutHost({
   children,
   navigation,
   historyAvailable = true,
+  historyVisited = historyAvailable,
   routeBackRefusal
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -187,7 +190,7 @@ function SessionLayoutHost({
   const setDraftNavigationGuard = useCallback((guard: (() => boolean) | undefined) => {
     navigationGuard.current = guard;
   }, []);
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const { user, status } = useAuth();
   const desktopWindow = useDesktopWindow();
   const activeId = location.pathname.startsWith('/session/')
@@ -204,10 +207,6 @@ function SessionLayoutHost({
   const historyPanelId = useId();
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const [sidebarPending, setSidebarPending] = useState(false);
-  const [homePending, setHomePending] = useState<boolean>();
-  const homeRoute = Boolean(navigation) && isDesktopHome(location);
-  // The startup overlay belongs to the first home opening. Later updates are local.
-  const [homeStartupComplete, setHomeStartupComplete] = useState(!homeRoute);
   const defaultHistoryWidth = navigation
     ? HISTORY_WIDTH_FLOOR_UNIFIED
     : HISTORY_WIDTH_FLOOR_SESSION;
@@ -383,7 +382,7 @@ function SessionLayoutHost({
   const [scheduledCollapsed, setScheduledCollapsed] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
-  const catalog = useProjectsCatalog();
+  const catalog = useProjectsCatalog(historyVisited && status === 'authenticated');
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [failedPage, setFailedPage] = useState<'first' | 'next'>();
@@ -394,20 +393,6 @@ function SessionLayoutHost({
   const historyLoaded = useRef(false);
   const identity = `${user?.tenantId}:${user?.id}`;
   const [loadedIdentity, setLoadedIdentity] = useState(identity);
-  const initialSidebarPending =
-    !mobile &&
-    historyVisible &&
-    !historyDevice &&
-    (sidebarPending ||
-      (status === 'authenticated' && (catalog.loading || (!historyLoaded.current && !failedPage))));
-  const homeStarting = homeRoute && !homeStartupComplete;
-  const homeStartupVisible =
-    homeStarting && homePending !== undefined && (homePending || initialSidebarPending);
-  useLayoutEffect(() => {
-    if (!homeRoute || (homePending === false && !initialSidebarPending)) {
-      setHomeStartupComplete(true);
-    }
-  }, [homeRoute, homePending, initialSidebarPending]);
   useEffect(() => {
     setSessions([]);
     setFailedPage(undefined);
@@ -744,11 +729,7 @@ function SessionLayoutHost({
               beforeNavigate={() => navigationGuard.current?.() ?? true}
             />
           ) : (
-            <SidebarLoadingScope
-              overlay
-              showNotice={!homeStartupVisible}
-              onPendingChange={mobile ? undefined : setSidebarPending}
-            >
+            <SidebarLoadingScope overlay onPendingChange={mobile ? undefined : setSidebarPending}>
               {status === 'authenticated' ? (
                 <PinnedSessions
                   heading={mobile ? interfaceCopy('置顶') : undefined}
@@ -799,8 +780,7 @@ function SessionLayoutHost({
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
-        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined,
-        reportHomeStartupPending: homeStarting ? setHomePending : undefined
+        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined
       }}
     >
       <BrowserActivityProvider
@@ -818,7 +798,6 @@ function SessionLayoutHost({
         >
           <div
             className={`sess-root${navigation ? ' unified-workspace' : ''}`}
-            inert={homeStartupVisible || undefined}
             data-history-open={historyVisible}
             data-mobile-conversation={mobile && conversationHeader}
             onClickCapture={(event) => {
@@ -929,55 +908,60 @@ function SessionLayoutHost({
                     }}
                   />
                 ) : null}
-                {historyContent()}
+                {historyVisited && historyContent()}
               </SidebarNavigation>
             )}
             <main
               key={identity}
               className="sess-main"
-              inert={mobile && historyVisible ? true : undefined}
+              inert={(mobile && historyVisible) || undefined}
             >
-              {mobile && navigation && !mobileHome && !conversationHeader && (
-                <header className="mobile-page-header">
-                  <Button
-                    htmlType="button"
-                    aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
-                    className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
-                    icon={
-                      settingsDetail ? (
-                        <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
-                      ) : (
-                        <NavigationMenuIcon />
-                      )
+              <MobileShellProvider
+                navigation={
+                  mobile && navigation
+                    ? { open: historyVisible, onToggle: context.toggleHistory }
+                    : undefined
+                }
+              >
+                {mobile && navigation && !mobileHome && !conversationHeader && (
+                  <MobileShellTopBar
+                    className="mobile-page-header"
+                    title={
+                      settingsSurface
+                        ? settingsPageTitle(location.pathname, location.search, location.hash)
+                        : 'KeeCo'
                     }
-                    aria-expanded={settingsDetail ? undefined : historyVisible}
-                    onClick={() => {
-                      if (!settingsDetail) context.toggleHistory();
-                      else if (context.beforeNavigate?.())
-                        navigate('/settings', { state: location.state });
-                    }}
-                  ></Button>
-                  <h1>
-                    {settingsSurface
-                      ? settingsPageTitle(location.pathname, location.search, location.hash)
-                      : 'KeeCo'}
-                  </h1>
-                  <Button
-                    htmlType="button"
-                    aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
-                    onClick={() => {
-                      if (settingsSurface) {
-                        closeSettings();
-                        return;
-                      }
-                      if (context.beforeNavigate?.()) navigate('/');
-                    }}
-                  >
-                    <X size={22} />
-                  </Button>
-                </header>
-              )}
-              {children ?? <Outlet context={context} />}
+                    back={
+                      settingsDetail
+                        ? {
+                            label: interfaceCopy('返回设置'),
+                            onBack: () => {
+                              if (context.beforeNavigate?.())
+                                navigate('/settings', { state: location.state });
+                            }
+                          }
+                        : undefined
+                    }
+                    actions={
+                      <Button
+                        htmlType="button"
+                        aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                        onClick={() => {
+                          if (settingsSurface) {
+                            closeSettings();
+                            return;
+                          }
+                          if (context.beforeNavigate?.()) navigate('/');
+                        }}
+                      >
+                        <X size={22} />
+                      </Button>
+                    }
+                  />
+                )}
+                {children ?? <Outlet context={context} />}
+                {mobile && navigation && <MobileShellActionBar />}
+              </MobileShellProvider>
             </main>
             {mobile && historyVisible && (
               <Button
@@ -987,13 +971,6 @@ function SessionLayoutHost({
               />
             )}
           </div>
-          {homeStartupVisible && (
-            <HomeStartupSkeleton
-              compact={mobile}
-              historyWidth={!mobile && historyVisible ? historyWidth : undefined}
-              subjectId={authSubjectId(user)}
-            />
-          )}
         </SessionActivityProvider>
       </BrowserActivityProvider>
     </SharedSessionLayout.Provider>

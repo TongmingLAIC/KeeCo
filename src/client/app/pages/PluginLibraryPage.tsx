@@ -10,7 +10,8 @@ import {
 } from '@keeco/components/advanced/market/CapabilityList';
 import {
   MarketDetailBack,
-  marketDetailOrigin
+  marketDetailOrigin,
+  useMarketDetailBack
 } from '@keeco/components/advanced/market/MarketDetailBack';
 import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -54,7 +55,7 @@ import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { useAuth } from '@keeco/shared/auth';
 import { hasPermission } from '@keeco/shared/auth/rbac';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -241,7 +242,7 @@ export function PluginLibraryPage({
   const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const community = !requestedPackage && !management && params.get('view') === 'community';
   const frameworkOwner =
-    category === 'skills' && user?.kind === 'local-owner' && !management
+    category === 'skills' && isLocalOwner(user) && !management
       ? `local-owner:${user.ownerId}`
       : undefined;
   const frameworkTargets = useSkillFrameworkTargets(requestedPackage ? undefined : frameworkOwner);
@@ -736,7 +737,7 @@ export function PluginLibraryPage({
   const sourceTerm = search.trim().toLocaleLowerCase();
   const readEnterprise =
     !!query.data?.connections.enterprise &&
-    user?.kind === 'local-owner' &&
+    isLocalOwner(user) &&
     category !== 'mcp' &&
     !management &&
     browsing &&
@@ -1032,6 +1033,9 @@ export function PluginLibraryPage({
   const state = location.state as { pluginFocus?: string; pluginScroll?: number } | null;
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<string | null>(null);
+  const mcpBack = useMarketDetailBack(() =>
+    go(viewHref(null), { replace: true, state: location.state })
+  );
   useLayoutEffect(() => {
     if (selected || externalSelected || !state?.pluginFocus || focus.current === location.key)
       return;
@@ -1717,6 +1721,7 @@ export function PluginLibraryPage({
                 />
               )
             }
+            back={mcpPageTitle ? mcpBack : undefined}
             actions={
               management ? (
                 <Button variant="outlined" onClick={() => go(href(null, false))}>
@@ -1732,45 +1737,49 @@ export function PluginLibraryPage({
                       onClick={() => openMcpView('calls')}
                     />
                   )}
-                  <CapabilityAddMenu
-                    category={category}
-                    externalDialogOpen={importing || !!connectorOpen}
-                    busy={busy}
-                    canImport={query.data?.capabilities.import === true}
-                    directory={registrations}
-                    onAgentAdded={() =>
-                      change({
-                        group: null,
-                        status: null,
-                        q: null,
-                        search: null,
-                        source: null,
-                        view: null,
-                        section: null
-                      })
-                    }
-                    onImport={() => setImporting(true)}
-                    onMarket={() => setSource(true)}
-                    onMcpConnect={() => setConnectorOpen(true)}
-                    onDiscoverSkills={skillDirectory ? () => go(viewHref('discover')) : undefined}
-                    communityAction={category !== 'mcp' ? communityAction : undefined}
-                    onDiscover={
-                      mcpDirectory && registryQuery.data?.local
-                        ? () => openMcpView('discover')
-                        : skillDirectory && hasFrameworks
-                          ? () =>
-                              change({
-                                view: 'discover',
-                                section: null,
-                                ...discoverFilters,
-                                status: null,
-                                panel: null,
-                                panelQuery: null
-                              })
-                          : undefined
-                    }
-                  />
                 </>
+              )
+            }
+            primaryAction={
+              !management && (
+                <CapabilityAddMenu
+                  category={category}
+                  externalDialogOpen={importing || !!connectorOpen}
+                  busy={busy}
+                  canImport={query.data?.capabilities.import === true}
+                  directory={registrations}
+                  onAgentAdded={() =>
+                    change({
+                      group: null,
+                      status: null,
+                      q: null,
+                      search: null,
+                      source: null,
+                      view: null,
+                      section: null
+                    })
+                  }
+                  onImport={() => setImporting(true)}
+                  onMarket={() => setSource(true)}
+                  onMcpConnect={() => setConnectorOpen(true)}
+                  onDiscoverSkills={skillDirectory ? () => go(viewHref('discover')) : undefined}
+                  communityAction={category !== 'mcp' ? communityAction : undefined}
+                  onDiscover={
+                    mcpDirectory && registryQuery.data?.local
+                      ? () => openMcpView('discover')
+                      : skillDirectory && hasFrameworks
+                        ? () =>
+                            change({
+                              view: 'discover',
+                              section: null,
+                              ...discoverFilters,
+                              status: null,
+                              panel: null,
+                              panelQuery: null
+                            })
+                        : undefined
+                  }
+                />
               )
             }
           />

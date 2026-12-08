@@ -77,13 +77,13 @@
   height: 18px;
 }
 
-@media (max-width: 1600px) {
+@container agent-launch-stage (max-width: 1420px) {
   .agent-launch-progress-shell {
     width: 44%;
   }
 }
 
-@media (max-width: 1199px) {
+@container agent-launch-stage (max-width: 1050px) {
   .agent-launch-progress-shell {
     width: 56%;
   }
@@ -95,7 +95,7 @@
   }
 }
 
-@media (max-width: 575px) {
+@container agent-launch-stage (max-width: 535px) {
   .agent-launch-progress-shell {
     width: 100%;
   }

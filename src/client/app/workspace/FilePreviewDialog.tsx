@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Drawer, Modal } from '@keeco/components/basic';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
@@ -26,7 +26,7 @@ export function FilePreviewDialog({
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
   useInterfaceLanguage();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const retained = useRetainedPortal();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);

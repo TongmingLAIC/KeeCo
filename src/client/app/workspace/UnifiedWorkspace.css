@@ -10,8 +10,8 @@
  * 键盘收起视口的真实高度（共享 composer 可用性）：安卓 WebView 的
  * adjustResize 会缩小布局视口（window.innerHeight 随软键盘缩小），但
  * dvh 不随之收缩 —— 实测里 100dvh 根仍按键盘前的高度布局，把共享
- * composer 顶到键盘下方。紧凑视口（与 useCompactViewport 的
- * COMPACT_MEDIA_QUERIES 同一族条件）下改为从 html/body/#root 传递
+ * composer 顶到键盘下方。移动形态（useMobileForm 的
+ * MOBILE_FORM_QUERY）下改为从 html/body/#root 传递
  * 百分比高度（布局视口的真实高度），并且链条必须穿过 #root 与统一
  * 宿主之间的每个包装层：antd 的 App 外壳（.ant-app）和主题层
  * (.self-theme) 都会退回内容高度（实测 .ant-app 666px 把 composer 顶出
@@ -139,6 +139,46 @@
 .unified-page-toolbar:empty {
   display: none;
 }
+.unified-page-toolbar[data-file-chrome] {
+  --files-tab-height: max(
+    calc(var(--keeco-space-8) + var(--keeco-space-2)),
+    calc(var(--ant-control-height, 36px) + var(--keeco-space-1) + 2px)
+  );
+  --files-address-height: calc(var(--ant-control-height, 36px) + var(--keeco-space-4) + 3px);
+  --files-command-height: max(
+    var(--keeco-space-12),
+    calc(var(--ant-control-height, 36px) + var(--keeco-space-2) + 1px)
+  );
+  --files-chrome-fill: color-mix(
+    in srgb,
+    var(--keeco-color-primary) 3%,
+    var(--keeco-color-bg-layout)
+  );
+}
+.unified-page-toolbar[data-file-chrome]:empty {
+  display: block;
+}
+.unified-page-toolbar[data-file-chrome]:empty::before,
+.unified-page-toolbar[data-file-chrome]:empty::after {
+  display: block;
+  content: '';
+}
+.unified-page-toolbar[data-file-chrome]:empty::before {
+  box-sizing: border-box;
+  block-size: var(--files-tab-height);
+  background: var(--keeco-color-bg-fill);
+  border-block-end: 1px solid var(--keeco-color-split);
+}
+.unified-page-toolbar[data-file-chrome]:empty::after,
+.unified-page-toolbar[data-file-chrome] .files-directory-toolbar[data-pending]:empty,
+.unified-surface:has(.files-workbench-browser [aria-busy='true'])
+  .unified-page-toolbar[data-file-chrome]
+  .files-directory-toolbar:empty {
+  box-sizing: border-box;
+  block-size: calc(var(--files-address-height) + var(--files-command-height));
+  background: var(--files-chrome-fill);
+  border-block-end: 1px solid var(--keeco-color-split);
+}
 .unified-page-toolbar .sess-header {
   width: 100%;
 }
@@ -189,9 +229,6 @@
     padding-top: 6px;
   }
 }
-/* 同一族紧凑条件（含横屏矮视口的 coarse 分支）：否则 864×360 的横屏
-   手机在 JS 上按紧凑渲染底部导航，CSS 却仍按宽屏行布局，把导航排成
-   右侧竖条、composer 挤出视口。 */
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .unified-workspace.sess-root {
     --workspace-rail-width: 0px;
@@ -224,8 +261,8 @@
   align-items: stretch;
   justify-content: space-around;
   gap: 4px;
-  padding: 6px max(8px, env(safe-area-inset-left, 0px)) max(6px, env(safe-area-inset-bottom, 0px))
-    max(8px, env(safe-area-inset-right, 0px));
+  padding: 6px max(8px, var(--keeco-safe-left)) max(6px, var(--keeco-safe-bottom))
+    max(8px, var(--keeco-safe-right));
   border-top: 1px solid var(--sess-border);
   background: var(--sess-surface);
 }
@@ -282,7 +319,7 @@
   background: transparent;
   font-weight: var(--keeco-weight-regular);
 }
-@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce) {
   .workspace-mobile-nav,
   .workspace-mobile-tab {
     transition: none;
@@ -316,7 +353,7 @@
   gap: 4px;
   overflow-y: auto;
   min-height: 0;
-  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(10px, var(--keeco-safe-bottom));
 }
 .workspace-mobile-sheet-item {
   display: flex;
@@ -391,12 +428,12 @@
 .workspace-mobile-sheet-body
   > .workspace-mobile-sheet-group:last-of-type
   .workspace-mobile-sheet-list {
-  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(10px, var(--keeco-safe-bottom));
 }
 .workspace-mobile-sheet-login {
   flex: 0 0 auto;
   min-height: 44px;
-  margin-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  margin-bottom: max(10px, var(--keeco-safe-bottom));
   border: 1px solid var(--sess-accent);
   border-radius: 8px;
   color: var(--sess-accent);

@@ -16,7 +16,7 @@
 .sess-frame > .load-failure-notice {
   position: absolute;
   z-index: 3;
-  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + env(safe-area-inset-top));
+  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + var(--keeco-safe-top));
   inset-inline-end: var(--keeco-space-3);
   align-items: center;
   inline-size: min(var(--keeco-width-side), calc(100% - 2 * var(--keeco-space-3)));
@@ -308,6 +308,12 @@
   position: relative;
   scrollbar-gutter: stable;
 }
+.sess-timeline-intro {
+  flex: none;
+}
+.sess-timeline-intro ~ .sess-history-edge {
+  justify-content: flex-end;
+}
 .sess-column {
   /* Every transcript entry shares the reading size, including nested process views. */
   --keeco-font-body: var(--keeco-font-content);
@@ -402,7 +408,7 @@
           var(--sess-timeline-inset, 0px)
       )
     )
-    max(16px, env(safe-area-inset-bottom, 0px));
+    max(16px, var(--keeco-safe-bottom));
   background: var(--sess-surface);
 }
 .sess-composer {
@@ -698,15 +704,6 @@
 }
 .sess-reasoning[open] > .sess-message-markdown {
   margin: 4px 0 2px;
-}
-.sess-answer-source dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 12px;
-}
-.sess-answer-source dd {
-  margin: 0;
-  color: var(--sess-text);
 }
 .sess-message[data-role='user'] {
   align-items: flex-end;
@@ -1370,7 +1367,7 @@
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-medium);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-queue-row > .sess-queue-actions {
     margin-left: auto;
   }
@@ -2260,29 +2257,6 @@
   flex: 1;
   min-height: 0;
 }
-.sess-artifact-detail-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 48px;
-  flex-shrink: 0;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--sess-border);
-}
-.sess-artifact-title {
-  flex: 1;
-  min-width: 0;
-}
-.sess-side .sess-artifact-title h3 {
-  margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
-  line-height: 1.45;
-}
 .sess-artifact-actions {
   display: flex;
   align-items: center;
@@ -2524,11 +2498,6 @@
     width: min(560px, 100%);
   }
 }
-/* Compact session chrome follows the SAME shared geometry as
-   useCompactViewport: narrow viewports, or short touch viewports (a phone in
-   landscape — with or without the soft keyboard consuming most of that
-   height) where the desktop paddings and the static history column would
-   leave no room for the conversation and composer. */
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-history {
     position: absolute;
@@ -2553,7 +2522,7 @@
     scrollbar-gutter: auto;
   }
   .sess-composer-wrap {
-    padding: 10px 20px max(16px, env(safe-area-inset-bottom, 0px));
+    padding: 10px 20px max(16px, var(--keeco-safe-bottom));
   }
   .sess-dock {
     padding: 12px 12px 14px;
@@ -2610,7 +2579,7 @@
   box-shadow: none;
   background: transparent;
   border-right: 0;
-  padding: 0 2px max(10px, env(safe-area-inset-bottom, 0px)) 0;
+  padding: 0 2px max(10px, var(--keeco-safe-bottom)) 0;
 }
 /* 抽屉内的间距与对齐细化：工具行间距、分组标题与滚动留白。触达高度
    （44px）由 MobileWorkspace 的窄屏规则统一提供，这里不重复覆盖。 */
@@ -2809,6 +2778,16 @@
   background: var(--keeco-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b12;
 }
+.sess-changes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4) var(--keeco-space-4);
+}
+.sess-changes-panel[hidden] {
+  display: none;
+}
 .sess-changes-card > header,
 .sess-changes-card > header h2 {
   display: flex;
@@ -2829,19 +2808,17 @@
   padding-top: 12px;
   border-top: 1px solid var(--sess-border);
 }
+.sess-changes-panel > :is(.sess-changes-working-file, .sess-changes-files) {
+  --file-system-inline-padding: var(--keeco-space-2);
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
 .sess-changes-working-file > p,
-.sess-changes-files > p,
-.sess-changes-card > .sess-muted {
+:is(.sess-changes-card, .sess-changes-panel) > .sess-muted {
   margin: 0 0 8px;
   font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
-}
-.sess-changes-card .sess-file-card {
-  width: 100%;
-  margin: 0;
-}
-.sess-changes-card .sess-file-thumb {
-  display: none;
 }
 
 /* One conversational question, rendered by the standard A2UI catalog. */
@@ -2864,7 +2841,7 @@
   [inert] {
   opacity: 0.62;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .sess-surface:is([data-renderer='companion.prompt'], [data-renderer='genui:user.prompt@1.0.0']) {
     padding: 14px 12px;
   }

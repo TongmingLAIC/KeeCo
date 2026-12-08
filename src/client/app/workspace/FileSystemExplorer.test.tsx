@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
 import { FileSystemExplorer } from './FileSystemExplorer';
 afterEach(cleanup);
 const items = [
@@ -7,6 +8,24 @@ const items = [
   { id: 'file', name: '笔记.md' }
 ];
 describe('shared filesystem interactions', () => {
+  it('waits for the shared toolbar host before mounting directory controls', () => {
+    const toolbar = render(<div aria-label="顶部工具栏" />).getByLabelText('顶部工具栏');
+    const explorer = (
+      <FileSystemExplorer appearance="workbench" label="文件" items={items} onOpen={vi.fn()} />
+    );
+    const view = render(
+      <FileSystemToolbarContext.Provider value={null}>{explorer}</FileSystemToolbarContext.Provider>
+    );
+    expect(screen.queryByRole('textbox', { name: '查找当前列表' })).toBeNull();
+    expect(screen.getByRole('button', { name: '笔记.md' })).toBeTruthy();
+    view.rerender(
+      <FileSystemToolbarContext.Provider value={toolbar}>
+        {explorer}
+      </FileSystemToolbarContext.Provider>
+    );
+    expect(within(toolbar).getByRole('textbox', { name: '查找当前列表' })).toBeTruthy();
+  });
+
   it('selects without opening and opens on double click or Enter', () => {
     const open = vi.fn();
     render(<FileSystemExplorer label="会话产物" items={items} onOpen={open} />);
@@ -32,12 +51,16 @@ describe('shared filesystem interactions', () => {
     fireEvent.keyDown(file, { key: ' ' });
     expect(preview).toHaveBeenCalledWith(items[1]);
   });
-  it('offers blank-space actions and switches layout in the context menu', async () => {
+  it('offers blank-space actions and keeps folders first across layouts', async () => {
     const refresh = vi.fn();
     render(
       <FileSystemExplorer
         label="会话产物"
-        items={items}
+        items={[
+          { id: 'file-2', name: '报告.txt' },
+          { id: 'folder-2', name: '资料', folder: true },
+          ...items.toReversed()
+        ]}
         onOpen={vi.fn()}
         onRefresh={refresh}
         onOperation={vi.fn()}
@@ -46,8 +69,20 @@ describe('shared filesystem interactions', () => {
     fireEvent.contextMenu(screen.getByLabelText('会话产物文件区域'));
     fireEvent.click(await screen.findByRole('menuitem', { name: '刷新' }));
     expect(refresh).toHaveBeenCalledTimes(1);
+    const fileList = screen.getByRole('list', { name: '文件列表' });
+    const expectedOrder = ['folder-2', 'folder', 'file-2', 'file'];
+    fireEvent.click(screen.getByRole('button', { name: '卡片视图' }));
+    expect(fileList.getAttribute('data-layout')).toBe('grid');
+    expect(Array.from(fileList.children, (item) => item.getAttribute('data-entry-id'))).toEqual(
+      expectedOrder
+    );
     fireEvent.click(screen.getByRole('button', { name: '列表视图' }));
-    expect(screen.getByRole('list', { name: '文件列表' }).getAttribute('data-layout')).toBe('list');
+    expect(fileList.getAttribute('data-layout')).toBe('list');
+    expect(
+      within(fileList)
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('data-entry-id'))
+    ).toEqual(expectedOrder);
   });
   it('keeps the copy source across directory changes, then pastes through the adapter', async () => {
     const operate = vi.fn().mockResolvedValue(undefined);
@@ -104,14 +139,44 @@ describe('shared filesystem interactions', () => {
     expect(screen.queryByRole('menuitem', { name: '新建文件夹' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: '删除' })).toBeNull();
   });
-  it('omits the repeated root heading and count in a workspace while keeping folder navigation', () => {
+  it('shows the root in the compact address bar while retaining folder navigation', () => {
     const props = { compact: true, label: '会话产物', items, onOpen: vi.fn(), onNavigate: vi.fn() };
     const view = render(<FileSystemExplorer {...props} />);
-    expect(screen.queryByRole('navigation', { name: '文件夹路径' })).toBeNull();
+    expect(
+      within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+        name: '会话产物'
+      })
+    ).toBeTruthy();
     expect(screen.queryByText('2 个项目')).toBeNull();
     view.rerender(<FileSystemExplorer {...props} path={[{ id: 'folder', name: '项目' }]} />);
     fireEvent.click(screen.getByRole('button', { name: '会话产物' }));
     expect(props.onNavigate).toHaveBeenCalledWith('');
+  });
+
+  it('searches the directory only after IME composition is committed', () => {
+    const change = vi.fn();
+    const props = { label: '产物', appearance: 'workbench' as const, items, onOpen: vi.fn() };
+    const { rerender } = render(
+      <FileSystemExplorer {...props} directorySearch={{ value: '', change }} />
+    );
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: '查找当前列表' });
+
+    fireEvent.change(field, { target: { value: 'a' } });
+    expect(change).toHaveBeenCalledExactlyOnceWith('a');
+    change.mockClear();
+
+    fireEvent.compositionStart(field);
+    fireEvent.input(field, { target: { value: 'ab' }, isComposing: true });
+    rerender(<FileSystemExplorer {...props} directorySearch={{ value: 'a', change }} />);
+    fireEvent.input(field, { target: { value: 'abi' }, isComposing: true });
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+    expect(field.value).toBe('abi');
+    expect(change).not.toHaveBeenCalled();
+
+    fireEvent.input(field, { target: { value: 'a笔记' }, isComposing: true });
+    fireEvent.compositionEnd(field, { data: '笔记' });
+    expect(field.value).toBe('a笔记');
+    expect(change).toHaveBeenCalledExactlyOnceWith('a笔记');
   });
 });
 

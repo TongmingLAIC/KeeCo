@@ -87,7 +87,7 @@
     gap: var(--keeco-space-2);
   }
 }
-@media (max-width: 600px) {
+@container (max-width: 600px) {
   .plugin-configuration-fields {
     gap: 0 var(--keeco-space-3);
   }

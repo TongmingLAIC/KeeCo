@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button, Disclosure } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { artifactKind } from '../../shared/domain/artifactPayload';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useSessionApi } from '../session/SessionAccess';
 import type { SurfaceComponent } from '../session/types';
 
@@ -31,7 +31,7 @@ function VersionText({
   head: { resourceId: string; versionRef: string };
 }) {
   const api = useSessionApi();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const [state, setState] = useState<{ original: string; modified: string; name: string }>();
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);

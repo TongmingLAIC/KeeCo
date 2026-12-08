@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import {
   OfficePreviewProvider,
@@ -203,7 +203,7 @@ function DesktopHomeShell({
 }: DesktopHomeProps & { surface: SessionComposerSurface; pendingText?: string | undefined }) {
   useInterfaceLanguage();
   const { profile: branding } = useBranding();
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const overviewAvailable = useHostFeature('homeOverview');
   const sessionLayout = useSharedSessionLayout();
   const { user, status } = useAuth();
@@ -372,9 +372,6 @@ function DesktopHomeShell({
       <HomeWelcome
         active={active}
         composer={composer}
-        reportStartupPending={
-          unified && active ? sessionLayout?.reportHomeStartupPending : undefined
-        }
         pluginMentions={active ? surface.pluginMentions : undefined}
       />
     );

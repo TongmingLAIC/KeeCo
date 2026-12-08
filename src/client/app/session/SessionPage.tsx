@@ -102,7 +102,6 @@ import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
 import { BrowserTabStart } from './BrowserTabStart';
 import { interactionsApi } from '@keeco/shared/api/interactions';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import {
   useSessionTabs,
   documentTabKey,
@@ -110,7 +109,7 @@ import {
   type WorkspaceTabOpenOptions
 } from './useSessionTabs';
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import '../pages/AgentDocumentLayout.css';
 import {
   Fragment,
@@ -119,7 +118,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState
+  useState,
+  type ReactNode
 } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { ChevronLeft, PanelRightOpen, Wrench } from 'lucide-react';
@@ -180,12 +180,25 @@ import {
 } from './sessionReducer';
 import type { SessionItemView, SessionTargetAnnotationMark } from './types';
 import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayout';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const EMPTY_APPROVALS: ApprovalRequest[] = [];
 const EMPTY_APPROVALS_BY_ITEM_ID: ReadonlyMap<string, readonly ApprovalRequest[]> = new Map();
 const EMPTY_QUESTIONS: SessionItemView[] = [];
 
-export default function SessionPage() {
+export interface SessionPageProps {
+  sessionId?: string | undefined;
+  embeddedConversation?:
+    | {
+        greeting: string;
+        onAdmissionBlocked: (blocked: boolean) => void;
+        heading: ReactNode;
+        scrollIntro?: ReactNode;
+      }
+    | undefined;
+}
+
+export default function SessionPage(props: SessionPageProps = {}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
@@ -196,15 +209,19 @@ export default function SessionPage() {
       >
         <OpenOfficeFromNavigation />
         <SessionAccessProvider>
-          <SessionPageContent />
+          <SessionPageContent {...props} />
         </SessionAccessProvider>
       </SessionPptToolbarScope.Provider>
     </OfficePreviewProvider>
   );
 }
 
-function SessionPageContent() {
+function SessionPageContent({
+  sessionId: requestedSessionId,
+  embeddedConversation
+}: SessionPageProps) {
   const workspaceOpener = useRef<HTMLButtonElement>(null);
+  const conversationRegion = useRef<HTMLDivElement>(null);
   const remoteSession = useRemoteSession();
   const sessionApi = useSessionApi();
   const {
@@ -230,9 +247,14 @@ function SessionPageContent() {
   }>();
   const creatorUseSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
-  const mobile = useCompactViewport();
-  const { sessionId } = useParams<{ sessionId: string }>();
-  const session = useSessionView(sessionId ?? null);
+  const mobile = useMobileForm();
+  const route = useParams<{ sessionId: string }>();
+  const sessionId = requestedSessionId ?? route.sessionId;
+  const session = useSessionView(
+    sessionId ?? null,
+    undefined,
+    embeddedConversation?.onAdmissionBlocked
+  );
   const connectionRequests = useSessionConnectionRequests({
     sessionId,
     scopeKey: user ? `${user.tenantId}:${authSubjectId(user) ?? ''}` : undefined,
@@ -1806,8 +1828,18 @@ function SessionPageContent() {
   };
   const headerSession = state.session?.id === sessionId ? state.session : undefined;
   const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
+  const scrollIntro = embeddedConversation?.scrollIntro;
+  const showConversationHeader = !embeddedConversation || mobile || Boolean(scrollIntro);
+  const canOpenWorkspace = !remoteSession && !tabs.active;
   const resumeWorkspace = !mobile && tabs.resumeKey;
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
+  const openWorkspace = () => {
+    if (resumeWorkspace) void selectTab(resumeWorkspace);
+    else {
+      office.cancelPendingOfficeOpen();
+      tabs.newTab();
+    }
+  };
   const conversationActions = (
     <div
       className="sess-conversation-actions"
@@ -1817,6 +1849,7 @@ function SessionPageContent() {
     >
       {(returnToTask && sessionId) || automationAuthoring ? (
         <ControlButton
+          type="text"
           htmlType="button"
           className="sess-icon-button"
           aria-label={interfaceCopy(returnToTask ? '返回任务' : '返回首页')}
@@ -1856,21 +1889,25 @@ function SessionPageContent() {
           <NavigationMenuIcon />
         </ControlButton>
       ) : null}
-      <SessionConversationTitle
-        projectId={remoteSession || mobile ? null : (headerSession?.projectId ?? projectId)}
-        title={headerTitle ?? (mobile ? interfaceCopy('新的会话') : undefined)}
-        origin={
-          remoteSession
-            ? [
-                state.session?.remoteAccess?.label ?? interfaceCopy('其他设备'),
-                state.session?.remoteAccess
-                  ? interfaceCopy(peerSessionPermission(state.session.remoteAccess.actions))
-                  : interfaceCopy('正在读取')
-              ].join(' · ')
-            : undefined
-        }
-      />
-      {!remoteSession && !tabs.active ? (
+      {embeddedConversation ? (
+        embeddedConversation.heading
+      ) : (
+        <SessionConversationTitle
+          projectId={remoteSession || mobile ? null : (headerSession?.projectId ?? projectId)}
+          title={headerTitle ?? (mobile ? interfaceCopy('新的会话') : undefined)}
+          origin={
+            remoteSession
+              ? [
+                  state.session?.remoteAccess?.label ?? interfaceCopy('其他设备'),
+                  state.session?.remoteAccess
+                    ? interfaceCopy(peerSessionPermission(state.session.remoteAccess.actions))
+                    : interfaceCopy('正在读取')
+                ].join(' · ')
+              : undefined
+          }
+        />
+      )}
+      {canOpenWorkspace ? (
         <ControlButton
           type="text"
           htmlType="button"
@@ -1878,13 +1915,7 @@ function SessionPageContent() {
           ref={workspaceOpener}
           aria-label={workspaceLabel}
           title={workspaceLabel}
-          onClick={() => {
-            if (resumeWorkspace) void selectTab(resumeWorkspace);
-            else {
-              office.cancelPendingOfficeOpen();
-              tabs.newTab();
-            }
-          }}
+          onClick={openWorkspace}
         >
           {mobile ? <Wrench size={18} aria-hidden /> : <PanelRightOpen size={18} />}
           {mobile && <span className="sess-mobile-action-label">{interfaceCopy('工具')}</span>}
@@ -1892,11 +1923,22 @@ function SessionPageContent() {
       ) : null}
     </div>
   );
+  const conversationHeader = showConversationHeader ? (
+    <div className="sess-conversation-header">{conversationActions}</div>
+  ) : null;
+  const timelineIntro = scrollIntro ? (
+    <>
+      {scrollIntro}
+      {conversationHeader}
+    </>
+  ) : undefined;
+  const showTimeline =
+    user && state.status !== 'error' && !projectId && !session.acceptedFirstMessage && !showStart;
   return (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {user &&
         !remoteSession &&
-        !hasMobileNativeCarrier() &&
+        hostCapability('resourceChangeFeed') &&
         state.connection !== 'revoked' &&
         [
           ...new Set([
@@ -1993,8 +2035,15 @@ function SessionPageContent() {
                   className="sess-workspace agent-document-conversation"
                   inert={mobileReaderOpen}
                 >
-                  <div className="sess-conversation" data-start={showStart || undefined}>
-                    <div className="sess-conversation-header">{conversationActions}</div>
+                  <div
+                    ref={conversationRegion}
+                    className="sess-conversation"
+                    data-start={showStart || undefined}
+                    tabIndex={showConversationHeader ? undefined : -1}
+                  >
+                    {timelineIntro
+                      ? !showTimeline && <div className="sess-scroll">{timelineIntro}</div>
+                      : conversationHeader}
                     {state.session?.nativeHistory?.state === 'unsupported' && (
                       <StatusNotice
                         as="div"
@@ -2037,6 +2086,8 @@ function SessionPageContent() {
                       <PendingFirstMessage text={session.acceptedFirstMessage} accepted />
                     ) : showStart ? null : (
                       <SessionTimeline
+                        scrollIntro={timelineIntro}
+                        emptyMessage={embeddedConversation?.greeting}
                         backgroundRunIds={contributionUI.backgroundRunIds}
                         callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
                         openBrowserResource={openStatusBrowserResource}
@@ -2215,6 +2266,17 @@ function SessionPageContent() {
                         ) : undefined
                       }
                       contributions={contributionUI.composer}
+                      workspaceAction={
+                        !showConversationHeader && canOpenWorkspace
+                          ? {
+                              id: 'open-workspace',
+                              label: workspaceLabel,
+                              description: '',
+                              icon: PanelRightOpen,
+                              onSelect: openWorkspace
+                            }
+                          : undefined
+                      }
                       commands={creators.commands}
                       workspaceCommands={whiteboard.commands}
                       onCreatorHumanInput={async (text) =>
@@ -2423,7 +2485,9 @@ function SessionPageContent() {
                   onToggleFull={tabs.toggleFull}
                   onClose={closeSelectedTab}
                   onCloseMany={closeSelectedTabs}
-                  onEmptyFocus={() => workspaceOpener.current?.focus()}
+                  onEmptyFocus={() =>
+                    (workspaceOpener.current ?? conversationRegion.current)?.focus()
+                  }
                   onOpen={() => setOpenDocument({})}
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}

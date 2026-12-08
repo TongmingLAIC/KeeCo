@@ -12,8 +12,8 @@ import {
   loadSessionAttachmentRefs
 } from './sessionDraft';
 const viewport = vi.hoisted(() => ({ compact: false }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => viewport.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => viewport.compact
 }));
 const api = vi.hoisted(() => ({
   list: vi.fn(),
