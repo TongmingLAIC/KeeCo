@@ -54,6 +54,7 @@ interface RevisionRow {
   format: OfficeTemplateFormat;
   digest: string;
   byteSize: number;
+  createdAt?: string;
   artifactId: string;
   manifestStatus: 'pending' | 'confirmed';
   revoked: boolean;
@@ -278,6 +279,14 @@ type TemplateMutationRunner = (
 ) => Promise<unknown>;
 
 export class OfficeTemplateCatalog implements OfficeTemplatePort {
+  private localLibrary?: (
+    actor: DocumentActor
+  ) => Promise<ReadonlyMap<string, { state: string; path: string }>>;
+
+  bindLocalLibrary(view: NonNullable<OfficeTemplateCatalog['localLibrary']>) {
+    this.localLibrary = view;
+  }
+
   constructor(
     private readonly repo: TemplateRepository,
     private readonly blobs: TemplateBlobPort,
@@ -388,6 +397,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       format: input.format,
       digest: stored.digest,
       byteSize: input.bytes.byteLength,
+      createdAt: stamp,
       artifactId: stored.artifactId,
       manifestStatus: input.manifestStatus ?? 'pending',
       revoked: false,
@@ -413,12 +423,15 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     filter: { format?: string; kind?: string; tag?: string; source?: string },
     revisions?: ReadonlyMap<string, string>
   ): Promise<OfficeTemplateSummary[]> {
+    const local = this.localLibrary && !revisions ? await this.localLibrary(actor) : undefined;
     if (!this.projectId && !revisions) await this.materializeBuiltins(actor.tenantId);
     const tenants = this.projectId ? [actor.tenantId] : await this.visibleTenants(actor);
     const rows = await this.repo.templates(tenants);
     const summaries: OfficeTemplateSummary[] = [];
     for (const row of rows) {
       if (row.status !== 'active' || !this.visibleInLibrary(actor, row)) continue;
+      const disk = local?.get(row.id);
+      if (disk && disk.state !== 'available') continue;
       if (revisions && !revisions.has(row.id)) continue;
       const revision = await this.liveRevision(row, revisions?.get(row.id));
       if (!revision) continue;
@@ -428,7 +441,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       if (filter.kind && summary.kind !== filter.kind) continue;
       if (filter.tag && !summary.tags?.includes(filter.tag)) continue;
       if (filter.source && summary.origin !== filter.source) continue;
-      summaries.push(summary);
+      summaries.push(disk ? { ...summary, localPath: disk.path } : summary);
     }
     return summaries;
   }
@@ -437,6 +450,12 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
     actor: DocumentActor,
     ref: { templateId: string; revisionId?: string }
   ): ReturnType<OfficeTemplatePort['resolve']> {
+    const disk =
+      this.localLibrary && !ref.revisionId
+        ? (await this.localLibrary(actor)).get(ref.templateId)
+        : undefined;
+    if (disk && disk.state !== 'available')
+      throw new OfficeServiceError('not_found', '模板文件已移出本机目录。');
     const row = await this.repo.byId(ref.templateId);
     const tenants = await this.visibleTenants(actor);
     if (
@@ -892,6 +911,8 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
       origin: originOf(row, actor),
       manifestStatus: revision.manifestStatus,
       revisionNumber: revision.revisionNumber,
+      sizeBytes: revision.byteSize,
+      ...(revision.createdAt ? { updatedAt: revision.createdAt } : {}),
       tenantId: row.tenantId,
       ...(row.tags.length ? { tags: row.tags } : {}),
       ...(catalog
@@ -1252,6 +1273,7 @@ function revisionOf(row: Record<string, unknown>): RevisionRow {
     format: String(row['format']) as OfficeTemplateFormat,
     digest: String(row['digest']),
     byteSize: Number(row['byte_size']),
+    ...(typeof row['created_at'] === 'string' ? { createdAt: row['created_at'] } : {}),
     artifactId: String(row['artifact_id']),
     manifestStatus: String(row['manifest_status']) as 'pending' | 'confirmed',
     revoked: Number(row['revoked']) === 1,
@@ -1599,19 +1621,32 @@ export function artifactTemplateBlobs(artifacts: {
 }
 
 const sqliteBlobOwners = new WeakMap<TemplateBlobPort, Pick<SqliteDatabase, 'query'>>();
-export function sqliteTemplateBlobs(db: Pick<SqliteDatabase, 'query'>): TemplateBlobPort {
+export function sqliteTemplateBlobs(
+  db: Pick<SqliteDatabase, 'query'>,
+  files?: Pick<import('@keeco/storage').ObjectStore, 'get' | 'put'>
+): TemplateBlobPort {
+  const diskKey = (tenantId: string, artifactId: string) => {
+    if (!/^blob:[a-f0-9]{64}$/.test(artifactId))
+      throw new OfficeServiceError('not_found', '模板文件地址无效。');
+    return `${digestOf(Buffer.from(tenantId)).slice(7)}/${artifactId.slice(5)}`;
+  };
   const port: TemplateBlobPort = {
     async put(tenantId, _createdBy, bytes) {
       const digest = digestOf(bytes);
       const artifactId = `blob:${digest.slice(7)}`;
-      await db.query(
-        `INSERT INTO office_template_blobs (tenant_id, artifact_id, digest, bytes) VALUES (?,?,?,?)
+      if (files) await files.put(diskKey(tenantId, artifactId), Buffer.from(bytes));
+      else
+        await db.query(
+          `INSERT INTO office_template_blobs (tenant_id, artifact_id, digest, bytes) VALUES (?,?,?,?)
          ON CONFLICT (tenant_id, artifact_id) DO UPDATE SET digest=excluded.digest, bytes=excluded.bytes`,
-        [tenantId, artifactId, digest, bytes]
-      );
+          [tenantId, artifactId, digest, bytes]
+        );
       return { artifactId, digest };
     },
     async get(tenantId, artifactId) {
+      const key = files && diskKey(tenantId, artifactId);
+      const disk = key && (await files?.get(key));
+      if (disk) return disk;
       const row = (
         await db.query(
           'SELECT bytes FROM office_template_blobs WHERE tenant_id=? AND artifact_id=?',
@@ -1619,8 +1654,11 @@ export function sqliteTemplateBlobs(db: Pick<SqliteDatabase, 'query'>): Template
         )
       ).rows[0];
       const bytes = row?.['bytes'];
-      if (bytes instanceof Uint8Array) return bytes;
-      if (Buffer.isBuffer(bytes)) return new Uint8Array(bytes);
+      if (bytes instanceof Uint8Array) {
+        if (key && digestOf(bytes).slice(7) === artifactId.slice(5))
+          await files?.put(key, Buffer.from(bytes));
+        return bytes;
+      }
       throw new OfficeServiceError('not_found', '模板文件已不在附件存储中。');
     },
     async retain(input) {
@@ -1757,6 +1795,7 @@ export async function sqliteOfficeTemplateCatalog(
         // catalog rows and pins publish a usable template. Keep the owner byte-budget
         // path instead of placing every shipped package inside one IPC request.
         stagedBlobs.put = (...args) => blobs.put(...args);
+        stagedBlobs.get = (...args) => blobs.get(...args);
         const tenants = [
           ...new Set([
             request.actor.tenantId,

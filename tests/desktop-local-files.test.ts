@@ -15,7 +15,7 @@ import { runInNewContext } from 'node:vm';
 import type { DesktopLocalFiles } from '@keeco/contracts';
 import type { FolderDecision } from '../apps/desktop/src/local-folder-trust.js';
 import { HOST_IPC } from '../apps/desktop/src/protocol.js';
-import { LocalFiles, localVolume } from '../apps/desktop/src/local-files.js';
+import { LocalFiles, localVolume, openManagedDocument } from '../apps/desktop/src/local-files.js';
 
 let base: string;
 let selected: string;
@@ -43,11 +43,44 @@ afterEach(async () => {
   await rm(base, { force: true, recursive: true });
 });
 
+it('opens and reveals real managed documents inside the configured directory', async () => {
+  const parts = ['subfolder', 'note.txt'];
+  const path = join(selected, ...parts);
+  expect(await openManagedDocument(selected, parts, false, host)).toBe('opened');
+  expect(host.openDocument).toHaveBeenCalledWith(path);
+  expect(await openManagedDocument(selected, parts, true, host)).toBe('revealed');
+  expect(host.reveal).toHaveBeenCalledWith(path);
+  expect(await openManagedDocument(selected, ['subfolder'], true, host)).toBe('revealed');
+  expect(host.reveal).toHaveBeenLastCalledWith(join(selected, 'subfolder'));
+  await mkdir(join(selected, '.blobs'));
+  await writeFile(join(selected, '.blobs', 'private.txt'), 'internal bytes');
+  await expect(
+    openManagedDocument(selected, ['.blobs', 'private.txt'], true, host)
+  ).rejects.toThrow('local_path_invalid');
+  await expect(openManagedDocument(selected, ['..', 'note.txt'], false, host)).rejects.toThrow(
+    'local_path_invalid'
+  );
+});
+
+it.skipIf(process.platform === 'win32')(
+  'rejects a symlink in a managed document path',
+  async () => {
+    const outside = join(base, 'outside.txt');
+    await writeFile(outside, 'unrelated document');
+    await symlink(outside, join(selected, 'copy.txt'));
+    await expect(openManagedDocument(selected, ['copy.txt'], false, host)).rejects.toThrow(
+      'local_file_unavailable'
+    );
+    expect(host.openDocument).not.toHaveBeenCalled();
+  }
+);
+
 it('browses only the selected folder and reveals files until the native prompt approves trust', async () => {
   const files = new LocalFiles(host);
   const release = vi.fn();
-  const { token, trusted } = (await files.select(selected, release))!;
+  const { token, trusted, path } = (await files.select(selected, release))!;
   expect(trusted).toBe(false);
+  expect(path).toBe(selected);
   expect(host.confirm).toHaveBeenCalledWith(selected);
   expect(await files.list(token, [])).toEqual([{ name: 'subfolder', kind: 'directory' }]);
   expect(await files.list(token, ['subfolder'])).toEqual([{ name: 'note.txt', kind: 'document' }]);

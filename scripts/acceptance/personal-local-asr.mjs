@@ -814,7 +814,7 @@ try {
       await page.setViewportSize({ width: 1487, height: 1058 });
       await page
         .locator('.workspace-rail')
-        .getByRole('link', { name: '资料：文件与资料、知识库、收藏夹', exact: true })
+        .getByRole('link', { name: '文件', exact: true })
         .click();
       await page.waitForURL(/\/files(?:[/?#]|$)/);
       await until(

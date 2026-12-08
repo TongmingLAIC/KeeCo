@@ -41,6 +41,7 @@ import { z } from 'zod';
  */
 
 export interface SkillRouteOptions extends InstalledCatalogOptions {
+  localFiles?: import('./local-resource-directory.js').LocalResourceView;
   authoringPrincipal?: (request: FastifyRequest) => Principal | null;
   prepareCatalog?: (tenantId: string) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
@@ -239,13 +240,22 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       await options.prepareCatalog?.(actor.tenantId);
+      const files = await options.localFiles?.(actor);
       if (!(await authorize(actor, READ)))
         return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       let skills = await requireService().listSkills(actor.tenantId);
       await refreshOfficeSkillCatalog(requireService(), actor.tenantId, skills);
       skills = await requireService().listSkills(actor.tenantId);
+      const available = skills.filter(
+        (skill) => !files?.has(skill.id) || files.get(skill.id)?.state === 'available'
+      );
       const data = await Promise.all(
-        skills.map(async (skill) => {
+        available.map(async (skill) => {
+          const disk = files?.get(skill.id);
+          const view = (digest?: string) => ({
+            ...skillWire(skill, digest),
+            ...(disk ? { localPath: disk.path } : {})
+          });
           if (
             !options.publications ||
             skill.status !== 'active' ||
@@ -253,7 +263,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
             skill.latestRevisionRevoked ||
             !skill.latestRevisionId
           )
-            return skillWire(skill);
+            return view();
           try {
             // Materialize the immutable publication that candidate resolution consumes.
             // A broken revision remains visible in the catalog but cannot be selected.
@@ -261,9 +271,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
               actor.tenantId,
               skill.latestRevisionId
             );
-            return skillWire(skill, publication.revisionDigest);
+            return view(publication.revisionDigest);
           } catch (error) {
-            if (error instanceof SkillError) return skillWire(skill);
+            if (error instanceof SkillError) return view();
             throw error;
           }
         })
@@ -273,9 +283,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         data: await Promise.all(
           data.map(async (item, index) => ({
             ...item,
-            ...(await catalogMetadata(actor, skills[index]!)),
+            ...(await catalogMetadata(actor, available[index]!)),
             enterpriseProvided,
-            canManage: await canManage(actor, skills[index]!)
+            canManage: await canManage(actor, available[index]!)
           }))
         )
       });

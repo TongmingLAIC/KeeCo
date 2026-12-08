@@ -560,6 +560,22 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     this.readNetworkFingerprint = options.networkFingerprint ?? currentNetworkFingerprint;
   }
 
+  async openManagedDocument(parts: string[], reveal: boolean): Promise<'opened' | 'revealed'> {
+    const response = await this.transport.request(
+      'file.openManaged',
+      { parts, reveal },
+      this.timeoutMs
+    );
+    if (
+      response &&
+      typeof response === 'object' &&
+      'result' in response &&
+      (response.result === 'opened' || response.result === 'revealed')
+    )
+      return response.result;
+    throw new HostKeyError('host_control_protocol_error', 'Invalid local file result.');
+  }
+
   async chooseProjectDirectory(): Promise<string | null> {
     // A native dialog may remain open while the normal vault channel serves requests.
     const transport = this.options.projectTransport?.() ?? this.transport;
