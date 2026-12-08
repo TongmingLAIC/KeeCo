@@ -8869,6 +8869,30 @@ function refuseInsertDrawing(root: XmlElement): void {
       );
 }
 
+/** Formula bodies and internal hyperlink destinations need cell-reference rewrites too. */
+function refuseInsertInlineReferences(root: XmlElement): void {
+  const hasFormula = (element: XmlElement): boolean =>
+    element.children.some(
+      (node) =>
+        node.kind === 'element' &&
+        (['formula', 'formula1', 'formula2'].includes(node.localName) || hasFormula(node))
+    );
+  const formulaRanges = [
+    ...directChildren(root, SHEET, 'conditionalFormatting'),
+    ...directChildren(child(root, 'dataValidations') ?? root, SHEET, 'dataValidation')
+  ];
+  if (formulaRanges.some(hasFormula))
+    throw new OfficeError(
+      'operationUnsupported',
+      '工作表含有条件公式或验证公式，插入行未改写这些引用，原文件未修改。'
+    );
+  if (directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) => attr(link, 'location')))
+    throw new OfficeError(
+      'operationUnsupported',
+      '工作表含有内部超链接目标，插入行未改写这些引用，原文件未修改。'
+    );
+}
+
 /** Refuse a sheet with any formula: the engine rewrites only sheet names inside
  *  formulas, not cell references, so a row insert would silently corrupt them. */
 function refuseInsertFormulas(parsed: ParsedSheet): void {
@@ -8891,6 +8915,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
   if (root.ns !== SHEET || root.localName !== 'worksheet')
     throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
   refuseInsertDrawing(root);
+  refuseInsertInlineReferences(root);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {

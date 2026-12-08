@@ -112,10 +112,10 @@ test('grows an auto filter that straddles the insert and keeps its filter name i
 
 test('shifts conditional-format, validation and hyperlink references on their open tags', () => {
   const extra =
-    '<conditionalFormatting sqref="A1:B2"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>1</formula></cfRule></conditionalFormatting>' +
-    '<conditionalFormatting sqref="A4:B4"><cfRule type="cellIs" priority="2" operator="greaterThan"><formula>1</formula></cfRule></conditionalFormatting>' +
-    '<dataValidations count="1"><dataValidation sqref="A5" type="whole" operator="between"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations>' +
-    '<hyperlinks><hyperlink ref="A4" location="A1" display="x"/></hyperlinks>';
+    '<conditionalFormatting sqref="A1:B2"><cfRule type="cellIs" priority="1" operator="greaterThan"/></conditionalFormatting>' +
+    '<conditionalFormatting sqref="A4:B4"><cfRule type="cellIs" priority="2" operator="greaterThan"/></conditionalFormatting>' +
+    '<dataValidations count="1"><dataValidation sqref="A5" type="whole"/></dataValidations>' +
+    '<hyperlinks><hyperlink ref="A4" r:id="rId3" display="x"/></hyperlinks>';
   const saved = engine.apply(fixture(fiveRows, extra), [
     { type: 'insertRows', sheetId: 's1', atRow: 3, count: 2 }
   ]);
@@ -138,6 +138,21 @@ test('appending past the last row leaves existing cells in place', () => {
   // Inserting below the used range moves nothing, so the dimension is unchanged.
   expect(xml).toContain('<dimension ref="A1:B5"/>');
   expect(sheetView(saved.document).rowCount).toBe(5);
+});
+
+test('refuses inline reference formulas and internal hyperlink targets without changing bytes', () => {
+  for (const extra of [
+    '<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1"><formula>A1&gt;0</formula></cfRule></conditionalFormatting>',
+    '<dataValidations count="1"><dataValidation sqref="A1" type="custom"><formula1>A1&gt;0</formula1></dataValidation></dataValidations>',
+    '<hyperlinks><hyperlink ref="A1" location="Data!A1"/></hyperlinks>'
+  ]) {
+    const document = fixture(fiveRows, extra);
+    const original = document.slice();
+    expect(() =>
+      engine.apply(document, [{ type: 'insertRows', sheetId: 's1', atRow: 1, count: 1 }])
+    ).toThrow();
+    expect(document).toEqual(original);
+  }
 });
 
 test('refuses a sheet that carries a formula and leaves the bytes untouched', () => {
