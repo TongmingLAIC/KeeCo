@@ -12,6 +12,10 @@
  *   injected into.
  * - `where <name>` (Windows, System32 locator) and `which -a <name>` (POSIX) —
  *   OS locator utilities shipped with the system.
+ * - `reg query HKCU\Environment /v Path` (Windows, System32 registry utility)
+ *   — fixed key, fixed value name, no candidate input; installers update the
+ *   registry without notifying long-lived processes, so the inherited process
+ *   PATH alone misses directories added after the host started.
  *
  * Everything user-specific (PATH entries, PATHEXT, homedir, cwd, npm prefix)
  * arrives through the injected {@link DiscoveryPlatform} and {@link DiscoveryIo}
@@ -191,6 +195,68 @@ export function parsePathDirectories(
     directories.push(entry);
   }
   return directories;
+}
+
+/** One parsed `reg query` value line; REG_EXPAND_SZ carries %VAR% references. */
+export interface RegistryPathValue {
+  value: string;
+  expandable: boolean;
+}
+
+/**
+ * Extract the Path value from `reg query HKCU\Environment /v Path` output:
+ * a line of `    Path    REG_SZ|REG_EXPAND_SZ    <value>` where the value may
+ * contain whitespace. Null when the value is absent or the query output is
+ * unrecognized — callers degrade to the inherited process PATH.
+ */
+export function parseRegistryPathValue(stdout: string): RegistryPathValue | null {
+  for (const line of stdout.split(/\r?\n/)) {
+    const matched = line.match(/^\s*Path\s+(REG_SZ|REG_EXPAND_SZ)\s+(.+?)\s*$/i);
+    const type = matched?.[1];
+    const value = matched?.[2];
+    if (type && value)
+      return { value, expandable: type.toUpperCase() === 'REG_EXPAND_SZ' };
+  }
+  return null;
+}
+
+/**
+ * REG_EXPAND_SZ expansion (Windows Environment strings): `%NAME%` resolves
+ * against the injected environment, case-insensitively as cmd does. An
+ * unknown reference stays literal — the resulting directory will not exist
+ * and is skipped by the ordinary candidate probing, never an error.
+ */
+export function expandRegistryEnvStrings(
+  raw: string,
+  env: Record<string, string | undefined>
+): string {
+  const lowered = new Map<string, string>();
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined) lowered.set(name.toLowerCase(), value);
+  }
+  return raw.replace(/%([^%]+)%/g, (whole, name: string) => lowered.get(name.toLowerCase()) ?? whole);
+}
+
+/**
+ * Windows registry user PATH (HKCU\Environment), read through the injected
+ * {@link DiscoveryIo} `reg query` fixed command. Returns [] when the value is
+ * missing, empty or unreadable: the search degrades to the inherited process
+ * PATH and probing continues.
+ */
+async function registryUserPathDirectories(
+  system: DiscoveryPlatform,
+  io: DiscoveryIo
+): Promise<string[]> {
+  const stdout = await io.runTool(
+    'reg',
+    ['query', 'HKCU\\Environment', '/v', 'Path'],
+    TOOL_TIMEOUT_MS
+  );
+  if (!stdout) return [];
+  const value = parseRegistryPathValue(stdout);
+  if (!value?.value) return [];
+  const expanded = value.expandable ? expandRegistryEnvStrings(value.value, system.env) : value.value;
+  return parsePathDirectories(expanded, system);
 }
 
 /** PATHEXT candidates for one command name; POSIX resolves the bare name only. */
@@ -414,6 +480,7 @@ export interface SearchPathOptions {
  * |----------------------|-----------------------------|---------------------------------|
  * | program directory    | dirname(process.execPath)   | dirname(process.execPath)       |
  * | PATH                 | process.env.PATH (`;`)      | process.env.PATH (`:`)          |
+ * | registry user PATH   | HKCU\Environment Path       | (none)                          |
  * | standard system dirs | (none — PATH covers them)   | /usr/local/bin, /opt/homebrew/bin, /usr/bin, /bin, /usr/sbin, /sbin |
  * | home conventions     | %APPDATA%\npm               | ~/.local/bin, ~/.npm-global/bin |
  * | npm prefix (probed)  | `<npm prefix>`              | `<npm prefix>/bin`              |
@@ -440,6 +507,10 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
   const directories = [
     ...(options.programDir && isAbsolute(options.programDir) ? [options.programDir] : []),
     ...parsePathDirectories(system.env.PATH ?? '', system),
+    // Registry user PATH complements the inherited process PATH (installers
+    // update the registry without notifying long-lived processes); the process
+    // PATH keeps priority and the final filter deduplicates.
+    ...(windows ? await registryUserPathDirectories(system, io) : []),
     ...standard,
     ...homeConventions
   ];
