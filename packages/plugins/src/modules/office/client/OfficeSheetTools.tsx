@@ -44,6 +44,7 @@ import { OfficeSheetExtendedTools } from './OfficeSheetExtendedTools';
 import { OfficeSheetMenuButton } from './OfficeSheetMenuButton';
 import {
   officeSheetInsertItems,
+  officeSheetDeleteItems,
   officeSheetMenuLayout,
   officeSheetFormulaItems,
   officeSheetViewItems,
@@ -365,6 +366,20 @@ export function OfficeSheetTools({
     linkDisabled || !onHyperlink
       ? undefined
       : { edit: onHyperlink, cell: linkCell, current: linkCurrent };
+  const deleteRowsDisabled = locked || !selected || !commands.includes('deleteRows');
+  const deleteRows = ({ at, count }: { at: number; count: number }) => {
+    if (deleteRowsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'deleteRows', sheetId: sheet.sheetId, atRow: at, count }]
+    });
+  };
+  const deleteColumnsDisabled = locked || !selected || !commands.includes('deleteColumns');
+  const deleteColumns = ({ at, count }: { at: number; count: number }) => {
+    if (deleteColumnsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'deleteColumns', sheetId: sheet.sheetId, atCol: at, count }]
+    });
+  };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -837,6 +852,15 @@ export function OfficeSheetTools({
                   insertRowsDisabled ? undefined : insertRows,
                   insertColumnsDisabled ? undefined : insertColumns,
                   linkOption
+                )
+              },
+              {
+                key: 'delete',
+                label: interfaceCopy('删除'),
+                children: officeSheetDeleteItems(
+                  range,
+                  deleteRowsDisabled ? undefined : deleteRows,
+                  deleteColumnsDisabled ? undefined : deleteColumns
                 )
               },
               {
