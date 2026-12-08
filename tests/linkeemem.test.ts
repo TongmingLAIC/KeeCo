@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { memoryScopeSchema } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
 import { contextPolicyPlugin, LINKEEMEM_RECALL } from '@keeco/harness';
-import { openLinkeeMem, SqliteCoreMemory } from '@keeco/memory';
+import { openLinkeeMem, openSqliteCoreMemory } from '@keeco/memory';
 import { previewMemoryRecall } from '@keeco/plugins/memory';
 import { SqliteDatabase } from '@keeco/storage';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -24,7 +24,7 @@ it('edits existing KeeCoMem documents in place and preserves scope, retries, and
       label: kind,
       writable: true
     }));
-    const legacy = await SqliteCoreMemory.open(db, async (actor: string) =>
+    const legacy = await openSqliteCoreMemory(db, async (actor: string) =>
       actor === 'owner' ? scopes : []
     );
     const core = openLinkeeMem(legacy);

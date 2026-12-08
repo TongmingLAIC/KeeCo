@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
+import { migrateSqliteModelCatalog } from '@keeco/model-gateway';
 import {
   ExitFactsError,
   SqlCloudExitFacts,
   SqlExitResourceAuthority,
-  SqliteHandoffStore,
+  openSqliteHandoffStore,
+  type SqlHandoffStore,
   cloudDocumentPresence,
   cloudModelResources,
   deriveExitAuthority,
@@ -24,7 +26,7 @@ import {
 
 let dir: string;
 let db: SqliteDatabase;
-let handoffs: SqliteHandoffStore;
+let handoffs: SqlHandoffStore;
 
 const query = (sql: string, params: readonly (string | number | null)[]) =>
   db.query(sql, [...params]).then((result) => result.rows as Record<string, unknown>[]);
@@ -58,6 +60,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-exit-resources-'));
   db = await SqliteDatabase.open(join(dir, 'exit.db'));
   await applyIdentitySqliteMigrations(db);
+  await migrateSqliteModelCatalog(db);
   await db.transaction([
     {
       sql: `CREATE TABLE sessions (
@@ -68,11 +71,6 @@ beforeAll(async () => {
       sql: `CREATE TABLE artifacts (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL,
         size_bytes INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    {
-      sql: `CREATE TABLE model_catalog_entries (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, deleted INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL)`
     },
     {
       // Cloud-only domain: registered on the server (migration 0026) but never
@@ -97,9 +95,10 @@ beforeAll(async () => {
         ('a2','t1','deleted',9,1100)`
     },
     {
-      sql: `INSERT INTO model_catalog_entries VALUES
-        ('m1','t1',0,1000),
-        ('m2','t1',1,1100)`
+      sql: `INSERT INTO models (id,tenant_id,provider_id,model_id,upstream_model_id,status,deleted,
+          created_at,updated_at) VALUES
+        ('m1','t1','p1','one','one','enabled',0,'1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.000Z'),
+        ('m2','t1','p1','two','two','enabled',1,'1970-01-01T00:00:01.100Z','1970-01-01T00:00:01.100Z')`
     },
     {
       // t1: two distinct documents, one of them with two versions and the SAME
@@ -111,8 +110,7 @@ beforeAll(async () => {
         ('t2','u1','d9',1)`
     }
   ]);
-  handoffs = new SqliteHandoffStore(db);
-  await handoffs.initialize();
+  handoffs = await openSqliteHandoffStore(db);
 });
 
 afterAll(async () => {
@@ -204,10 +202,10 @@ describe('SqlExitResourceAuthority', () => {
   it('leaves running work for the ledger and honours a host-supplied model projection', async () => {
     const facts = await new SqlExitResourceAuthority(query, handoffs, {
       placeholder: () => '?',
-      // A host whose catalog projection is not `model_catalog_entries` supplies
-      // its own SQL; here the deleted rows stand in for "another projection".
+      // A host with another catalog projection supplies its own SQL; here the
+      // deleted rows stand in for "another projection".
       modelResources: (at) =>
-        `SELECT id FROM model_catalog_entries WHERE tenant_id=${at(1)} AND deleted=1 LIMIT ${at(2)}`
+        `SELECT id FROM models WHERE tenant_id=${at(1)} AND deleted=1 LIMIT ${at(2)}`
     }).listResources('t1');
     expect(facts.filter((fact) => fact.resourceKind === 'model-config')).toEqual([
       { resourceKind: 'model-config', resourceId: 'm2', authority: 'cloud' }

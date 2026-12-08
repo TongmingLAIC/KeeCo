@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore, PgProjects } from '@keeco/session';
+import { pgProjects, pgSessionStore } from '@keeco/session';
 import { readResourceIdentity } from '@keeco/identity';
-import { PgAutomationStore } from '@keeco/automation';
+import { SqlAutomationStore } from '@keeco/automation';
 import {
-  PgModelCatalogStore,
   TenantScopeModelAccessPolicy,
-  resolveAuthorizedModelById
+  resolveAuthorizedModelById,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
@@ -87,8 +87,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         ).statusCode
       ).toBe(200);
       const member = { tenantId: team.id as string, userId: team.contextId as string };
-      const sessions = new PgSessionStore(pool);
-      const projects = new PgProjects(pool);
+      const sessions = pgSessionStore(pool);
+      const projects = pgProjects(pool);
       const project = await projects.create(member, {
         name: 'Historical project',
         description: '',
@@ -109,7 +109,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         "INSERT INTO knowledge_bases(id,tenant_id,owner_user_id,name,visibility) VALUES ($1,$2,$3,'Owned knowledge','private')",
         [baseId, member.tenantId, member.userId]
       );
-      const automationStore = new PgAutomationStore(pool);
+      const automationStore = new SqlAutomationStore(postgresEngine(pool));
       const automation = await automationStore.write(member, {
         name: 'Owned automation',
         prompt: 'Review notes',
@@ -223,7 +223,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         payload: { modelCatalogId: modelId, scope: 'user', subjectId: member.userId }
       });
       expect(grant.statusCode, grant.body).toBe(201);
-      const catalog = new PgModelCatalogStore(pool);
+      const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      });
       const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => {
         const identity = await readResourceIdentity(pool, {
           user: { id: principal.userId, tenantId: principal.tenantId }

@@ -7,17 +7,19 @@ import {
   FsBlobStore,
   ResumableMaterialTransfer,
   MaterialTransfer,
-  SqliteArtifactMetaStore,
-  SqliteArtifactReferenceIndex
+  SqlArtifactMetaStore,
+  openSqliteArtifactReferenceIndex,
+  SqlArtifactReferenceIndex,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
-import { SqliteAutomationStore } from '@keeco/automation';
+import { openSqliteAutomationStore } from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
-import { HumanDecisions, SqliteHumanDecisions, TrustedServiceOwner } from '@keeco/plugin-platform';
+import { HumanDecisions, TrustedServiceOwner } from '@keeco/plugin-platform';
 import { migratePluginResources } from '@keeco/plugin-platform/resources';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteBudgetReservations } from '@keeco/quota';
-import { SqliteSessionStore } from '@keeco/session/portable';
-import { SqliteDatabase } from '@keeco/storage';
+import { openSqliteBudgetReservations } from '@keeco/quota';
+import { openSqliteSessionStore } from '@keeco/session/portable';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -60,29 +62,11 @@ function deepJson() {
   return nested;
 }
 
-async function deepenAutomationFacts(
-  db: SqliteDatabase,
-  table: 'automation_tasks' | 'automation_runs',
-  id: string,
-  overrides: Record<string, unknown> = {}
-) {
-  const { rows } = await db.query(`SELECT facts FROM ${table} WHERE id=?`, [id]);
-  const facts = JSON.parse(String(rows[0]?.facts)) as Record<string, unknown>;
-  await db.query(`UPDATE ${table} SET facts=? WHERE id=?`, [
-    JSON.stringify({ ...facts, ...overrides, legacyFacts: deepJson() }),
-    id
-  ]);
-}
-
 describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () => {
   it('refuses to initialize a local-owner decision store without migrations', async () => {
     const { db } = await tempDb();
     const decisions = new HumanDecisions(
-      {
-        query: db.query.bind(db),
-        transaction: db.transaction.bind(db),
-        coordinate: db.coordinate.bind(db)
-      },
+      sqliteEngine(db),
       { getRun: vi.fn(), revalidateSessionRun: vi.fn() },
       undefined,
       'local-owner'
@@ -94,10 +78,9 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const { dir, db } = await tempDb();
     await ensureTestLocalOwner(db);
 
-    const budgets = new SqliteBudgetReservations(db);
-    await budgets.initialize();
+    await openSqliteBudgetReservations(db);
     const runs = await SqliteRunStore.open(db);
-    const decisions = new SqliteHumanDecisions(db, runs);
+    const decisions = new HumanDecisions(sqliteEngine(db), runs, undefined, 'local-owner', db);
     await decisions.initialize();
     await TrustedServiceOwner.open(db, {
       publisher: () => null,
@@ -108,10 +91,8 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     });
     await migratePluginResources(db);
 
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
-    const refs = new SqliteArtifactReferenceIndex(db);
-    await refs.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
+    const refs = await openSqliteArtifactReferenceIndex(db);
     const artifacts = new ArtifactService(meta, new FsBlobStore(join(dir, 'objects')));
     const materials = new MaterialTransfer(artifacts, refs, {
       review: async () => ({ allowed: true, disposition: 'fixed-copy' })
@@ -127,7 +108,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
           )
         ).rows[0]?.['version']
       )
-    ).toBe(3);
+    ).toBe(4);
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='trusted-service'"))
@@ -139,7 +120,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
           .rows[0]?.['version']
       )
-    ).toBe(7);
+    ).toBe(10);
     expect(
       Number(
         (
@@ -157,15 +138,14 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     expect(indexNames).not.toContain('resource_budget_reservations_active_unsettled_idx');
     expect(indexNames).not.toContain('material_transfers_terminal_state_idx');
 
-    // Exact SQL from SqliteBudgetReservations.pending()
-    expect(
-      await explainDetails(
-        db,
-        `SELECT id,tenant_id AS tenantId,bucket,amount,request_id AS requestId
-         FROM resource_budget_reservations WHERE settled=0 ORDER BY expires_at,id LIMIT ?`,
-        [100]
-      )
-    ).toContain('resource_budget_reservations_unsettled_idx');
+    // Exact SQL from SqlBudgetReservations.pending()
+    const pendingPlan = await explainDetails(
+      db,
+      'SELECT id,tenant_id,bucket,amount,request_id FROM resource_budget_reservations WHERE NOT settled ORDER BY expires_at,id LIMIT ?',
+      [100]
+    );
+    expect(pendingPlan).toContain('resource_budget_reservations_unsettled_idx');
+    expect(pendingPlan).not.toContain('TEMP B-TREE');
     expect(
       (
         await db.query(
@@ -243,9 +223,9 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
   it('installs the material expiry index outside the historical owner migration receipt', async () => {
     const { dir, db } = await tempDb();
     await ensureTestLocalOwner(db);
-    const refs = new SqliteArtifactReferenceIndex(db);
+    const refs = new SqlArtifactReferenceIndex(sqliteEngine(db));
     const artifacts = new ArtifactService(
-      new SqliteArtifactMetaStore(db),
+      new SqlArtifactMetaStore(sqliteEngine(db)),
       new FsBlobStore(join(dir, 'objects'))
     );
     const materials = new MaterialTransfer(artifacts, refs, {
@@ -301,19 +281,18 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const upgrades = vi.spyOn(db, 'migrate');
     const stores = await Promise.all([SqliteRunStore.open(db), SqliteRunStore.open(db)]);
     expect(await Promise.all(stores.map((store) => store.listActiveRunIds(10)))).toEqual([[], []]);
-    expect((await version()).rows).toEqual([{ version: 7 }]);
-    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 7]);
+    expect((await version()).rows).toEqual([{ version: 10 }]);
+    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 8, 9, 10, 10]);
   });
 
-  it('uses partial expression indexes in production automation queries', async () => {
+  it('uses automation indexes in production queries', async () => {
     const { db } = await tempDb();
     let now = new Date('2026-11-24T00:00:00.000Z');
-    const store = await SqliteAutomationStore.open(db, { now: () => now });
+    const store = await openSqliteAutomationStore(db, { now: () => now });
     expect(
       (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='automation'")).rows
-    ).toEqual([{ version: 3 }]);
+    ).toEqual([{ version: 5 }]);
 
-    const queries = vi.spyOn(db, 'query');
     const actor = { tenantId: newEntityId(), userId: newEntityId() };
     const agentId = newEntityId();
     const task = await store.write(actor, {
@@ -323,208 +302,30 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       enabled: true,
       schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
     });
-    const changeTask = await store.write(actor, {
-      name: 'Watch',
-      prompt: 'Run',
-      agentId,
-      enabled: true,
-      schedule: { kind: 'change', source: 'test', resource: 'document' }
-    });
-    expect(await store.watched()).toMatchObject([{ id: changeTask.id }]);
-    expect(await store.observeChange(changeTask, 'initial')).toBe(false);
-
     now = new Date(task.nextDueAt!);
-    const dueStart = queries.mock.calls.length;
     expect(await store.materializeDue(25)).toBe(1);
-    const [utcQuery, legacyQuery, fallbackQuery] = queries.mock.calls.slice(dueStart);
-    const duePlan = await explainDetails(db, ...utcQuery!);
-    expect(duePlan).toContain('automation_tasks_due_idx');
-    expect(duePlan).not.toContain('TEMP B-TREE');
-    expect(await explainDetails(db, ...legacyQuery!)).toContain('automation_tasks_legacy_due_idx');
-    const taskFallbackPlan = await explainDetails(db, ...fallbackQuery!);
-    expect(taskFallbackPlan).toContain('automation_tasks_non_sql_json_idx');
-    expect(taskFallbackPlan).not.toContain('TEMP B-TREE');
 
-    expect(await store.inFlight(actor, task.id)).toEqual([]);
+    const queries = vi.spyOn(db, 'query');
     const work = await store.claim(60_000);
     expect(work).not.toBeNull();
-    expect(await store.savePrepared(work!, { ok: true })).toBe(true);
-    expect(await store.started(work!, newEntityId())).toBe(true);
-    const running = await store.claim(60_000);
-    expect(running?.run.id).toBe(work!.run.id);
-    expect(await store.finish(running!, 'succeeded')).toBe(true);
-    expect(await store.settleCanceling(work!.run.id, 'Already finished')).toBe(false);
-    await store.setEnabled(actor, task.id, false);
-
+    expect(await store.listRuns(actor)).toHaveLength(1);
+    expect(await store.list(actor)).toHaveLength(1);
     const calls = [...queries.mock.calls];
     for (const [fragment, index] of [
-      ['AND id > ?', 'automation_tasks_change_idx'],
-      ["'$.leaseUntil'", 'automation_runs_active_idx'],
-      ["'$.attempts'", 'automation_runs_task_active_idx'],
-      ["'$.run.agentExecutionId'", 'automation_runs_task_active_idx'],
-      ['SELECT 1 FROM automation_runs', 'automation_runs_task_active_idx']
+      ['ORDER BY available_at,id', 'automation_runs_available'],
+      [
+        'FROM automation_runs WHERE tenant_id=? AND owner_user_id=?',
+        'automation_runs_owner_created'
+      ],
+      [
+        'FROM automation_tasks WHERE tenant_id=? AND owner_user_id=?',
+        'automation_tasks_owner_created'
+      ]
     ] as const) {
       const plan = await explainCaptured(db, calls, fragment);
       expect(plan).toContain(index);
       expect(plan).not.toContain('TEMP B-TREE');
     }
-
-    queries.mockClear();
-    expect(await store.listRuns(actor)).toHaveLength(1);
-    expect(await store.listRuns(actor, task.id)).toHaveLength(1);
-    expect(await store.listRuns(actor, undefined, 1, work!.run.id)).toHaveLength(1);
-    const listRunsCalls = [...queries.mock.calls];
-    const ownerRunsPlan = await explainCaptured(
-      db,
-      listRunsCalls,
-      'WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)'
-    );
-    expect(ownerRunsPlan).toContain('automation_runs_owner_created_idx');
-    expect(ownerRunsPlan).not.toContain('TEMP B-TREE');
-    const taskRunsPlan = await explainCaptured(
-      db,
-      listRunsCalls,
-      'WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)'
-    );
-    expect(taskRunsPlan).toContain('automation_runs_task_created_idx');
-    expect(taskRunsPlan).not.toContain('TEMP B-TREE');
-    const byIdRunPlan = await explainCaptured(
-      db,
-      listRunsCalls,
-      'WHERE id=? AND tenant_id=? AND owner_user_id=?'
-    );
-    expect(byIdRunPlan).toContain(
-      'SEARCH automation_runs USING INDEX sqlite_autoindex_automation_runs_1 (id=?)'
-    );
-
-    for (const query of calls.filter(([sql]) => sql.includes('FROM automation_runs WHERE id=?'))) {
-      expect(await explainDetails(db, ...query)).toContain(
-        'SEARCH automation_runs USING INDEX sqlite_autoindex_automation_runs_1 (id=?)'
-      );
-    }
-
-    queries.mockClear();
-    expect(await store.claim(60_000)).toBeNull();
-    expect(queries.mock.calls).toHaveLength(2);
-    const fallbackPlan = await explainCaptured(
-      db,
-      queries.mock.calls,
-      'WHERE NOT json_valid(facts)'
-    );
-    expect(fallbackPlan).toContain('automation_runs_non_sql_json_idx');
-    expect(fallbackPlan).not.toContain('TEMP B-TREE');
-  });
-
-  it('merges deep change tasks into watched pages in ID order', async () => {
-    const { db } = await tempDb();
-    const store = await SqliteAutomationStore.open(db);
-    const actor = { tenantId: newEntityId(), userId: newEntityId() };
-    const input = {
-      name: 'Watch',
-      prompt: 'Run',
-      agentId: newEntityId(),
-      enabled: true,
-      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
-    };
-    const deep = await store.write(actor, input);
-    const shallow = await store.write(actor, input);
-    const paused = await store.write(actor, { ...input, enabled: false });
-    await deepenAutomationFacts(db, 'automation_tasks', deep.id);
-    await deepenAutomationFacts(db, 'automation_tasks', paused.id);
-
-    const [first, second] = [deep.id, shallow.id].sort();
-    const queries = vi.spyOn(db, 'query');
-    expect(await store.watched(1)).toMatchObject([{ id: first }]);
-    expect(queries).toHaveBeenCalledTimes(1);
-    expect(queries.mock.calls[0]?.[0]).toContain('UNION ALL');
-    expect(await store.watched(1, first)).toMatchObject([{ id: second }]);
-    expect(await store.watched(1, second)).toEqual([]);
-  });
-
-  it('lists enabled deep tasks for their owner before applying the limit', async () => {
-    const { db } = await tempDb();
-    let now = new Date('2026-11-24T00:00:00.000Z');
-    const store = await SqliteAutomationStore.open(db, { now: () => now });
-    const actor = { tenantId: newEntityId(), userId: newEntityId() };
-    const input = {
-      name: 'Watch',
-      prompt: 'Run',
-      agentId: newEntityId(),
-      enabled: true,
-      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
-    };
-    const shallow = await store.write(actor, input);
-    now = new Date('2026-11-24T00:01:00.000Z');
-    const deep = await store.write(actor, input);
-    const paused = await store.write(actor, { ...input, enabled: false });
-    const other = await store.write({ ...actor, userId: newEntityId() }, input);
-    for (const task of [deep, paused, other]) {
-      await deepenAutomationFacts(db, 'automation_tasks', task.id);
-    }
-
-    const queries = vi.spyOn(db, 'query');
-    expect(await store.list(actor, 1, false)).toMatchObject([{ id: deep.id }]);
-    expect(queries).toHaveBeenCalledTimes(1);
-    expect(queries.mock.calls[0]?.[0]).toContain('UNION ALL');
-    expect(await store.list(actor, 20, false)).toMatchObject([{ id: deep.id }, { id: shallow.id }]);
-  });
-
-  it.each(['paused', 'deleted'])(
-    'skips deep unstarted runs when the task is %s',
-    async (action) => {
-      const { db } = await tempDb();
-      const store = await SqliteAutomationStore.open(db, {
-        now: () => new Date('2026-11-24T00:00:00.000Z')
-      });
-      const actor = { tenantId: newEntityId(), userId: newEntityId() };
-      const task = await store.write(actor, {
-        name: 'Watch',
-        prompt: 'Run',
-        agentId: newEntityId(),
-        enabled: true,
-        schedule: { kind: 'change', source: 'test', resource: 'document', initialCursor: 'old' }
-      });
-      expect(await store.observeChange(task, 'new')).toBe(true);
-      const [run] = await store.listRuns(actor, task.id);
-      await deepenAutomationFacts(db, 'automation_runs', run!.id);
-
-      if (action === 'paused') await store.setEnabled(actor, task.id, false);
-      else await store.delete(actor, task.id);
-
-      expect(await store.listRuns(actor, task.id)).toMatchObject([
-        { id: run!.id, status: 'skipped', reason: `task_${action}` }
-      ]);
-    }
-  );
-
-  it('claims deep runs with null availability but not with missing availability', async () => {
-    const { db } = await tempDb();
-    const store = await SqliteAutomationStore.open(db, {
-      now: () => new Date('2026-11-24T00:00:00.000Z')
-    });
-    const actor = { tenantId: newEntityId(), userId: newEntityId() };
-    const agentId = newEntityId();
-    const createRun = async (availableAt: number | null | undefined) => {
-      const task = await store.write(actor, {
-        name: 'Watch',
-        prompt: 'Run',
-        agentId,
-        enabled: true,
-        schedule: { kind: 'change', source: 'test', resource: 'document', initialCursor: 'old' }
-      });
-      expect(await store.observeChange(task, 'new')).toBe(true);
-      const [run] = await store.listRuns(actor, task.id);
-      await deepenAutomationFacts(db, 'automation_runs', run!.id, { availableAt });
-      return run!.id;
-    };
-
-    await createRun(undefined);
-    expect(await store.claim()).toBeNull();
-    const claimableId = await createRun(null);
-    const work = await store.claim();
-    expect(work?.run.id).toBe(claimableId);
-    expect(await store.finish(work!, 'skipped')).toBe(true);
-    expect(await store.claim()).toBeNull();
   });
 
   it('reclaims a deeply prepared run in queue order and keeps its session metadata', async () => {
@@ -532,7 +333,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const actor = { tenantId: newEntityId(), userId: newEntityId() };
     const agentId = newEntityId();
     let now = new Date('2026-11-24T00:00:00.000Z');
-    const store = await SqliteAutomationStore.open(db, { now: () => now });
+    const store = await openSqliteAutomationStore(db, { now: () => now });
     const watch = await store.write(actor, {
       name: 'Watch',
       prompt: 'Run',
@@ -553,13 +354,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const prepared = { submission: { prompt: 'Run' }, nested: deepJson() };
     expect(await store.savePrepared(work!, prepared)).toBe(true);
     expect(await store.started(work!, newEntityId())).toBe(true);
-    expect(
-      (
-        await db.query('SELECT json_valid(facts) AS valid FROM automation_runs WHERE id=?', [
-          work!.run.id
-        ])
-      ).rows
-    ).toEqual([{ valid: 0 }]);
 
     now = new Date(scheduled.nextDueAt!);
     expect(await store.materializeDue()).toBe(1);
@@ -572,26 +366,24 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     expect((await store.inFlight(actor, watch.id)).map((run) => run.id)).toEqual([work!.run.id]);
     expect(await store.observeChange(watch, 'changed-again')).toBe(false);
 
-    const sessions = new SqliteSessionStore(db, { bindSessionRun: vi.fn() });
-    await sessions.initialize();
+    await openSqliteSessionStore(db);
     const sessionId = newEntityId();
     await db.query(
       `INSERT INTO sessions(id, tenant_id, workspace_id, owner_id, title, created_at, updated_at)
-       VALUES(?,?,?,?,?,0,0)`,
+       VALUES(?,?,?,?,?,'1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z')`,
       [sessionId, actor.tenantId, newEntityId(), actor.userId, prepared.submission.prompt]
     );
-    await db.query("INSERT INTO session_aliases VALUES(?,'agent-execution',?,?,0)", [
-      actor.tenantId,
-      work!.run.id,
-      sessionId
-    ]);
+    await db.query(
+      "INSERT INTO session_aliases VALUES(?,'agent-execution',?,?,'1970-01-01T00:00:00.000Z')",
+      [actor.tenantId, work!.run.id, sessionId]
+    );
     expect(await store.sessionMetadata(actor, [sessionId])).toEqual({
       [sessionId]: { scheduledTask: true, scheduledAt: work!.run.scheduledAt, title: watch.name }
     });
     expect(await store.finish(reclaimed!, 'succeeded')).toBe(true);
   });
 
-  it('upgrades a v1 automation DB with malformed JSON and preserves NULL/missing-field/date edge parity', async () => {
+  it('converts a v1 automation DB in place, keeping unreadable records held', async () => {
     const { db } = await tempDb('automation-edges.sqlite');
     await db.migrate('automation', 1, [
       {
@@ -636,165 +428,136 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       ]);
       return id;
     }
+    const legacyRun = (
+      id: string,
+      scheduledAt: string,
+      extra: Record<string, unknown>,
+      run: Record<string, unknown> = {}
+    ) =>
+      JSON.stringify({
+        run: {
+          id,
+          tenantId: actor.tenantId,
+          ownerUserId: actor.userId,
+          taskId: intactTaskId,
+          status: 'pending',
+          scheduledAt,
+          startedAt: null,
+          finishedAt: null,
+          agentExecutionId: null,
+          reason: null,
+          createdAt: scheduledAt,
+          ...run
+        },
+        input: baseInput,
+        prepared: null,
+        fence: 0,
+        attempts: 0,
+        leaseUntil: null,
+        ...extra
+      });
 
     const intactTaskId = await seedTask(null);
     const utcTaskId = await seedTask(utc);
     const offsetTaskId = await seedTask(offset);
-    const deepDueAt = '2026-11-24T02:00:00.000+09:00';
-    const deepTaskId = await seedTask(deepDueAt, true);
-    for (const invalid of ['now', '12:30:00', '!', '2026-00-24T00:00:00.000Z']) {
-      await seedTask(invalid);
-    }
+    const deepTaskId = await seedTask('2026-11-24T02:00:00.000+09:00', true);
+    const invalidTaskIds: string[] = [];
+    for (const invalid of ['now', '12:30:00', '!', '2026-00-24T00:00:00.000Z'])
+      invalidTaskIds.push(await seedTask(invalid));
     await db.query('INSERT INTO automation_tasks VALUES(?,?,?,?)', [
       'corrupt-task',
       actor.tenantId,
       actor.userId,
       '{corrupt'
     ]);
+    const insertRun = (id: string, scheduledAt: string, facts: string) =>
+      db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+        id,
+        intactTaskId,
+        actor.tenantId,
+        actor.userId,
+        scheduledAt,
+        facts
+      ]);
     const corruptRunId = newEntityId();
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-      corruptRunId,
-      intactTaskId,
-      actor.tenantId,
-      actor.userId,
-      utc,
-      '{corrupt'
-    ]);
-
-    const store = await SqliteAutomationStore.open(db, { now: () => new Date(utc) });
-    expect((await store.get(actor, intactTaskId)).id).toBe(intactTaskId);
-
-    const sessions = new SqliteSessionStore(db, { bindSessionRun: vi.fn() });
-    await sessions.initialize();
-    const sessionId = newEntityId();
-    await db.query(
-      `INSERT INTO sessions(id, tenant_id, workspace_id, owner_id, created_at, updated_at)
-       VALUES(?,?,?,?,0,0)`,
-      [sessionId, actor.tenantId, newEntityId(), actor.userId]
-    );
-    await db.query("INSERT INTO session_aliases VALUES(?,'agent-execution',?,?,0)", [
-      actor.tenantId,
-      corruptRunId,
-      sessionId
-    ]);
-    expect(await store.sessionMetadata(actor, [sessionId])).toEqual({
-      [sessionId]: { scheduledTask: true, scheduledAt: utc }
-    });
-
-    // The offset cursor is earlier as an instant, but the UTC string sorts first.
-    expect(Date.parse(offset)).toBeLessThan(Date.parse(utc));
-    expect(utc.localeCompare(offset)).toBeLessThan(0);
-    expect(await store.materializeDue(1)).toBe(1);
-    expect(await store.listRuns(actor, utcTaskId)).toMatchObject([{ scheduledAt: utc }]);
-    expect(await store.listRuns(actor, offsetTaskId)).toEqual([]);
-    expect(await store.materializeDue(1)).toBe(1);
-    expect(await store.listRuns(actor, offsetTaskId)).toMatchObject([{ scheduledAt: offset }]);
-    expect(await store.materializeDue(1)).toBe(1);
-    expect(await store.listRuns(actor, deepTaskId)).toMatchObject([{ scheduledAt: deepDueAt }]);
-    expect(await store.materializeDue(1)).toBe(0);
-
-    // Clear the due runs before checking claim and inFlight parity.
-    for (let i = 0; i < 3; i++) {
-      const claimed = await store.claim(60_000);
-      expect(claimed).not.toBeNull();
-      expect(await store.finish(claimed!, 'skipped')).toBe(true);
-    }
-
+    await insertRun(corruptRunId, utc, '{corrupt');
     const missingLeaseRunId = newEntityId();
-    const nullAvailRunId = newEntityId();
-    const missingExecRunId = newEntityId();
-
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+    await insertRun(
       missingLeaseRunId,
-      intactTaskId,
-      actor.tenantId,
-      actor.userId,
       '2026-11-24T00:01:00.000Z',
       JSON.stringify({
-        run: {
-          id: missingLeaseRunId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: intactTaskId,
-          status: 'pending',
-          scheduledAt: '2026-11-24T00:01:00.000Z',
-          startedAt: null,
-          finishedAt: null,
-          agentExecutionId: null,
-          reason: null,
-          createdAt: '2026-11-24T00:01:00.000Z'
-        },
-        input: baseInput,
-        prepared: null,
-        fence: 0,
-        attempts: 0,
-        availableAt: 0
+        ...JSON.parse(legacyRun(missingLeaseRunId, '2026-11-24T00:01:00.000Z', {})),
+        leaseUntil: undefined
       })
-    ]);
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+    );
+    const nullAvailRunId = newEntityId();
+    await insertRun(
       nullAvailRunId,
-      intactTaskId,
-      actor.tenantId,
-      actor.userId,
       '2026-11-24T00:02:00.000Z',
-      JSON.stringify({
-        run: {
-          id: nullAvailRunId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: intactTaskId,
-          status: 'pending',
-          scheduledAt: '2026-11-24T00:02:00.000Z',
-          startedAt: null,
-          finishedAt: null,
-          agentExecutionId: null,
-          reason: null,
-          createdAt: '2026-11-24T00:02:00.000Z'
+      legacyRun(nullAvailRunId, '2026-11-24T00:02:00.000Z', { availableAt: null })
+    );
+    const deepRunId = newEntityId();
+    await insertRun(
+      deepRunId,
+      '2026-11-24T00:03:00.000Z',
+      legacyRun(
+        deepRunId,
+        '2026-11-24T00:03:00.000Z',
+        {
+          prepared: { submission: { prompt: 'Run' }, nested: deepJson() },
+          fence: 1,
+          attempts: 1,
+          availableAt: 100
         },
-        input: baseInput,
-        prepared: null,
-        fence: 0,
-        attempts: 0,
-        leaseUntil: null,
-        availableAt: null
-      })
-    ]);
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-      missingExecRunId,
-      intactTaskId,
+        { status: 'running', startedAt: '2026-11-24T00:03:00.000Z', agentExecutionId: 'execution' }
+      )
+    );
+
+    await db.query('INSERT INTO automation_write_receipts VALUES(?,?,?,?,?)', [
       actor.tenantId,
       actor.userId,
-      '2026-11-24T00:03:00.000Z',
-      JSON.stringify({
-        run: {
-          id: missingExecRunId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: intactTaskId,
-          status: 'running',
-          scheduledAt: '2026-11-24T00:03:00.000Z',
-          startedAt: '2026-11-24T00:03:00.000Z',
-          finishedAt: null,
-          reason: null,
-          createdAt: '2026-11-24T00:03:00.000Z'
-        },
-        input: baseInput,
-        prepared: { ok: true },
-        fence: 1,
-        attempts: 1,
-        leaseUntil: null,
-        availableAt: 100
-      })
+      'save',
+      'request',
+      intactTaskId
     ]);
 
-    // Missing leaseUntil is ignored; availableAt: null is claimed first; missing agentExecutionId passes inFlight !== null.
-    const claimedNullAvail = await store.claim(60_000);
-    expect(claimedNullAvail?.run.id).toBe(nullAvailRunId);
-    expect((await store.inFlight(actor, intactTaskId)).map((r) => r.id)).toEqual([
-      missingExecRunId
+    const store = await openSqliteAutomationStore(db, { now: () => new Date(utc) });
+    await openSqliteAutomationStore(db, { now: () => new Date(utc) });
+    expect((await store.get(actor, intactTaskId)).id).toBe(intactTaskId);
+    expect((await store.findWrite(actor, 'save'))?.id).toBe(intactTaskId);
+    expect((await store.get(actor, deepTaskId)).nextDueAt).toBe('2026-11-23T17:00:00.000Z');
+    for (const id of invalidTaskIds) expect((await store.get(actor, id)).nextDueAt).toBeNull();
+    await expect(store.get(actor, 'corrupt-task')).rejects.toMatchObject({ status: 404 });
+    expect(
+      (await db.query('SELECT kind, id FROM automation_legacy_records ORDER BY kind, id')).rows
+    ).toEqual(
+      [
+        { kind: 'run', id: corruptRunId },
+        { kind: 'run', id: missingLeaseRunId },
+        { kind: 'task', id: 'corrupt-task' }
+      ].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
+    );
+
+    // Due tasks are taken in instant order; legacy offsets become UTC.
+    expect(await store.materializeDue(1)).toBe(1);
+    expect(await store.listRuns(actor, offsetTaskId)).toMatchObject([
+      { scheduledAt: '2026-11-23T16:00:00.000Z' }
     ]);
-    expect((await store.claim(60_000))?.run.id).toBe(missingExecRunId);
-    expect(await store.claim(60_000)).toBeNull();
+    expect(await store.materializeDue(1)).toBe(1);
+    expect(await store.listRuns(actor, deepTaskId)).toHaveLength(1);
+    expect(await store.materializeDue(1)).toBe(1);
+    expect(await store.listRuns(actor, utcTaskId)).toMatchObject([{ scheduledAt: utc }]);
+    expect(await store.materializeDue(1)).toBe(0);
+
+    // A null availability is claimable at once; the deep run keeps its execution in flight.
+    expect((await store.claim(60_000))?.run.id).toBe(nullAvailRunId);
+    expect((await store.inFlight(actor, intactTaskId)).map((r) => r.id)).toEqual([deepRunId]);
+    const deep = await store.claim(60_000);
+    expect(deep?.run.id).toBe(deepRunId);
+    expect(deep?.prepared).toMatchObject({ submission: { prompt: 'Run' } });
+    expect(
+      (await db.query('SELECT status FROM automation_runs WHERE id=?', [deepRunId])).rows
+    ).toEqual([{ status: 'running' }]);
   });
 
   it('sets PostgreSQL migration statement_timeout and extends SQLite migration deadline beyond requestDeadlineMs', async () => {
@@ -828,216 +591,5 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         'WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1500000) SELECT sum(x) AS total FROM cnt'
       )
     ).rejects.toThrow('sqlite_request_deadline');
-  });
-
-  it('paginates nonSqlRuns claim across completed deep-JSON runs and aligns list() malformed-JSON error policy', async () => {
-    const { db } = await tempDb();
-    const store = await SqliteAutomationStore.open(db, {
-      now: () => new Date('2026-10-17T10:00:00.000Z')
-    });
-    const actor = { tenantId: newEntityId(), userId: newEntityId() };
-    const taskInput = {
-      name: 'Deep JSON task',
-      prompt: 'run',
-      agentId: newEntityId(),
-      enabled: true,
-      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
-    };
-    const created = await store.write(actor, taskInput);
-    // Seed 75 completed deep-JSON rows (exceeding 1 page of 64) + 1 pending deep-JSON row at the end.
-    const deep = deepJson();
-    for (let i = 0; i < 75; i++) {
-      const id = `01900000-0000-7000-8000-${String(i).padStart(12, '0')}`;
-      const scheduledAt = new Date(Date.parse('2026-10-17T09:00:00.000Z') + i * 1000).toISOString();
-      await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-        id,
-        created.id,
-        actor.tenantId,
-        actor.userId,
-        scheduledAt,
-        JSON.stringify({
-          run: {
-            id,
-            tenantId: actor.tenantId,
-            ownerUserId: actor.userId,
-            taskId: created.id,
-            status: 'succeeded',
-            scheduledAt,
-            startedAt: scheduledAt,
-            finishedAt: scheduledAt,
-            agentExecutionId: null,
-            reason: null,
-            createdAt: scheduledAt
-          },
-          input: taskInput,
-          deep,
-          prepared: null,
-          fence: 1,
-          attempts: 1,
-          leaseUntil: null,
-          availableAt: 0
-        })
-      ]);
-    }
-    const activeId = '01900000-0000-7000-8000-000000009999';
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-      activeId,
-      created.id,
-      actor.tenantId,
-      actor.userId,
-      '2026-10-17T09:59:00.000Z',
-      JSON.stringify({
-        run: {
-          id: activeId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: created.id,
-          status: 'pending',
-          scheduledAt: '2026-10-17T09:59:00.000Z',
-          startedAt: null,
-          finishedAt: null,
-          agentExecutionId: null,
-          reason: null,
-          createdAt: '2026-10-17T09:59:00.000Z'
-        },
-        input: taskInput,
-        deep,
-        prepared: null,
-        fence: 0,
-        attempts: 0,
-        leaseUntil: null,
-        availableAt: 0
-      })
-    ]);
-    const claimed = await store.claim();
-    expect(claimed?.run.id).toBe(activeId);
-
-    // Corrupt automation_tasks row must throw consistently whether includePaused is true or false.
-    await db.query('INSERT INTO automation_tasks VALUES(?,?,?,?)', [
-      newEntityId(),
-      actor.tenantId,
-      actor.userId,
-      '{corrupt-json'
-    ]);
-    await expect(store.list(actor, 50, true)).rejects.toThrow();
-    await expect(store.list(actor, 50, false)).rejects.toThrow();
-  });
-
-  it('splits nonSqlRuns claim pages when 64 deep-JSON rows exceed the 16 MiB SQLite worker result limit', async () => {
-    const { db } = await tempDb();
-    const store = await SqliteAutomationStore.open(db, {
-      now: () => new Date('2026-10-17T10:00:00.000Z')
-    });
-    const actor = { tenantId: newEntityId(), userId: newEntityId() };
-    const taskInput = {
-      name: 'Oversized page task',
-      prompt: 'run',
-      agentId: newEntityId(),
-      enabled: true,
-      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
-    };
-    const created = await store.write(actor, taskInput);
-    const deep = deepJson();
-    const bulkBlob = 'x'.repeat(300 * 1024);
-    for (let i = 0; i < 64; i++) {
-      const id = `01900000-0000-7000-8001-${String(i).padStart(12, '0')}`;
-      const scheduledAt = new Date(Date.parse('2026-10-17T08:00:00.000Z') + i * 1000).toISOString();
-      await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-        id,
-        created.id,
-        actor.tenantId,
-        actor.userId,
-        scheduledAt,
-        JSON.stringify({
-          run: {
-            id,
-            tenantId: actor.tenantId,
-            ownerUserId: actor.userId,
-            taskId: created.id,
-            status: 'succeeded',
-            scheduledAt,
-            startedAt: scheduledAt,
-            finishedAt: scheduledAt,
-            agentExecutionId: null,
-            reason: null,
-            createdAt: scheduledAt
-          },
-          input: taskInput,
-          deep,
-          bulkBlob,
-          prepared: null,
-          fence: 1,
-          attempts: 1,
-          leaseUntil: null,
-          availableAt: 0
-        })
-      ]);
-    }
-    const activeId = '01900000-0000-7000-8001-000000009999';
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-      activeId,
-      created.id,
-      actor.tenantId,
-      actor.userId,
-      '2026-10-17T09:59:00.000Z',
-      JSON.stringify({
-        run: {
-          id: activeId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: created.id,
-          status: 'pending',
-          scheduledAt: '2026-10-17T09:59:00.000Z',
-          startedAt: null,
-          finishedAt: null,
-          agentExecutionId: null,
-          reason: null,
-          createdAt: '2026-10-17T09:59:00.000Z'
-        },
-        input: taskInput,
-        deep,
-        prepared: null,
-        fence: 0,
-        attempts: 0,
-        leaseUntil: null,
-        availableAt: 0
-      })
-    ]);
-    const claimed = await store.claim();
-    expect(claimed?.run.id).toBe(activeId);
-
-    const runningId = '01900000-0000-7000-8001-00000000999a';
-    const runningExecId = newEntityId();
-    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
-      runningId,
-      created.id,
-      actor.tenantId,
-      actor.userId,
-      '2026-10-17T09:59:30.000Z',
-      JSON.stringify({
-        run: {
-          id: runningId,
-          tenantId: actor.tenantId,
-          ownerUserId: actor.userId,
-          taskId: created.id,
-          status: 'running',
-          scheduledAt: '2026-10-17T09:59:30.000Z',
-          startedAt: '2026-10-17T09:59:31.000Z',
-          finishedAt: null,
-          agentExecutionId: runningExecId,
-          reason: null,
-          createdAt: '2026-10-17T09:59:30.000Z'
-        },
-        input: taskInput,
-        deep,
-        prepared: null,
-        fence: 1,
-        attempts: 1,
-        leaseUntil: '2026-10-17T10:05:00.000Z',
-        availableAt: 0
-      })
-    ]);
-    const inFlightRuns = await store.inFlight(actor, created.id);
-    expect(inFlightRuns.map((run) => run.id)).toContain(runningId);
   });
 });

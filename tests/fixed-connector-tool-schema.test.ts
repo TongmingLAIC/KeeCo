@@ -7,12 +7,12 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
   AuthorizationPortService,
   DELEGATION_RESOURCE_TYPE,
-  SqliteLocalOwnerStore,
-  SqliteAuthorityCeilingSource
+  openSqliteLocalOwnerStore,
+  openSqliteAuthorityCeilingSource
 } from '@keeco/identity';
 import {
   SqliteRunStore,
@@ -23,7 +23,7 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   ConnectionInvocationService,
   ConnectorRegistry,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   EgressService
 } from '@keeco/connections';
 import {
@@ -55,7 +55,7 @@ async function fixture() {
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const owners = await SqliteLocalOwnerStore.open(db, {
+  const owners = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 60000,
     deviceName: 'isolated-fixed-feishu',
     sealer: {
@@ -66,7 +66,7 @@ async function fixture() {
   });
   const local = await owners.ensure();
   const ceiling = await (
-    await SqliteAuthorityCeilingSource.open(db)
+    await openSqliteAuthorityCeilingSource(db)
   ).ceiling({ subject: { kind: 'local-owner', ownerId: local.ownerId }, workspaceId: 'default' });
   if (!ceiling.ok || !ceiling.facts.localOwnerAuthentication)
     throw new Error('missing owner proof');
@@ -95,9 +95,8 @@ async function fixture() {
     expiresAt: null,
     obligations: []
   });
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(db, box);
+  const core = await openSqliteConnectionCoreStore(db);
+  const credentials = await openSqliteCredentialStore(db, box);
   const connectionId = newEntityId();
   await core.insertConnection({
     connectionId,

@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteSessionStore,
-  SqliteRunBindingPort,
   openSqliteSyncRuntime,
   type SyncDomainQuery,
-  type SyncScope
+  type SyncScope,
+  openSqliteSessionStore
 } from '@keeco/session';
+import { migrateSqliteModelCatalog } from '@keeco/model-gateway';
 
 /**
  * EC-05 runtime assembly (source only; executed by A05 in the isolated gate).
@@ -33,7 +33,8 @@ const query: SyncDomainQuery = (sql, params) =>
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-runtime-'));
   db = await SqliteDatabase.open(join(dir, 'runtime.db'));
-  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
+  await openSqliteSessionStore(db);
+  await migrateSqliteModelCatalog(db);
   await db.transaction([
     {
       sql: `CREATE TABLE artifacts (
@@ -55,13 +56,7 @@ beforeAll(async () => {
         enabled INTEGER NOT NULL, deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
     },
     {
-      sql: `CREATE TABLE model_catalog_entries (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entity TEXT NOT NULL,
-        owner_user_id TEXT, provider_id TEXT, model_id TEXT, model_catalog_id TEXT,
-        status TEXT NOT NULL, deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    {
-      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s1','t1','w1','u1','one',1000,1000)`
+      sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s1','t1','w1','u1','one','1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.000Z')`
     }
   ]);
 });

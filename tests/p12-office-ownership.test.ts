@@ -13,14 +13,14 @@
  * - 单次资源 (per-call): the per-call Cordis scope and call lease —
  *   released per call, with effect and failure recorded separately.
  */
-import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
 import type { OfficeInvocationContext } from '@keeco/office';
 import {
   OFFICE_USE_CAPABILITY,
   createOfficeUseTarget,
-  type OfficeReleaseReporter
+  type OfficeReleaseReporter,
+  type OfficeUseDatabase
 } from '@keeco/plugins/documents';
 import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 
@@ -72,10 +72,10 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
 }
 
 /** Pool stub that authorizes the inner run (one active human participant). */
-const authorizedPool = (): Pool =>
+const authorizedPool = (): OfficeUseDatabase =>
   ({
-    query: vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: null }] }))
-  }) as unknown as Pool;
+    query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+  }) as unknown as OfficeUseDatabase;
 
 const BUSINESS_RESULT = { documentId: 'office-document', version: 2 };
 
@@ -83,7 +83,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
   it('business success + scope release failure: receipt stays succeeded, failure recorded beside it', async () => {
     const failures: string[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async (
         _context: OfficeInvocationContext,
@@ -118,7 +118,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
   it('business failure + release failure: the receipt keeps the business code; the release is recorded separately', async () => {
     const failures: string[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async (
         _context: OfficeInvocationContext,
@@ -148,7 +148,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
   it('a call-lease release failure is reported without touching the settled result', async () => {
     const failures: string[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       acquireCallLease: async () => ({
         release: async () => {
@@ -179,7 +179,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
   it('a missing scope report is a visible contract breach, never a silent confirmation', async () => {
     const failures: string[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async () => BUSINESS_RESULT
     });
@@ -195,7 +195,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
   it('all resources released: the receipt confirms release and nothing is diagnosed', async () => {
     const failures: string[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       acquireCallLease: async () => ({
         release: async () => {},
@@ -227,7 +227,7 @@ describe('P12/B05 — one installation revocation never closes other resources (
     const sharedService = { invocations: 0, released: false };
     const perCallScopes: { released: boolean }[] = [];
     const target = createOfficeUseTarget({
-      pool: authorizedPool(),
+      engine: authorizedPool(),
       invoke: async (
         _context: OfficeInvocationContext,
         _operation: string,

@@ -10,25 +10,25 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   SkillService,
-  PgSkillStore,
+  SqlSkillStore,
   SkillPublicationService,
-  PgSkillPublicationStore
+  SqlSkillPublicationStore
 } from '@keeco/skills';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
-  PgAgentPlatformStore,
-  newCandidateConfigurationResolution
+  newCandidateConfigurationResolution,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { composeExecutionWorker, createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import {
-  PgSessionStore,
   PgSessionAdmission,
   SessionService,
-  SessionDelegation
+  SessionDelegation,
+  PgSessionDelegationStore
 } from '@keeco/session';
 import {
   GatewaySecurityPolicyService,
@@ -397,7 +397,9 @@ describePg('production API and worker execution composition', () => {
           expect(result.statusCode, result.body).toBe(200);
           revision = result.json().revision;
         }
-        const skills = new SkillService(new PgSkillStore(pool));
+        const skills = new SkillService(
+          new SqlSkillStore(postgresEngine(pool, { detached: true }))
+        );
         const skill = await skills.createSkill({
           tenantId,
           key: 'production-instruction',
@@ -416,10 +418,12 @@ describePg('production API and worker execution composition', () => {
             outputSchemaDigest: digest
           }
         });
-        const platform = new PgAgentPlatformStore(pool);
+        const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
         const skillPin = await new SkillPublicationService(
           skills,
-          new PgSkillPublicationStore(pool)
+          new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
         ).capture(tenantId, published.revision.id);
         const lifecycle = new AgentLifecycleService(platform);
         const agents = [];
@@ -671,7 +675,7 @@ describePg('production API and worker execution composition', () => {
           afterRunPass: async (lane) => {
             if (!submitWorkerSelection || workerSessionId) return;
             if (!lane.resolveAgent) throw new Error('Worker must expose installed-agent authority');
-            const sessionStore = new PgSessionStore(pool);
+            const sessionStore = new PgSessionDelegationStore(pool);
             const admission = new PgSessionAdmission(pool);
             const execution = createAgentRunSessionExecutionPort({
               runs: lane.service,

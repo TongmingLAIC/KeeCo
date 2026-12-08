@@ -6,9 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgIdentityStore, enterpriseContextsOfAccount, hashPassword } from '@keeco/identity';
-import { PgEnterpriseDeviceStore } from '@keeco/interaction-node';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlIdentityStore, enterpriseContextsOfAccount, hashPassword } from '@keeco/identity';
+import { SqlEnterpriseDeviceStore } from '@keeco/interaction-node';
 import { newEntityId } from '@keeco/ids';
 import type { SessionPrincipal } from '../../apps/api/src/session-auth.js';
 import { registerInteractionEnterpriseDeviceRoutes } from '../../apps/api/src/interaction-enterprise-devices.js';
@@ -42,7 +42,7 @@ const PERSONAL_ID = `dev-personal-${hex}`;
 
 describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
   let pool: Pool;
-  let store: PgEnterpriseDeviceStore;
+  let store: SqlEnterpriseDeviceStore;
   let server: FastifyInstance;
   let memberAccount = '';
   let adminAccount = '';
@@ -60,7 +60,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     pool = createPool({ ...loaded.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
 
-    const identities = new PgIdentityStore(pool);
+    const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
     const passwordHash = await hashPassword('ent-devices-password-123');
     await identities.createUser({
       id: ORG_ADMIN_ID,
@@ -115,7 +115,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     );
     await pool.query("UPDATE identity_tenants SET kind='personal' WHERE id=$1", [HOME]);
 
-    store = new PgEnterpriseDeviceStore(pool);
+    store = new SqlEnterpriseDeviceStore(postgresEngine(pool, { detached: true }));
     const contextsOfAccount = (accountId: string) => enterpriseContextsOfAccount(pool, accountId);
     server = Fastify({ logger: false });
     server.decorateRequest('sessionPrincipal', null);

@@ -4,20 +4,72 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import type { Pool } from 'pg';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgAccountIdentityStore, LoginThrottle } from '@keeco/identity';
+import { hashSessionToken, type AccountAuthentication } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   resolveDefaultModelIdentifier,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
 import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+
+/** The default account in the shape the pre-0254 schema stores it; today's account store needs a later schema. */
+async function seedLocalDefault(
+  pool: Pool
+): Promise<{ token: string; authentication: AccountAuthentication }> {
+  const accountId = newEntityId();
+  const tenantId = newEntityId();
+  const userId = newEntityId();
+  const deviceId = newEntityId();
+  const sessionId = newEntityId();
+  const email = `default.${accountId}@accounts.invalid`;
+  const token = `acs_${randomBytes(32).toString('base64url')}`;
+  await pool.query("INSERT INTO identity_accounts(id,authentication_mode) VALUES ($1,'account')", [
+    accountId
+  ]);
+  await pool.query(
+    "INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES ($1,$2,'default','unusable:local-default')",
+    [accountId, email]
+  );
+  await pool.query("INSERT INTO identity_tenants(id,name,kind) VALUES ($1,'default','personal')", [
+    tenantId
+  ]);
+  await pool.query(
+    `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,password_change_required,created_at,updated_at)
+     VALUES ($1,$2,$3,'default','active','["tenant_admin"]','unusable:account',false,now(),now())`,
+    [userId, tenantId, email]
+  );
+  await pool.query(
+    'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
+    [userId, accountId, tenantId]
+  );
+  await pool.query('UPDATE identity_accounts SET owner_user_id=$1 WHERE id=$2', [
+    userId,
+    accountId
+  ]);
+  await pool.query(
+    "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin'",
+    [userId]
+  );
+  await pool.query(
+    'INSERT INTO identity_login_devices(id,account_id,is_primary) VALUES ($1,$2,true)',
+    [deviceId, accountId]
+  );
+  await pool.query(
+    `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,expires_at,device_id,authenticated_by)
+     VALUES ($1,$2,1,$3,now()+interval '1 hour',$4,'local-default')`,
+    [sessionId, accountId, hashSessionToken(token), deviceId]
+  );
+  await pool.query('INSERT INTO identity_local_defaults(account_id) VALUES ($1)', [accountId]);
+  return { token, authentication: { kind: 'account-session', accountId, sessionId } };
+}
 suite('account model defaults and historical retirement (isolated TEST)', () => {
   it('migrates owner preferences without rewriting evidence, binds Session/companion defaults, preserves read-only matter records', async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
@@ -44,12 +96,7 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
     try {
       await migrate(pool, resolve('migrations'), schema, { throughVersion: '0253' });
       // The pre-0254 catalog lacks columns written by the current catalog service.
-      const accounts = new PgAccountIdentityStore(pool, {
-        sessionTtlMs: 3600000,
-        rememberMeTtlMs: 3600000,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60000 })
-      });
-      const { login } = await accounts.localDefault({ ip: null, userAgent: 'isolated-migration' });
+      const login = await seedLocalDefault(pool);
       const headers = {
         host: '127.0.0.1:4310',
         cookie: config.identity.cookieName + '=' + login.token
@@ -67,14 +114,14 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
       const owner = (
         await pool.query(
           'SELECT a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1',
-          [login.principal.authentication.accountId]
+          [login.authentication.accountId]
         )
       ).rows[0];
       const actor = {
         tenantId: owner.tenant_id as string,
         userId: owner.owner_user_id as string,
         admin: false,
-        accountAuthentication: login.principal.authentication
+        accountAuthentication: login.authentication
       };
       const credentials = new ProviderCredentialResolver(
         new SecretsBox({ masterKey: config.secrets!.masterKey! })
@@ -166,7 +213,9 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
         ).rows[0].default_model_id
       ).toBe(first.id);
       await request('POST', '/api/self/v1/models/default', { defaultModelId: second.id });
-      const store = new PgModelCatalogStore(pool);
+      const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      });
       expect(
         await resolveDefaultModelIdentifier(store, new TenantScopeModelAccessPolicy(store), actor)
       ).toBe(second.id);

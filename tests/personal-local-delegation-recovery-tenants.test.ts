@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
@@ -46,7 +49,7 @@ function executionMock(): {
  *
  * T-a proves the tenant set no longer depends on who owns the oldest page.
  * T-b proves a named tenant's recover() reaches its own row behind another
- * tenant's backlog, using the REAL SqliteDelegationInboxStore (no structural
+ * tenant's backlog, using the REAL SqlDelegationInboxStore (no structural
  * mock). T-c pins the non-positive-limit window.
  *
  * Fairness scope (deliberately narrow): listRecoveryTenants is bounded by
@@ -56,7 +59,7 @@ function executionMock(): {
 describe('delegation recovery tenant scan (SQLite target, EC-06b F3)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
+  let inbox: SqlDelegationInboxStore;
   let nowMs: number;
   let exec: ReturnType<typeof executionMock>;
   let service: RemoteDelegationService;
@@ -104,8 +107,7 @@ describe('delegation recovery tenant scan (SQLite target, EC-06b F3)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-tenants-'));
     database = await SqliteDatabase.open(join(directory, 'target.db'));
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
     nowMs = T0.getTime();
     exec = executionMock();
     service = new RemoteDelegationService({

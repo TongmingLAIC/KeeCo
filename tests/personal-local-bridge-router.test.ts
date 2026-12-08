@@ -36,7 +36,9 @@ import type {
   RunSettlementCallback
 } from '../packages/execution-plane/dist/harness/run-orchestrator.js';
 import { createPersonalLocalSubmissionResolver } from '../packages/execution-plane/dist/personal-local-session-execution.js';
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
+import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Same clock discipline as the recovery suite: seeds use the real current
@@ -304,27 +306,11 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     directory = await mkdtemp(join(tmpdir(), 'keeco-bridge-router-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (migrations-sqlite/0001, verbatim) plus the
+    // The session-log tables of the runtime-sessions domain plus the
     // session_aliases projection revalidateRun's agent-execution lookup resolves
     // at prepare time — without the table the port fails closed by design.
+    await migrateSessionLogs(database);
     await database.transaction([
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
-          id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),
-          event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),
-          materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,
-          checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT
-        )`,
-        script: false
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_session_events (
-          session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
-          seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,
-          PRIMARY KEY(session_id,seq)
-        )`,
-        script: false
-      },
       {
         sql: `CREATE TABLE IF NOT EXISTS session_aliases (
           session_id TEXT NOT NULL, source_kind TEXT NOT NULL
@@ -769,7 +755,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
 
   describe('session skill adoption leaves one idempotent timeline fact per applied pin', () => {
     let sessionsDatabase: SqliteDatabase;
-    let sessions: SqliteSessionStore;
+    let sessions: SqlSessionStore;
 
     beforeEach(async () => {
       // The router's contract is the appendEvents PORT the composition
@@ -781,10 +767,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       // initialize() DDL; createSession/appendEvents below are the store's
       // real write surfaces, nothing faked.
       sessionsDatabase = await SqliteDatabase.open(join(directory, 'sessions.db'));
-      sessions = new SqliteSessionStore(sessionsDatabase, {
-        bindSessionRun: async () => ({ outcome: 'run_not_found' })
-      });
-      await sessions.initialize();
+      sessions = await openSqliteSessionStore(sessionsDatabase);
       await sessions.createSession({
         sessionId: 'sess_adopt',
         tenantId,

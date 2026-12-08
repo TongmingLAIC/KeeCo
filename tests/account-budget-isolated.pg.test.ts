@@ -1,6 +1,11 @@
-import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
-import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
-import { PgUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store-pg.js';
+import { SqlAdminDirectory } from '../apps/api/src/storage/admin-directory-store.js';
+import { SqlMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store.js';
+import {
+  SqlCostGovernanceStore,
+  webCostGovernanceHost
+} from '../apps/api/src/storage/cost-governance-store.js';
+import { SqlUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store.js';
+import { webUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics-hosts.js';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -8,13 +13,38 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { MonthlyBudgetService, PgUsageStore, UsageMeter } from '@keeco/usage';
+import { MonthlyBudgetService, WebUsageLedger, UsageMeter } from '@keeco/usage';
 import Fastify from 'fastify';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
 import { listOrganizationMembers } from '../apps/api/src/organization-directory.js';
 import { registerMonthlyQuotaAdmin } from '../apps/api/src/monthly-quota-admin.js';
+
+function pgMonthlyQuotaAdmin(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlMonthlyQuotaAdmin(
+    budget.ledger,
+    budget,
+    new SqlCostGovernanceStore(
+      postgresEngine(pool, { detached: true }),
+      webCostGovernanceHost(pool, async () => new Map())
+    )
+  );
+}
+
+function pgAdminDirectory(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlAdminDirectory(budget.ledger, budget);
+}
+
+function usageStatisticsStore(pool: Pool) {
+  const engine = postgresEngine(pool, { detached: true });
+  return new SqlUsageStatisticsStore(
+    engine,
+    webUsageStatisticsHost(pool, engine, new MonthlyBudgetService(pool), async () => new Map())
+  );
+}
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 suite('account funding and historical quota continuity (isolated TEST)', () => {
@@ -222,13 +252,13 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       code: 'billing_legacy_policy_conflict'
     });
     expect(
-      (await listOrganizationMembers(new PgAdminDirectory(pool), tenant, now())).members.find(
+      (await listOrganizationMembers(pgAdminDirectory(pool), tenant, now())).members.find(
         (row) => row.id === user
       )
     ).toMatchObject({ quotaStatus: 'unavailable' });
     const app = Fastify();
     registerMonthlyQuotaAdmin(app, {
-      monthly: new PgMonthlyQuotaAdmin(pool),
+      monthly: pgMonthlyQuotaAdmin(pool),
       resolveActor: () => ({ tenantId: tenant, userId: user }),
       authorize: async () => true
     });
@@ -265,7 +295,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE user_id=$1",
       [user]
     );
-    const ledger = new PgUsageStore(pool);
+    const ledger = new WebUsageLedger(pool);
     const receipt = {
       id: newEntityId(),
       tenantId: tenant,
@@ -282,7 +312,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       ledger.record({ ...receipt, fundingSource: { kind: 'enterprise', ownerId: newEntityId() } })
     ).rejects.toMatchObject({ code: 'billing_receipt_identity_conflict' });
     await ledger.record(receipt);
-    expect(await new PgUsageStore(pool).record({ ...receipt, id: newEntityId() })).toEqual({
+    expect(await new WebUsageLedger(pool).record({ ...receipt, id: newEntityId() })).toEqual({
       outcome: 'duplicate'
     });
     expect((await ledger.list(tenant))[0]).toMatchObject({
@@ -298,7 +328,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       `INSERT INTO model_providers(id,tenant_id,provider_key,name,owner_user_id,base_url,credential_ref,status,created_at,updated_at) VALUES($1,$2,'test','Personal',$3,'https://example.test','test-sealed','enabled',now(),now())`,
       [provider, tenant, user]
     );
-    const ledger = new PgUsageStore(pool);
+    const ledger = new WebUsageLedger(pool);
     const meter = new UsageMeter(ledger, null, new MonthlyBudgetService(pool, now));
     await meter.recordUnbilled({
       id: newEntityId(),
@@ -323,7 +353,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
   });
 
   it('keeps self usage continuous across replacement members without exposing another source or account', async () => {
-    const ledger = new PgUsageStore(pool);
+    const ledger = new WebUsageLedger(pool);
     const receipt = {
       id: newEntityId(),
       tenantId: tenant,
@@ -391,7 +421,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
       };
     });
     registerUsageStatisticsRoutes(app, {
-      store: new PgUsageStatisticsStore(pool),
+      store: usageStatisticsStore(pool),
       resolveActor: (request) => request.sessionPrincipal?.user ?? null,
       authorize: async () => true,
       authorizePlatform: async () => false
@@ -421,7 +451,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
     );
     const held = await budget.reserve(request('directory', 10n, '1'));
     await budget.settle(tenant, held.id, { tokens: 7n, cost: '0.7' });
-    const view = await listOrganizationMembers(new PgAdminDirectory(pool), tenant, now());
+    const view = await listOrganizationMembers(pgAdminDirectory(pool), tenant, now());
     expect(view.members[0]).toMatchObject({
       accountId: account,
       quotaTokenLimit: 45,

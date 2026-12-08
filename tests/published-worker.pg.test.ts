@@ -5,8 +5,8 @@ import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { PgRunStore, type ExecutionTarget } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import {
@@ -14,7 +14,7 @@ import {
   cordisHost,
   executionCompositionScope,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   resolveProfile
 } from '@keeco/plugins';
 import { composePublishedExecutionWorker } from '../apps/cli/src/published-worker.js';
@@ -31,7 +31,10 @@ it.skipIf(!existsSync(configPath))(
     const config = { ...loaded, database };
     const pool = createPool(database, () => undefined);
     await migrate(pool, resolve('migrations'), schema);
-    const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore());
+    const artifacts = new ArtifactService(
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+      new InMemoryBlobStore()
+    );
     const code = Buffer.from('published-worker-target-v1');
     const digest = `sha256:${createHash('sha256').update(code).digest('hex')}`;
     const { record } = await artifacts.put({
@@ -72,7 +75,9 @@ it.skipIf(!existsSync(configPath))(
         }
       ]
     );
-    const publications = new PgCompositionPublicationStore(pool);
+    const publications = new SqlCompositionPublicationStore(
+      postgresEngine(pool, { detached: true })
+    );
     const verifyArtifact = compositionArtifactVerifier(artifacts);
     const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
     let activeFibers = 0;

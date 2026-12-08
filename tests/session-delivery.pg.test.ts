@@ -21,17 +21,18 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   PgSessionAdmission,
-  PgSessionResourceStore,
-  PgSessionStore,
+  SqlSessionResourceStore,
   SessionDelivery,
   SessionService,
   type DeliveryChannel,
   type ResourceAuthority,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -106,17 +107,17 @@ interface Setup {
   sessionId: string;
   deliveries: SessionDelivery;
   authority: MemoryAuthority;
-  store: PgSessionStore;
+  store: SqlSessionStore;
 }
 
 async function setup(pool: Pool, channels: ReadonlyMap<string, DeliveryChannel>): Promise<Setup> {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const sessions = new SessionService({ store, admission, execution: new NullPort() });
   const authority = new MemoryAuthority();
   const deliveries = new SessionDelivery({
     store,
-    deliveries: new PgSessionResourceStore(pool),
+    deliveries: new SqlSessionResourceStore(postgresEngine(pool, { detached: true })),
     authority,
     channels
   });
@@ -131,7 +132,7 @@ async function setup(pool: Pool, channels: ReadonlyMap<string, DeliveryChannel>)
 }
 
 async function addMember(
-  store: PgSessionStore,
+  store: SqlSessionStore,
   sessionId: string,
   role: 'reviewer' | 'editor' | 'viewer',
   principalId: string
@@ -168,7 +169,10 @@ describePg('US09 delivery manifests (PG twin)', () => {
     });
     if (draft.outcome !== 'drafted') throw new Error('draft refused');
     expect(
-      await new PgSessionResourceStore(pool).getManifest(scope, draft.manifest.manifestId)
+      await new SqlSessionResourceStore(postgresEngine(pool, { detached: true })).getManifest(
+        scope,
+        draft.manifest.manifestId
+      )
     ).toMatchObject({ sourceInputSeq: 1, answeringInputSeq: 3 });
     const event = await pool.query(
       "SELECT payload FROM session_events WHERE session_id=$1 AND type='delivery.drafted'",

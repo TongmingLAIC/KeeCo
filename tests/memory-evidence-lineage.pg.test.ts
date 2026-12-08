@@ -3,17 +3,18 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   historyContentDigest,
   sessionToolEvidence,
   type RunHistorySource
 } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import {
-  PgSessionModelMessages,
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource,
   SessionEvidenceReader,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
@@ -28,7 +29,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       await sessions.createSession({
         sessionId: 'session',
         tenantId: 'tenant',
@@ -86,8 +87,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         }
       };
       const runs = new PgRunStore(pool);
-      const messages = new PgSessionModelMessages(
-        pool,
+      const messages = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
         new PgRunLedgerPort(pool, { leaseMs: 30000 }),
         sessions
       );

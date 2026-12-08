@@ -1,5 +1,5 @@
 import { dropTestSchema } from './helpers/bounded-test-database.js';
-import { PgGenuiStore } from '@keeco/genui';
+import { SqlGenuiStore } from '@keeco/genui';
 import { GenuiSurfaces } from '@keeco/genui';
 /**
  * US09 (docs/plans/2026-09-29-unified-session-runtime-implementation.md):
@@ -18,25 +18,31 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 import Fastify from 'fastify';
-import { PgSessionResourceAuthority } from '../packages/execution-plane/src/session-resource-authority.js';
-import { PgSessionArtifacts } from '../packages/execution-plane/src/session-artifacts.js';
+import {
+  SessionResourceAuthority,
+  SqlDocumentRevisionSource
+} from '../packages/execution-plane/src/session-resource-authority.js';
+import {
+  SessionArtifacts,
+  SqlOfficeCallEvidenceSource
+} from '../packages/execution-plane/src/session-artifacts.js';
 import { buildExecutionBinding, modelSemanticDigest } from '@keeco/agent-runtime';
 import { registerSessionSurfaceRoutes } from '../apps/api/src/session-surfaces.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   PgSessionAdmission,
-  PgSessionStore,
-  PgSessionResourceStore,
+  SqlSessionResourceStore,
   SessionResources,
   SessionService,
   SessionItemProjection,
   reconcileSessionDocumentVersions,
   createSessionCallProvenance,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -91,12 +97,12 @@ const DESCRIBED_DIGESTS: Record<string, string> = {
 };
 
 async function setup(pool: Pool) {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const sessions = new SessionService({ store, admission, execution: new NullPort() });
   const resources = new SessionResources({
     store,
-    resources: new PgSessionResourceStore(pool),
+    resources: new SqlSessionResourceStore(postgresEngine(pool, { detached: true })),
     // The lifecycle/replay paths under test never fetch bytes; an authority
     // that describes every requested version (link records the digest) but
     // exposes no read keeps this suite hermetic.
@@ -156,11 +162,15 @@ describePg('US09 session resources (PG twin)', () => {
       outcome: 'linked',
       link: { sourceInputSeq: 1, answeringInputSeq: 3 }
     });
-    const resourceStore = new PgSessionResourceStore(pool);
+    const resourceStore = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
     expect(await resourceStore.listLinks(scope, sessionId)).toMatchObject([
       { sourceInputSeq: 1, answeringInputSeq: 3 }
     ]);
-    const surfaces = new GenuiSurfaces({ store, surfaces: new PgGenuiStore(pool), provenance });
+    const surfaces = new GenuiSurfaces({
+      store,
+      surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
+      provenance
+    });
     const surface = await surfaces.publish(scope, owner, sessionId, {
       surfaceId: 'turn-three',
       rendererKey: 'genui.v1',
@@ -171,7 +181,12 @@ describePg('US09 session resources (PG twin)', () => {
       outcome: 'published',
       surface: { sourceInputSeq: 1, answeringInputSeq: 3 }
     });
-    expect(await new PgGenuiStore(pool).getSurface(scope, 'turn-three')).toMatchObject({
+    expect(
+      await new SqlGenuiStore(postgresEngine(pool, { detached: true })).getSurface(
+        scope,
+        'turn-three'
+      )
+    ).toMatchObject({
       sourceInputSeq: 1,
       answeringInputSeq: 3
     });
@@ -204,11 +219,14 @@ describePg('US09 session resources (PG twin)', () => {
   it('repairs committed artifact versions after interrupted delivery and preserves their visibility', async () => {
     const pool = await freshSchema('session_version_delivery');
     const { store, sessionId } = await setup(pool);
-    const resourceStore = new PgSessionResourceStore(pool);
+    const resourceStore = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
     const resources = new SessionResources({
       store,
       resources: resourceStore,
-      authority: new PgSessionResourceAuthority(pool, null)
+      authority: new SessionResourceAuthority({
+        documents: new SqlDocumentRevisionSource(postgresEngine(pool, { detached: true })),
+        artifacts: null
+      })
     });
     const digests: string[] = [];
     for (const version of [1, 2, 3]) {
@@ -337,8 +355,11 @@ describePg('US09 session resources (PG twin)', () => {
     async (capability) => {
       const pool = await freshSchema('session_resource_files');
       const { store, sessionId } = await setup(pool);
-      const authority = new PgSessionResourceAuthority(pool, null);
-      const resourceStore = new PgSessionResourceStore(pool);
+      const authority = new SessionResourceAuthority({
+        documents: new SqlDocumentRevisionSource(postgresEngine(pool, { detached: true })),
+        artifacts: null
+      });
+      const resourceStore = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
       const resources = new SessionResources({ store, resources: resourceStore, authority });
       const name = '真实产物.md';
       const bytes = Buffer.from('# 第一版\n保存的内容');
@@ -422,7 +443,11 @@ describePg('US09 session resources (PG twin)', () => {
           [id, status, { operation }, { documentId: 'doc', version, digest: hash }, capability]
         );
       }
-      const projection = new PgSessionArtifacts(pool, resources, authority);
+      const projection = new SessionArtifacts(
+        resources,
+        authority,
+        new SqlOfficeCallEvidenceSource(postgresEngine(pool))
+      );
       await projection.reconcile(scope, sessionId);
       await projection.reconcile(scope, sessionId);
       const links = await resources.list(scope, owner, sessionId, {
@@ -543,7 +568,7 @@ describePg('US09 session resources (PG twin)', () => {
     expect(all).toHaveLength(1);
     if (!Array.isArray(all)) throw new Error(all.message);
     expect(all[0]!.unlinkedAt).not.toBeNull();
-    const persistence = new PgSessionResourceStore(pool);
+    const persistence = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
     const foreign = { tenantId: 'another-tenant' };
     expect(await persistence.listLinks(foreign, sessionId)).toEqual([]);
     if (read.outcome !== 'linked') throw new Error('execution read was not linked');

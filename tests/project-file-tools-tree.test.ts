@@ -8,7 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { SqliteProjectFiles, SqliteProjects } from '@keeco/plugins/sessions';
+import { openSqliteProjectFiles, sqliteProjects } from '@keeco/plugins/sessions';
 import { projectFileNativeTools } from '@keeco/plugins/project-files';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
@@ -98,8 +98,8 @@ it('uses session-owned real and persisted trees through native tools with confli
       })
     ).project;
     const context = runtime.runtime.context;
-    const files = await SqliteProjectFiles.open(context.sqliteDatabase);
-    const projects = new SqliteProjects(context.sqliteDatabase);
+    const files = await openSqliteProjectFiles(context.sqliteDatabase);
+    const projects = sqliteProjects(context.sqliteDatabase);
     await setLocalPluginAvailability(runtime, headers, bootstrap.owner.ownerId, 'projects', [
       'projects.files.read',
       'projects.files.write'

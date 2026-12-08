@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { LeaseManager, PgInteractionStore, ResourceManager } from '@keeco/interaction-runtime';
+import { postgresEngine } from '@keeco/storage';
+import { LeaseManager, SqlInteractionStore, ResourceManager } from '@keeco/interaction-runtime';
 import {
   describeInteractionPg,
   openInteractionPgDatabase,
@@ -20,7 +21,7 @@ import { makeSpec, testScope } from './helpers/fixtures.js';
  */
 describeInteractionPg('WP12 step 5 pg: tenant ops aggregates', () => {
   let db: InteractionPgDatabase;
-  let store: PgInteractionStore;
+  let store: SqlInteractionStore;
   const provider = new DeterministicProvider();
   const TENANT_A = newEntityId();
   const TENANT_B = newEntityId();
@@ -57,7 +58,7 @@ describeInteractionPg('WP12 step 5 pg: tenant ops aggregates', () => {
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    store = new PgInteractionStore(db.pool);
+    store = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
   });
 
   afterAll(async () => {

@@ -8,15 +8,15 @@ import { SqliteRunStore, executionValueDigest } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   AgentAuthoringService,
-  SqliteAgentPlatformStore,
-  validateAgentCreationEvidence
+  validateAgentCreationEvidence,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { agentAuthoringTools } from '@keeco/plugins/agents';
 import {
   createAgentCreationProvenanceReader,
   createConnectorRunAuthority
 } from '@keeco/execution-plane';
-import { SqliteLocalOwnerStore, SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteLocalOwnerStore, openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { seedAgentCreationDispatch } from './helpers/agent-creation-provenance.js';
 
@@ -47,7 +47,7 @@ async function fixture(legacy = false, displayName?: string, runtimeCallIds = fa
     runtimeCallIds,
     ...(displayName === undefined ? {} : { displayName })
   });
-  const agents = await SqliteAgentPlatformStore.open(db);
+  const agents = await openSqliteAgentPlatformStore(db);
   const service = new AgentAuthoringService(agents);
   const create = agentAuthoringTools({
     agents: service,
@@ -107,7 +107,7 @@ it.each([false, true])(
     cleanups.push(() => reopened.close());
     expect(
       await (
-        await SqliteAgentPlatformStore.open(reopened)
+        await openSqliteAgentPlatformStore(reopened)
       ).getCreationEvidence(f.principal.tenantId, agent!.id)
     ).toEqual(evidence);
   }
@@ -285,7 +285,7 @@ it('captures mutable tool arguments before awaiting the actor', async () => {
 it('uses the actual local owner authority without introducing an account', async () => {
   const base = await fixture();
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const owners = await SqliteLocalOwnerStore.open(base.db, {
+  const owners = await openSqliteLocalOwnerStore(base.db, {
     sessionTtlMs: 60_000,
     deviceName: 'isolated-agent-creator',
     sealer: {
@@ -296,7 +296,7 @@ it('uses the actual local owner authority without introducing an account', async
   });
   const owner = await owners.ensure();
   const ceiling = await (
-    await SqliteAuthorityCeilingSource.open(base.db)
+    await openSqliteAuthorityCeilingSource(base.db)
   ).ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'personal'

@@ -1,4 +1,7 @@
-import { PgTenantStore } from '../apps/api/src/storage/tenant-store-pg.js';
+import { SqlTenantStore } from '../apps/api/src/storage/tenant-store.js';
+import { usageTenantSummaries } from '../apps/api/src/storage/usage-statistics-store.js';
+import { postgresEngine } from '@keeco/storage';
+import { MonthlyBudgetService } from '@keeco/usage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Fastify from 'fastify';
@@ -7,6 +10,16 @@ import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
+import type { Pool } from 'pg';
+
+function pgTenantStore(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlTenantStore(
+    budget.ledger,
+    budget,
+    usageTenantSummaries(postgresEngine(pool, { detached: true }), { runs: async () => true })
+  );
+}
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -58,7 +71,7 @@ describePg('enterprise list projection (isolated PostgreSQL)', () => {
     let auditAllowed = true;
     const app = Fastify();
     registerTenantRoutes(app, {
-      store: new PgTenantStore(pool),
+      store: pgTenantStore(pool),
       resolveActor: () => ({ tenantId: '', userId: 'operator' }),
       authorize: async () => false,
       authorizePlatform: async (_, permission) => permission === 'tenant.manage' || auditAllowed

@@ -5,12 +5,13 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import yaml from 'js-yaml';
 import {
-  PgAccountIdentityStore,
-  PgDeviceTrustStore,
-  PgDeviceAccess,
+  SqlAccountIdentityStore,
+  DeviceTrustStore,
+  DeviceAccess,
   LoginThrottle,
   hashSessionToken
 } from '@keeco/identity';
+import { postgresEngine } from '@keeco/storage';
 import { planRepair, applyRepair } from '../identity/account-id-repair.mjs';
 
 const [configPath, database, oldId, deviceId] = process.argv.slice(2);
@@ -45,13 +46,13 @@ try {
     )
   ).rows;
   assert.equal(generation.length, 1);
-  const accounts = new PgAccountIdentityStore(pool, {
+  const accounts = new SqlAccountIdentityStore(postgresEngine(pool, { detached: true }), {
     sessionTtlMs: 3600000,
     rememberMeTtlMs: 3600000,
     throttle: new LoginThrottle({ maxAttempts: 3, lockoutMs: 1000 })
   });
-  const devices = new PgDeviceTrustStore(pool),
-    access = new PgDeviceAccess(pool, devices);
+  const devices = new DeviceTrustStore(postgresEngine(pool, { detached: true })),
+    access = new DeviceAccess(postgresEngine(pool, { detached: true }), devices);
   const beforeSession = await accounts.resolve(token),
     beforeDevice = await access.identity(key);
   assert.equal(beforeSession.authentication.accountId, oldId);

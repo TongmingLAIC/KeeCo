@@ -3,9 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
+import { CallGate, CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'batch memory reads preserve aggregation and tombstones, and recheck every scope before returning',
@@ -19,7 +19,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       { kind: 'agent', id: newEntityId(), label: 'Agent', writable: true }
     ];
     const authority = { scopes: vi.fn(async () => scopes) };
-    const memory = new CoreMemory(pool, authority);
+    const memory = new CoreMemory(postgresEngine(pool), authority, new CallGate());
     try {
       await migrate(pool, 'migrations', schema);
       const insert = async (

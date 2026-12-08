@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { AsyncResource } from 'node:async_hooks';
 import { testReceipt } from './helpers/app-store-preparation.js';
 import { credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import {
   SqliteExternalAppContainers,
   type ExternalAppContainerAccess,
@@ -13,7 +13,7 @@ import { credentialConsumptionFixture } from './helpers/app-store-credential-con
 async function fixture() {
   const f = await credentialConsumptionFixture();
   try {
-    const installations = await SqliteAppStoreInstallations.open(f.db);
+    const installations = await openSqliteAppStoreInstallations(f.db);
     const target = {
       kind: 'local-device' as const,
       host: 'desktop' as const,
@@ -621,15 +621,10 @@ it('requires the original owner proof at the actual uninstall key commit', async
       idempotencyKey: 'owner-cleanup'
     });
     const cleanup = (await f.installations.claimPreparation(10_000, f.scope))!;
+    // The key is opened right before the transaction that commits the tombstone.
     f.beforeCommit(async () => {
-      // First crypto lookup opens the existing key; the second is the actual
-      // tombstone encryption after the credential callback has returned.
-      f.beforeCommit(async () => {
-        await f.db.query("UPDATE identity_users SET status='inactive' WHERE id=?", [
-          f.local.userId
-        ]);
-        changed = true;
-      });
+      await f.db.query("UPDATE identity_users SET status='inactive' WHERE id=?", [f.local.userId]);
+      changed = true;
     });
     await expect(f.containers.cleanup(cleanup, f.scope)).rejects.toThrow();
     expect(changed).toBe(true);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
 import {
   sqliteCredentialReferenceSchema,
   sqliteCredentialReferenceIdentitySchema
@@ -48,7 +48,7 @@ it('reopens historical credential v2 without changing references or migration hi
     ).rows;
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    const store = await SqliteAppStoreCredentialReferences.open(db);
+    const store = await openSqliteAppStoreCredentialReferences(db);
     expect((await store.get(owner, id))?.externalIdentity?.providerId).toBe('feishu');
     expect((await db.query('SELECT * FROM plugin_resource_credential_references')).rows).toEqual(
       rows
@@ -71,7 +71,7 @@ it('reopens historical credential v2 without changing references or migration hi
     ).rejects.toThrow();
     await store.revoke(owner, id);
     expect(
-      (await (await SqliteAppStoreCredentialReferences.open(db)).get(owner, id))?.revokedAt
+      (await (await openSqliteAppStoreCredentialReferences(db)).get(owner, id))?.revokedAt
     ).not.toBeNull();
   } finally {
     await db.close();
@@ -95,7 +95,7 @@ for (const failure of ['checksum', 'future-version'] as const)
           "UPDATE keeco_domain_migrations SET checksum='invalid' WHERE domain='app-store-credential-references' AND version=2"
         );
       else await db.migrate('app-store-credential-references', 3, []);
-      await expect(SqliteAppStoreCredentialReferences.open(db)).rejects.toMatchObject({
+      await expect(openSqliteAppStoreCredentialReferences(db)).rejects.toMatchObject({
         code:
           failure === 'checksum'
             ? 'sqlite_migration_checksum_mismatch'

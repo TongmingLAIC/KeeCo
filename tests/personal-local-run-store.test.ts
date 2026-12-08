@@ -5,11 +5,7 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import type { RunStore, SubmitRunInput } from '@keeco/agent-runtime';
-// Pending A01 export request: SqliteRunStore and the SqliteSessionLedgerQueries
-// port ship from packages/agent-runtime/src/store/sqlite*.ts; once added to the
-// package index these imports resolve through dist like every other backend test.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import type { SqliteSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
 
 const BUDGET = {
   maxCalls: 10,
@@ -211,21 +207,12 @@ describe('personal-local run store (SQLite owner)', () => {
     expect(Number((tasks.rows[0] as { count: number }).count)).toBe(0);
   });
 
-  it('keeps session claim and Run creation one atomic unit — a failed claim leaves no Run (L11)', async () => {
-    // A stub port whose guarded claim always loses the CAS: the whole write
-    // transaction (claim statements + Run insert + task + event) must roll back,
-    // modeling a crash between session submit and Run creation with recovery
-    // finding neither a fake accepted nor an orphan Run.
-    const failingClaims: SqliteSessionLedgerQueries = {
-      admissionStatements: () => [{ sql: 'SELECT 0 AS member', params: [] }],
-      interpretAdmission: () => ({ runRole: 'root' }),
-      claimStatements: () => [{ sql: 'SELECT 1 WHERE 0 = 1', params: [], expectRows: 1 }],
-      revalidateStatements: () => [],
-      interpretRevalidate: () => ({ ok: true })
-    };
-    const strict = await SqliteRunStore.open(database, { sessions: failingClaims });
+  it('keeps Run creation one atomic unit — a failure after the insert leaves no Run (L11)', async () => {
+    await database.query(
+      "CREATE TRIGGER refuse_task BEFORE INSERT ON agent_tasks BEGIN SELECT RAISE(ABORT, 'task_refused'); END"
+    );
     await expect(
-      strict.submitRun({
+      store.submitRun({
         runId: 'run_atomic1',
         taskId: 'task_atomic1',
         tenantId: 'tenant-a',
@@ -239,10 +226,9 @@ describe('personal-local run store (SQLite owner)', () => {
         binding: null,
         principal: null,
         history: null,
-        now: T0,
-        sessionAdmission: { sessionId: 'sess-1', inputId: 'in-1', role: 'root', stopEpoch: 0 }
+        now: T0
       })
-    ).rejects.toThrow('sqlite_compare_and_swap_failed');
+    ).rejects.toThrow('task_refused');
     const runs = await database.query('SELECT count(*) AS count FROM agent_runs');
     expect(Number((runs.rows[0] as { count: number }).count)).toBe(0);
   });

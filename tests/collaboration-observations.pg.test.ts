@@ -2,7 +2,7 @@ import { createModelProviderFetch } from '@keeco/model-gateway';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import Fastify from 'fastify';
 import { MonitorService } from '@keeco/monitor';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { compatPrincipal } from './helpers/compat-principal.js';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
@@ -60,7 +60,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       });
       const observations = new PgCollaborationObservations(pool);
       const compat = new CollaborationCompat({
-        store: new PgSessionStore(pool),
+        store: pgSessionStore(pool),
         pool,
         observations
       });

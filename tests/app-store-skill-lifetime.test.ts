@@ -7,9 +7,9 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import {
   SkillService,
-  SqliteSkillStore,
+  openSqliteSkillStore,
   SkillPublicationService,
-  SqliteSkillPublicationStore
+  openSqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
   SkillPublicationSource,
@@ -29,8 +29,8 @@ it('dispatches only the known Skill producer and refuses captured source calls a
     const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
     const services = ctx.pluginResources,
       db = ctx.sqliteDatabase;
-    const skills = new SkillService(await SqliteSkillStore.open(db)),
-      pins = new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(db));
+    const skills = new SkillService(await openSqliteSkillStore(db)),
+      pins = new SkillPublicationService(skills, await openSqliteSkillPublicationStore(db));
     const owner = { kind: 'local-owner' as const, id: newEntityId() },
       scope = { tenantId: newEntityId(), userId: newEntityId() };
     const principal = {

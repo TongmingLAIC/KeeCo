@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import type { SessionOwnershipRecord } from '@keeco/harness';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import type { SubmitRunInput } from '@keeco/agent-runtime';
 // Pending A01 export request (same note as the harness/recovery suites): the
 // T09 SQLite ledger ports ship from packages/plugin-platform/src/run-*-sqlite.ts.
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
-import { SqliteRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals-sqlite.js';
+import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
+import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Real-clock discipline (SQLite has no server now()): seeds and expiries are
@@ -46,7 +47,7 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
   let database: SqliteDatabase;
   let store: SqliteRunStore;
   let ledger: SqliteRunLedgerPort;
-  let approvals: SqliteRunToolApprovalPort;
+  let approvals: SqlRunToolApprovalPort;
 
   const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
     const submitted = await store.submitRun({
@@ -115,26 +116,11 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
     directory = await mkdtemp(join(tmpdir(), 'keeco-cancel-races-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (verbatim) so revalidateRun's agent-execution
-    // alias lookup resolves at prepare time — the port fails closed without them.
+    // The session-log tables of the runtime-sessions domain, and session_aliases
+    // so revalidateRun's agent-execution alias lookup resolves at prepare time —
+    // the port fails closed without them.
+    await migrateSessionLogs(database);
     await database.transaction([
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
-          id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),
-          event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),
-          materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,
-          checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT
-        )`,
-        script: false
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_session_events (
-          session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
-          seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,
-          PRIMARY KEY(session_id,seq)
-        )`,
-        script: false
-      },
       {
         sql: `CREATE TABLE IF NOT EXISTS session_aliases (
           session_id TEXT NOT NULL, source_kind TEXT NOT NULL
@@ -143,7 +129,7 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
       }
     ]);
     ledger = new SqliteRunLedgerPort(database);
-    approvals = new SqliteRunToolApprovalPort(database, { pollMs: 20 });
+    approvals = new SqlRunToolApprovalPort(sqliteEngine(database), { pollMs: 20 });
   });
 
   afterEach(async () => {

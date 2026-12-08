@@ -27,13 +27,13 @@ import type { TrustedEntryHandler } from '../apps/mobile/host/trusted-engine-cor
  * The EXTRACTED shared account-connection flow (phase 5d, 2026-10-23) on an
  * ISOLATED SQLite file with a SCRIPTED enterprise remote — supervisor §71:
  * the desktop personal-local test covers principals and credential rotation,
- * NOT this lane. Here the REAL owners run (SqliteDeviceTrustStore outbound
- * credentials + SqliteAccountConnections links + the shared
+ * NOT this lane. Here the REAL owners run (DeviceTrustStore outbound
+ * credentials + AccountConnections links + the shared
  * device-authorization core) behind the REAL trusted entries the mobile host
  * registers, with real serialization (the driver's `coordinate` mutex).
  *
  * The local principal is the REAL one, not a fabricated view: every world
- * opens the mobile identity authority (A02's SqliteAccountIdentityStore) on
+ * opens the mobile identity authority (A02's SqlAccountIdentityStore) on
  * the same driver and bootstraps it through `localDefault` — the account row
  * the connection owner's FOREIGN KEY (identity_account_connections →
  * identity_accounts) actually references, stable across a reopen because the
@@ -500,7 +500,9 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
         // The remote refuses: the suspension proof is PERSISTED and the
         // verdict is the honest pending — never a fake revoked.
         expect(await invoke(first, 'account.connection.revoke', { connectionId })).toEqual({
-          state: 'revocation_pending'
+          ok: true,
+          status: 202,
+          body: { state: 'revocation_pending' }
         });
         const refused = first.calls.filter((call) =>
           call.pathname.endsWith('/device-access/revoke')
@@ -619,17 +621,18 @@ describe('data: extracted shared account-connection flow (isolated SQLite + scri
         })) as Record<string, unknown>;
         expect(loopback['state']).toBe('pending');
 
-        // Payload-shape violations are entry failures (typed, degraded by the
-        // engine), never silently coerced business results.
-        await expect(
-          invoke(world, 'account.connection.authorization.start', { origin: '' })
-        ).rejects.toThrow('the entry payload does not match its allowed shape');
-        await expect(
-          invoke(world, 'account.connection.revoke', { connectionId: '' })
-        ).rejects.toThrow('the entry payload does not match its allowed shape');
-        await expect(
-          invoke(world, 'account.connection.list', { unexpected: true })
-        ).rejects.toThrow('the entry payload does not match its allowed shape');
+        // A payload the route refuses answers the route's own refusal.
+        expect(
+          await invoke(world, 'account.connection.authorization.start', { origin: '' })
+        ).toMatchObject({ ok: false, status: 409, code: 'device_authorization_not_completed' });
+        expect(
+          await invoke(world, 'account.connection.revoke', { connectionId: '' })
+        ).toMatchObject({ ok: false, status: 404, code: 'not_found' });
+        expect(await invoke(world, 'account.connection.list', { unexpected: true })).toMatchObject({
+          ok: false,
+          status: 400,
+          code: 'invalid_request'
+        });
 
         // Revoking an id that names nothing is the honest 404.
         const missing = (await invoke(world, 'account.connection.revoke', {

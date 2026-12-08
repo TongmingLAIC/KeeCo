@@ -30,7 +30,7 @@ import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it, vi } 
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -40,8 +40,8 @@ import {
 } from '@keeco/agent-runtime';
 import {
   PgRunLedgerPort,
-  PgSessionPersistence,
-  createPgSessionPersistencePlugin
+  SqlSessionPersistence,
+  createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 // P05: the persistence backend consumes the LOCAL session contracts now
 // (@keeco/harness/runtime/session); this suite switches with it.
@@ -114,11 +114,14 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
   let ledger: PgRunLedgerPort;
   const contexts: Context[] = [];
 
+  const sessionLogs = () =>
+    ({ engine: postgresEngine(pool, { detached: true }), ownership: 'mapping-lease' }) as const;
+
   /** One backend instance = one process's view of the same durable rows. */
-  const backend = (): PgSessionPersistence => {
+  const backend = (): SqlSessionPersistence => {
     const ctx = new Context();
     contexts.push(ctx);
-    const instance = new PgSessionPersistence(ctx, { pool });
+    const instance = new SqlSessionPersistence(ctx, sessionLogs());
     return instance;
   };
 
@@ -209,9 +212,9 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
     await claim(runId, sessionId);
     const ctx = new Context();
     contexts.push(ctx);
-    const fiber = ctx.plugin(createPgSessionPersistencePlugin({ pool }));
+    const fiber = ctx.plugin(createSessionPersistencePlugin(sessionLogs()));
     await fiber;
-    const service = ctx.get('sessionPersistence') as PgSessionPersistence;
+    const service = ctx.get('sessionPersistence') as SqlSessionPersistence;
     const handle = await service.create(headerOf(sessionId));
     const session = { id: SessionId(sessionId) } as Session;
     let release!: () => void;
@@ -463,9 +466,9 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
   it('the plugin bridges live events: session/event buffers, session/flush commits under the fence', async () => {
     const ctx = new Context();
     contexts.push(ctx);
-    const fiber = ctx.plugin(createPgSessionPersistencePlugin({ pool }));
+    const fiber = ctx.plugin(createSessionPersistencePlugin(sessionLogs()));
     await fiber;
-    const service = ctx.get('sessionPersistence') as PgSessionPersistence;
+    const service = ctx.get('sessionPersistence') as SqlSessionPersistence;
     expect(service).toBeDefined();
     const sessionId = 'sess-f01-plugin';
     const handle = await service.create(headerOf(sessionId));

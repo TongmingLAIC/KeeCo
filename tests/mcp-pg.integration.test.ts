@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PgMcpIntentStore } from '@keeco/protocol-mcp';
+import { SqlMcpIntentStore } from '@keeco/protocol-mcp';
 import { connection, invocation, runtime, httpFixture } from './fixtures/mcp-host/helpers.js';
 // Written here, executed only by root in its exclusive PostgreSQL window.
 const file = resolve('.local/test-database.yaml');
@@ -23,7 +23,11 @@ describePg('MCP candidate DDL and atomic PG intent claims', () => {
     admin = createPool({ ...config.database, maxConnections: 2 }, () => undefined);
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
-    await pool.query(await readFile(resolve('migrations/0048_protocol_mcp_intents.sql'), 'utf8'));
+    for (const path of [
+      'migrations/0048_protocol_mcp_intents.sql',
+      'migrations/0480_mcp_intent_columns.sql'
+    ])
+      await pool.query(await readFile(resolve(path), 'utf8'));
     peer = await httpFixture();
   });
   afterAll(async () => {
@@ -34,7 +38,9 @@ describePg('MCP candidate DDL and atomic PG intent claims', () => {
   });
   it('eight independently constructed stores make one wire attempt and preserve borrowed pool', async () => {
     const clients = Array.from({ length: 8 }, () =>
-      runtime(connection(peer.url), { store: new PgMcpIntentStore(pool) })
+      runtime(connection(peer.url), {
+        store: new SqlMcpIntentStore(postgresEngine(pool, { detached: true }))
+      })
     );
     const input = {
       invocation,
@@ -77,12 +83,14 @@ describePg('MCP candidate DDL and atomic PG intent claims', () => {
     };
     const before = peer.calls.length;
     const first = runtime(connection(peer.url), {
-      store: new PgMcpIntentStore(pool),
+      store: new SqlMcpIntentStore(postgresEngine(pool, { detached: true })),
       limits: { timeoutMs: 150 }
     });
     expect((await first.call(input)).record.state).toBe('unknown');
     await first.close();
-    const second = runtime(connection(peer.url), { store: new PgMcpIntentStore(pool) });
+    const second = runtime(connection(peer.url), {
+      store: new SqlMcpIntentStore(postgresEngine(pool, { detached: true }))
+    });
     try {
       expect((await second.call(input)).record.state).toBe('unknown');
       expect(peer.calls.length - before).toBe(1);

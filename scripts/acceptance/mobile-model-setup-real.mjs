@@ -379,7 +379,7 @@ try {
             })),
           events: binding
             .execute(
-              'SELECT session_id,seq,event FROM runtime_session_events ORDER BY session_id,seq',
+              'SELECT runtime_session_id AS session_id,seq,event FROM agent_session_events ORDER BY runtime_session_id,seq',
               []
             )
             .rows.map((row) => {

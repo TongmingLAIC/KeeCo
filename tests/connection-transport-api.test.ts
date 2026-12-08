@@ -5,7 +5,7 @@ import {
   createConnectorPlugin,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { createDeviceConnectorPlugin } from '../packages/plugins/src/modules/connections/devices/index.js';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
@@ -13,11 +13,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import {
-  SqliteAccountIdentityStore,
-  SqliteAccountMergeStore,
-  SqliteDeviceTrustStore
+  openSqliteAccountIdentityStore,
+  openSqliteAccountMergeStore,
+  openSqliteDeviceTrustStore
 } from '@keeco/identity';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { registerConnectionTransportRoutes } from '../apps/api/src/connection-transport.js';
@@ -30,7 +30,7 @@ import type { FastifyInstance } from 'fastify';
  *
  * Fastify inject over REAL identity stores on one fresh SQLite database,
  * wired exactly like the personal-local entry: the bootstrap device is minted
- * through SqliteAccountIdentityStore.localDefault (a real acs_ token AND a
+ * through SqlAccountIdentityStore.localDefault (a real acs_ token AND a
  * real identity_login_devices row, so the device-trust port's own session
  * joins resolve), and the account-merge store resolves proofs through the
  * same account store. No fake token facade — the ports decide everything.
@@ -78,14 +78,14 @@ describe('connection transport routes (real identity stores)', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-connection-transport-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
 
-    const accounts = await SqliteAccountIdentityStore.open(database, {
+    const accounts = await openSqliteAccountIdentityStore(database, {
       sessionTtlMs: 60 * 60_000,
       rememberMeTtlMs: 30 * 24 * 60 * 60_000
     });
-    const deviceTrust = await SqliteDeviceTrustStore.open(database);
-    const accountMerge = await SqliteAccountMergeStore.open(database, async (presented) => {
+    const deviceTrust = await openSqliteDeviceTrustStore(database);
+    const accountMerge = await openSqliteAccountMergeStore(database, async (presented) => {
       const principal = await accounts.resolve(presented);
       return principal ? { accountId: principal.authentication.accountId } : null;
     });
@@ -120,7 +120,7 @@ describe('connection transport routes (real identity stores)', () => {
         : readSessionToken(request.headers.cookie, COOKIE);
     };
     context = new Context();
-    const store = await SqliteCredentialStore.open(
+    const store = await openSqliteCredentialStore(
       database,
       new SecretsBox({ masterKey: generateMasterKey() })
     );

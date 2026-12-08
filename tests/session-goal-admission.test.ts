@@ -5,16 +5,18 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import {
   createMemorySessionCore,
   InMemorySessionAdmission,
   InMemorySessionStore,
   SqliteSessionAdmission,
-  SqliteSessionStore,
   SessionService,
   SessionGoalContinuation,
   type AcceptSubmissionInput,
-  type SessionAdmissionRunPort
+  type SessionAdmissionRunPort,
+  openSqliteSessionStore
 } from '@keeco/session';
 
 const scope = { tenantId: 'goal-fence-test', workspaceId: 'workspace' };
@@ -49,10 +51,8 @@ async function fixture(kind: 'memory' | 'sqlite', maxElapsedMs = 60_000) {
       await rm(root, { recursive: true, force: true });
     });
   }
-  const store = database
-    ? new SqliteSessionStore(database, { bindSessionRun: async () => ({ outcome: 'bound' }) })
-    : new InMemorySessionStore(core);
-  if (store instanceof SqliteSessionStore) await store.initialize();
+  const store = database ? await openSqliteSessionStore(database) : new InMemorySessionStore(core);
+  if (database) await SqliteRunStore.open(database);
   const admission = database
     ? new SqliteSessionAdmission(database, idleRuns)
     : new InMemorySessionAdmission(core);
@@ -66,7 +66,11 @@ async function fixture(kind: 'memory' | 'sqlite', maxElapsedMs = 60_000) {
   const preflightEntered = new Promise<void>((resolve) => {
     entered = resolve;
   });
-  const submitRun = vi.fn(async () => ({ outcome: 'created' as const, runId: newEntityId() }));
+  const submitRun = vi.fn(async (input: { sessionId: string }) => {
+    const runId = newEntityId();
+    if (database) await insertLedgerRun(database, input.sessionId, runId);
+    return { outcome: 'created' as const, runId };
+  });
   const service = new SessionService({
     store,
     admission,
@@ -328,20 +332,21 @@ for (const kind of ['memory', 'sqlite'] as const)
     });
   });
 
-it('SQLite rechecks the goal inside the write batch and rolls back a stale acceptance', async () => {
+it('SQLite rechecks the goal inside the admission transaction and refuses a stale wake', async () => {
   const f = await fixture('sqlite');
-  const original = f.database!.transaction.bind(f.database);
+  const { engine } = f.admission as SqliteSessionAdmission;
+  const original = engine.transact.bind(engine);
   let raced = false;
-  const spy = vi.spyOn(f.database!, 'transaction').mockImplementation(async (statements) => {
-    if (!raced && statements.some((s) => s.sql.includes('INSERT INTO session_inputs'))) {
+  const spy = vi.spyOn(engine, 'transact').mockImplementation(async (work) => {
+    if (!raced) {
       raced = true;
-      // Simulate a change after the read guard but before the atomic write batch.
+      // The goal changes after the wake was prepared and before admission decides.
       await f.database!.query(
         "UPDATE session_goals SET status='paused',revision=revision+1 WHERE id=?",
         [f.goal.id]
       );
     }
-    return original(statements);
+    return original(work);
   });
   f.release();
   try {

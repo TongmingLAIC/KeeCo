@@ -8,8 +8,8 @@ import { appStoreInstallationInstancesSchema as upgrade } from '../packages/plug
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreInstallations,
   type AppStoreCatalog
 } from '@keeco/plugin-platform/resources';
@@ -27,8 +27,8 @@ async function fixture(kind: 'sqlite' | 'pg', itemKind: 'skill' | 'system-app' =
     const root = await mkdtemp(join(tmpdir(), 'keeco-install-selection-'));
     const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
     sqlite = db;
-    catalog = await SqliteAppStoreCatalog.open(db);
-    store = await SqliteAppStoreInstallations.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
+    store = await openSqliteAppStoreInstallations(db);
     close = async () => {
       await db.close();
       await rm(root, { recursive: true, force: true });
@@ -461,9 +461,10 @@ for (const engine of ['sqlite', 'pg'] as const) {
           { sql: "DELETE FROM keeco_domain_migrations WHERE domain='plugin-resources'" }
         ]);
         const db = f.sqlite;
-        await SqliteAppStoreCatalog.open({
+        await openSqliteAppStoreCatalog({
           query: db.query.bind(db),
           transaction: db.transaction.bind(db),
+          transact: db.transact.bind(db),
           migrate: db.migrate.bind(db),
           coordinate: db.coordinate.bind(db)
         });

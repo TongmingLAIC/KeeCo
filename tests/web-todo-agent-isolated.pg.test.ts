@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   buildExecutionBinding,
   type ExecutionPrincipal,
@@ -15,6 +15,7 @@ import {
 } from '@keeco/execution-plane';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+import { postgresEngine } from '@keeco/storage';
 
 it('binds an account Todo to the installed Web host and consumes the original native approvals on an independent Worker', async () => {
   const w = await cloudCredentialWorld();
@@ -154,7 +155,7 @@ it('binds an account Todo to the installed Web host and consumes the original na
         writerFence
       ]
     );
-    const approvals = new PgRunToolApprovalPort(w.pool);
+    const approvals = new SqlRunToolApprovalPort(postgresEngine(w.pool));
     const dispatch = async (capability: string, args: Record<string, unknown>) => {
       const callId = newEntityId(),
         ref: NativeToolDispatchReference = {

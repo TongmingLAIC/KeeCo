@@ -1,3 +1,4 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -5,28 +6,27 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, SqliteDatabase } from '@keeco/storage';
+import { createPool, migrate, SqliteDatabase, postgresEngine } from '@keeco/storage';
 import {
   SkillService,
   SkillPublicationService,
-  SqliteSkillStore,
-  PgSkillStore,
-  SqliteSkillPublicationStore,
-  PgSkillPublicationStore
+  openSqliteSkillStore,
+  SqlSkillStore,
+  openSqliteSkillPublicationStore,
+  SqlSkillPublicationStore
 } from '@keeco/skills';
 import {
-  SqliteAgentPlatformStore,
-  PgAgentPlatformStore,
   NativeAgentBuildService,
   CandidateConfigurationService,
   AgentAdmissionService,
-  AgentLifecycleService
+  AgentLifecycleService,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
-  SqliteAppStoreCatalog,
-  PgAppStoreCatalog,
-  SqliteAppStoreInstallations,
-  PgAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  SqlAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   publicationBinding
 } from '@keeco/plugin-platform/resources';
 import { skillPublicationResolver } from '@keeco/execution-plane';
@@ -61,17 +61,27 @@ describe.each(['sqlite', 'pg'] as const)(
       const root = await mkdtemp(join(tmpdir(), 'keeco-agent-skill-'));
       const db =
         driver === 'sqlite' ? await SqliteDatabase.open(join(root, 'isolated.sqlite')) : undefined;
-      const store = db ? await SqliteAgentPlatformStore.open(db) : new PgAgentPlatformStore(pool);
-      const catalog = db ? await SqliteAppStoreCatalog.open(db) : new PgAppStoreCatalog(pool);
+      const store = db
+        ? await openSqliteAgentPlatformStore(db)
+        : new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          });
+      const catalog = db
+        ? await openSqliteAppStoreCatalog(db)
+        : new SqlAppStoreCatalog(postgresEngine(pool));
       const installations = db
-        ? await SqliteAppStoreInstallations.open(db)
-        : new PgAppStoreInstallations(pool);
+        ? await openSqliteAppStoreInstallations(db)
+        : pgAppStoreInstallations(pool);
       const skills = new SkillService(
-        db ? await SqliteSkillStore.open(db) : new PgSkillStore(pool)
+        db
+          ? await openSqliteSkillStore(db)
+          : new SqlSkillStore(postgresEngine(pool, { detached: true }))
       );
       const pins = new SkillPublicationService(
         skills,
-        db ? await SqliteSkillPublicationStore.open(db) : new PgSkillPublicationStore(pool)
+        db
+          ? await openSqliteSkillPublicationStore(db)
+          : new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
       );
       const { scope, agent, author } = await seedAgentSource(store);
       if (!db)

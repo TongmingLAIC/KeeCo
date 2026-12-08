@@ -4,10 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword } from '@keeco/identity';
 
 /**
  * Migration 0263 behavior (AGENTS.md accountId 边界): legacy USER-space
@@ -43,7 +43,7 @@ describePg('migration 0263 rewrites user-space interaction owners into account s
 
     // Identity world: owner user A (auto account) and member user B whose
     // membership joins A's account — B's user id must resolve to A's account.
-    const identities = new PgIdentityStore(pool);
+    const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
     const userA = `rw-owner-${randomBytes(4).toString('hex')}`;
     const userB = `rw-member-${randomBytes(4).toString('hex')}`;
     await identities.createUser({

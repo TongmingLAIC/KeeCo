@@ -13,9 +13,9 @@ import { ComputeHost } from '@keeco/office';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteProjectFiles,
-  SqliteProjects,
-  SqliteProjectMaterials
+  sqliteProjectFiles,
+  sqliteProjects,
+  sqliteProjectMaterials
 } from '@keeco/plugins/sessions';
 import { pptxEngine, type OfficeHost } from '@keeco/plugins/documents';
 import { projectContextContributor } from '@keeco/execution-plane';
@@ -37,7 +37,7 @@ const readSource = (id = sessionId, cached = false) =>
     port: {
       files: runtime.runtime.context.workspaceFiles,
       target: (who, session) =>
-        new SqliteProjectFiles(runtime.runtime.context.sqliteDatabase).target(who, session),
+        sqliteProjectFiles(runtime.runtime.context.sqliteDatabase).target(who, session),
       extract: (name, bytes, signal) =>
         runtime.runtime.context.office.extractFileText(name, bytes, signal),
       ...(cached
@@ -129,9 +129,9 @@ afterAll(async () => {
 it('supplies project context without inlining or reading the folder and keeps shared participants out', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
   const source = localProjectContextSource({
-    projects: new SqliteProjects(db),
-    files: new SqliteProjectFiles(db),
-    materials: new SqliteProjectMaterials(db, runtime.runtime.context.document.store)
+    projects: sqliteProjects(db),
+    files: sqliteProjectFiles(db),
+    materials: sqliteProjectMaterials(db)
   });
   const context = await source(actor, sessionId);
   expect(context).toMatchObject({

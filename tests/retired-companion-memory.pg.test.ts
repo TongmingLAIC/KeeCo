@@ -5,7 +5,7 @@ import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -21,7 +21,7 @@ describe.skipIf(!existsSync(databaseConfig))(
       const loaded = await loadConfig(databaseConfig);
       if (!loaded.database) throw new Error('Independent TEST database required');
       const pool = await openMigratedTestPool(loaded.database, cleanups, '0431');
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       const runs = new PgRunStore(pool);
       const tenantId = newEntityId();
       const workspaceId = newEntityId();

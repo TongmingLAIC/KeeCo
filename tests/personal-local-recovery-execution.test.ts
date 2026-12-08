@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import { LateWriteError } from '@keeco/harness';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import type { SubmitRunInput } from '@keeco/agent-runtime';
 // Pending A01 export request (same note as the harness suite): the T09
 // SQLite ledger ports ship from packages/plugin-platform/src/run-*-sqlite.ts.
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
-import { SqliteRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals-sqlite.js';
+import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
+import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // The ledger port reads the owner-process clock (SQLite has no server now()).
@@ -50,7 +51,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
   let database: SqliteDatabase;
   let store: SqliteRunStore;
   let ledger: SqliteRunLedgerPort;
-  let approvals: SqliteRunToolApprovalPort;
+  let approvals: SqlRunToolApprovalPort;
 
   const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
     const submitted = await store.submitRun({
@@ -105,27 +106,11 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
     directory = await mkdtemp(join(tmpdir(), 'keeco-recovery-exec-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (migrations-sqlite/0001, verbatim) plus the
+    // The session-log tables of the runtime-sessions domain plus the
     // session_aliases projection revalidateRun's agent-execution lookup resolves
     // at prepare time — without the table the port fails closed by design.
+    await migrateSessionLogs(database);
     await database.transaction([
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
-          id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),
-          event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),
-          materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,
-          checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT
-        )`,
-        script: false
-      },
-      {
-        sql: `CREATE TABLE IF NOT EXISTS runtime_session_events (
-          session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
-          seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,
-          PRIMARY KEY(session_id,seq)
-        )`,
-        script: false
-      },
       {
         sql: `CREATE TABLE IF NOT EXISTS session_aliases (
           session_id TEXT NOT NULL, source_kind TEXT NOT NULL
@@ -134,7 +119,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
       }
     ]);
     ledger = new SqliteRunLedgerPort(database);
-    approvals = new SqliteRunToolApprovalPort(database, { pollMs: 20 });
+    approvals = new SqlRunToolApprovalPort(sqliteEngine(database), { pollMs: 20 });
   });
 
   afterEach(async () => {
@@ -310,7 +295,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
       idempotencyDigest: 'd-input'
     });
     await database.query(
-      "INSERT INTO runtime_sessions (id, header, inherited, materialized) VALUES ('rs-in', '{}', 0, 0)"
+      "INSERT INTO agent_session_logs (runtime_session_id, header, inherited_event_count, materialized) VALUES ('rs-in', '{}', 0, 0)"
     );
     const first = await claimRun(run.id, 'rs-in');
     await ledger.recordRunInput({ runId: run.id, inputId: 'in-1', content: 'recover me' });
@@ -364,11 +349,11 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
     // Durable turn completion lets the recovered holder finish processing.
     await database.transaction([
       {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 1, ?)",
+        sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 1, ?)",
         params: [JSON.stringify({ type: 'turn/start', seq: 1, data: { turn: 1 } })]
       },
       {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 2, ?)",
+        sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 2, ?)",
         params: [
           JSON.stringify({
             type: 'agent/inbox/spliced',
@@ -383,7 +368,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
         ]
       },
       {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 3, ?)",
+        sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 3, ?)",
         params: [
           JSON.stringify({
             type: 'agent/inbox/spliced',
@@ -393,7 +378,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
         ]
       },
       {
-        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 4, ?)",
+        sql: "INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ('rs-in', 4, ?)",
         params: [
           JSON.stringify({
             type: 'turn/end',
@@ -403,7 +388,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
         ]
       },
       {
-        sql: "UPDATE runtime_sessions SET event_count=5 WHERE id='rs-in'"
+        sql: "UPDATE agent_session_logs SET event_count=5 WHERE runtime_session_id='rs-in'"
       }
     ]);
     expect(

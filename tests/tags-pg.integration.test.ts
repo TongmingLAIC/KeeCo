@@ -1,23 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
+import { SqlTags } from '../apps/api/src/storage/tag-store.js';
 import {
-  PgTagStore,
-  PgTagUsageReader,
-  PgTagsAuditWriter,
-  PgTagsTransactor,
   TagsService,
   type CreateCommand,
   type ListQuery,
   type TagsActor,
   type TagsAuditWriter,
   type TagsPermissionPort,
-  type TagsServiceDeps
+  type TagsServiceDeps,
+  SqlTagUsageReader
 } from '@keeco/tags';
 /** Production migrations in a disposable schema. Optional external catalog
  * rows only exercise the usage adapter; tag persistence and constraints are real. */
@@ -69,6 +67,11 @@ async function usageModel(pool: Pool) {
   );
   return id;
 }
+const tagStore = (pool: Pool) =>
+  new SqlTags(
+    postgresEngine(pool, { detached: true }),
+    new SqlTagUsageReader(postgresEngine(pool, { detached: true }))
+  );
 const FIXED_NOW = new Date('2026-01-01T00:00:00Z');
 const ACTOR: TagsActor = { tenantId: 'tenant-1', userId: 'user-1' };
 const MANAGER: TagsActor = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -140,12 +143,13 @@ describe('global tags PostgreSQL persistence (production migrations, exclusive s
   }
 
   function makeService(pool: Pool, over: Partial<TagsServiceDeps> = {}): TagsService {
+    const tags = tagStore(pool);
     return new TagsService({
-      store: new PgTagStore(pool),
-      audit: new PgTagsAuditWriter(pool),
-      transactor: new PgTagsTransactor(pool),
+      store: tags,
+      audit: tags,
+      transactor: tags,
       permission: allowPort,
-      usage: new PgTagUsageReader(pool),
+      usage: tags.usage,
       now: () => FIXED_NOW,
       ...over
     });
@@ -202,7 +206,11 @@ describe('global tags PostgreSQL persistence (production migrations, exclusive s
       i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } }
     });
     expect((await service.list(ACTOR, listQuery())).items[0]?.usageCount).toBe(2);
-    expect((await new PgTagUsageReader(pool).usageByIds([tag.id])).counts.get(tag.id)).toBe(2);
+    expect(
+      (
+        await new SqlTagUsageReader(postgresEngine(pool, { detached: true })).usageByIds([tag.id])
+      ).counts.get(tag.id)
+    ).toBe(2);
   });
 
   it('rolls back create when the audit insert fails', async () => {
@@ -233,7 +241,7 @@ describe('global tags PostgreSQL persistence (production migrations, exclusive s
     await harness.pool.end();
 
     const reopened = await harness.reopen();
-    const store = new PgTagStore(reopened);
+    const store = tagStore(reopened);
     const page = await store.list(listQuery());
     expect(page.total).toBe(1);
     expect(page.items[0]).toMatchObject({
@@ -248,7 +256,7 @@ describe('global tags PostgreSQL persistence (production migrations, exclusive s
 
   it('service close waits for an in-flight delayed PostgreSQL transaction to commit', async () => {
     const harness = await database();
-    const real = new PgTagsAuditWriter(harness.pool);
+    const real = tagStore(harness.pool);
     let releaseGate: (() => void) | undefined;
     const gated: TagsAuditWriter = {
       record: async (entry, tx) => {
@@ -258,7 +266,7 @@ describe('global tags PostgreSQL persistence (production migrations, exclusive s
         await real.record(entry, tx); // same transaction: commits with it
       }
     };
-    const service = makeService(harness.pool, { audit: gated });
+    const service = makeService(harness.pool, { audit: gated, store: real, transactor: real });
 
     const inFlight = service.create(MANAGER, createCommand({ label: '延迟标签' }));
     await until(() => releaseGate !== undefined);

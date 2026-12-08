@@ -5,7 +5,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { openWarmPersonalLocal } from './helpers/warm-personal-local.js';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
@@ -46,7 +46,7 @@ it('persists a builtin application declaration only for the original live prepar
     const writes = () => feishu.send.mock.calls.filter(([request]) => request.method !== 'GET');
     const store = await SqliteRunStore.open(db);
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

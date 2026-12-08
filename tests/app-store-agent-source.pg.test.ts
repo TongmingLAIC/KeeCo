@@ -1,11 +1,12 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { agentStoreSourceContract } from './helpers/app-store-agent-source.js';
 const schema = `store_agent_${randomBytes(6).toString('hex')}`;
@@ -23,9 +24,11 @@ afterAll(async () => {
   }
 });
 agentStoreSourceContract(async () => ({
-  store: new PgAgentPlatformStore(pool),
-  catalog: new PgAppStoreCatalog(pool),
-  installations: new PgAppStoreInstallations(pool),
+  store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  }),
+  catalog: new SqlAppStoreCatalog(postgresEngine(pool)),
+  installations: pgAppStoreInstallations(pool),
   async failPublication(enabled) {
     await pool.query(
       'DROP TRIGGER IF EXISTS fail_agent_publication ON plugin_resource_publication_admissions'
@@ -52,8 +55,10 @@ import {
 import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 it('rereads actual artifact bytes and sealed candidate evidence instead of accepting stored digest labels', async () => {
-  const store = new PgAgentPlatformStore(pool);
-  const catalog = new PgAppStoreCatalog(pool);
+  const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
+  const catalog = new SqlAppStoreCatalog(postgresEngine(pool));
   const { scope, agent } = await seedAgentSource(store);
   const owner = { kind: 'account' as const, id: scope.userId };
   const principal = {

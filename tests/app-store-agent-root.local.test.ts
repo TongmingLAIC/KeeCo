@@ -1,4 +1,4 @@
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { randomBytes } from 'node:crypto';
@@ -147,6 +147,18 @@ it('publishes through the actual local host authenticated Agent release route', 
       expect(detail.statusCode, detail.body).toBe(200);
       return detail.json().installation.effectiveRevisionId;
     };
+    // The resident Kee agent is installed with the owner, not through the store.
+    const storeAgentInstallations = async () => {
+      const database = host!.runtime.context.sqliteDatabase;
+      const resident = new Set(
+        (await database.query('SELECT installation_id FROM resident_agents')).rows.map((row) =>
+          String(row['installation_id'])
+        )
+      );
+      return (
+        await (await openSqliteAgentPlatformStore(database)).listInstallations(owner.tenantId)
+      ).filter((installation) => !resident.has(installation.id));
+    };
     const selection = (id: string, allowAgent?: boolean) =>
       host!.app.inject({
         method: 'POST',
@@ -224,7 +236,11 @@ it('publishes through the actual local host authenticated Agent release route', 
       skills: []
     });
     expect(
-      (await host.runtime.context.sqliteDatabase.query('SELECT id FROM sessions')).rows
+      (
+        await host.runtime.context.sqliteDatabase.query(
+          'SELECT id FROM sessions WHERE id NOT IN (SELECT home_session_id FROM resident_agents)'
+        )
+      ).rows
     ).toEqual([]);
     expect(
       (await host.runtime.context.sqliteDatabase.query('SELECT id FROM agent_runs')).rows
@@ -331,11 +347,7 @@ it('publishes through the actual local host authenticated Agent release route', 
         installationId
       )
     ).rejects.toThrow();
-    expect(
-      await (
-        await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
-      ).listInstallations(owner.tenantId)
-    ).toEqual([]);
+    expect(await storeAgentInstallations()).toEqual([]);
     await host.close();
     await expect(
       installed.consumeInstallation(principal, installationId, async () => null)
@@ -384,11 +396,7 @@ it('publishes through the actual local host authenticated Agent release route', 
       ])
     );
 
-    expect(
-      await (
-        await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
-      ).listInstallations(owner.tenantId)
-    ).toEqual([]);
+    expect(await storeAgentInstallations()).toEqual([]);
     const recovered = await host.app.inject({
       method: 'POST',
       url: withSkill.url,

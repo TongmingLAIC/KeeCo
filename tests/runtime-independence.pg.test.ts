@@ -35,16 +35,16 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
-  type CatalogActor
+  type CatalogActor,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   AgentRunService,
@@ -59,9 +59,9 @@ import {
   workflowBindingAuthority
 } from '@keeco/execution-plane';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import type { NodeSpec, ValueSchema, WorkflowSpec } from '@keeco/contracts/graph-definition';
@@ -267,7 +267,9 @@ suite('runtime independence: one ledger, partitioned services (P15)', () => {
     );
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 
-    const catalog = new PgModelCatalogStore(pool);
+    const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+      preferences: { owner: 'account' }
+    });
     const credentials = new ProviderCredentialResolver(
       new SecretsBox({ masterKey: generateMasterKey() })
     );
@@ -307,7 +309,9 @@ suite('runtime independence: one ledger, partitioned services (P15)', () => {
     });
     const targets: ExecutionTarget[] = [new LocalTrustedTarget(dispatchClient, [])];
 
-    const agentPlatformStore = new PgAgentPlatformStore(pool);
+    const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const authoring = new WorkflowAuthoringService(agentPlatformStore);
     const lifecycle = new WorkflowLifecycleService(agentPlatformStore);
     const spec = graphSpec(model.id, 'Answer in one short sentence.');
@@ -361,7 +365,12 @@ suite('runtime independence: one ledger, partitioned services (P15)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
+      new WorkflowAgentPinAuthority({
+        store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        models: catalog
+      })
     );
     const store = new PgRunStore(pool);
     // The loop service, composed exactly like worker.ts's agentRunPlugin

@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteHandoffStore,
-  SqliteSyncStateStore,
+  openSqliteHandoffStore,
+  openSqliteSyncStateStore,
   SyncService,
   buildManifest,
   cursorFor,
@@ -89,10 +89,8 @@ afterAll(async () => {
 });
 
 const service = async (): Promise<SyncService> => {
-  const state = new SqliteSyncStateStore(db);
-  await state.initialize();
-  const handoff = new SqliteHandoffStore(db);
-  await handoff.initialize();
+  const state = await openSqliteSyncStateStore(db);
+  const handoff = await openSqliteHandoffStore(db);
   return new SyncService({
     state,
     handoff,

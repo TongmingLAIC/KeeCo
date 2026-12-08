@@ -8,16 +8,12 @@ import { SqliteDatabase } from '@keeco/storage';
 // exports land; tests then resolve them through dist like every other
 // backend suite.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { createRunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { RunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 
 /**
  * EC-05/S14 exit facts (A04 half of CloudExitFactsPort):
@@ -93,8 +89,7 @@ describe('run exit facts (execution plane)', () => {
   });
 
   it('counts unreleased delegation claims through an explicit key join', async () => {
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     const delegations = new SqliteSessionDelegationStore(database);
     await delegations.initialize();
     await sessions.createSession({

@@ -28,8 +28,8 @@ import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -41,7 +41,7 @@ const digestOf = (seed: string): string => `dg-${seed}-${'x'.repeat(58)}`.slice(
 
 describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL)', () => {
   let pool: Pool;
-  let port: PgRunToolApprovalPort;
+  let port: SqlRunToolApprovalPort;
   let runId: string;
 
   beforeAll(async () => {
@@ -49,7 +49,7 @@ describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
     await migrate(pool, resolve('migrations'), schema);
-    port = new PgRunToolApprovalPort(pool);
+    port = new SqlRunToolApprovalPort(postgresEngine(pool));
   });
 
   afterAll(async () => {

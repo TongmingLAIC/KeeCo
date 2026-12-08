@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   McpInputDecisionMailbox,
-  SqliteInstalledMcpStore,
+  openSqliteInstalledMcpStore,
   mcpRuntimeCapabilityStatement,
   type McpConnectionInfo
 } from '@keeco/protocol-mcp';
@@ -234,7 +234,7 @@ describe('installed MCP automatic negotiation', () => {
     cleanup.push(() => db.close());
     const peer = await loopbackPeer();
     cleanup.push(peer.close);
-    let store = await SqliteInstalledMcpStore.open(db);
+    let store = await openSqliteInstalledMcpStore(db);
     const h = harness({ installedStore: store });
     cleanup.push(() => h.owner.close());
     await activate(h, peer);
@@ -245,7 +245,7 @@ describe('installed MCP automatic negotiation', () => {
     await h.owner.close();
     await db.close();
     db = await SqliteDatabase.open(join(root, 'test.sqlite'));
-    store = await SqliteInstalledMcpStore.open(db);
+    store = await openSqliteInstalledMcpStore(db);
     const persisted = await store.transact(actor.tenantId, (state) => state);
     expect(persisted.approvals[0]?.profile).toBe('auto');
     expect(persisted.bindings[0]?.connectionInfo).toEqual(before);

@@ -1,19 +1,16 @@
 import { Context } from '@keeco/cordis';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { StorageEngine } from '@keeco/storage/driver';
 import {
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  InMemoryServiceAccountStore,
-  MemoryIdentityTransactor,
+  SqlServiceAccountStore,
   createServiceAccountPlugin,
   type ServiceAccountStore
 } from '@keeco/identity';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01c round 2: the identity service-account Cordis plugin's LIFECYCLE
- * contract, behaviorally — disposal waits for admitted work to settle
+ * The identity service-account Cordis plugin's lifecycle contract — disposal waits for admitted work to settle
  * (in-flight reads and writes converge before dispose resolves), a closed
  * host rejects new work as unavailable, the borrowed stores are never
  * closed or destroyed by the plugin (their owner closes them after
@@ -38,7 +35,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
  * must never call `end`/`close` — those belong to the pool owner — and the
  * store must stay usable after the plugin is gone.
  */
-class BorrowedStore extends InMemoryServiceAccountStore {
+class BorrowedStore extends SqlServiceAccountStore {
   endCalls = 0;
   closeCalls = 0;
   readGate = deferred();
@@ -57,40 +54,45 @@ class BorrowedStore extends InMemoryServiceAccountStore {
   }
 }
 
-function makeDeps(
-  storeOf: (users: InMemoryIdentityStore) => InMemoryServiceAccountStore = (users) =>
-    new InMemoryServiceAccountStore(users)
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((directory) => directory.close()));
+});
+
+async function openDirectory() {
+  const h = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(h);
+  return h;
+}
+
+async function makeDeps(
+  storeOf: (engine: StorageEngine) => SqlServiceAccountStore = (engine) =>
+    new SqlServiceAccountStore(engine)
 ) {
-  const users = new InMemoryIdentityStore();
-  const store = storeOf(users);
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+  const h = await openDirectory();
+  const store = storeOf(h.engine);
   const authorization = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor,
-    audit,
+    users: h.users,
+    directory: h.directory,
+    transactor: h.transactor,
+    audit: h.audit,
     now: () => FIXED_NOW
   });
-  directory.defineTenantStatus(TENANT, 'active');
-  users.createUser({
-    id: 'manager',
-    tenantId: TENANT,
-    email: 'manager@example.com',
-    displayName: 'Manager',
-    roles: ['api_admin'],
-    passwordHash: 'test-hash'
-  });
+  await h.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
   return {
-    plugin: createServiceAccountPlugin({ store, authorization, transactor, audit })
+    plugin: createServiceAccountPlugin({
+      store,
+      authorization,
+      transactor: h.transactor,
+      audit: h.audit
+    })
   };
 }
 
 describe('identity service-account Cordis plugin (round 2)', () => {
   it('disposal waits for an admitted read; new work is rejected once closed', async () => {
     let store: BorrowedStore;
-    const { plugin } = makeDeps((users) => (store = new BorrowedStore(users)));
+    const { plugin } = await makeDeps((engine) => (store = new BorrowedStore(engine)));
     const app = new Context();
     const fiber = app.plugin(plugin);
     await fiber;
@@ -136,17 +138,17 @@ describe('identity service-account Cordis plugin (round 2)', () => {
   });
 
   it('disposal converges over an admitted WRITE transaction too', async () => {
-    class SlowTxStore extends InMemoryServiceAccountStore {
+    class SlowTxStore extends SqlServiceAccountStore {
       txGate = deferred();
       override async create(
-        ...args: Parameters<InMemoryServiceAccountStore['create']>
-      ): ReturnType<InMemoryServiceAccountStore['create']> {
+        ...args: Parameters<SqlServiceAccountStore['create']>
+      ): ReturnType<SqlServiceAccountStore['create']> {
         await this.txGate.promise;
         return super.create(...args);
       }
     }
     let store: SlowTxStore;
-    const { plugin } = makeDeps((users) => (store = new SlowTxStore(users)));
+    const { plugin } = await makeDeps((engine) => (store = new SlowTxStore(engine)));
     const app = new Context();
     const fiber = app.plugin(plugin);
     await fiber;
@@ -168,11 +170,9 @@ describe('identity service-account Cordis plugin (round 2)', () => {
   });
 
   it('an initialization failure registers nothing and never touches the borrowed store', async () => {
-    const store = new BorrowedStore(new InMemoryIdentityStore());
-    const users = new InMemoryIdentityStore();
-    const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-    const transactor = new MemoryIdentityTransactor();
-    const audit = new InMemoryIdentityAuditLog();
+    const h = await openDirectory();
+    const store = new BorrowedStore(h.engine);
+    const { users, directory, transactor, audit } = h;
     // A dependency that fails on first use: the host constructor reads
     // `deps.authorization` and the service reaches `deps.now` lazily — a
     // throwing getter forces the initialization failure inside apply().

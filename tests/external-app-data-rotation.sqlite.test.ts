@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
-import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-rotation-'));
@@ -24,8 +24,8 @@ async function fixture() {
   };
   let allowed = true;
   const open = async () => {
-    const credentials = await SqliteCredentialStore.open(db, box);
-    const storage = await SqliteExternalAppDataStorage.open(db);
+    const credentials = await openSqliteCredentialStore(db, box);
+    const storage = await openSqliteExternalAppDataStorage(db);
     const data = new ExternalAppData(
       credentials,
       storage,
@@ -231,7 +231,7 @@ it('preserves a concurrent content update queued behind the installation rotatio
   }
 });
 
-it('keeps the previous key when authority is revoked after the final scan but before the SQLite credential commit', async () => {
+it('keeps the previous key when authority is revoked before the transaction that would drop it', async () => {
   const f = await fixture();
   try {
     const { credentials, storage } = await f.open();
@@ -254,23 +254,15 @@ it('keeps the previous key when authority is revoked after the final scan but be
       revoke = resolve;
     });
     const revoked = signal.then(() => f.db.query('UPDATE rotation_policy SET allowed=0', []));
-    const modify = credentials.modifyRecord.bind(credentials);
-    credentials.modifyRecord = async (tenantId, address, mutate) =>
-      modify(tenantId, address, async (current, reader) => {
-        const next = await mutate(current, reader);
-        if (
-          current &&
-          typeof current === 'object' &&
-          'rotation' in current &&
-          next &&
-          typeof next === 'object' &&
-          !('rotation' in next)
-        ) {
-          revoke();
-          await revoked;
-        }
-        return next;
-      });
+    const transact = credentials.transactRecord.bind(credentials);
+    credentials.transactRecord = async (tenantId, address, work) => {
+      const current = await credentials.readRecord(tenantId, address);
+      if (current && typeof current === 'object' && 'rotation' in current) {
+        revoke();
+        await revoked;
+      }
+      return transact(tenantId, address, work);
+    };
     await expect(data.rotate(f.binding)).rejects.toThrow();
     const current = await credentials.readRecord(
       f.binding.tenantId,
@@ -279,8 +271,8 @@ it('keeps the previous key when authority is revoked after the final scan but be
     expect(current).toHaveProperty('rotation');
     expect(await data.read(f.binding, '', 'doc')).toEqual(new Uint8Array([1]));
     await f.db.query('UPDATE rotation_policy SET allowed=1', []);
-    credentials.modifyRecord = modify;
-    expect(await data.rotate(f.binding)).toEqual({ complete: true, reencrypted: 0 });
+    credentials.transactRecord = transact;
+    expect(await data.rotate(f.binding)).toEqual({ complete: true, reencrypted: 1 });
   } finally {
     await f.cleanup();
   }

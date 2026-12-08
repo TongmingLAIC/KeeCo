@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore } from '@keeco/document';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { PersonalFilesService, SqliteFileCatalog } from '@keeco/files';
@@ -12,7 +12,7 @@ import {
   WhiteboardService,
   type BoardActor
 } from '../packages/plugins/src/modules/whiteboard/service.js';
-import { createSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
+import { openSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -61,8 +61,7 @@ it('lists the owner’s attachment named preview.svg and preserves direct access
   const { root, db, actor } = await world();
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'attachments')));
   const catalog = await SqliteFileCatalog.open(db, documents);
   const ids = [];
@@ -101,7 +100,7 @@ it.each(['read finalizer', 'write admission', 'probe'] as const)(
     const w = await world();
     const documents = new SqliteDocumentStore(w.db);
     await documents.initialize();
-    await new SqliteArtifactMetaStore(w.db).initialize();
+    await openSqliteArtifactMetaStore(w.db);
     const catalog = await SqliteFileCatalog.open(w.db, documents);
     await catalog.createFolder(w.actor, { name: 'Private retained folder' });
     const before = await catalog.list(w.actor, { query: '', type: 'all', offset: 0 });
@@ -169,7 +168,7 @@ it.each([
   'refuses a whiteboard read after %s finalization is interrupted by %s',
   async (boundary, stop) => {
     const w = await world();
-    const store = await createSqliteWhiteboardStore(w.db);
+    const store = await openSqliteWhiteboardStore(w.db);
     const pending = gate();
     const controller = new AbortController();
     const actor: BoardActor = {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { localFileMetadataBatch } from '../apps/api/src/local-file-metadata-batch.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -20,8 +20,7 @@ async function world() {
   cleanup.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'blobs')));
   const source = new DocumentHostAttachments(artifacts, meta);
   const ids: string[] = [];
@@ -141,7 +140,7 @@ it('rejects original byte facts changing while a later artifact is read', async 
   const w = await world();
   w.hooks.afterRead = async (id) => {
     if (id === w.ids[1])
-      await w.db.query("UPDATE artifacts SET record=json_set(record,'$.digest',?) WHERE id=?", [
+      await w.db.query('UPDATE artifacts SET digest=? WHERE id=?', [
         'sha256:' + 'f'.repeat(64),
         w.ids[0]!
       ]);

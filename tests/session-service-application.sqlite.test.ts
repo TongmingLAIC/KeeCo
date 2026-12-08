@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore, SqliteSessionAdmission } from '@keeco/session';
+import { SqliteSessionAdmission, openSqliteSessionStore } from '@keeco/session';
 import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
 
 it.each(['after-accept', 'during-dispatch'] as const)(
@@ -15,10 +15,7 @@ it.each(['after-accept', 'during-dispatch'] as const)(
     try {
       await db.query('CREATE TABLE application_test_policy (revision INTEGER NOT NULL)');
       await db.query('INSERT INTO application_test_policy VALUES (1)');
-      const store = new SqliteSessionStore(db, {
-        bindSessionRun: async () => ({ outcome: 'bound' })
-      });
-      await store.initialize();
+      const store = await openSqliteSessionStore(db);
       const admission = new SqliteSessionAdmission(db, {
         ownsExecution: async () => true,
         liveRootExists: async () => false,

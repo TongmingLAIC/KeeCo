@@ -6,7 +6,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { emptyTodoDetails, nextTodoOccurrence, todoWallToInstant } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -30,7 +30,7 @@ describe('complete todo persistence', () => {
       reminders: [30, 0]
     };
     const todo = await service.create(owner, { title: '提醒', commandKey: 'remind', details });
-    let notifications = new NotificationService(await SqliteNotificationStore.open(db));
+    let notifications = new NotificationService(await openSqliteNotificationStore(db));
     const port = {
       list: (cursor?: string) => service.list(owner, cursor),
       deliver: async (item: typeof todo, sourceKey: string) => {
@@ -47,7 +47,7 @@ describe('complete todo persistence', () => {
       }
     };
     await deliverTodoReminders(port, new Date('2026-11-05T09:31:00Z'));
-    notifications = new NotificationService(await SqliteNotificationStore.open(db));
+    notifications = new NotificationService(await openSqliteNotificationStore(db));
     await deliverTodoReminders(port, new Date('2026-11-05T09:32:00Z'));
     expect((await notifications.list(identity.tenantId, identity.userId, 20)).data).toHaveLength(1);
     await service.update(owner, todo.id, {

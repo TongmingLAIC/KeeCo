@@ -831,7 +831,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.close();
     const durable = new InMemoryInstalledMcpStore();
     const store: InstalledMcpStore = {
-      durability: 'sqlite',
+      durability: 'durable',
       transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
       listRecoverable: (at) => durable.listRecoverable(at)
     };
@@ -874,7 +874,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       await h.owner.close();
       const durable = new InMemoryInstalledMcpStore();
       const store: InstalledMcpStore = {
-        durability: 'sqlite',
+        durability: 'durable',
         transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
         listRecoverable: (at) => durable.listRecoverable(at)
       };
@@ -926,7 +926,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.close();
     const durable = new InMemoryInstalledMcpStore();
     const store: InstalledMcpStore = {
-      durability: 'sqlite',
+      durability: 'durable',
       transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
       listRecoverable: (at) => durable.listRecoverable(at)
     };
@@ -981,7 +981,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.close();
     const durable = new InMemoryInstalledMcpStore();
     const store: InstalledMcpStore = {
-      durability: 'sqlite',
+      durability: 'durable',
       transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
       listRecoverable: (at) => durable.listRecoverable(at)
     };

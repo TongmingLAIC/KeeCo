@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { readCheckoutRelease } from '../lib/release-receipt.mjs';
 
@@ -196,7 +196,7 @@ try {
   check('external_identity_scoped_to_application');
   // Real enterprise membership APIs: resource access is additional authority.
   const adminUser = newEntityId();
-  await new PgIdentityStore(pool).createUser({
+  await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
     id: adminUser,
     tenantId: organization,
     email: 'admin@example.test',

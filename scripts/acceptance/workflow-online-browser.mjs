@@ -5,14 +5,14 @@ import { randomBytes } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
-import { acquireRuntimeAdmission } from '@keeco/storage';
+import { acquireRuntimeAdmission, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/plugins/sessions';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { accountWorld } from '../../tests/helpers/account-world.ts';
 import {
@@ -105,7 +105,9 @@ try {
     edge('approval', 'timeout-end', 'timeout'),
     edge('model', 'end')
   ];
-  const platform = new PgAgentPlatformStore(world.pool);
+  const platform = new SqlAgentPlatformStore(postgresEngine(world.pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const authoring = new WorkflowAuthoringService(platform),
     lifecycle = new WorkflowLifecycleService(platform);
   const { workflow } = await authoring.createWorkflow({
@@ -181,7 +183,7 @@ try {
   const detail = await api(`/api/runtime/v1/executions/detail?executionID=${execution.id}`);
   assert.equal(detail.status, 'succeeded');
   assert.equal(detail.sessionId, sessionId);
-  const session = await new PgSessionStore(world.pool).getSession(
+  const session = await pgSessionStore(world.pool).getSession(
     { tenantId: actor.tenantId },
     sessionId
   );

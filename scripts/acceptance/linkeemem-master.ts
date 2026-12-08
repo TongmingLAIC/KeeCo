@@ -7,7 +7,7 @@ import { defaultMcpProfile } from '@keeco/contracts';
 import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { detectLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
 import { configureLinkeeMemPlugin } from '@keeco/plugins/memory/host/offer';
 import { linkeeMemConnection, type MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
@@ -149,7 +149,7 @@ const host = await SqliteDatabase.open(join(root, 'host.sqlite'));
 const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
 const h = harness({
   artifacts,
-  platformStore: await SqliteStandardPluginStore.open(host, async (tenantId) => ({
+  platformStore: await openSqliteStandardPluginStore(host, async (tenantId) => ({
     kind: 'enterprise',
     id: tenantId
   }))

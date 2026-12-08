@@ -5,16 +5,18 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { createServer, type ServerResponse } from 'node:http';
 import {
-  SqliteDelegationOutboxStore,
+  SqlDelegationOutboxStore,
   delegationOrderDigest,
-  SqliteHandoffStore,
+  openSqliteHandoffStore,
   AuthorityHandoffCoordinator,
   buildManifest
 } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
+import { sqliteEngine } from '@keeco/storage';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { parseNativePeerToolJson } from './helpers/native-peer-tool.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
 type Host = Awaited<ReturnType<typeof host>>;
@@ -149,6 +151,9 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     purpose: 'isolated native delegation',
     ttlSeconds: 3600
   });
+  await expect(a.command('resource-grants', { pairingId })).resolves.toMatchObject({
+    grants: [{ id: grant.id, pairingId, action: 'task.execute', execution: grant.execution }]
+  });
   const credential = (await a.service.call(pair, '/v1/credentials', {
     version: 1,
     pairingId,
@@ -181,7 +186,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       const last = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
       let result;
       try {
-        result = last ? JSON.parse(last.content) : null;
+        result = last ? parseNativePeerToolJson(last) : null;
       } catch {
         throw new Error(
           JSON.stringify({ sourceCalls, lastTool: last, error: 'tool_result_not_json' })
@@ -408,8 +413,8 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     expect(lastResult).toBeDefined();
     expect(taskCalls).toBe(1);
     const initiator = (await a.runtime.delegationInitiator!())!;
-    const orders = await new SqliteDelegationOutboxStore(
-      a.runtime.runtime.context.sqliteDatabase
+    const orders = await new SqlDelegationOutboxStore(
+      sqliteEngine(a.runtime.runtime.context.sqliteDatabase)
     ).listBySession(initiator.tenantId, accepted.sessionId);
     expect(orders).toHaveLength(1);
     const order = orders[0]!;
@@ -576,7 +581,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     ).toEqual({ status: 'loaded', value: 'pinned-context-42' });
     expect(taskCalls).toBe(3);
     const sealedRun = await b.runtime.runs!.store.getRun(offline.receipt.runId);
-    const handoffs = new SqliteHandoffStore(b.runtime.runtime.context.sqliteDatabase);
+    const handoffs = await openSqliteHandoffStore(b.runtime.runtime.context.sqliteDatabase);
     const coordinator = new AuthorityHandoffCoordinator(handoffs);
     const transferId = newEntityId();
     await coordinator.request({

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   observeProjectTreeNode,
@@ -12,7 +12,8 @@ import {
   projectTreeNodes
 } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree.js';
 import { migrateProjectFileTree } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree-migration.js';
-import { SqliteProjectFileTree } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree-sqlite.js';
+import { migrateSqliteProjectFiles } from '../packages/plugins/src/modules/sessions/service/src/project-files-sqlite.js';
+import { SqlProjectFileTree } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree-store.js';
 
 const file = { id: newEntityId(), path: 'src/nested/a.ts', version: 4, digest: 'source' };
 const directory = { id: newEntityId(), path: 'archive', revision: 1 };
@@ -165,10 +166,31 @@ it('migrates existing SQLite files without changing identities or bytes, retaini
     ).rejects.toThrow();
     expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
     const actor = { tenantId: tenant, userId: owner };
-    const tree = new SqliteProjectFileTree(db, async (caller) => {
-      if (caller.userId !== owner || caller.tenantId !== tenant) throw new Error('project_denied');
-      return { sql: 'SELECT id FROM projects WHERE id=?', params: [project], expectRows: 1 };
-    });
+    const engine = sqliteEngine(db);
+    const within = <T>(work: (tree: SqlProjectFileTree) => Promise<T>) =>
+      engine.transact((tx) =>
+        work(new SqlProjectFileTree(tx, actor, project, new Date().toISOString()))
+      );
+    const tree = {
+      observe: (_actor: typeof actor, _project: string, path: string) =>
+        within((t) => t.observe(path)),
+      list: (_actor: typeof actor, _project: string, prefix?: string) =>
+        within((t) => t.list(prefix)),
+      pathVersion: (_actor: typeof actor, _project: string, path: string) =>
+        within((t) => t.pathVersion(path)),
+      move: (
+        _actor: typeof actor,
+        _project: string,
+        input: Parameters<SqlProjectFileTree['move']>[0]
+      ) => within((t) => t.move(input)),
+      removeNode: (
+        _actor: typeof actor,
+        _project: string,
+        input: Parameters<SqlProjectFileTree['removeNode']>[0]
+      ) => within((t) => t.removeNode(input)),
+      createDirectory: (_actor: typeof actor, _project: string, input: { path: string }) =>
+        within((t) => t.createDirectory(input))
+    };
     const target = await tree.observe(actor, project, 'old.ts');
     await tree.removeNode(actor, project, { path: 'old.ts', expectedRevision: target.revision });
     const source = await tree.observe(actor, project, 'src/a.ts');
@@ -214,15 +236,37 @@ it('migrates existing SQLite files without changing identities or bytes, retaini
     await expect(
       tree.removeNode(actor, project, { path: 'code', expectedRevision: deleteFolder.revision })
     ).rejects.toThrow('已变化');
-    await expect(
-      tree.createDirectory({ ...actor, userId: newEntityId() }, project, { path: 'denied' })
-    ).rejects.toThrow('project_denied');
     const fresh = await tree.observe(actor, project, 'code');
     await tree.removeNode(actor, project, { path: 'code', expectedRevision: fresh.revision });
     expect((await tree.list(actor, project)).entries.map((entry) => entry.name)).toEqual([
       'old.ts',
       'src'
     ]);
+
+    const before = (await db.query('SELECT id,content FROM project_files ORDER BY id')).rows;
+    await migrateSqliteProjectFiles(db);
+    await migrateSqliteProjectFiles(db);
+    expect((await db.query('SELECT id,content FROM project_files ORDER BY id')).rows).toEqual(
+      before
+    );
+    expect(
+      (await db.query('SELECT updated_at,deleted_at FROM project_files WHERE id=?', [deleted])).rows
+    ).toEqual([{ updated_at: '1970-01-01T00:00:00.090Z', deleted_at: '1970-01-01T00:00:00.090Z' }]);
+    expect(
+      (
+        await db.query(
+          `SELECT count(*) AS n FROM project_files WHERE typeof(updated_at)<>'text'
+            UNION ALL SELECT count(*) FROM project_directories WHERE typeof(updated_at)<>'text'`
+        )
+      ).rows
+    ).toEqual([{ n: 0 }, { n: 0 }]);
+    await expect(
+      db.query(
+        `INSERT INTO project_files SELECT ?,tenant_id,project_id,path,version+1,content_digest,content,size_bytes,is_text,written_by,updated_at,NULL
+          FROM project_files WHERE id=?`,
+        [newEntityId(), alive]
+      )
+    ).rejects.toThrow();
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

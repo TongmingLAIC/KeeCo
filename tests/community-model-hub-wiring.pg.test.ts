@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { it, expect } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   IdentityService,
-  PgIdentityStore,
+  SqlIdentityStore,
   AccountIdentityService,
   LoginThrottle
 } from '@keeco/identity';
@@ -51,7 +51,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     let app: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
       await migrate(setup, resolve('migrations'), schema);
-      const store = new PgIdentityStore(setup);
+      const store = new SqlIdentityStore(postgresEngine(setup, { detached: true }));
       const accounts = new AccountIdentityService(setup, {
         sessionTtlMs: 3_600_000,
         rememberMeTtlMs: 86_400_000,

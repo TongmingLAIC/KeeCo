@@ -39,7 +39,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AccountClaimAuthorizer,
-  SqliteAccountIdentityStore,
+  openSqliteAccountIdentityStore,
   type SqliteOwnerDatabase
 } from '@keeco/identity';
 import type { AccountClaimPlanStore } from '@keeco/session';
@@ -130,7 +130,7 @@ interface World {
 async function world(): Promise<World> {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-claim-channel-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 10 * 60_000,
     rememberMeTtlMs: 60 * 60_000
   });

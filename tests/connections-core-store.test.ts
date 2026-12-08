@@ -10,12 +10,13 @@ import {
 } from './helpers/connection-auth-commit-contract.js';
 import { assertRefreshContract } from './helpers/connection-refresh-contract.js';
 import { assertExternalAccountBinding } from './helpers/connection-external-account-contract.js';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { ProviderAppInput } from '@keeco/contracts';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
-  SqliteConnectionCoreStore,
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   type AuthAttemptRecord,
   type ConnectionIndexRecord,
   type ProviderAppOwner
@@ -31,13 +32,12 @@ import {
 
 let dir: string;
 let db: SqliteDatabase;
-let store: SqliteConnectionCoreStore;
+let store: SqlConnectionCoreStore;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-connections-core-'));
   db = await SqliteDatabase.open(join(dir, 'core.db'));
-  store = new SqliteConnectionCoreStore(db);
-  await store.migrate();
+  store = await openSqliteConnectionCoreStore(db);
 });
 
 afterAll(async () => {
@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 it('atomically publishes authorization and rolls back conflicting attempts', async () => {
-  const credentials = await SqliteCredentialStore.open(
+  const credentials = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -55,7 +55,7 @@ it('atomically publishes authorization and rolls back conflicting attempts', asy
 });
 
 it('coordinates refresh leases and rejects stale credential publication', async () => {
-  const credentials = await SqliteCredentialStore.open(
+  const credentials = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -471,7 +471,7 @@ describe('authorization attempts', () => {
   it('lists only pending attempts for host recovery from a new store instance', async () => {
     await store.insertAttempt(attemptOf({ attemptId: 'recover-pending' }));
     await store.insertAttempt(attemptOf({ attemptId: 'recover-done', status: 'cancelled' }));
-    const reopened = new SqliteConnectionCoreStore(db);
+    const reopened = new SqlConnectionCoreStore(sqliteEngine(db));
     const pending = await reopened.listPendingAttempts();
     expect(pending.map((row) => row.attemptId)).toContain('recover-pending');
     expect(pending.map((row) => row.attemptId)).not.toContain('recover-done');

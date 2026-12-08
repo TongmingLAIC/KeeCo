@@ -13,8 +13,8 @@ import { canonicalJson } from '@keeco/session';
 import { prepareAttachmentInput } from '../../packages/execution-plane/src/attachment-understanding.js';
 import { zipFromParts } from '@keeco/office-kernel';
 import { localDocumentsAuthority } from '../../apps/api/src/local-documents-authority.js';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
-import { resolvePersonalDataRoot } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -30,7 +30,11 @@ import {
   modelSemanticDigest,
   type BoundModel
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort, SqliteSessionPersistence } from '@keeco/plugin-platform';
+import {
+  SqlSessionPersistence,
+  SqliteRunLedgerPort,
+  exclusiveFileSessionPersistence
+} from '@keeco/plugin-platform';
 import { Session, SessionId } from '@keeco/harness/runtime/session';
 import {
   createAssistantMessage,
@@ -39,7 +43,7 @@ import {
 } from '@keeco/harness/runtime/types';
 import { sealModelDispatchInput, nativeModelBoundary } from '@keeco/harness';
 import { catalogInvocationResolver } from '@keeco/execution-plane';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
 import { SqliteApplicationPermissionDeclarations } from '../../packages/execution-plane/src/application-permission-declarations.js';
 import { createLocalFileModelInputValidator } from '../../apps/api/src/local-file-model-input.js';
@@ -104,7 +108,7 @@ export async function filesNativeModelFixture(
     });
     const ledger = new SqliteRunLedgerPort(db);
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -119,7 +123,7 @@ export async function filesNativeModelFixture(
       localOwnerAuthentication: proof.facts.localOwnerAuthentication
     };
     const admission = host.runtime.context.personalLocalSessions.admission;
-    const artifactMeta = new SqliteArtifactMetaStore(db);
+    const artifactMeta = new SqlArtifactMetaStore(sqliteEngine(db));
     const attachmentsOwner = new DocumentHostAttachments(
       new ArtifactService(
         artifactMeta,
@@ -402,7 +406,7 @@ export async function filesNativeModelFixture(
         : {}),
       now: new Date()
     });
-    const persistence = new SqliteSessionPersistence(ctx, db);
+    const persistence = new SqlSessionPersistence(ctx, exclusiveFileSessionPersistence(db));
     await persistence.initialize();
     const runtime = Session.create(SessionId(newEntityId()));
     const handle = await persistence.create(runtime.header);

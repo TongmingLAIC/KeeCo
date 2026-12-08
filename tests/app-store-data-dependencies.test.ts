@@ -1,14 +1,14 @@
 // Real SQLite generations, owner and persisted Run. No model is configured.
 // Application/project ports isolate the selector contract; full root coverage is in data-plugin-chat.
 import { SqliteRunStore, buildExecutionBinding, nativeToolEvidence } from '@keeco/agent-runtime';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import {
   DataPublications,
-  SqliteDataRepository,
+  openSqliteDataRepository,
   UnifiedDataStore,
   dataChatEntry,
   dataChatSchemas,
@@ -46,7 +46,7 @@ async function fixture(
     const owners = await openTestLocalOwner(db),
       owner = await owners.ensure();
     const authority = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -139,7 +139,7 @@ async function fixture(
     const pending = (await runs.getRun(id))!;
     await runs.advanceDriver(id, pending.driverVersion, { status: 'running' }, new Date());
     const run = (await runs.getRun(id))!;
-    const repository = await SqliteDataRepository.open(db);
+    const repository = await openSqliteDataRepository(db);
     const scope = { subjectId: owner.ownerId, sessionId };
     const projectId = newEntityId();
     const hidden = new Set<string>();
@@ -147,8 +147,7 @@ async function fixture(
     const assert = async () => {
       if (!allowed) throw new Error('application_revoked');
     };
-    const metadata = new SqliteArtifactMetaStore(db);
-    await metadata.initialize();
+    const metadata = await openSqliteArtifactMetaStore(db);
     const artifacts = new ArtifactService(metadata, new FsBlobStore(join(root, 'blobs')));
     let archiveAllowed = true;
     let archiveGrant = true;

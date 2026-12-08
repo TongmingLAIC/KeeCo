@@ -1,4 +1,4 @@
-import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { testDocumentContent } from './helpers/document-content.js';
 import Fastify from 'fastify';
 import { existsSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
 
 function appFor(actor: { tenantId: string; userId: string } | null, query = vi.fn()) {
@@ -224,7 +224,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       ]);
       const bytes = Buffer.from('外置搜索独有内容');
       const digest = documentDigest(bytes);
-      await new PgDocumentStore(pool, testDocumentContent(pool)).commitBatch(
+      await new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)).commitBatch(
         actor,
         'external-document',
         {

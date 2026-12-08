@@ -1,3 +1,4 @@
+import { sqliteEngine } from '@keeco/storage';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,8 +7,8 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
-import { SqliteProjects } from '@keeco/session';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteProjects } from '@keeco/session';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -16,7 +17,7 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { SqliteCoreMemory, memoryTools } from '@keeco/plugins/memory';
+import { openSqliteCoreMemory, memoryTools } from '@keeco/plugins/memory';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   NativeAgentTools,
@@ -24,7 +25,7 @@ import {
   SqliteCapabilityPermissionStorage,
   SessionEvidenceReader,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   nativeSessionHistoryContext,
   coreMemoryRunEvidenceAuthorizer
 } from '@keeco/execution-plane';
@@ -86,7 +87,7 @@ it.each([
     });
     const ledger = new SqliteRunLedgerPort(db);
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -197,13 +198,13 @@ it.each([
     // Open the existing owner implementation over the same authoritative database to invoke the original native tool.
     // Maintenance below resolves the independently assembled production provider through local-entry.
     memory = await openLocalMemoryOwner({
-      openStore: (authority) => SqliteCoreMemory.open(db, authority),
+      openStore: (authority) => openSqliteCoreMemory(db, authority),
       runs: store,
       sessions: sessions.store,
       permissions: new CapabilityPermissions(
         await SqliteCapabilityPermissionStorage.open(db, store)
       ),
-      projects: await SqliteProjects.open(db),
+      projects: await openSqliteProjects(db),
       actor: () => host.owners.current()
     });
     const actor = { user: { id: owner.userId, tenantId: owner.tenantId } };
@@ -216,7 +217,7 @@ it.each([
       private: true
     });
     const messages = new SessionModelMessages(
-      new SqliteSessionMessageEvidenceSource(db, store),
+      new SqlSessionMessageEvidenceSource(sqliteEngine(db)),
       ledger,
       sessions.store
     );
@@ -489,7 +490,7 @@ it.each([
       originalReceipt
     );
     const currentProof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

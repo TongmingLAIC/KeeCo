@@ -515,8 +515,8 @@ export async function runCodingAcceptance(
     ).flat();
     for (const runId of runIds) {
       const attempts = await owner.runtime.context.sqliteDatabase.query(
-        `SELECT e.seq, e.event FROM runtime_session_events e
-         JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
+        `SELECT e.seq, e.event FROM agent_session_events e
+         JOIN agent_session_mappings m ON m.runtime_session_id = e.runtime_session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'compaction/result'
          ORDER BY e.seq`,
         [runId]
@@ -531,8 +531,8 @@ export async function runCodingAcceptance(
           });
       }
       const persisted = await owner.runtime.context.sqliteDatabase.query(
-        `SELECT e.seq, e.event FROM runtime_session_events e
-         JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
+        `SELECT e.seq, e.event FROM agent_session_events e
+         JOIN agent_session_mappings m ON m.runtime_session_id = e.runtime_session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'user/message'
            AND json_extract(e.event, '$.data.source.kind') = 'run-summary'
          ORDER BY e.seq`,

@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
-  PgAgentPlatformStore
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
-import { PgDocumentStore } from '@keeco/document';
+import { SqlDocumentStore } from '@keeco/document';
 import { composeExecutionWorker, createSessionAgentResolver } from '@keeco/execution-plane';
 import { expect, it } from 'vitest';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
@@ -26,7 +26,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
       await migrate(pool, 'migrations', schema);
-      const store = new PgAgentPlatformStore(pool);
+      const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      });
       const lifecycle = new AgentLifecycleService(store);
       const authoring = new AgentAuthoringService(store);
       const agentIds: string[] = [];
@@ -92,7 +94,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           );
           await expect(lane.resolveAgent!('other-tenant', agentIds[0]!)).rejects.toThrow();
           const actor = { tenantId: 'tenant', userId: 'owner' };
-          const apiFailure = await new PgDocumentStore(pool, testDocumentContent(pool))
+          const apiFailure = await new SqlDocumentStore(
+            postgresEngine(pool),
+            testDocumentContent(pool)
+          )
             .readDocument(actor, 'missing-document', 0)
             .catch((error: unknown) => error);
           await expect(

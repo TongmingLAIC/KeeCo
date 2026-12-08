@@ -18,7 +18,7 @@ import type {
 import {
   ModelPublicationRevisionService,
   PersonalLocalModelAccessPolicy,
-  SqliteModelPublicationRevisionStore
+  openSqliteModelPublicationRevisionStore
 } from '@keeco/model-gateway';
 
 it('generates and publishes reviewed session candidates in one KeeCo-Creation plugin', async () => {
@@ -113,7 +113,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
         key: 'keeco-creation',
         platformState: 'active',
         runtimeControl: { key: 'keeco.creation', revision: 0, active: true, status: 'enabled' },
-        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
+        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
       })
     );
     expect(
@@ -312,7 +312,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
 
     const context = host.runtime.context;
     const models = context.personalLocalModelCatalog.catalog;
-    const revisions = new SqliteModelPublicationRevisionStore(context.sqliteDatabase);
+    const revisions = await openSqliteModelPublicationRevisionStore(context.sqliteDatabase);
     const actor = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
     const pin = await new ModelPublicationRevisionService(
       models,

@@ -3,7 +3,7 @@ import { probeResourceProcess, killResourceWriter } from './helpers/probe-resour
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { officeRegistration } from '@keeco/plugins';
-import { PgSessionStore, PgSessionAdmission } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { pgExecutor } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
@@ -237,7 +237,7 @@ it('rechecks original file, project and memory access across a Web host restart'
         )
       ).rejects.toThrow();
     const otherSession = newEntityId();
-    await new PgSessionStore(w.pool).createSession({
+    await pgSessionStore(w.pool).createSession({
       ...actor,
       sessionId: otherSession,
       workspaceId: 'default',

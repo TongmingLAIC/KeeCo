@@ -5,13 +5,13 @@ import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreCredentialReferences
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreCredentialReferences
 } from '@keeco/plugin-platform/resources';
 import {
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
@@ -32,16 +32,15 @@ it('fixes Feishu user/app identities to their original owned app and account wit
     scope: { tenantId: newEntityId(), userId: newEntityId() },
     proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date().toISOString() }
   };
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const catalog = await SqliteAppStoreCatalog.open(db);
+  const core = await openSqliteConnectionCoreStore(db);
+  const catalog = await openSqliteAppStoreCatalog(db);
   const source = feishuAppDescription();
   const reserved = await catalog.reserveSource(owner, source);
   const item = reserved.item;
   const http = (await catalog.reserveSource(owner, httpAppDescription())).item;
-  const references = await SqliteAppStoreCredentialReferences.open(db);
+  const references = await openSqliteAppStoreCredentialReferences(db);
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const credentials = await SqliteCredentialStore.open(db, box);
+  const credentials = await openSqliteCredentialStore(db, box);
   const registry = new ConnectorRegistry();
   let withdraw = registry.provider(feishuProviderDefinition());
   const management = new ConnectionManagementGate({

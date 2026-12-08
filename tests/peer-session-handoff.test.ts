@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore, SqliteSessionHandoff, SqliteHandoffStore } from '@keeco/session';
+import {
+  openSqliteSessionHandoff,
+  openSqliteHandoffStore,
+  openSqliteSessionStore
+} from '@keeco/session';
 import { LocalSessionHandoff } from '../apps/api/src/local-session-handoff.js';
 it('moves the original session ID and authorized history without recreating source identities, inputs or Runs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-session-handoff-'));
@@ -21,14 +25,8 @@ it('moves the original session ID and authorized history without recreating sour
     const boot = async (name: string) => {
       const db = await SqliteDatabase.open(join(root, `${name}.sqlite`));
       databases.push(db);
-      const sessions = new SqliteSessionStore(db, {
-        bindSessionRun: async () => {
-          throw new Error('No execution during resource migration');
-        }
-      });
-      await sessions.initialize();
-      const store = new SqliteHandoffStore(db);
-      await store.initialize();
+      const sessions = await openSqliteSessionStore(db);
+      const store = await openSqliteHandoffStore(db);
       const owner = {
         ...(await ensureTestLocalOwner(db)),
         pairingId: newEntityId(),
@@ -38,7 +36,7 @@ it('moves the original session ID and authorized history without recreating sour
         workspaceId = newEntityId();
       let stopped = true;
       let materialAvailable = false;
-      const resource = new SqliteSessionHandoff(db, sessions, {
+      const resource = await openSqliteSessionHandoff(db, sessions, {
         workspaceId,
         nodeId: () => nodeId,
         assertRunsStopped: async () => {
@@ -65,7 +63,6 @@ it('moves the original session ID and authorized history without recreating sour
           ]
         })
       });
-      await resource.initialize();
       const handoff = new LocalSessionHandoff({
         store,
         sessions: resource,

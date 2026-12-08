@@ -9,8 +9,8 @@ import {
   ACCOUNT_MERGE_STEPS,
   AccountClaimAuthorizer,
   AccountMergeError,
-  SqliteAccountIdentityStore,
-  SqliteAccountMergeStore,
+  openSqliteAccountIdentityStore,
+  openSqliteAccountMergeStore,
   hashSessionToken,
   type AccountMergeExecution,
   type AccountMergePlanView,
@@ -107,7 +107,7 @@ async function seedAccount(db: SqliteOwnerDatabase, deviceKey: string) {
 async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-claim-authorizer-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 10 * 60_000,
     rememberMeTtlMs: 60 * 60_000
   });
@@ -117,7 +117,7 @@ async function openAuthority() {
     const principal: AccountPrincipal | null = await accounts.resolve(token);
     return principal ? { accountId: principal.authentication.accountId } : null;
   };
-  const merges = await SqliteAccountMergeStore.open(db, resolver);
+  const merges = await openSqliteAccountMergeStore(db, resolver);
   const scalar = async (sql: string, params: import('@keeco/storage').SqliteValue[]) =>
     String((await db.query(sql, params)).rows[0]?.['value'] ?? '');
   return {

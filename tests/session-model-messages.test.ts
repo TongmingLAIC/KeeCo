@@ -7,7 +7,7 @@ import type { CallCorrelationRecord } from '@keeco/harness';
 import { sealModelDispatchInput } from '@keeco/harness';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   hydrateSessionItems,
   projectSessionModelMessage,
@@ -15,7 +15,7 @@ import {
   readSessionModelMessage,
   readSessionAssistantMessage,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource
+  SqlSessionMessageEvidenceSource
 } from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
@@ -23,7 +23,7 @@ import {
   InMemorySessionStore,
   SessionContextService,
   SessionItemProjection,
-  SqliteSessionStore
+  openSqliteSessionStore
 } from '@keeco/session';
 
 const scope = { tenantId: 'tenant' };
@@ -187,10 +187,7 @@ describe('one reply per actual model dispatch', () => {
       try {
         const runs = await SqliteRunStore.open(database);
         const ledger = new SqliteRunLedgerPort(database);
-        const store = new SqliteSessionStore(database, {
-          bindSessionRun: async () => ({ outcome: 'run_not_found' })
-        });
-        await store.initialize();
+        const store = await openSqliteSessionStore(database);
         const at = '2026-10-01T00:00:01.000Z';
         await store.createSession({
           ...scope,
@@ -234,7 +231,7 @@ describe('one reply per actual model dispatch', () => {
           VALUES (?,'lookup','attempt','model','provider','completed',?,?,?)`,
           [run.runId, at, JSON.stringify(receipt), at]
         );
-        const evidence = new SqliteSessionMessageEvidenceSource(database, runs);
+        const evidence = new SqlSessionMessageEvidenceSource(sqliteEngine(database));
         const recovered = new SessionModelMessages(evidence, ledger, store);
         await recovered.reconcile(scope, sessionId);
         await recovered.reconcile(scope, sessionId);

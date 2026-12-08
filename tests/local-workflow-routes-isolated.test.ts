@@ -8,9 +8,9 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AgentAuthoringService,
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerLocalWorkflowRoutes } from '../apps/api/src/local-workflows.js';
 
@@ -23,7 +23,7 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
   let actor = await ensureTestLocalOwner(db);
   let authenticated = true;
   const register = async () => {
-    const store = await SqliteAgentPlatformStore.open(db);
+    const store = await openSqliteAgentPlatformStore(db);
     const service = new WorkflowAuthoringService(store);
     const lifecycle = new WorkflowLifecycleService(store);
     registerLocalWorkflowRoutes(app, {
@@ -272,7 +272,7 @@ it('local workflow HTTP: list surfaces per-workflow usage from the usage port', 
   const app = Fastify();
   const actor = await ensureTestLocalOwner(db);
   try {
-    const store = await SqliteAgentPlatformStore.open(db);
+    const store = await openSqliteAgentPlatformStore(db);
     const service = new WorkflowAuthoringService(store);
     const lifecycle = new WorkflowLifecycleService(store);
     const requested: string[][] = [];

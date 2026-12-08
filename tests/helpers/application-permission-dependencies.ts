@@ -1,3 +1,4 @@
+import { sqliteEngine } from '@keeco/storage';
 import { hostPluginBinding, setHostPluginEnabled, hostPluginScope } from './host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { expect } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -19,7 +20,7 @@ import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   type SystemCapability,
   type ApplicationDependencyResolver,
   type ApplicationDependencyParent
@@ -94,7 +95,7 @@ export async function fixture(
       history ? { sessions: new PgMirroringSessionLedgerQueries(db) } : undefined
     );
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -690,7 +691,7 @@ export async function historicalFixture(
     const evidence = (await f.store.readToolEvidence(f.run.id, origin.callId))!;
     const sessionId = f.run.input.sessionContext!.sessionId;
     const messages = new SessionModelMessages(
-      new SqliteSessionMessageEvidenceSource(f.db, f.store),
+      new SqlSessionMessageEvidenceSource(sqliteEngine(f.db)),
       f.ledger,
       f.sessions.store
     );
@@ -880,7 +881,7 @@ export async function historicalFixture(
         throw new Error('Expected one original Data attachment');
       // Core Files checks the artifact's owner independently of the Data installation.
       const { rows } = await f.db.query(
-        `UPDATE artifacts SET record=json_set(record,'$.createdBy',?)
+        `UPDATE artifacts SET created_by=?
          WHERE id=? AND tenant_id=? AND created_by=? RETURNING id`,
         [
           owned ? f.owner.userId : otherOwner,

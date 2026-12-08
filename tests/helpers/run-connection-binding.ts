@@ -1,6 +1,8 @@
 import { newEntityId } from '@keeco/ids';
 import {
   buildExecutionBinding,
+  type CallRecord,
+  type DispatchClaim,
   type ExecutionPrincipal,
   type RunStore
 } from '@keeco/agent-runtime';
@@ -17,7 +19,11 @@ export const principal: ExecutionPrincipal = {
   }
 };
 export const capability = 'connector.fixture.read';
-export async function dispatched(store: RunStore) {
+export async function dispatched(
+  store: RunStore,
+  claim: (call: CallRecord, now: Date) => Promise<DispatchClaim | null> = (_call, now) =>
+    store.claimDispatch({ workerId: 'fixture', leaseTtlMs: 30_000, now })
+) {
   const now = new Date();
   const runId = newEntityId();
   const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
@@ -77,7 +83,7 @@ export async function dispatched(store: RunStore) {
     now
   });
   if (call.outcome !== 'created') throw new Error('call fixture failed');
-  const dispatched = await store.claimDispatch({ workerId: 'fixture', leaseTtlMs: 30_000, now });
+  const dispatched = await claim(call.call, now);
   if (!dispatched) throw new Error('claim fixture failed');
   return dispatched;
 }

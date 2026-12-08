@@ -2,11 +2,11 @@
  * Only the external provider/tool and deterministic crash barriers are fixtures. */
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, pgResourceMutation } from '@keeco/storage';
+import { createPool, pgResourceMutation, postgresEngine } from '@keeco/storage';
 import {
-  createPgSessionPersistencePlugin,
+  createSessionPersistencePlugin,
   PgRunLedgerPort,
-  PgRunToolApprovalPort
+  SqlRunToolApprovalPort
 } from '@keeco/plugin-platform';
 import {
   AgentRunOrchestrator,
@@ -112,7 +112,10 @@ const planSteps = [
 const bootstrap = new HarnessBootstrap({
   role: 'api',
   ownerId: `native-process-${process.pid}`,
-  sessionPersistence: createPgSessionPersistencePlugin({ pool })
+  sessionPersistence: createSessionPersistencePlugin({
+    engine: postgresEngine(pool, { detached: true }),
+    ownership: 'mapping-lease'
+  })
 });
 const orchestrator = new AgentRunOrchestrator({
   bootstrap,
@@ -120,7 +123,7 @@ const orchestrator = new AgentRunOrchestrator({
   ...(scenario.resourceRetry
     ? {
         approvals: {
-          port: new PgRunToolApprovalPort(pool),
+          port: new SqlRunToolApprovalPort(postgresEngine(pool)),
           policy: async (request) => {
             await effect('policy', { callId: request.callId });
             return request.capabilityId === scenario.resourceCapability &&

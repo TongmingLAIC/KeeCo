@@ -5,14 +5,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService } from '@keeco/usage';
-import { PgIdentityStore } from '@keeco/identity';
+import { SqlIdentityStore } from '@keeco/identity';
 import {
-  PgModelCatalogStore,
   resolveDefaultModelIdentifier,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const loaded = await loadConfig('.local/test-database.yaml');
@@ -61,7 +61,7 @@ try {
   check('personal_without_enterprise_has_no_fake_unset_quota');
   const tenant = newEntityId(),
     member = newEntityId();
-  await new PgIdentityStore(pool).createUser({
+  await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
     id: member,
     tenantId: tenant,
     email: 'member@example.test',
@@ -103,7 +103,9 @@ try {
   assert.equal(quotas.data[0].quota.costLimitCents, 200000);
   assert.equal(quotas.data[0].quota.usedCostCents, 742);
   check('account_http_reads_enterprise_member_allowance');
-  const store = new PgModelCatalogStore(pool);
+  const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   const providerId = newEntityId();
   await store.createProvider({
     id: providerId,

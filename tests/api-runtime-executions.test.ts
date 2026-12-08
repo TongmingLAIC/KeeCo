@@ -11,15 +11,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
-  type CatalogActor
+  type CatalogActor,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   PgWorkflowRuntime,
@@ -28,9 +28,9 @@ import {
   workflowBindingAuthority
 } from '@keeco/execution-plane';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 import { modelCallGraph } from './helpers/graph-driver-fixtures.js';
@@ -87,7 +87,9 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     // provider — the minimum production admission requires. The provider URL
     // is never contacted in this suite: nothing pumps the execution, so no
     // dispatch ever happens (route layer only, by design).
-    const catalog = new PgModelCatalogStore(pool);
+    const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+      preferences: { owner: 'account' }
+    });
     const credentials = new ProviderCredentialResolver(
       new SecretsBox({ masterKey: generateMasterKey() })
     );
@@ -118,7 +120,9 @@ describePg('workflow executions surface (PostgreSQL)', () => {
 
     // Real authoring chain: workflow → candidate → validation → admission →
     // published release. Admission on the route reads exactly this chain.
-    const platform = new PgAgentPlatformStore(pool);
+    const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const authoring = new WorkflowAuthoringService(platform);
     const lifecycle = new WorkflowLifecycleService(platform);
     const { workflow } = await authoring.createWorkflow({
@@ -176,7 +180,12 @@ describePg('workflow executions surface (PostgreSQL)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
+      new WorkflowAgentPinAuthority({
+        store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        models: catalog
+      })
     );
     const runtime = new PgWorkflowRuntime({
       pool,

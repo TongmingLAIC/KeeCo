@@ -89,13 +89,32 @@ async function initialize(input) {
   };
   if (phase !== 'resume') {
     const database = host.runtime.context.sqliteDatabase;
-    const transaction = database.transaction.bind(database);
-    database.transaction = async (statements) => {
-      const publication = statements.some((statement) =>
+    const publishes = (statements) =>
+      statements.some((statement) =>
         statement.sql.startsWith('UPDATE repository_clones SET record=')
       );
+    const transaction = database.transaction.bind(database);
+    database.transaction = async (statements) => {
+      const publication = publishes(statements);
       if (publication && phase === 'downloaded') await freeze('downloaded');
       const result = await transaction(statements);
+      if (publication && phase === 'published') await freeze('published');
+      return result;
+    };
+    const transact = database.transact.bind(database);
+    database.transact = async (work) => {
+      let publication = false;
+      const result = await transact((tx) => {
+        const run = tx.run.bind(tx);
+        tx.run = async (statements) => {
+          if (publishes(statements)) {
+            publication = true;
+            if (phase === 'downloaded') await freeze('downloaded');
+          }
+          return run(statements);
+        };
+        return work(tx);
+      });
       if (publication && phase === 'published') await freeze('published');
       return result;
     };

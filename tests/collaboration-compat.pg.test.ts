@@ -26,8 +26,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool, migrate, postgresTransactionEngine } from '@keeco/storage';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js';
 import { PgCollaborationResources } from './helpers/retired-execution/index.js';
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
@@ -64,13 +64,13 @@ async function freshSchema(throughVersion = '0202'): Promise<Pool> {
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   compat: CollaborationCompat;
 }
 
 async function harness(throughVersion?: string): Promise<Harness> {
   const pool = await freshSchema(throughVersion);
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   return { pool, store, compat: new CollaborationCompat({ store, pool }) };
 }
 
@@ -927,7 +927,9 @@ describePg('C retirement authorization and preservation', () => {
       ).rejects.toMatchObject({ code: '55000' });
       await client.query('ROLLBACK');
       await client.query('BEGIN');
-      await purgePersonalBusinessData(client, TENANT, null);
+      await postgresTransactionEngine(client).transact((tx) =>
+        purgePersonalBusinessData(tx, TENANT, null)
+      );
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');

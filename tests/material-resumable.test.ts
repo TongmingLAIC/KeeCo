@@ -7,11 +7,11 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   ArtifactService,
-  SqliteArtifactMetaStore,
-  SqliteArtifactReferenceIndex,
   FsBlobStore,
   MaterialTransfer,
-  ResumableMaterialTransfer
+  ResumableMaterialTransfer,
+  openSqliteArtifactReferenceIndex,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -24,10 +24,8 @@ async function fixture() {
   let now = Date.now();
   let free = 1024 ** 3;
   const build = async () => {
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
-    const refs = new SqliteArtifactReferenceIndex(db);
-    await refs.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
+    const refs = await openSqliteArtifactReferenceIndex(db);
     const blobs = new FsBlobStore(join(dir, 'objects'));
     const artifacts = new ArtifactService(meta, blobs);
     const materials = new MaterialTransfer(

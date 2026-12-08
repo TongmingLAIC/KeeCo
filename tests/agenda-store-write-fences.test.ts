@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, pgTransaction, SqliteDatabase } from '@keeco/storage';
-import { createPgAgendaStore, createSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createPool, pgTransaction, postgresEngine, SqliteDatabase } from '@keeco/storage';
+import { createAgendaStore, openSqliteAgendaStore } from '@keeco/plugins/agenda';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -23,8 +23,8 @@ async function sqliteWorld() {
   const owner = (await ensureTestLocalOwner(db)).ownerId;
   return {
     owner,
-    store: await createSqliteAgendaStore(db),
-    reopen: async () => createSqliteAgendaStore(db),
+    store: await openSqliteAgendaStore(db),
+    reopen: async () => openSqliteAgendaStore(db),
     remove: (id: string) => db.query('DELETE FROM meeting_agenda_events WHERE id=?', [id])
   };
 }
@@ -50,14 +50,15 @@ async function pgWorld() {
     'CREATE TABLE identity_accounts(id text PRIMARY KEY); CREATE TABLE projects(id text PRIMARY KEY)'
   );
   await pool.query(await readFile('migrations/0323_meeting_agenda.sql', 'utf8'));
+  await pool.query(await readFile('migrations/0470_meeting_agenda_owner_column.sql', 'utf8'));
   const owner = newEntityId();
   await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [owner]);
   return {
     owner,
     pool,
     peer,
-    store: createPgAgendaStore(pool),
-    reopen: async () => createPgAgendaStore(peer),
+    store: createAgendaStore(postgresEngine(pool)),
+    reopen: async () => createAgendaStore(postgresEngine(peer)),
     remove: (id: string) => pool.query('DELETE FROM meeting_agenda_events WHERE id=$1', [id])
   };
 }

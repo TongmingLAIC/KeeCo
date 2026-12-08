@@ -7,14 +7,14 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import type { AppStoreOperation, AppStorePreparationScope } from '@keeco/contracts';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
-import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 import { testHost, testScope } from './helpers/app-store-preparation.js';
 
 async function fixture(leaseMs = 10_000) {
@@ -23,8 +23,8 @@ async function fixture(leaseMs = 10_000) {
   const outside = new AsyncResource('independent-control');
   const owner = { kind: 'local-owner' as const, id: newEntityId() };
   try {
-    const catalog = await SqliteAppStoreCatalog.open(db);
-    const store = await SqliteAppStoreInstallations.open(db);
+    const catalog = await openSqliteAppStoreCatalog(db);
+    const store = await openSqliteAppStoreInstallations(db);
     const item = await catalog.createItem(owner, {
       kind: 'external-app',
       name: 'Isolated application',
@@ -55,16 +55,16 @@ async function fixture(leaseMs = 10_000) {
     let beforeSecretCommit: (() => Promise<void>) | undefined;
     let armed = false;
     const box = new SecretsBox({ masterKey: generateMasterKey() });
-    const credentials = await SqliteCredentialStore.open(db, async () => {
-      // The original store opens the current key AFTER the credential callback
-      // returns and BEFORE encrypting/committing. Revoke at that exact boundary.
+    const credentials = await openSqliteCredentialStore(db, async () => {
+      // The store opens the current key inside the consumption guard, right
+      // before the transaction that commits. Revoke at that exact boundary.
       if (armed) {
         armed = false;
         await beforeSecretCommit?.();
       }
       return box;
     });
-    const storage = await SqliteExternalAppDataStorage.open(db);
+    const storage = await openSqliteExternalAppDataStorage(db);
     const binding = {
       owner,
       tenantId: newEntityId(),
@@ -79,16 +79,20 @@ async function fixture(leaseMs = 10_000) {
       task: () => Promise<T>,
       op: AppStoreOperation = operation,
       useScope: AppStorePreparationScope = scope
-    ) => store.withPreparationCommitGuard(op, useScope, task);
-    let authorizations = 0;
+    ) => store.withPreparationCommitGuard!(op, useScope, task);
     const data = new ExternalAppData(
       credentials,
       storage,
       async (candidate) => {
         expect(candidate).toEqual(binding);
-        if (++authorizations === 2) armed = true;
       },
-      (_binding, _action, _scope, _reader, task) => consume(task)
+      (_binding, _action, _scope, reader, task) =>
+        reader
+          ? task()
+          : consume(() => {
+              armed = true;
+              return task();
+            })
     );
     return {
       db,
@@ -260,12 +264,12 @@ it('keeps original uninstall cleanup available after source revocation without r
     expect(cleanup.planId).toBeNull();
     const data = new ExternalAppData(
       f.credentials,
-      await SqliteExternalAppDataStorage.open(f.db),
+      await openSqliteExternalAppDataStorage(f.db),
       async (binding, action) => {
         expect(binding).toEqual(f.binding);
         expect(action).toBe('destroy');
       },
-      (_binding, _action, _scope, _reader, task) => f.consume(task, cleanup)
+      (_binding, _action, _scope, reader, task) => (reader ? task() : f.consume(task, cleanup))
     );
     await f.consume(() => data.destroy(f.binding), cleanup);
     expect(await f.credentials.readRecord(f.binding.tenantId, f.key)).toEqual({

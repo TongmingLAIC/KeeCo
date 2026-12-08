@@ -8,11 +8,11 @@ import type { ConnectionsService } from '@keeco/connections';
 import type { IdentityClaimState } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { AccountClaimStateError, PgAccountClaimStore, type AccountClaimPlan } from '@keeco/session';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { AccountClaimStateError, AccountClaimStore, type AccountClaimPlan } from '@keeco/session';
 import {
   IDENTITY_ERRORS,
-  PgAccountMergeStore,
+  AccountMergeStore,
   type AccountIdentityService,
   type AccountParticipationService,
   type IdentityService
@@ -34,7 +34,7 @@ type Pool = ReturnType<typeof createPool>;
  * - the FACTORY `createIdentityClaimView` (A01's single implementation over
  *   A03's pure projection) decides the state. This suite drives it against
  *   REAL PG facts — `identity_account_id_history` for the terminal answer,
- *   `PgAccountClaimStore`'s durable unfinished plan for `claiming` — never a
+ *   `AccountClaimStore`'s durable unfinished plan for `claiming` — never a
  *   test-local re-projection;
  * - the transport serves the frozen `identityClaimStateSchema` and maps the
  *   typed `AccountClaimStateError` to 503, never a guessed view;
@@ -113,7 +113,7 @@ async function seedTerminalMerge(pool: Pool, source: string, target: string): Pr
 
 /** One durable unfinished claim plan, written through the REAL store. */
 async function seedClaimPlan(pool: Pool, accountId: string): Promise<void> {
-  const store = new PgAccountClaimStore(pool);
+  const store = new AccountClaimStore(postgresEngine(pool, { detached: true }));
   const plan: AccountClaimPlan = {
     planId: newEntityId(),
     tenantId: TENANT,
@@ -158,18 +158,18 @@ const actorOf =
 
 /** Real merge + claim stores over the throwaway schema. */
 function stores(pool: Pool): {
-  accountMerge: PgAccountMergeStore;
-  claims: PgAccountClaimStore;
+  accountMerge: AccountMergeStore;
+  claims: AccountClaimStore;
 } {
   return {
-    accountMerge: new PgAccountMergeStore(pool, async () => null),
-    claims: new PgAccountClaimStore(pool)
+    accountMerge: new AccountMergeStore(postgresEngine(pool, { detached: true }), async () => null),
+    claims: new AccountClaimStore(postgresEngine(pool, { detached: true }))
   };
 }
 
 /** Composition mirror of app.ts: the subject is the route's OWN authenticated
  * session principal, never a host-wide default. */
-function routeView(deps: { accountMerge: PgAccountMergeStore; claims: PgAccountClaimStore }) {
+function routeView(deps: { accountMerge: AccountMergeStore; claims: AccountClaimStore }) {
   return (request: FastifyRequest): Promise<IdentityClaimState> => {
     const principal = request.sessionPrincipal;
     const factory = createIdentityClaimView({
@@ -235,7 +235,10 @@ describePg('data: cloud identity-claim view (R48 collector over PG facts)', () =
     };
     const view = createIdentityClaimView({
       actor: actorOf(retired),
-      accountMerge: new PgAccountMergeStore(pool, async () => null),
+      accountMerge: new AccountMergeStore(
+        postgresEngine(pool, { detached: true }),
+        async () => null
+      ),
       claims
     });
     expect(await view()).toEqual({

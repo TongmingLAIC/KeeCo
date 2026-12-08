@@ -7,14 +7,14 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
-  createNativeModelCall
+  createNativeModelCall,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 
@@ -163,7 +163,9 @@ try {
     await endpoint(pool),
     'Dedicated TEST database required'
   );
-  const store = new PgModelCatalogStore(sourcePool);
+  const store = new SqlModelCatalogStore(postgresEngine(sourcePool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   liveCall = createNativeModelCall({
     store,
     policy: new TenantScopeModelAccessPolicy(store),

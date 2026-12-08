@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
 
@@ -33,7 +33,10 @@ it.each(['artifact', 'deployment'] as const)(
       await owner.query(`CREATE SCHEMA "${schema}"`);
       await other.query(`CREATE SCHEMA "${schema}_other"`);
       const pid = (await peer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-      first = new PgArtifactMetaStore(owner).coordinate(
+      first = new SqlArtifactMetaStore(
+        postgresEngine(owner),
+        postgresIsolatedEngine(owner)
+      ).coordinate(
         'shared-key',
         async () => {
           entered();
@@ -43,7 +46,10 @@ it.each(['artifact', 'deployment'] as const)(
       );
       await ready;
       let peerEntered = false;
-      second = new PgArtifactMetaStore(peer).coordinate(
+      second = new SqlArtifactMetaStore(
+        postgresEngine(peer),
+        postgresIsolatedEngine(peer)
+      ).coordinate(
         'shared-key',
         async () => {
           peerEntered = true;
@@ -58,7 +64,7 @@ it.each(['artifact', 'deployment'] as const)(
         expect(wait.rows[0]?.wait_event).toBe('advisory');
       });
       await expect(
-        new PgArtifactMetaStore(other).coordinate(
+        new SqlArtifactMetaStore(postgresEngine(other), postgresIsolatedEngine(other)).coordinate(
           'shared-key',
           async () => 'independent',
           namespace
@@ -101,7 +107,7 @@ it('persists guarded recovery policy through real PostgreSQL reopen and retains 
       [historicalId, historicalTenant, historicalOwner]
     );
     await pool.query(await readFile('migrations/0372_artifact_personal_provenance.sql', 'utf8'));
-    const meta = new PgArtifactMetaStore(pool),
+    const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       blobs = new FsBlobStore(directory),
       service = new ArtifactService(meta, blobs);
     const tenantId = newEntityId(),
@@ -122,7 +128,7 @@ it('persists guarded recovery policy through real PostgreSQL reopen and retains 
       recoveryPolicy: 'retire-on-interruption' as const
     };
     await meta.insert(guarded, 'guarded');
-    const reopened = new PgArtifactMetaStore(peer);
+    const reopened = new SqlArtifactMetaStore(postgresEngine(peer), postgresIsolatedEngine(peer));
     expect((await reopened.get(tenantId, guarded.id))?.recoveryPolicy).toBe(
       'retire-on-interruption'
     );

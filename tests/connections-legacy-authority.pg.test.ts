@@ -4,16 +4,17 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
 import {
-  PgCredentialStore,
-  credentialKey,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+  createPool,
+  migrate,
+  postgresIsolatedEngine,
+  postgresTransactionEngine
+} from '@keeco/storage';
+import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionsService,
-  PgConnectionCoreStore,
+  SqlConnectionCoreStore,
   createInMemoryTestConnector
 } from '@keeco/connections';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -21,7 +22,7 @@ import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-data
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
 
-test('legacy native-authority checks reuse credential transactions under a full two-connection pool', async () => {
+test('legacy native-authority checks complete for concurrent holders under a two-connection pool', async () => {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Isolated test database required');
   const schema = `connection_legacy_${randomBytes(6).toString('hex')}`;
@@ -29,18 +30,19 @@ test('legacy native-authority checks reuse credential transactions under a full 
     { ...boundedTestDatabase(config.database, schema), maxConnections: 2 },
     () => {}
   );
-  const credentials = new PgCredentialStore(
-    pool,
+  const engine = postgresIsolatedEngine(pool);
+  const credentials = new SqlCredentialStore(
+    engine,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
   const adapter = createInMemoryTestConnector();
   const service = new ConnectionsService({
     store: credentials,
-    coreStore: new PgConnectionCoreStore(pool, schema),
+    coreStore: new SqlConnectionCoreStore(engine),
     resolveAccountId: async (_tenant, user) => user,
     adapters: [adapter.adapter],
-    captureLegacyUse: async (_connector, _scope, reader) => {
-      await (reader ?? pool).query('SELECT 1', []);
+    captureLegacyUse: async () => {
+      await pool.query('SELECT 1', []);
       return async (current) => {
         await (current ?? pool).query('SELECT 1', []);
       };
@@ -76,9 +78,11 @@ test('legacy native-authority checks reuse credential transactions under a full 
       try {
         await client.query('BEGIN');
         await context.authority!.revalidate({
-          database: { query: (sql, params) => client.query(sql, [...params]) },
+          database: postgresTransactionEngine(client),
+          host: client,
           resolveAccountId: async (_tenant, user) => user,
-          readRecord: (tenant, key) => credentials.readRecordUsing(client, tenant, key)
+          readRecord: (tenant, key) =>
+            credentials.holdRecord(tenant, key, postgresTransactionEngine(client))
         });
         await client.query('COMMIT');
         return { accepted: true };
@@ -105,19 +109,6 @@ test('legacy native-authority checks reuse credential transactions under a full 
       )
     );
     expect(invoked.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
-    let escaped: CredentialMutationReader | undefined;
-    await credentials.modifyRecord(
-      tenantId,
-      credentialKey('connection', records[0]!.connectionId),
-      (_current, reader) => {
-        escaped = reader;
-        return undefined;
-      }
-    );
-    expect(escaped).toBeDefined();
-    await expect(escaped!.query('SELECT 1', [])).rejects.toThrow(
-      'credential_mutation_reader_closed'
-    );
   } finally {
     service.close();
     await dropTestSchema(pool, schema);

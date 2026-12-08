@@ -3,22 +3,28 @@ import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { acquireRuntimeAdmission, createPool, databaseStatus, migrate } from '@keeco/storage';
+import {
+  acquireRuntimeAdmission,
+  createPool,
+  databaseStatus,
+  migrate,
+  postgresEngine
+} from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
   LocalTrustedTarget,
   PgRunStore
 } from '@keeco/agent-runtime';
-import { PgAutomationStore } from '@keeco/automation';
-import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore } from '@keeco/session';
+import { SqlAutomationStore } from '@keeco/automation';
+import { PgSessionAdmission, SqlSessionResourceStore, pgSessionStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
 import { PgWorkflowRuntime } from '../packages/execution-plane/src/harness/workflow-runtime.js';
 import {
   OutboundDispatcher,
   OutboundService,
-  PgOutboundStore,
+  SqlOutboundStore,
   type OutboundCipher
 } from '@keeco/channels';
 
@@ -141,7 +147,7 @@ suite('independent APIs sharing business data', () => {
   it('only an explicit submission can adopt an idle session; pending work blocks transfer', async () => {
     const sessionId = 'idle-adoption';
     const scope = { tenantId: 'tenant' };
-    await new PgSessionStore(a).createSession({
+    await pgSessionStore(a).createSession({
       sessionId,
       ...scope,
       workspaceId: 'workspace',
@@ -195,8 +201,8 @@ suite('independent APIs sharing business data', () => {
   it('an automation remains readable from B but only A can materialize and claim it', async () => {
     let now = new Date('2026-10-06T00:00:00Z');
     const actor = { tenantId: 'tenant', userId: 'owner' };
-    const sa = new PgAutomationStore(a, () => now),
-      sb = new PgAutomationStore(b, () => now);
+    const sa = new SqlAutomationStore(postgresEngine(a), { now: () => now }),
+      sb = new SqlAutomationStore(postgresEngine(b), { now: () => now });
     const task = await sa.write(actor, {
       name: 'test',
       prompt: 'test',
@@ -215,7 +221,7 @@ suite('independent APIs sharing business data', () => {
   it('B can read a shared session but cannot advance its input or mount execution into it', async () => {
     const scope = { tenantId: 'tenant' };
     const sessionId = `session-${randomBytes(5).toString('hex')}`;
-    await new PgSessionStore(a).createSession({
+    await pgSessionStore(a).createSession({
       sessionId,
       ...scope,
       workspaceId: 'workspace',
@@ -224,7 +230,7 @@ suite('independent APIs sharing business data', () => {
       title: 'shared',
       now: new Date()
     });
-    expect((await new PgSessionStore(b).getSession(scope, sessionId))?.title).toBe('shared');
+    expect((await pgSessionStore(b).getSession(scope, sessionId))?.title).toBe('shared');
     expect(await new PgSessionAdmission(a).canExecuteSession(scope, sessionId)).toBe(true);
     expect(await new PgSessionAdmission(b).canExecuteSession(scope, sessionId)).toBe(false);
     await a.query(
@@ -249,8 +255,8 @@ suite('independent APIs sharing business data', () => {
         new Date()
       )
     ).toBeNull();
-    const resourcesA = new PgSessionResourceStore(a),
-      resourcesB = new PgSessionResourceStore(b);
+    const resourcesA = new SqlSessionResourceStore(postgresEngine(a, { detached: true })),
+      resourcesB = new SqlSessionResourceStore(postgresEngine(b, { detached: true }));
     await resourcesA.insertManifest({
       manifestId: 'owned-manifest',
       tenantId: 'tenant',
@@ -325,7 +331,7 @@ suite('independent APIs sharing business data', () => {
   it('B cannot send A messages; missing senders stop exactly at the configured limit', async () => {
     let clock = Date.now();
     const now = () => new Date(clock);
-    const store = new PgOutboundStore(a);
+    const store = new SqlOutboundStore(postgresEngine(a, { detached: true }));
     const enqueuer = new OutboundService(store, cipher, { now, maxAttempts: 3 });
     const runId = 'bounded-send';
     await enqueuer.enqueue({
@@ -338,7 +344,13 @@ suite('independent APIs sharing business data', () => {
       kind: 'final_reply',
       text: 'test'
     });
-    expect(await new PgOutboundStore(b).claimDue(now(), 100, new Date(0))).toEqual([]);
+    expect(
+      await new SqlOutboundStore(postgresEngine(b, { detached: true })).claimDue(
+        now(),
+        100,
+        new Date(0)
+      )
+    ).toEqual([]);
     const dispatcher = new OutboundDispatcher(store, cipher, new Map(), { now });
     for (let i = 0; i < 6; i++) {
       await dispatcher.dispatchDue();
@@ -356,7 +368,7 @@ suite('independent APIs sharing business data', () => {
   it('an expired external send is not resent and a late receipt cannot overwrite uncertainty', async () => {
     let clock = Date.now();
     const now = () => new Date(clock);
-    const store = new PgOutboundStore(a);
+    const store = new SqlOutboundStore(postgresEngine(a, { detached: true }));
     await new OutboundService(store, cipher, { now }).enqueue({
       actor: { tenantId: 'tenant', userId: 'owner' },
       collaborationId: 'session',

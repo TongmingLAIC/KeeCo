@@ -24,7 +24,7 @@ import {
   ConnectionInvocationService,
   ConnectionInvokeError,
   ConnectorRegistry,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   EgressService
 } from '@keeco/connections';
 
@@ -57,8 +57,7 @@ async function fixture(
   await db.query(
     'CREATE TABLE session_aliases (session_id TEXT NOT NULL,source_kind TEXT NOT NULL)'
   );
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(db);
   const principal = {
     tenantId: newEntityId(),
     workspaceId: 'personal',

@@ -4,18 +4,18 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentPlatformError,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   emptyEditorDocument,
   fingerprintSpec,
   parseAgentSpec,
   type AgentPlatformStore,
-  type AgentSpec
+  type AgentSpec,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -548,7 +548,9 @@ describePg('agent platform core (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return { service: new AgentAuthoringService(store), store };
   }
 

@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAgentPlatformStore, NativeAgentBuildService } from '@keeco/agent-platform';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { NativeAgentBuildService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { candidateSourceContract } from './helpers/agent-candidate-source.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -30,10 +30,19 @@ describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQ
       await pool.end();
     }
   });
-  candidateSourceContract(async () => new PgAgentPlatformStore(pool));
+  candidateSourceContract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
   it('atomically rolls back native bytes and binding if candidate provenance cannot persist', async () => {
-    const store = new PgAgentPlatformStore(pool);
-    const reader = new PgAgentPlatformStore(readerPool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
+    const reader = new SqlAgentPlatformStore(postgresEngine(readerPool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const { scope, agent } = await seedAgentSource(store);
     await pool.query(
       "CREATE FUNCTION refuse_candidate_source() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'candidate source unavailable'; END $$"

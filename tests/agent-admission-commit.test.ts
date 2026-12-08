@@ -7,14 +7,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   buildAdmissionDecision,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -302,13 +302,19 @@ describePg('admission commit (PostgreSQL)', () => {
   contract(async () => {
     const db = await database();
     await migrate(db.pool, resolve('migrations'), db.schema);
-    return new PgAgentPlatformStore(db.pool);
+    return new SqlAgentPlatformStore(postgresEngine(db.pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
   });
 
   it('rolls back a failure after the decision INSERT and succeeds on retry', async () => {
     const db = await database();
     await migrate(db.pool, resolve('migrations'), db.schema);
-    const h = await seed(new PgAgentPlatformStore(db.pool));
+    const h = await seed(
+      new SqlAgentPlatformStore(postgresEngine(db.pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     await db.pool
       .query(`CREATE FUNCTION fail_revision_for_test() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'injected revision failure'; END $$;

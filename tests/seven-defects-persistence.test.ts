@@ -9,16 +9,17 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type AppConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   IdentityService,
-  PgIdentityStore,
+  SqlIdentityStore,
+  purgePersonalHostData,
   OrgSyncService,
   type OrgSnapshot
 } from '@keeco/identity';
 import { GatewaySecurityPolicyService, securityPolicyRefusal } from '@keeco/model-gateway';
-import { PgSkillStore, SkillService, SkillImportService } from '@keeco/skills';
-import { createPgRateWindows } from '@keeco/quota';
+import { SqlSkillStore, SkillService, SkillImportService } from '@keeco/skills';
+import { createSqlRateWindows } from '@keeco/quota';
 import {
   AgentRunService,
   PgRunStore,
@@ -92,8 +93,12 @@ describePg('seven defects: durable business behavior', () => {
   });
 
   it('shares quota windows across independent API/worker clients', async () => {
-    const a = createPgRateWindows(pool).forTenant('quota-tenant');
-    const b = createPgRateWindows(pool).forTenant('quota-tenant');
+    const a = createSqlRateWindows(postgresEngine(pool, { detached: true })).forTenant(
+      'quota-tenant'
+    );
+    const b = createSqlRateWindows(postgresEngine(pool, { detached: true })).forTenant(
+      'quota-tenant'
+    );
     const results = await Promise.all(
       Array.from({ length: 8 }, (_, i) => (i % 2 ? a : b).consume('provider:rpm', 3, 3600000))
     );
@@ -101,7 +106,7 @@ describePg('seven defects: durable business behavior', () => {
   });
 
   it('imports immutable skill instructions and reuses the same revision on retry', async () => {
-    const skills = new SkillService(new PgSkillStore(pool));
+    const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
     const imports = new SkillImportService(
       skills,
       async () => '# Imported\nUse the source faithfully.'
@@ -112,10 +117,9 @@ describePg('seven defects: durable business behavior', () => {
     expect(repeated.projectId).toBe(first.projectId);
     expect(repeated.revisionId).toBe(first.revisionId);
     expect(repeated.revisionAction).toBe('skip');
-    const stored = await new SkillService(new PgSkillStore(pool)).getRevision(
-      'skill-tenant',
-      first.revisionId
-    );
+    const stored = await new SkillService(
+      new SqlSkillStore(postgresEngine(pool, { detached: true }))
+    ).getRevision('skill-tenant', first.revisionId);
     expect((stored.manifest as { instructionTemplate: string }).instructionTemplate).toContain(
       'Use the source faithfully'
     );
@@ -191,7 +195,9 @@ describePg('seven defects: durable business behavior', () => {
 
   it('purges WebSearch, Document, credentials and artifact metadata; byte failure remains retryable', async () => {
     const identity = new IdentityService({
-      store: new PgIdentityStore(pool),
+      store: new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
+        purgeHost: purgePersonalHostData
+      }),
       tenantId: 'local'
     });
     const accounts = new AccountIdentityService(pool, {
@@ -233,19 +239,19 @@ describePg('seven defects: durable business behavior', () => {
       callId: 'call',
       attemptId: 'attempt',
       generation: 1,
-      state: 'succeeded',
-      sendAttempts: 1,
-      round: 0,
-      cancelRequested: false,
-      result: { private: 'data' },
-      failure: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      wireRequestIds: []
+      createdAt: new Date().toISOString()
     };
     await pool.query(
-      'INSERT INTO mcp_intents (id,identity,request_digest,facts) VALUES ($1,$1,$2,$3)',
-      ['mcp-purge', 'digest', facts]
+      `INSERT INTO mcp_intents (id,identity,request_digest,facts,scope,state,send_attempts,round,cancel_requested,result,wire_request_ids,updated_at)
+       VALUES ($1,$1,$2,$3,$4,'succeeded',1,0,false,$5,'[]',$6)`,
+      [
+        'mcp-purge',
+        'digest',
+        facts,
+        JSON.stringify(facts.scope),
+        JSON.stringify({ private: 'data' }),
+        facts.createdAt
+      ]
     );
     await pool.query(
       "INSERT INTO artifacts (id,tenant_id,name,media_type,status,blob_key,created_by) VALUES ('artifact-shared-a',$1,'shared','text/plain','available','objects/shared',$2),('artifact-shared-b','unrelated-tenant','shared','text/plain','available','objects/shared','other')",

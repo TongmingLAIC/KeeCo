@@ -66,7 +66,9 @@ async function fixture(readOnly = false) {
       beforeClose: db.beforeClose.bind(db),
       query: db.query.bind(db),
       transaction: db.transaction.bind(db),
+      transact: db.transact.bind(db),
       coordinate: db.coordinate.bind(db),
+      tryCoordinate: db.tryCoordinate.bind(db),
       migrate: db.migrate.bind(db),
       close: async () => {}
     },
@@ -286,13 +288,7 @@ it('prepares the original installed Bundle and runs a direct human action withou
     });
     await expect(f.call('act', args)).rejects.toThrow('already_submitted');
     expect((await f.db.query('SELECT id FROM agent_runs')).rows).toHaveLength(0);
-    expect(
-      (
-        await f.db.query(
-          "SELECT json_extract(i.value,'$.id') id FROM standard_plugin_state s,json_each(s.state,'$.installations') i"
-        )
-      ).rows
-    ).toHaveLength(1);
+    expect((await f.db.query('SELECT id FROM plugin_installations')).rows).toHaveLength(1);
     expect(f.requests.find((r) => r.operation === 'human-act')).not.toHaveProperty(
       'envelope.runId'
     );
@@ -344,11 +340,11 @@ it('binds mobile application declarations to the real native-call writer and ins
   const f = await fixture();
   try {
     await f.call('describe');
-    const { SqliteAuthorityCeilingSource } = await import('@keeco/identity');
+    const { openSqliteAuthorityCeilingSource } = await import('@keeco/identity');
     const { buildExecutionBinding } = await import('@keeco/agent-runtime');
     const { SqliteRunLedgerPort } = await import('@keeco/plugin-platform');
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(f.db)
+      await openSqliteAuthorityCeilingSource(f.db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: f.owner.ownerId },
       workspaceId: 'personal'

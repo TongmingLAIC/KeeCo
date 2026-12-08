@@ -1,10 +1,10 @@
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   buildExecutionBinding,
   SqliteRunStore,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import {
@@ -21,7 +21,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import Fastify from 'fastify';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { registerRunRoutes } from '../apps/api/src/runs.js';
 
@@ -179,7 +179,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       [runId]
     );
     await sessions.setMainRun({ tenantId: me.scope.tenantId }, sessionId, runId);
-    await new SqliteRunToolApprovalPort(db).recordPendingApproval({
+    await new SqlRunToolApprovalPort(sqliteEngine(db)).recordPendingApproval({
       runId,
       runtimeSessionId: sessionId,
       callId,
@@ -222,7 +222,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
       kind: 'ask',
       approvalReason: 'operation-confirmation'
     });
-    const port = new SqliteRunToolApprovalPort(db);
+    const port = new SqlRunToolApprovalPort(sqliteEngine(db));
     await port.recordPendingApproval({
       runId,
       runtimeSessionId: sessionId,
@@ -324,7 +324,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     expect((await db.query('SELECT id FROM identity_accounts')).rows).toEqual([]);
     const historical = await SqliteDatabase.open(join(root, 'pre-owner.sqlite'));
     try {
-      const legacy = await SqliteAccountIdentityStore.open(historical, {
+      const legacy = await openSqliteAccountIdentityStore(historical, {
         sessionTtlMs: 60000,
         rememberMeTtlMs: 60000
       });
@@ -385,7 +385,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     const pptArgs = { arguments: { format: 'pptx', title: 'Isolated scope' } };
     const pptOffer = (await pptPermissions.offer(pptRun, 'office.create', pptArgs))!;
     expect(pptOffer.taskScope).toBeDefined();
-    const approvalPort = new SqliteRunToolApprovalPort(db);
+    const approvalPort = new SqlRunToolApprovalPort(sqliteEngine(db));
     await approvalPort.recordPendingApproval({
       runId,
       runtimeSessionId: sessionId,

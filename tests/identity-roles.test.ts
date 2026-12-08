@@ -1,29 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryDirectoryTx,
-  MemoryIdentityTransactor,
   PERMISSION_DEFINITIONS,
   ROLE_PERMISSION_GRANTS,
   canAssignRoles,
   canonicalRoleCode,
   canonicalRoleList,
+  directoryStorage,
   IdentityAuthorizationService,
   roleScope,
   validateRoleAssignment,
   type DirectoryTx,
   type IdentityAuditWriter
 } from '@keeco/identity';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01b role/permission directory behavior, table-driven from the legacy
- * FINAL permission matrix. The tables below are the independent evidence —
- * the ordered replay of every legacy migration that ever touched
- * permissions (0002, 0014, 0082, 0096, 0134, 0138, 0143, 0154, 0159, 0184,
- * 0238, 0251) — so a drift in the seeded constant fails here. Memory stack
- * only: this file never branches to PostgreSQL (no config probe, no env).
+ * Role/permission directory behavior, table-driven from the legacy FINAL
+ * permission matrix, over a throwaway SQLite identity directory. The tables
+ * below are the independent evidence, so a drift in the seeded constant
+ * fails here.
  */
 
 const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
@@ -80,6 +75,9 @@ const ALL_CODES = [
 
 const minus = (codes: readonly string[], drop: readonly string[]): string[] =>
   codes.filter((code) => !drop.includes(code));
+
+/** Seeded by the frozen catalog, then removed by a later identity migration. */
+const RETIRED_CODES = ['websearch.manage'];
 
 /**
  * The role→permission matrix, per role sorted. Legacy replay history: 0002
@@ -156,46 +154,57 @@ const LEGACY_FINAL_MATRIX: Readonly<Record<string, readonly string[]>> = {
   member: ['usage.view_self', 'workflow.author', 'workspace.access']
 };
 
-interface Stack {
-  users: InMemoryIdentityStore;
-  directory: InMemoryRoleDirectoryStore;
-  transactor: MemoryIdentityTransactor;
-  audit: InMemoryIdentityAuditLog;
+interface Stack extends Omit<IdentityDirectory, 'seedUser'> {
   service: IdentityAuthorizationService;
-  seedUser(id: string, roles: readonly string[], tenantId?: string): Promise<string>;
+  seedUser(
+    id: string,
+    roles: readonly string[],
+    tenantId?: string,
+    anchored?: boolean
+  ): Promise<string>;
+  roleId(code: string): Promise<string>;
 }
 
-function makeStack(): Stack {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  for (const directory of opened.splice(0)) await directory.close();
+});
+
+async function makeStack(): Promise<Stack> {
+  const directory = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(directory);
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor,
-    audit,
+    users: directory.users,
+    directory: directory.directory,
+    transactor: directory.transactor,
+    audit: directory.audit,
     now: () => FIXED_NOW
   });
   return {
-    users,
-    directory,
-    transactor,
-    audit,
+    ...directory,
     service,
-    async seedUser(id, roles, tenantId = TENANT) {
-      directory.defineTenantStatus(tenantId, 'active');
-      await users.createUser({
-        id,
-        tenantId,
-        email: `${id}@example.com`,
-        displayName: id,
-        roles: [...roles],
-        passwordHash: 'test-hash'
-      });
+    async seedUser(id, roles, tenantId = TENANT, anchored = true) {
+      await directory.seedUser({ id, tenantId, roles, anchored });
       return id;
+    },
+    async roleId(code) {
+      const { rows } = await directory.engine.query(
+        'SELECT id FROM identity_roles WHERE code = ?',
+        [code]
+      );
+      return String(rows[0]?.['id'] ?? code);
     }
   };
+}
+
+/** The account authority revokes the user's account; `tx` keeps it inside an open transaction. */
+async function revokeAccount(stack: Stack, userId: string, tx?: DirectoryTx): Promise<void> {
+  const db = tx ? directoryStorage(tx, 'test') : stack.engine;
+  await db.query(
+    `UPDATE identity_accounts SET status = 'suspended'
+     WHERE id IN (SELECT account_id FROM identity_account_memberships WHERE user_id = ?)`,
+    [userId]
+  );
 }
 
 const actorOf = (userId: string, tenantId = TENANT) => ({ userId, tenantId });
@@ -218,20 +227,20 @@ describe('legacy final permission matrix (table-driven)', () => {
 
   for (const [role, grantedCodes] of table) {
     it(`role ${role}: effective permissions are exactly the legacy set`, async () => {
-      const stack = makeStack();
+      const stack = await makeStack();
       await stack.seedUser(`u-${role}`, [role]);
       const access = await stack.service.effectiveFor(`u-${role}`, {
         kind: 'tenant',
         tenantId: TENANT
       });
       expect(access.roles).toEqual([role]);
-      expect(access.permissions).toEqual([...grantedCodes]);
+      expect(access.permissions).toEqual(minus(grantedCodes, RETIRED_CODES));
     });
 
     it(`role ${role}: every permission outside the legacy set is denied`, async () => {
-      const stack = makeStack();
+      const stack = await makeStack();
       await stack.seedUser(`u-${role}`, [role]);
-      for (const code of ALL_CODES) {
+      for (const code of minus(ALL_CODES, RETIRED_CODES)) {
         const decision = await stack.service.authorize({
           subjectId: `u-${role}`,
           scope: { kind: 'tenant', tenantId: TENANT },
@@ -253,7 +262,7 @@ describe('legacy final permission matrix (table-driven)', () => {
   }
 
   it('the three catalog administrators differ exactly as 0082 requires', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('u-system', ['system_admin']);
     await stack.seedUser('u-tenant', ['tenant_admin']);
     await stack.seedUser('u-model', ['model_admin']);
@@ -272,7 +281,7 @@ describe('legacy final permission matrix (table-driven)', () => {
   });
 
   it('system_admin holds workflow.author since 0052 (0238 member-only corrected, widening)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('u-system', ['system_admin']);
     await stack.seedUser('u-member', ['member']);
     for (const subjectId of ['u-system', 'u-member']) {
@@ -286,7 +295,7 @@ describe('legacy final permission matrix (table-driven)', () => {
   });
 
   it('union of roles unions their grants (legacy multi-role users)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('u-both', ['usage_admin', 'model_admin']);
     const access = await stack.service.effectiveFor('u-both', {
       kind: 'tenant',
@@ -299,7 +308,6 @@ describe('legacy final permission matrix (table-driven)', () => {
       'quota.manage',
       'usage.view_all',
       'usage.view_self',
-      'websearch.manage',
       'workflow.author',
       'workspace.access',
       'workspace.content.manage'
@@ -372,7 +380,7 @@ describe('role classification and assignment rules (legacy domain)', () => {
 
 describe('role replacement governance (legacy AssignRoles port)', () => {
   it('freezes the exact role command before waiting for the original transaction', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     const command = {
@@ -385,15 +393,14 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     command.roles[0] = 'api_admin';
     await pending;
     expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['model_admin']);
-    expect(stack.audit.entries[0]?.payload.roles).toEqual(['model_admin']);
+    expect((await stack.auditEntries())[0]?.payload.roles).toEqual(['model_admin']);
   });
 
   it('refuses role grants when the independent account is no longer active', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
-    // This identity logic test has no model; the account authority reports revocation.
-    stack.users.isAccountSubjectActive = async () => false;
+    await revokeAccount(stack, 'admin');
     await expect(
       stack.service.replaceUserRoles({
         actor: actorOf('admin'),
@@ -403,15 +410,13 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
       })
     ).rejects.toMatchObject({ code: 'subject_inactive' });
     expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['member']);
-    expect(stack.audit.entries).toHaveLength(0);
+    expect(await stack.auditEntries()).toHaveLength(0);
   });
 
   it('rolls back the original grant and audit when account authority is lost during audit persistence', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
-    let active = true;
-    stack.users.isAccountSubjectActive = async () => active;
     const service = new IdentityAuthorizationService({
       users: stack.users,
       directory: stack.directory,
@@ -419,7 +424,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
       audit: {
         record: async (entry, tx) => {
           await stack.audit.record(entry, tx);
-          active = false;
+          await revokeAccount(stack, 'admin', tx);
         }
       }
     });
@@ -432,11 +437,11 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
       })
     ).rejects.toMatchObject({ code: 'subject_inactive' });
     expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['member']);
-    expect(stack.audit.entries).toHaveLength(0);
+    expect(await stack.auditEntries()).toHaveLength(0);
   });
 
   it('replaces bindings and projection in one step with a persistent audit record', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     await stack.service.replaceUserRoles({
@@ -455,24 +460,40 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     const record = await stack.users.getUser('alice');
     expect(record?.roles).toEqual(['api_admin', 'member']);
     // Same-transaction audit with the legacy action and payload shape.
-    expect(stack.audit.entries).toEqual([
+    expect(await stack.auditEntries()).toEqual([
       {
+        id: expect.any(String),
         tenantId: TENANT,
         actorUserId: 'admin',
+        actorKind: 'user',
+        actorSubjectId: null,
         action: 'identity.roles.replace',
         resourceType: 'user',
         resourceId: 'alice',
         payload: {
           roles: ['api_admin', 'member'],
+          // The actor's own authority is recorded with its seeded binding,
+          // which no governance record proves.
           governance: {
             schemaVersion: 1,
             policyVersion: 'identity-role-governance-v1',
             actorRoles: ['tenant_admin'],
-            requiredPermission: null
+            requiredPermission: null,
+            authority: expect.objectContaining({
+              bindings: [
+                {
+                  kind: 'direct',
+                  roleId: await stack.roleId('tenant_admin'),
+                  roleCode: 'tenant_admin',
+                  status: 'incomplete',
+                  basis: []
+                }
+              ]
+            })
           },
           resolvedRoles: [
-            { id: 'api_admin', code: 'api_admin', scope: 'tenant' },
-            { id: 'member', code: 'member', scope: 'tenant' }
+            { id: await stack.roleId('api_admin'), code: 'api_admin', scope: 'tenant' },
+            { id: await stack.roleId('member'), code: 'member', scope: 'tenant' }
           ]
         },
         at: FIXED_NOW.toISOString()
@@ -481,7 +502,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
   });
 
   it('revocation is real: stripping a role removes its grants on the next read', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('bob', ['model_admin']);
     const before = await stack.service.authorize({
@@ -506,7 +527,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
   });
 
   it('rejects escalation, empty sets, self-assignment and cross-tenant administration', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     await stack.seedUser('b-user', ['member'], 'tenant-b');
@@ -564,11 +585,11 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     // Nothing changed for any target and nothing was audited.
     expect((await stack.users.getUser('matt'))?.roles).toEqual(['member']);
     expect((await stack.users.getUser('admin'))?.roles).toEqual(['tenant_admin']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('system_admin assigns platform roles within its own tenant', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('root', ['system_admin']);
     await stack.seedUser('nina', ['member']);
     await stack.service.replaceUserRoles({
@@ -586,7 +607,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
   });
 
   it('unknown targets and unknown codes keep the legacy error kinds', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     await stack.seedUser('b-user', ['member'], 'tenant-b');
@@ -629,11 +650,11 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
       })
     ).rejects.toMatchObject({ kind: 'forbidden', code: 'role_escalation' });
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('an audit failure rolls the replacement back completely', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     const failingAudit: IdentityAuditWriter = {
@@ -660,11 +681,11 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     const access = await stack.directory.effectiveAccess(TENANT, 'alice');
     expect(access.roles).toEqual(['member']);
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('concurrent replacements stay atomic: the final state is exactly one request', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     await Promise.all([
@@ -688,8 +709,8 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     const access = await stack.directory.effectiveAccess(TENANT, 'alice');
     expect(access.roles).toEqual(record?.roles);
     // Each committed replacement carries its own audit record.
-    expect(stack.audit.entries).toHaveLength(2);
-    const auditedSets = stack.audit.entries.map(
+    expect(await stack.auditEntries()).toHaveLength(2);
+    const auditedSets = (await stack.auditEntries()).map(
       (entry) => (entry.payload as { roles: string[] }).roles
     );
     expect(auditedSets).toContainEqual(['api_admin']);
@@ -697,7 +718,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
   });
 
   it('role.read gates catalog reads and per-user effective reads', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     const roles = await stack.service.listRoleCatalog(actorOf('admin'));
@@ -705,7 +726,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     // D3 presentation layering (2026-09-22): the catalog VIEW for tenant
     // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
     // platform.*); judgment is unchanged — the admin still HOLDS them.
-    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(33);
+    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(32);
     // Legacy RoleCatalogService.Effective requires role.read — a code that is
     // NOT part of the final DB matrix, so no role earns it: like the legacy
     // runtime, effectiveForUser denies even tenant_admin.
@@ -723,7 +744,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
   });
 
   it('workspace.access also opens the catalog (legacy RoleCatalog gate)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('dana', ['team_owner']);
     const roles = await stack.service.listRoleCatalog(actorOf('dana'));
     expect(roles).toHaveLength(10);
@@ -732,7 +753,7 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
 
 describe('tenant custom roles (legacy 0279 templates)', () => {
   it('merges an active tenant-scope template onto direct bindings', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('dana', ['member']);
     await stack.transactor.within((tx) =>
       stack.directory.defineTenantRole(
@@ -782,7 +803,7 @@ describe('tenant custom roles (legacy 0279 templates)', () => {
   });
 
   it("template 'none' grants nothing", async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('evan', ['member']);
     await stack.transactor.within((tx) =>
       stack.directory.defineTenantRole(
@@ -817,7 +838,7 @@ describe('tenant custom roles (legacy 0279 templates)', () => {
   });
 
   it('deactivating the role, the assignment, or narrowing the scope revokes the merge', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('fred', ['member']);
     const define = (status: 'active' | 'inactive') =>
       stack.transactor.within((tx) =>
@@ -865,7 +886,7 @@ describe('tenant custom roles (legacy 0279 templates)', () => {
   });
 
   it('custom roles are tenant-isolated: another tenant sees nothing', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('dana', ['member']);
     await stack.transactor.within((tx) =>
       stack.directory.defineTenantRole(
@@ -891,16 +912,17 @@ describe('tenant custom roles (legacy 0279 templates)', () => {
         tx
       )
     );
-    // The same user resolved under tenant-b gets no template merge.
-    expect((await stack.directory.effectiveAccess('tenant-b', 'dana')).roles).toEqual(['member']);
+    // The same user resolved under tenant-b gets no template merge, and no
+    // binding at all: direct bindings are read through the user's own tenant.
+    expect((await stack.directory.effectiveAccess('tenant-b', 'dana')).roles).toEqual([]);
   });
 });
 
 describe('tenant status gates the whole directory', () => {
   it('a suspended tenant denies every permission for every member', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
-    stack.directory.defineTenantStatus(TENANT, 'suspended');
+    await stack.defineTenant(TENANT, { status: 'suspended' });
     const decision = await stack.service.authorize({
       subjectId: 'admin',
       scope: { kind: 'tenant', tenantId: TENANT },
@@ -917,15 +939,8 @@ describe('tenant status gates the whole directory', () => {
   });
 
   it('a tenant without a registered status row is unknown, never assumed active', async () => {
-    const stack = makeStack();
-    await stack.users.createUser({
-      id: 'orphan',
-      tenantId: 'tenant-z',
-      email: 'orphan@example.com',
-      displayName: 'orphan',
-      roles: ['system_admin'],
-      passwordHash: 'test-hash'
-    });
+    const stack = await makeStack();
+    await stack.seedUser('orphan', ['system_admin'], 'tenant-z', false);
     const decision = await stack.service.authorize({
       subjectId: 'orphan',
       scope: { kind: 'tenant', tenantId: 'tenant-z' },
@@ -935,15 +950,17 @@ describe('tenant status gates the whole directory', () => {
   });
 });
 
-describe('memory transactor semantics', () => {
-  it('commits staged work on success and discards it on failure', async () => {
-    const stack = makeStack();
+describe('directory transaction semantics', () => {
+  it('commits work on success and discards it on failure', async () => {
+    const stack = await makeStack();
     await stack.seedUser('alice', ['member']);
+    const apiAdmin = await stack.roleId('api_admin');
+    const member = await stack.roleId('member');
     await stack.transactor.within(async (tx: DirectoryTx) => {
       await stack.directory.replaceUserRoles({
         tenantId: TENANT,
         userId: 'alice',
-        roleIds: ['api_admin'],
+        roleIds: [apiAdmin],
         tx
       });
     });
@@ -953,34 +970,18 @@ describe('memory transactor semantics', () => {
         await stack.directory.replaceUserRoles({
           tenantId: TENANT,
           userId: 'alice',
-          roleIds: ['member'],
+          roleIds: [member],
           tx
         });
         throw new Error('mid-transaction failure');
       })
     ).rejects.toThrow('mid-transaction failure');
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['api_admin']);
-  });
-
-  it('close() discards in-flight staged transactions before they commit', async () => {
-    const stack = makeStack();
-    await stack.seedUser('alice', ['member']);
-    await expect(
-      stack.transactor.within(async (tx) => {
-        await stack.directory.replaceUserRoles({
-          tenantId: TENANT,
-          userId: 'alice',
-          roleIds: ['api_admin'],
-          tx
-        });
-        stack.transactor.close();
-      })
-    ).rejects.toThrow('transactor closed during transaction');
-    expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
+    expect(await stack.roleCodes('alice')).toEqual(['api_admin']);
   });
 
   it('the repository empty-set guard: clearing requires existing bindings', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('alice', ['member']);
     await stack.seedUser('newbie', []);
     // Clearing existing bindings is a real change.
@@ -998,7 +999,7 @@ describe('memory transactor semantics', () => {
   });
 
   it('the repository rejects unknown role ids and foreign-tenant users', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('alice', ['member']);
     await expect(
       stack.transactor.within((tx) =>
@@ -1010,23 +1011,25 @@ describe('memory transactor semantics', () => {
         })
       )
     ).rejects.toThrow('Unknown role id');
+    const member = await stack.roleId('member');
     await expect(
       stack.transactor.within((tx) =>
         stack.directory.replaceUserRoles({
           tenantId: 'tenant-b',
           userId: 'alice',
-          roleIds: ['member'],
+          roleIds: [member],
           tx
         })
       )
-    ).rejects.toThrow('User not found');
+    ).rejects.toThrow('Unknown role id or user');
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
+    expect(await stack.roleCodes('alice')).toEqual(['member']);
   });
 });
 
 describe('review round R1: governance authority boundaries at the write edge', () => {
   it('a suspended actor cannot replace roles and nothing is audited (probe 1)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     await stack.users.setUserStatus('admin', 'suspended', FIXED_NOW.toISOString());
@@ -1039,11 +1042,11 @@ describe('review round R1: governance authority boundaries at the write edge', (
       })
     ).rejects.toMatchObject({ kind: 'forbidden', code: 'subject_inactive' });
     expect((await stack.users.getUser('matt'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('an archived actor is likewise inactive', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     await stack.users.setUserStatus('admin', 'archived', FIXED_NOW.toISOString());
@@ -1058,10 +1061,10 @@ describe('review round R1: governance authority boundaries at the write edge', (
   });
 
   it('a suspended tenant blocks role replacement entirely (probe 4)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
-    stack.directory.defineTenantStatus(TENANT, 'suspended');
+    await stack.defineTenant(TENANT, { status: 'suspended' });
     await expect(
       stack.service.replaceUserRoles({
         actor: actorOf('admin'),
@@ -1071,28 +1074,14 @@ describe('review round R1: governance authority boundaries at the write edge', (
       })
     ).rejects.toMatchObject({ kind: 'forbidden', code: 'tenant_suspended' });
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('an actor whose tenant has no status row is rejected, never assumed active', async () => {
-    const stack = makeStack();
-    stack.directory.defineTenantStatus(TENANT, 'active');
-    await stack.users.createUser({
-      id: 'orphan-admin',
-      tenantId: 'tenant-x',
-      email: 'orphan-admin@example.com',
-      displayName: 'orphan-admin',
-      roles: ['tenant_admin'],
-      passwordHash: 'test-hash'
-    });
-    await stack.users.createUser({
-      id: 'target',
-      tenantId: 'tenant-x',
-      email: 'target@example.com',
-      displayName: 'target',
-      roles: ['member'],
-      passwordHash: 'test-hash'
-    });
+    const stack = await makeStack();
+    await stack.defineTenant(TENANT, { status: 'active' });
+    await stack.seedUser('orphan-admin', ['tenant_admin'], 'tenant-x', false);
+    await stack.seedUser('target', ['member'], 'tenant-x', false);
     await expect(
       stack.service.replaceUserRoles({
         actor: actorOf('orphan-admin', 'tenant-x'),
@@ -1101,14 +1090,14 @@ describe('review round R1: governance authority boundaries at the write edge', (
         roles: ['member']
       })
     ).rejects.toMatchObject({ kind: 'forbidden', code: 'unknown_tenant' });
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('an actor claiming a tenant it is not anchored to is rejected', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('b-user', ['member'], 'tenant-b');
-    stack.directory.defineTenantStatus('tenant-b', 'active');
+    await stack.defineTenant('tenant-b', { status: 'active' });
     await expect(
       stack.service.replaceUserRoles({
         actor: actorOf('admin', 'tenant-b'),
@@ -1121,7 +1110,7 @@ describe('review round R1: governance authority boundaries at the write edge', (
   });
 
   it('a vanished actor id is unauthenticated, never a silent pass', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('alice', ['member']);
     await expect(
       stack.service.replaceUserRoles({
@@ -1131,11 +1120,11 @@ describe('review round R1: governance authority boundaries at the write edge', (
         roles: ['member']
       })
     ).rejects.toMatchObject({ kind: 'unauthenticated', code: 'unauthenticated' });
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('tenant-role permissions never answer platform-scope queries (probe 3)', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('mig', ['model_admin']);
     expect(
       await stack.service.authorize({
@@ -1156,7 +1145,7 @@ describe('review round R1: governance authority boundaries at the write edge', (
 
 describe('review round R2: tenant templates cannot smuggle platform authority', () => {
   it('defining a tenant role with a platform or unknown template is rejected', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('dana', ['member']);
     for (const template of [
       'system_admin',
@@ -1185,7 +1174,7 @@ describe('review round R2: tenant templates cannot smuggle platform authority', 
   });
 
   it('even the widest tenant template never reaches platform-only permissions', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('nina', ['member']);
     await stack.transactor.within((tx) =>
       stack.directory.defineTenantRole(
@@ -1220,19 +1209,19 @@ describe('review round R2: tenant templates cannot smuggle platform authority', 
 
 describe('review round R6: transaction and concurrency guarantees', () => {
   it('a closure that fails at COMMIT time rolls the whole transaction back', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
+    await stack.db.query('PRAGMA foreign_keys=ON');
     const commitTimeFailure: IdentityAuditWriter = {
-      record: (entry, tx) => {
-        // Stages fine; the failure fires when the transaction applies.
-        if (!(tx instanceof MemoryDirectoryTx)) {
-          return Promise.reject(new Error('transaction handle required'));
-        }
-        tx.stage(() => {
-          throw new Error('commit-time audit failure');
-        });
-        return Promise.resolve();
+      record: async (entry, tx) => {
+        // The write succeeds; its deferred foreign key fails only at COMMIT.
+        const storage = directoryStorage(tx, 'test');
+        await storage.query('PRAGMA defer_foreign_keys=ON');
+        await storage.query('INSERT INTO identity_user_roles (user_id, role_id) VALUES (?, ?)', [
+          'admin',
+          'no-such-role'
+        ]);
       }
     };
     const strictService = new IdentityAuthorizationService({
@@ -1249,15 +1238,15 @@ describe('review round R6: transaction and concurrency guarantees', () => {
         userId: 'alice',
         roles: ['api_admin']
       })
-    ).rejects.toThrow('commit-time audit failure');
+    ).rejects.toThrow(/FOREIGN KEY/);
     // The staged role replacement was UNDONE — no half-committed state.
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
     expect((await stack.directory.effectiveAccess(TENANT, 'alice')).roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 
   it('within() transactions are serialized: one never runs inside another', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     const order: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -1280,13 +1269,14 @@ describe('review round R6: transaction and concurrency guarantees', () => {
   });
 
   it('a concurrent revocation queues behind in-flight governance instead of interleaving', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     let releaseAudit!: () => void;
     const auditGate = new Promise<void>((resolve) => {
       releaseAudit = resolve;
     });
+    const member = await stack.roleId('member');
     const gatedAudit: IdentityAuditWriter = {
       record: async (entry, tx) => {
         await auditGate;
@@ -1312,7 +1302,7 @@ describe('review round R6: transaction and concurrency guarantees', () => {
       stack.directory.replaceUserRoles({
         tenantId: TENANT,
         userId: 'admin',
-        roleIds: ['member'],
+        roleIds: [member],
         tx
       })
     );
@@ -1323,18 +1313,18 @@ describe('review round R6: transaction and concurrency guarantees', () => {
     // The governance transaction completed as one unit, THEN the revocation.
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['api_admin']);
     expect((await stack.users.getUser('admin'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toHaveLength(1);
+    expect(await stack.auditEntries()).toHaveLength(1);
   });
 
   it('mutations and audit writes reject foreign transaction handles', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('alice', ['member']);
-    const foreign = { directoryTx: 'identity-directory-tx' } as const;
+    const foreign = { directoryTx: 'identity-directory-tx' } as unknown as DirectoryTx;
     await expect(
       stack.directory.replaceUserRoles({
         tenantId: TENANT,
         userId: 'alice',
-        roleIds: ['member'],
+        roleIds: [await stack.roleId('member')],
         tx: foreign
       })
     ).rejects.toThrow(/handle/);
@@ -1353,6 +1343,6 @@ describe('review round R6: transaction and concurrency guarantees', () => {
       )
     ).rejects.toThrow(/handle/);
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
   });
 });

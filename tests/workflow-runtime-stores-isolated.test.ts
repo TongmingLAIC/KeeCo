@@ -9,47 +9,47 @@ import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-execut
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
-  PgIdentityStore,
-  SqliteIdentityStore,
+  SqlIdentityStore,
+  openSqliteIdentityStore,
   hashPassword,
   type IdentityStore
 } from '@keeco/identity';
 import {
-  PgModelCatalogStore,
-  SqliteModelCatalogStore,
   TenantScopeModelAccessPolicy,
-  type ModelCatalogStore
+  type ModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore
 } from '@keeco/model-gateway';
 import { AgentRunService, PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
 import {
-  PgAgentPlatformStore,
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   SessionRunProjection,
-  PgSessionStore,
   PgSessionAdmission,
-  SqliteSessionStore,
   SqliteSessionAdmission,
   type SessionStore,
-  type SessionAdmissionStore
+  type SessionAdmissionStore,
+  openSqliteSessionStore,
+  pgSessionStore
 } from '@keeco/session';
-import { SqliteRunBindingPort, SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SqliteAdmissionRunPort } from '@keeco/session/portable';
 import {
   WorkflowRuntime,
   StoredWorkflowGraphExecutionPort,
   StoredWorkflowGraphArtifacts,
   StoredWorkflowInteractions,
-  PgWorkflowInteractionStore,
-  SqliteWorkflowInteractionStore,
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowInteractionStore,
+  sqliteWorkflowInteractionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   WorkflowAgentPinAuthority,
   SessionWorkflowProjection,
   workflowBindingAuthority,
@@ -96,29 +96,30 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         runtime: WorkflowRuntime;
       const assemble = async () => {
         if (db) {
-          identity = await SqliteIdentityStore.open(db);
-          platform = await SqliteAgentPlatformStore.open(db);
-          const catalog = new SqliteModelCatalogStore(db);
-          await catalog.initialize();
+          identity = await openSqliteIdentityStore(db);
+          platform = await openSqliteAgentPlatformStore(db);
+          const catalog = await openSqliteModelCatalogStore(db);
           models = catalog;
-          const sessionStore = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-          await sessionStore.initialize();
+          const sessionStore = await openSqliteSessionStore(db);
           sessions = sessionStore;
           admission = new SqliteSessionAdmission(db, new SqliteAdmissionRunPort(db));
           runs = await SqliteRunStore.open(db);
-          const executions = new SqliteWorkflowExecutionStore(db);
-          await executions.initialize();
+          const executions = await openSqliteWorkflowExecutionStore(db);
           queue = executions;
-          interactions = new SqliteWorkflowInteractionStore(db);
+          interactions = sqliteWorkflowInteractionStore(db);
         } else {
-          identity = new PgIdentityStore(pool!);
-          platform = new PgAgentPlatformStore(pool!);
-          models = new PgModelCatalogStore(pool!);
-          sessions = new PgSessionStore(pool!);
+          identity = new SqlIdentityStore(postgresEngine(pool!, { detached: true }));
+          platform = new SqlAgentPlatformStore(postgresEngine(pool!, { detached: true }), {
+            personalDataOwner: 'accountId'
+          });
+          models = new SqlModelCatalogStore(postgresEngine(pool!, { detached: true }), {
+            preferences: { owner: 'account' }
+          });
+          sessions = pgSessionStore(pool!);
           admission = new PgSessionAdmission(pool!);
           runs = new PgRunStore(pool!);
-          queue = new PgWorkflowExecutionStore(pool!);
-          interactions = new PgWorkflowInteractionStore(pool!);
+          queue = new SqlWorkflowExecutionStore(postgresEngine(pool!, { detached: true }));
+          interactions = new SqlWorkflowInteractionStore(postgresEngine(pool!, { detached: true }));
         }
         const pins = new WorkflowAgentPinAuthority({ store: platform, models, now: () => now });
         const resolver = workflowBindingAuthority(

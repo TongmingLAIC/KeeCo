@@ -9,7 +9,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AgentContextService } from '@keeco/agent-context';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 
 // Real isolated worker composition, Session and Run. No driver step or model is used.
@@ -50,7 +50,7 @@ it('mounts Office history validation in the standalone worker and retains reject
       source: 'http-session' as const,
       delegatedBy: null
     };
-    await new PgSessionStore(pool).createSession({
+    await pgSessionStore(pool).createSession({
       sessionId,
       tenantId,
       workspaceId,

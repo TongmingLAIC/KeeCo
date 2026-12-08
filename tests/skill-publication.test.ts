@@ -1,9 +1,15 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SqliteDatabase } from '@keeco/storage';
 import {
   InMemorySkillStore,
   SkillService,
   SkillPublicationService,
+  openSqliteSkillPublicationStore,
   sha256Digest,
+  skillPublicationDigest,
   type SkillPublicationRevision,
   type SkillPublicationStore
 } from '@keeco/skills';
@@ -144,4 +150,39 @@ describe('exact Skill publication references', () => {
     });
     expect(rows.size).toBe(0);
   });
+});
+
+it('keeps publications recorded before the columns existed, across reopening', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-skill-publication-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  try {
+    const pin = {
+      tenantId: 'personal',
+      skillId: 'skill',
+      revisionId: 'revision',
+      sourceDigest: sha256Digest('source'),
+      manifestDigest: sha256Digest('manifest'),
+      entryContentDigest: sha256Digest('entry')
+    };
+    const legacy = { ...pin, revisionDigest: skillPublicationDigest(pin) };
+    await db.migrate('skill-publications', 1, [
+      {
+        sql: 'CREATE TABLE skill_publication_revisions(tenant_id TEXT NOT NULL,revision_digest TEXT NOT NULL,facts TEXT NOT NULL,PRIMARY KEY(tenant_id,revision_digest))'
+      }
+    ]);
+    await db.query('INSERT INTO skill_publication_revisions VALUES(?,?,?)', [
+      legacy.tenantId,
+      legacy.revisionDigest,
+      JSON.stringify(legacy)
+    ]);
+    await openSqliteSkillPublicationStore(db);
+    const store = await openSqliteSkillPublicationStore(db);
+    expect(await store.read('personal', legacy.revisionDigest)).toEqual(legacy);
+    expect(await store.read('other', legacy.revisionDigest)).toBeNull();
+    await store.save(legacy);
+    expect(await store.read('personal', legacy.revisionDigest)).toEqual(legacy);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

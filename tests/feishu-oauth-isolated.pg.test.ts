@@ -4,14 +4,14 @@ import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   AccountIdentityService,
   IdentityService,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   verifyPassword
 } from '@keeco/identity';
 import { registerFeishuOAuthRoutes } from '../apps/api/src/feishu-oauth.js';
@@ -28,7 +28,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
       await migrate(pool, resolve('migrations'), schema);
       const tenantId = newEntityId();
       const identity = new IdentityService({
-        store: new PgIdentityStore(pool),
+        store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
         tenantId
       });
       const accounts = new AccountIdentityService(pool, {

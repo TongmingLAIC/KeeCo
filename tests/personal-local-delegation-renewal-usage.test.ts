@@ -5,20 +5,26 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
-  SqliteDelegationUsageStore,
-  DelegationBudgetReconciler
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import {
+  openSqliteDelegationOutboxStore,
+  type SqlDelegationOutboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
 import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // A03's real quota ledger — admit-time verification needs the sealed
@@ -26,9 +32,6 @@ import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 const SCOPE = { tenantId: 'tenant-a' };
 
 /**
@@ -42,13 +45,13 @@ describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
   let database: SqliteDatabase;
   let delegations: SqliteSessionDelegationStore;
   let runs: SqliteRunStore;
-  let inbox: SqliteDelegationInboxStore;
-  let outbox: SqliteDelegationOutboxStore;
+  let inbox: SqlDelegationInboxStore;
+  let outbox: SqlDelegationOutboxStore;
   let target: RemoteDelegationService;
   let targetBudget: MemoryBudgetReservations;
   let initiator: RemoteDelegationInitiator;
   let transport: DelegationTransportPort;
-  let usage: SqliteDelegationUsageStore;
+  let usage: SqlDelegationUsageStore;
   let reconciler: DelegationBudgetReconciler;
   let nowMs: number;
   let reachable: boolean;
@@ -85,8 +88,7 @@ describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-06b-'));
     database = await SqliteDatabase.open(join(directory, 'loop.db'));
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_b',
       tenantId: 'tenant-a',
@@ -107,12 +109,9 @@ describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
       now: () => new Date(nowMs)
     });
     // 'delegations' domain: v1 (inbox) → v2 (outbox) → v3 (usage).
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    outbox = new SqliteDelegationOutboxStore(database);
-    await outbox.initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
+    outbox = await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
     reconciler = new DelegationBudgetReconciler({ usage, now: () => new Date(nowMs) });
     // Every order this suite seals carries budgetReference 'resv-06b' — the
     // initiator reserves under that deterministic identity before the wire.

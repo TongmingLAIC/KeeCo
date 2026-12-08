@@ -3,23 +3,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteBudgetReservations } from '@keeco/quota';
+import { openSqliteBudgetReservations } from '@keeco/quota';
 import { SqliteDatabase } from '@keeco/storage';
 
 it('serializes concurrent budget initializers on a fresh database', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-init-'));
   const database = await SqliteDatabase.open(join(directory, 'authority.db'));
   try {
-    await Promise.all(
-      Array.from({ length: 12 }, () => new SqliteBudgetReservations(database).initialize())
-    );
+    await Promise.all(Array.from({ length: 12 }, () => openSqliteBudgetReservations(database)));
     expect(
       (
         await database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
           'resource-budgets'
         ])
       ).rows
-    ).toEqual([{ version: 3 }]);
+    ).toEqual([{ version: 4 }]);
   } finally {
     await database.close();
     await rm(directory, { recursive: true, force: true });
@@ -48,6 +46,7 @@ it('preserves existing reservations during upgrade and lifetime charges after a 
       }
     ]);
     const tenantId = newEntityId();
+    const expiresAt = Date.now() + 60000;
     const legacy = [
       { id: newEntityId(), amount: 80, actual: null, settled: 0 },
       { id: newEntityId(), amount: 70, actual: 30, settled: 1 }
@@ -66,19 +65,19 @@ it('preserves existing reservations during upgrade and lifetime charges after a 
           row.actual,
           60000,
           row.settled,
-          Date.now() + 60000
+          expiresAt
         ]
       );
     }
-    const before = (await database.query('SELECT * FROM resource_budget_reservations ORDER BY id'))
-      .rows;
-    await Promise.all(
-      Array.from({ length: 8 }, () => new SqliteBudgetReservations(database).initialize())
-    );
+    const before = (
+      await database.query('SELECT * FROM resource_budget_reservations ORDER BY id')
+    ).rows.map((row) => ({ ...row, expires_at: new Date(expiresAt).toISOString() }));
+    await Promise.all(Array.from({ length: 8 }, () => openSqliteBudgetReservations(database)));
     expect(
       (await database.query('SELECT * FROM resource_budget_reservations ORDER BY id')).rows
     ).toEqual(before);
-    const store = new SqliteBudgetReservations(database);
+    const store = await openSqliteBudgetReservations(database);
+    expect(await store.usage(tenantId, 'provider:legacy')).toEqual({ charged: 30, reserved: 80 });
     const request = {
       id: newEntityId(),
       tenantId,
@@ -94,8 +93,7 @@ it('preserves existing reservations during upgrade and lifetime charges after a 
     await store.settle(pending.id, null);
     await database.close();
     database = await SqliteDatabase.open(path);
-    const reopened = new SqliteBudgetReservations(database);
-    await reopened.initialize();
+    const reopened = await openSqliteBudgetReservations(database);
     await reopened.collectExpired();
     expect(await reopened.reserve({ ...request, id: newEntityId(), amount: 1 })).toBe(false);
     expect(await reopened.findPending(pending.id)).toMatchObject({ id: pending.id, amount: 60 });

@@ -99,7 +99,7 @@ try {
       me.tenantId,
       'user_message',
       JSON.stringify({ text: '优先完成个人使用闭环，再扩展企业资源。', inputSeq: 1 }),
-      Date.now()
+      new Date().toISOString()
     ]
   );
   await post('/api/v1/highlights', {

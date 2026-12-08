@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -17,7 +17,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       const input = {
         sessionId: newEntityId(),
         tenantId: newEntityId(),

@@ -1,48 +1,53 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Pool } from 'pg';
 import type { SessionStore } from '@keeco/session';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import { PgSessionModelMessages } from '@keeco/execution-plane';
+import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
+import type { EngineResult, EngineValue } from '@keeco/storage';
 
 function fixture() {
   let text = 'version one';
-  const query = vi.fn(async (sql: string, args: unknown[]) => {
-    if (sql.startsWith('SELECT id FROM agent_runs'))
-      return {
-        rows:
-          args[1] === 'tenant' &&
-          args[2] === 'session' &&
-          Array.isArray(args[0]) &&
-          args[0].includes('run')
-            ? [{ id: 'run' }]
-            : []
-      };
-    return {
-      rows: [
-        ...Array.from({ length: 40 }, (_, i) => ({
-          id: `m${i}`,
-          kind: 'model',
-          status: 'succeeded',
-          result: { content: text },
-          error: null,
-          input: {}
-        })),
-        {
-          id: 'tool',
-          kind: 'tool',
-          status: 'succeeded',
-          capabilityId: 'web.fetch',
-          result: { content: 'tool evidence' },
-          error: null,
-          updatedAt: new Date(0),
-          input: { toolCallId: 'actual-id', rawArguments: '{"url":"https://example.com"}' }
-        }
-      ]
-    };
+  const call = (id: string, kind: string, capability: string, result: unknown, input: unknown) => ({
+    id,
+    run_id: 'run',
+    kind,
+    status: 'succeeded',
+    capability_id: capability,
+    result: JSON.stringify(result),
+    error: null,
+    input: JSON.stringify(input),
+    created_at: new Date(0).toISOString(),
+    updated_at: new Date(0).toISOString()
   });
+  const query = vi.fn(
+    async (sql: string, args: readonly EngineValue[] = []): Promise<EngineResult> => {
+      if (sql.startsWith('SELECT id FROM agent_runs'))
+        return {
+          rows:
+            args[0] === 'tenant' && args[1] === 'session' && args.slice(2).includes('run')
+              ? [{ id: 'run' }]
+              : [],
+          changes: 0
+        };
+      return {
+        rows: [
+          ...Array.from({ length: 40 }, (_, i) =>
+            call(`m${i}`, 'model', 'model', { content: text }, {})
+          ),
+          call(
+            'tool',
+            'tool',
+            'web.fetch',
+            { content: 'tool evidence' },
+            { toolCallId: 'actual-id', rawArguments: '{"url":"https://example.com"}' }
+          )
+        ],
+        changes: 0
+      };
+    }
+  );
   const loadCorrelations = vi.fn(async (): Promise<readonly CallCorrelationRecord[]> => []);
-  const messages = new PgSessionModelMessages(
-    queryPool(query),
+  const messages = new SessionModelMessages(
+    new SqlSessionMessageEvidenceSource({ query }),
     { loadCorrelations },
     {} as SessionStore
   );
@@ -54,9 +59,6 @@ function fixture() {
       text = 'version two';
     }
   };
-}
-function queryPool(query: unknown): Pool {
-  return { query } as Pool;
 }
 
 describe('context reads scoped to one snapshot', () => {
@@ -83,8 +85,8 @@ describe('context reads scoped to one snapshot', () => {
     expect(await reader.getMessage('run', 'm0')).toBeNull();
     expect(await reader.getCall('other', 'tool')).toBeNull();
     expect(h.query).toHaveBeenCalledTimes(2);
-    expect(h.query.mock.calls[1]![0]).toContain('AND id = ANY($2::text[])');
-    expect(h.query.mock.calls[1]![1]).toEqual(['run', ['tool']]);
+    expect(h.query.mock.calls[1]![0]).toContain('AND id IN (?)');
+    expect(h.query.mock.calls[1]![1]).toEqual(['run', 'tool']);
     expect(h.loadCorrelations).toHaveBeenCalledWith('run', ['tool']);
     expect(
       await h.messages.createContextReader('tenant', 'session', []).getCall('run', 'tool')

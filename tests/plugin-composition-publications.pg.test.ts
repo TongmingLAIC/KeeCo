@@ -1,14 +1,14 @@
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import {
   compositionArtifactVerifier,
   executionCompositionScope,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   prepareOwnedPublishedComposition,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import Fastify from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -42,8 +42,11 @@ it.skipIf(!existsSync(configPath))(
     const schema = `market_publication_${randomUUID().replaceAll('-', '')}`;
     const pool = createPool({ ...config.database, schema }, () => undefined);
     await migrate(pool, resolve('migrations'), schema);
-    const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore());
-    const store = new PgCompositionPublicationStore(pool);
+    const artifacts = new ArtifactService(
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+      new InMemoryBlobStore()
+    );
+    const store = new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true }));
     const module = (
       await trustedWorkerModules({
         config: configOfWorkerTest(),

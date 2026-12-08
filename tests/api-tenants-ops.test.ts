@@ -1,7 +1,10 @@
-import { PgOpsStore } from '../apps/api/src/storage/ops-store-pg.js';
+import { SqlTenantStore } from '../apps/api/src/storage/tenant-store.js';
+import { usageTenantSummaries } from '../apps/api/src/storage/usage-statistics-store.js';
+import { MonthlyBudgetService } from '@keeco/usage';
+import { SqlOpsStore } from '../apps/api/src/storage/ops-store.js';
+import { postgresEngine } from '@keeco/storage';
 import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
 import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
-import { PgTenantStore } from '../apps/api/src/storage/tenant-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,6 +16,15 @@ import { createPool } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
 import { registerOpsRoutes } from '../apps/api/src/ops.js';
+
+function pgTenantStore(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlTenantStore(
+    budget.ledger,
+    budget,
+    usageTenantSummaries(postgresEngine(pool, { detached: true }), { runs: async () => true })
+  );
+}
 
 /**
  * Tenants + ops center surfaces against real PostgreSQL: the tenant
@@ -41,8 +53,11 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
     authorizePlatform: async () => true,
     resolveActor: () => ({ tenantId: '', userId: 'usr-tenants-ops-test' })
   };
-  registerTenantRoutes(app, { ...options, store: new PgTenantStore(pool) });
-  registerOpsRoutes(app, { ...options, store: new PgOpsStore(pool) });
+  registerTenantRoutes(app, { ...options, store: pgTenantStore(pool) });
+  registerOpsRoutes(app, {
+    ...options,
+    store: new SqlOpsStore(postgresEngine(pool, { detached: true }))
+  });
   registerServiceMonitorRoutes(app, { ...options, database: new PgDatabaseMonitor(pool) });
   cleanup.push(() => app.close());
   await app.ready();

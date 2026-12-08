@@ -65,15 +65,12 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
 });
 
 it('filters running sessions through the live ledger while preserving membership and pagination', async () => {
-  const { SqliteSessionStore } = await import('@keeco/session');
+  const { openSqliteSessionStore } = await import('@keeco/session');
   const directory = await mkdtemp(join(tmpdir(), 'keeco-running-home-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'owner.sqlite'));
   cleanups.push(() => db.close());
-  const sessions = new SqliteSessionStore(db, {
-    bindSessionRun: async () => ({ outcome: 'run_not_found' })
-  });
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(db);
   // Minimal run-ledger fixture: this checks the listing projection, not agent execution.
   await db.query(
     'CREATE TABLE agent_runs(id TEXT, session_id TEXT, tenant_id TEXT, run_role TEXT, parent_run_id TEXT, status TEXT)'

@@ -7,15 +7,15 @@ import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } 
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
   ArtifactService,
   FsBlobStore,
   InMemoryArtifactMetaStore,
   InMemoryBlobStore,
-  PgArtifactMetaStore,
   type ArtifactBlobStore,
-  type ArtifactMetaStore
+  type ArtifactMetaStore,
+  SqlArtifactMetaStore
 } from '@keeco/artifacts';
 
 const T0 = new Date('2026-09-18T01:00:00Z');
@@ -329,7 +329,7 @@ describe.runIf(existsSync(databaseConfig))('artifact service (pg meta)', () => {
 
   it('runs the upload/read/remove/idempotency contract against postgres', async () => {
     const service = new ArtifactService(
-      new PgArtifactMetaStore(pool),
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       new InMemoryBlobStore(),
       () => T0
     );
@@ -361,5 +361,34 @@ describe.runIf(existsSync(databaseConfig))('artifact service (pg meta)', () => {
     await expect(service.get('other-tenant', record.id)).rejects.toMatchObject({
       code: 'artifact_not_found'
     });
+  });
+
+  it('stamps the sync watermark with the database clock whatever instant the writer supplies', async () => {
+    const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
+    const writer = new Date('2020-01-01T00:00:00Z');
+    const inserted = await meta.insert(
+      {
+        id: newEntityId(),
+        tenantId: 'pgt',
+        name: 'clock.bin',
+        mediaType: 'application/octet-stream',
+        sizeBytes: 0,
+        digest: null,
+        status: 'uploading',
+        failureReason: null,
+        blobKey: null,
+        createdBy: 'u1',
+        createdAt: writer,
+        updatedAt: writer,
+        deletedAt: null
+      },
+      null
+    );
+    expect(inserted!.createdAt).toEqual(writer);
+    expect(inserted!.updatedAt.getTime()).toBeGreaterThan(T0.getTime());
+    expect(await meta.updateStatus('pgt', inserted!.id, { status: 'failed' }, writer)).toBe(true);
+    expect((await meta.get('pgt', inserted!.id))!.updatedAt.getTime()).toBeGreaterThan(
+      T0.getTime()
+    );
   });
 });

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';
@@ -23,16 +23,16 @@ import {
   createAgendaService,
   startAgendaReminderPump,
   createAgendaMeetingPort,
-  createSqliteAgendaStore,
+  openSqliteAgendaStore,
   type AgendaMeetingPort,
   type AgendaServiceOptions
 } from '@keeco/plugins/agenda';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
-import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
-import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 import {
   createInstalledAgendaCalendars,
   type InstalledAgendaSource,
@@ -124,18 +124,11 @@ async function world() {
     }
   ];
   const container = async (reader: Reader = self) => {
-    const storage = await SqliteExternalAppDataStorage.open(db);
-    return new ExternalAppData(
-      await SqliteCredentialStore.open(db, new SecretsBox({ masterKey })),
-      {
-        read: storage.read.bind(storage),
-        clear: storage.clear.bind(storage),
-        async write(...args) {
-          await beforeSave?.();
-          await storage.write(...args);
-        }
-      },
-      async (binding, _action, scope) => {
+    const storage = await openSqliteExternalAppDataStorage(db);
+    const data = new ExternalAppData(
+      await openSqliteCredentialStore(db, new SecretsBox({ masterKey })),
+      storage,
+      async (binding, _action, scope, tx) => {
         if (
           scope.partition &&
           (scope.partition !== reader.id ||
@@ -144,7 +137,7 @@ async function world() {
           throw new Error('private_partition_denied');
         if (
           !(
-            await db.query(
+            await (tx ?? db).query(
               statements(binding.installationId)[0]!.sql,
               statements(binding.installationId)[0]!.params
             )
@@ -155,6 +148,13 @@ async function world() {
       async (binding, _action, _scope, _reader, task) =>
         db.withCommitGuard(statements(binding.installationId, undefined, reader), task)
     );
+    // An independent change lands before the transaction that saves, not inside it.
+    const write = data.write.bind(data);
+    data.write = async (...args) => {
+      await beforeSave?.();
+      return write(...args);
+    };
+    return data;
   };
   async function add(enterprise = false) {
     const source: InstalledAgendaSource = {
@@ -315,7 +315,7 @@ async function world() {
       db = await SqliteDatabase.open(path);
     },
     async service(meeting?: AgendaMeetingPort, admission?: AgendaServiceOptions['admission']) {
-      const store = await createSqliteAgendaStore(db);
+      const store = await openSqliteAgendaStore(db);
       const sources = store.sources.bind(store);
       store.sources = async (id) => {
         const rows = await sources(id);
@@ -383,7 +383,7 @@ it.each([false, true])(
       if (revoke) await w.revoke();
     });
     const service = createAgendaService({
-      store: await createSqliteAgendaStore(w.db()),
+      store: await openSqliteAgendaStore(w.db()),
       manualLocalOnly: true,
       now: () => new Date(now),
       externalCalendars,
@@ -439,7 +439,7 @@ it.each(['human', 'agent', 'background'] as const)(
             withCommitGuard: async (action) => action()
           }
         : { kind, principal: w.invocation.principal };
-    const store = await createSqliteAgendaStore(w.db());
+    const store = await openSqliteAgendaStore(w.db());
     const localId = newEntityId(),
       legacyId = newEntityId();
     for (const [id, provider] of [
@@ -526,7 +526,7 @@ it('runs installed-only Cordis synchronization with revocation recovery, one fli
   const ctx = new Context();
   const fiber = ctx.plugin(
     createMeetingAgendaPlugin({
-      store: await createSqliteAgendaStore(w.db()),
+      store: await openSqliteAgendaStore(w.db()),
       manualLocalOnly: true,
       now: () => new Date(now),
       calendarAccount: async () => w.owner.ownerId,
@@ -1881,9 +1881,8 @@ async function realMeeting(
   openExternal?: AgendaMeetingPort['openExternal']
 ) {
   await SqliteRunStore.open(w.db());
-  const sessions = new SqliteSessionStore(w.db(), new SqliteRunBindingPort(w.db()));
-  await sessions.initialize();
-  const projects = await SqliteProjects.open(w.db());
+  const sessions = await openSqliteSessionStore(w.db());
+  const projects = await openSqliteProjects(w.db());
   const port = createAgendaMeetingPort({
     ownerKind: 'local-owner',
     projects,
@@ -1931,7 +1930,7 @@ it('recovers the original reserved installed meeting Session after creation was 
   expect(ready.event.meetingBinding).toEqual({ sessionId: reserved, state: 'ready' });
   expect((await resumedApi.prepareMeeting(w.owner.ownerId, selected.id)).sessionId).toBe(reserved);
   expect((await resumedApi.sessionMeeting(w.owner.ownerId, reserved)).event?.id).toBe(selected.id);
-  const local = await createSqliteAgendaStore(w.db());
+  const local = await openSqliteAgendaStore(w.db());
   expect(await local.events(w.owner.ownerId)).toEqual([]);
   expect(await local.sources(w.owner.ownerId)).toEqual([]);
   resumed.dispose();
@@ -2000,7 +1999,7 @@ it('persists installed meeting launch receipts, rejects archived original projec
   await expect(nextApi.prepareMeeting(w.owner.ownerId, selected.id)).rejects.toMatchObject({
     statusCode: 409
   });
-  const projectId = (await (await createSqliteAgendaStore(w.db())).projectId(w.owner.ownerId))!;
+  const projectId = (await (await openSqliteAgendaStore(w.db())).projectId(w.owner.ownerId))!;
   const project = await reopened.projects.get(w.owner, projectId);
   await reopened.projects.update(w.owner, projectId, {
     name: project.name,
@@ -2148,7 +2147,7 @@ it('rejects preparation if the original project is archived while the ready bind
   let writes = 0;
   w.beforeSave(async () => {
     if (++writes !== 2) return;
-    const projectId = (await (await createSqliteAgendaStore(w.db())).projectId(w.owner.ownerId))!;
+    const projectId = (await (await openSqliteAgendaStore(w.db())).projectId(w.owner.ownerId))!;
     const project = await real.projects.get(w.owner, projectId);
     await real.projects.update(w.owner, projectId, {
       name: project.name,

@@ -7,12 +7,13 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
-  SqliteStandardPluginStore,
+  openSqliteStandardPluginStore,
   StandardPluginService,
   type StandardAuthority,
   type StandardResourceOwner
 } from '@keeco/plugin-platform';
 import { PLUGIN_SCHEMA, parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
+import { readHostBundle } from '@keeco/plugins/composition';
 
 // A real Cordis owner verifies lifecycle/storage behavior; no model is involved.
 async function fixture() {
@@ -56,7 +57,7 @@ async function fixture() {
     authority,
     owners: { 'agent-skill': owner }
   };
-  let store = await SqliteStandardPluginStore.open(db, async () => identity);
+  let store = await openSqliteStandardPluginStore(db, async () => identity);
   let service = new StandardPluginService(store, options);
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
@@ -108,7 +109,7 @@ async function fixture() {
     async reopen() {
       await db.close();
       db = await SqliteDatabase.open(filename);
-      store = await SqliteStandardPluginStore.open(db, async () => identity);
+      store = await openSqliteStandardPluginStore(db, async () => identity);
       service = new StandardPluginService(store, options);
     },
     async close() {
@@ -119,6 +120,45 @@ async function fixture() {
     }
   };
 }
+
+it('imports bundled files in manifest order when the owner has only one upload slot', async () => {
+  const f = await fixture();
+  try {
+    const artifacts = new ArtifactService(
+      new InMemoryArtifactMetaStore(),
+      new InMemoryBlobStore(),
+      undefined,
+      {
+        maxObjectBytes: 1024 ** 2,
+        maxStoredBytes: 100 * 1024 ** 2,
+        maxOwnerStoredBytes: 100 * 1024 ** 2,
+        maxUploads: 8,
+        maxOwnerUploads: 1
+      }
+    );
+    const writes = vi.spyOn(artifacts, 'put');
+    const service = new StandardPluginService(f.store, { artifacts, authority: f.authority });
+    const { supply } = await readHostBundle('permission-control');
+    const revision = await service.importPackage(
+      f.actor,
+      supply,
+      'builtin-quota',
+      null,
+      undefined,
+      { channel: 'builtin' }
+    );
+    expect(writes.mock.calls.length).toBeGreaterThan(supply.files.length);
+    expect(revision.assets.map((asset) => asset.path)).toEqual(
+      supply.files.map((file) => file.path)
+    );
+    const receipt = await f.store.readStandard(f.actor.tenantId, (state) =>
+      state.imports.find((row) => row.idempotencyKey === 'builtin-quota')
+    );
+    expect(receipt).toMatchObject({ status: 'completed', assets: revision.assets });
+  } finally {
+    await f.close();
+  }
+});
 
 it('invalidates discovery metadata on a durable revision change without exposing another owner', async () => {
   const f = await fixture();
@@ -143,7 +183,7 @@ it('invalidates discovery metadata on a durable revision change without exposing
     first.clear();
     expect((await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId)).size).toBe(1);
     expect((await f.store.userComponentContext(f.actor.tenantId, newEntityId())).size).toBe(0);
-    const otherStore = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    const otherStore = await openSqliteStandardPluginStore(f.db, async () => f.identity);
     await otherStore.transactStandard(f.actor.tenantId, (state) => {
       state.installations[0]!.desiredState = 'disabled';
     });
@@ -158,16 +198,20 @@ it('initializes the current schema and reopens without changing owners, referenc
   const f = await fixture();
   try {
     const before = await f.store.transactStandard(f.actor.tenantId, (state) => state);
-    const rows = (await f.db.query('SELECT * FROM standard_plugin_state')).rows;
+    const rows = (await f.db.query('SELECT * FROM plugin_standard_tenants')).rows;
+    const audits = (await f.db.query('SELECT * FROM plugin_standard_audits')).rows;
     const admissions = (await f.db.query('SELECT * FROM plugin_component_admissions')).rows;
     expect(admissions).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      owner_key: `local-owner:${f.identity.id}`,
-      owner: JSON.stringify(f.identity)
-    });
+    expect(rows).toEqual([
+      expect.objectContaining({
+        tenant_id: f.actor.tenantId,
+        owner_key: `local-owner:${f.identity.id}`
+      })
+    ]);
     await f.reopen();
     expect(await f.store.transactStandard(f.actor.tenantId, (state) => state)).toEqual(before);
-    expect((await f.db.query('SELECT * FROM standard_plugin_state')).rows).toEqual(rows);
+    expect((await f.db.query('SELECT * FROM plugin_standard_tenants')).rows).toEqual(rows);
+    expect((await f.db.query('SELECT * FROM plugin_standard_audits')).rows).toEqual(audits);
     expect((await f.db.query('SELECT * FROM plugin_component_admissions')).rows).toEqual(
       admissions
     );
@@ -180,8 +224,7 @@ it('initializes the current schema and reopens without changing owners, referenc
 it('reads live plugin snapshots without mutation transactions and refreshes after another store commits', async () => {
   const f = await fixture();
   try {
-    const before = (await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows;
-    const queries = vi.spyOn(f.db, 'query');
+    const before = (await f.db.query('SELECT revision FROM plugin_standard_tenants')).rows;
     const mutations = vi.spyOn(f.store, 'transactStandard');
     const first = await f.service.inspect(f.actor, f.active.id);
     const component = first.revision.components[0]!;
@@ -206,18 +249,8 @@ it('reads live plugin snapshots without mutation transactions and refreshes afte
     });
     expect(await f.store.installationScope(f.actor.tenantId, newEntityId())).toBeNull();
     expect(mutations).not.toHaveBeenCalled();
-    const snapshotResults = await Promise.all(
-      queries.mock.calls.flatMap(([sql], index) =>
-        sql.includes('CASE WHEN revision=') ? [queries.mock.results[index]!.value] : []
-      )
-    );
-    expect(snapshotResults.length).toBeGreaterThan(1);
-    expect(snapshotResults.slice(1).every((result) => result.rows[0].state === null)).toBe(true);
-    queries.mockRestore();
     mutations.mockRestore();
-    expect((await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows).toEqual(
-      before
-    );
+    expect((await f.db.query('SELECT revision FROM plugin_standard_tenants')).rows).toEqual(before);
     await expect(
       f.store.readStandard(f.actor.tenantId, (state) => {
         state.installations[0]!.controlVersion++;
@@ -230,7 +263,7 @@ it('reads live plugin snapshots without mutation transactions and refreshes afte
       code: 'conflict'
     });
 
-    const other = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    const other = await openSqliteStandardPluginStore(f.db, async () => f.identity);
     const workspaceId = newEntityId();
     await other.transactStandard(f.actor.tenantId, (state) => {
       state.installations[0]!.controlVersion++;
@@ -255,6 +288,32 @@ it('reads live plugin snapshots without mutation transactions and refreshes afte
     ).rejects.toMatchObject({ code: 'cas_conflict' });
   } finally {
     vi.restoreAllMocks();
+    await f.close();
+  }
+});
+
+it('only publishes committed plugin state and detaches it from the writer', async () => {
+  const f = await fixture();
+  try {
+    const tenant = f.actor.tenantId;
+    const detail = { source: 'initial' };
+    await f.store.transactStandard(tenant, (state) => {
+      state.audits[0]!.detail = detail;
+    });
+    detail.source = 'changed by the caller';
+    const readDetail = () => f.store.readStandard(tenant, (state) => state.audits[0]!.detail);
+    expect(await readDetail()).toEqual({ source: 'initial' });
+
+    vi.spyOn(f.db, 'transact').mockRejectedValueOnce(new Error('write rejected'));
+    await expect(
+      f.store.transactStandard(tenant, (state) => {
+        state.audits[0]!.detail.source = 'uncommitted';
+      })
+    ).rejects.toThrow('write rejected');
+    expect(await readDetail()).toEqual({ source: 'initial' });
+    await f.reopen();
+    expect(await readDetail()).toEqual({ source: 'initial' });
+  } finally {
     await f.close();
   }
 });
@@ -397,14 +456,18 @@ it('cleans up an interrupted activation for its initiating actor and leaves the 
 it('rejects corruption of the current schema receipt without resetting plugin data', async () => {
   const f = await fixture();
   try {
-    const before = (await f.db.query('SELECT * FROM standard_plugin_state')).rows;
+    const state = async () => [
+      (await f.db.query('SELECT * FROM plugin_standard_tenants')).rows,
+      (await f.db.query('SELECT * FROM plugin_standard_audits')).rows
+    ];
+    const before = await state();
     await f.db.query(
-      "UPDATE keeco_domain_migrations SET checksum='invalid' WHERE domain='standard-plugins'"
+      "UPDATE keeco_domain_migrations SET checksum='invalid' WHERE domain='standard-plugin-tables'"
     );
-    await expect(
-      SqliteStandardPluginStore.open(f.db, async () => f.identity)
-    ).rejects.toMatchObject({ code: 'sqlite_migration_checksum_mismatch' });
-    expect((await f.db.query('SELECT * FROM standard_plugin_state')).rows).toEqual(before);
+    await expect(openSqliteStandardPluginStore(f.db, async () => f.identity)).rejects.toMatchObject(
+      { code: 'sqlite_migration_checksum_mismatch' }
+    );
+    expect(await state()).toEqual(before);
   } finally {
     await f.close();
   }
@@ -413,15 +476,20 @@ it('rejects corruption of the current schema receipt without resetting plugin da
 it('reopens and updates plugin history larger than one SQLite result', async () => {
   const f = await fixture();
   try {
-    const copies = 3 * 1024 * 1024;
+    // More rows, and more bytes, than one SQLite worker result carries.
+    const copies = 1024 * 1024;
     await f.db.query(
-      `UPDATE standard_plugin_state SET revision=revision+1,
-       state=json_set(state,'$.audits[0].detail.text',replace(hex(zeroblob(?)),'00','简报'))
-       WHERE tenant_id=?`,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<12000)
+       INSERT INTO plugin_standard_audits(id,tenant_id,record)
+       SELECT a.id || printf('-%05d',n.i), a.tenant_id,
+         json_set(a.record,'$.id',a.id || printf('-%05d',n.i),'$.action','history',
+           '$.detail',json_object('text',CASE WHEN n.i<=3 THEN replace(hex(zeroblob(?)),'00','简报') END))
+       FROM n, (SELECT * FROM plugin_standard_audits WHERE tenant_id=? ORDER BY id LIMIT 1) a`,
       [copies, f.actor.tenantId]
     );
-    const intact = (state: { audits: { detail: Record<string, unknown> }[] }) =>
-      state.audits[0]?.detail.text === '简报'.repeat(copies);
+    const intact = (state: { audits: { action: string; detail: Record<string, unknown> }[] }) =>
+      state.audits.filter((audit) => audit.action === 'history').length === 12000 &&
+      state.audits.filter((audit) => audit.detail.text === '简报'.repeat(copies)).length === 3;
     expect(await f.store.readStandard(f.actor.tenantId, intact)).toBe(true);
     const disabled = await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
     expect(disabled.observedState).toBe('installed_disabled');
@@ -451,7 +519,6 @@ it('updates plugins atomically after accumulated catalog history exceeds the wor
     expect(stopped.observedState).toBe('installed_disabled');
     await change((s) => {
       s.audits[0]!.detail = { changed: true };
-      s.audits.pop();
     });
     await f.reopen();
     const later = await change((s) => s.audits);

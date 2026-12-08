@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteDataRepository,
+  selectDataGraphSources,
   UnifiedDataStore,
   dataCollections,
   mutateDataGraph,
@@ -87,7 +87,7 @@ async function world() {
 it('retains exact graph references across a real retraction without restoring its live head or granting source access', async () => {
   const w = await world();
   const read = vi.spyOn(w.resources, 'read');
-  const selected = await SqliteDataRepository.selectGraphSources(w.db, w.inv, w.graph.generationId);
+  const selected = await selectDataGraphSources(w.db, w.inv, w.graph.generationId);
   expect(selected.catalog).toEqual([
     { id: w.graph.generationId, name: 'source.md', kind: 'graph', source: w.source }
   ]);
@@ -101,7 +101,7 @@ it('retains exact graph references across a real retraction without restoring it
   expect((await w.store.catalog(w.inv)).map((entry) => entry.id)).toEqual([
     w.document.generationId
   ]);
-  const after = await SqliteDataRepository.selectGraphSources(
+  const after = await selectDataGraphSources(
     w.db,
     { ...w.inv, operationId: newEntityId() },
     w.graph.generationId
@@ -121,9 +121,7 @@ it('retains exact graph references across a real retraction without restoring it
 
 it('requires a managed graph and the original owner and session binding', async () => {
   const w = await world();
-  await expect(
-    SqliteDataRepository.selectGraphSources(w.db, w.inv, w.document.generationId)
-  ).rejects.toThrow();
+  await expect(selectDataGraphSources(w.db, w.inv, w.document.generationId)).rejects.toThrow();
   const missingSession = { ...w.inv };
   delete missingSession.sessionId;
   for (const inv of [
@@ -131,9 +129,7 @@ it('requires a managed graph and the original owner and session binding', async 
     { ...w.inv, sessionId: newEntityId() },
     missingSession
   ])
-    await expect(
-      SqliteDataRepository.selectGraphSources(w.db, inv, w.graph.generationId)
-    ).rejects.toThrow();
+    await expect(selectDataGraphSources(w.db, inv, w.graph.generationId)).rejects.toThrow();
 });
 
 it.each([
@@ -146,11 +142,7 @@ it.each([
 ] as const)('rejects mutation of the original graph %s scope', async (field) => {
   const w = await world();
   const request = { ...w.inv };
-  const selected = await SqliteDataRepository.selectGraphSources(
-    w.db,
-    request,
-    w.graph.generationId
-  );
+  const selected = await selectDataGraphSources(w.db, request, w.graph.generationId);
   await expect(
     selected.withRead(async () => {
       await w.resources.read(w.inv, w.source);
@@ -194,11 +186,7 @@ it.each(['delete', 'owner_id', 'installation_id'] as const)(
     const original = (
       await w.db.query('SELECT * FROM data_collections WHERE id=?', [collection.collectionId])
     ).rows[0]!;
-    const selected = await SqliteDataRepository.selectGraphSources(
-      w.db,
-      request,
-      w.graph.generationId
-    );
+    const selected = await selectDataGraphSources(w.db, request, w.graph.generationId);
     const outside = new AsyncResource('graph-collection-control');
     try {
       await expect(
@@ -214,9 +202,9 @@ it.each(['delete', 'owner_id', 'installation_id'] as const)(
           );
         })
       ).rejects.toThrow();
-      await expect(
-        SqliteDataRepository.selectGraphSources(w.db, request, w.graph.generationId)
-      ).rejects.toThrow('data_collection_unavailable');
+      await expect(selectDataGraphSources(w.db, request, w.graph.generationId)).rejects.toThrow(
+        'data_collection_unavailable'
+      );
       await w.db.query(
         'INSERT OR REPLACE INTO data_collections(id,owner_id,installation_id,name,created_at) VALUES(?,?,?,?,?)',
         [
@@ -264,11 +252,7 @@ it.each(['generation', 'source', 'session', 'kind'] as const)(
   'fences graph %s changes after the final consumer read',
   async (change) => {
     const w = await world();
-    const selected = await SqliteDataRepository.selectGraphSources(
-      w.db,
-      w.inv,
-      w.graph.generationId
-    );
+    const selected = await selectDataGraphSources(w.db, w.inv, w.graph.generationId);
     const outside = new AsyncResource('graph-source-control');
     try {
       await expect(
@@ -299,11 +283,7 @@ it('expires detached graph SQL and retains the original cancellation signal', as
   const w = await world();
   const controller = new AbortController();
   const request = { ...w.inv, signal: controller.signal };
-  const selected = await SqliteDataRepository.selectGraphSources(
-    w.db,
-    request,
-    w.graph.generationId
-  );
+  const selected = await selectDataGraphSources(w.db, request, w.graph.generationId);
   let release!: () => void, late!: Promise<unknown>;
   const gate = new Promise<void>((resolve) => {
     release = resolve;

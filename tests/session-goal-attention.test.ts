@@ -4,14 +4,17 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import {
-  SqliteSessionStore,
   SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
   type SessionAdmissionRunPort,
   type SessionExecutionPort,
-  type SessionSqliteDatabase
+  type SessionSqliteDatabase,
+  migrateSqliteSessions,
+  openSqliteSessionStore
 } from '@keeco/session';
 
 const idle: SessionAdmissionRunPort = {
@@ -26,14 +29,19 @@ const idle: SessionAdmissionRunPort = {
   inputRun: async () => null,
   sessionHasLiveRuns: async () => false
 };
-function assemble(db: SessionSqliteDatabase, clock: () => Date) {
-  const store = new SqliteSessionStore(db, { bindSessionRun: async () => ({ outcome: 'bound' }) });
+async function assemble(db: SqliteDatabase, clock: () => Date) {
+  const store = await openSqliteSessionStore(db);
   const admission = new SqliteSessionAdmission(db, idle);
   const preflight = vi.fn<SessionExecutionPort['preflight']>(async () => ({
     ok: false,
     reason: 'model_not_authorized'
   }));
-  const submitRun = vi.fn(async () => ({ outcome: 'created' as const, runId: newEntityId() }));
+  await SqliteRunStore.open(db);
+  const submitRun = vi.fn(async (input: { sessionId: string }) => {
+    const runId = newEntityId();
+    await insertLedgerRun(db, input.sessionId, runId, clock());
+    return { outcome: 'created' as const, runId };
+  });
   const sessions = new SessionService({
     store,
     admission,
@@ -43,6 +51,35 @@ function assemble(db: SessionSqliteDatabase, clock: () => Date) {
   const engine = new SessionGoalContinuation({ store, goals: store, sessions, now: clock });
   return { store, admission, preflight, submitRun, sessions, engine };
 }
+async function copyPresentColumns(target: SqliteDatabase, sourcePath: string): Promise<void> {
+  await target.query('ATTACH DATABASE ? AS source', [sourcePath]);
+  try {
+    const tables = await target.query(
+      "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'keeco_%' AND name NOT LIKE 'sqlite_%'"
+    );
+    for (const name of tables.rows.map((row) => String(row['name']))) {
+      const present = new Set(
+        (await target.query('SELECT name FROM pragma_table_info(?)', [name])).rows.map(
+          (row) => row['name']
+        )
+      );
+      const columns = (
+        await target.query("SELECT name FROM pragma_table_info(?, 'source')", [name])
+      ).rows
+        .map((row) => row['name'])
+        .filter((column) => present.has(column))
+        .map((column) => `"${String(column)}"`)
+        .join(',');
+      if (columns)
+        await target.query(
+          `INSERT INTO main."${String(name)}" (${columns}) SELECT ${columns} FROM source."${String(name)}"`
+        );
+    }
+  } finally {
+    await target.query('DETACH DATABASE source');
+  }
+}
+
 it('upgrades an existing goal, preserves refused state over restart, then retries exactly the unconsumed wake', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-goal-attention-'));
   const path = join(root, 'state.db');
@@ -53,7 +90,8 @@ it('upgrades an existing goal, preserves refused state over restart, then retrie
     actor = { type: 'human' as const, id: newEntityId() };
   try {
     // Apply the frozen v1/v2 schema through the real migration owner. No v3
-    // column is created until the upgrade below; existing SQL stays unchanged.
+    // column is created until the upgrade below. The rows are written in a
+    // scratch database and only their v2 columns are carried over.
     const legacy: SessionSqliteDatabase = {
       query: db.query.bind(db),
       transaction: db.transaction.bind(db),
@@ -61,8 +99,10 @@ it('upgrades an existing goal, preserves refused state over restart, then retrie
       migrate: (domain, version, sql) =>
         version < 3 ? db.migrate(domain, version, sql) : Promise.resolve()
     };
-    let f = assemble(legacy, now);
-    await f.store.initialize();
+    await migrateSqliteSessions(legacy);
+    const scratchPath = join(root, 'scratch.db');
+    const scratch = await SqliteDatabase.open(scratchPath);
+    let f = await assemble(scratch, now);
     const draft = await f.sessions.createDraft(scope.tenantId, actor);
     const source = await f.sessions.submit(scope, actor, {
       submissionToken: draft.submissionToken,
@@ -87,13 +127,14 @@ it('upgrades an existing goal, preserves refused state over restart, then retrie
         executionOptions: { approvalMode: 'always_ask' }
       }
     });
+    await scratch.close();
+    await copyPresentColumns(db, scratchPath);
     expect(
       (await db.query('PRAGMA table_info(session_goals)')).rows.some(
         (row) => row.name === 'attention'
       )
     ).toBe(false);
-    f = assemble(db, now);
-    await f.store.initialize();
+    f = await assemble(db, now);
     expect(await f.store.getGoal(scope, source.sessionId, goal.id)).toEqual({
       ...goal,
       attention: null
@@ -120,8 +161,7 @@ it('upgrades an existing goal, preserves refused state over restart, then retrie
     expect(await f.admission.listInputs(scope, source.sessionId)).toHaveLength(1);
     await db.close();
     db = await SqliteDatabase.open(path);
-    f = assemble(db, now);
-    await f.store.initialize();
+    f = await assemble(db, now);
     clock += 2000;
     expect(await f.store.getGoal(scope, source.sessionId, goal.id)).toEqual(paused);
     expect(await f.engine.wakeDue()).toEqual([]);
@@ -153,8 +193,7 @@ it('rolls back the pause when its event fails and never persists arbitrary diagn
   const db = await SqliteDatabase.open(join(root, 'state.db'));
   try {
     const now = () => new Date();
-    const f = assemble(db, now);
-    await f.store.initialize();
+    const f = await assemble(db, now);
     const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
       actor = { type: 'human' as const, id: newEntityId() };
     const draft = await f.sessions.createDraft(scope.tenantId, actor);

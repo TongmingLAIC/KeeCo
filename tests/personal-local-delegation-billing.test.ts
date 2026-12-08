@@ -11,12 +11,16 @@ import type {
 } from '@keeco/model-gateway';
 import type { ModelClient, ModelGenerateRequest, RunRecord } from '@keeco/agent-runtime';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
-  SqliteDelegationUsageStore,
-  DelegationBudgetReconciler
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import { DelegationBudgetRecovery } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
 import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entry.js';
 
@@ -47,8 +51,8 @@ const TENANT = 'tenant-bill';
 describe('personal-local delegation billing composition (A04 request 17)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
-  let usage: SqliteDelegationUsageStore;
+  let inbox: SqlDelegationInboxStore;
+  let usage: SqlDelegationUsageStore;
   let budget: MemoryBudgetReservations;
   let budgetRecovery: DelegationBudgetRecovery;
   let catalog: ModelCatalogStore | null;
@@ -59,11 +63,9 @@ describe('personal-local delegation billing composition (A04 request 17)', () =>
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-billing-'));
     database = await SqliteDatabase.open(join(directory, 'billing.db'));
     // 'delegations' domain chain: v1 inbox → v2 outbox → v3 usage.
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    await new SqliteDelegationOutboxStore(database).initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
+    await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
     budget = new MemoryBudgetReservations(() => T0.getTime());
     budgetRecovery = new DelegationBudgetRecovery({
       budget,

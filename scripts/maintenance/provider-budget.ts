@@ -1,7 +1,7 @@
 /** Operator recovery; never infer remote completion merely from elapsed time. */
 import { loadConfig } from '@keeco/config';
-import { createPool, SqliteDatabase } from '@keeco/storage';
-import { PgBudgetReservations, SqliteBudgetReservations } from '@keeco/quota';
+import { createPool, postgresEngine, SqliteDatabase } from '@keeco/storage';
+import { SqlBudgetReservations, openSqliteBudgetReservations } from '@keeco/quota';
 
 const args = process.argv.slice(2);
 const option = (key: string) => {
@@ -21,7 +21,9 @@ const pool = config?.database
   : undefined;
 const db = sqlitePath ? await SqliteDatabase.open(sqlitePath) : undefined;
 try {
-  const store = pool ? new PgBudgetReservations(pool) : new SqliteBudgetReservations(db!);
+  const store = pool
+    ? new SqlBudgetReservations(postgresEngine(pool, { detached: true }))
+    : await openSqliteBudgetReservations(db!);
   const id = option('--confirm-ended');
   if (id) {
     if (!args.includes('--upstream-terminal-verified'))

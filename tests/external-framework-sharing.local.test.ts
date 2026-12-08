@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -24,7 +25,7 @@ import {
   parseFrameworkMcpConfig
 } from '../apps/api/src/local-mcp-discovery.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
 import { configSchema } from '@keeco/config';
 import { discoverCodexExecutable } from '@keeco/plugins/external-agents';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
@@ -78,7 +79,7 @@ async function fixture(localMcpListeners: () => Promise<string[]> = async () => 
     database: host.runtime.context.sqliteDatabase,
     seedNotification: async (title: string) => {
       const service = new NotificationService(
-        await SqliteNotificationStore.open(host.runtime.context.sqliteDatabase)
+        await openSqliteNotificationStore(host.runtime.context.sqliteDatabase)
       );
       return service.create({
         tenantId: boot.owner.tenantId,
@@ -1358,13 +1359,14 @@ it('resumes the hosted memory service that a crashed predecessor left fenced', a
   const status = async () => (await f.get(statusPath)).json();
   // Read through the file: the fixture's own handle belongs to the host that opened it first.
   const bindings = async () => {
-    const db = new DatabaseSync(join(dirname(f.project), 'data', 'data', 'keeco.sqlite3'), {
-      readOnly: true
-    });
+    const db = new DatabaseSync(
+      resolvePersonalDataRoot(join(dirname(f.project), 'data')).databaseFile,
+      {
+        readOnly: true
+      }
+    );
     try {
-      return db
-        .prepare("SELECT json_extract(facts, '$.state') AS state FROM mcp_installed_bindings")
-        .all();
+      return db.prepare('SELECT state FROM mcp_installed_bindings').all();
     } finally {
       db.close();
     }
@@ -1380,8 +1382,8 @@ it('resumes the hosted memory service that a crashed predecessor left fenced', a
     // the lease of that connection: the fence is still standing and nobody is left to confirm
     // it. The next boot must settle it on the lease boundary instead of failing forever.
     await f.database.query(
-      "UPDATE mcp_installed_bindings SET facts = json_set(facts, '$.state', 'releasing', '$.ownerId', 'crashed-owner', '$.ownerLeaseUntil', ?) WHERE json_extract(facts, '$.state') = 'ready'",
-      [new Date(Date.now() - 1000).toISOString()]
+      "UPDATE mcp_installed_bindings SET state = 'releasing', owner_lease_until = ?, facts = json_set(facts, '$.state', 'releasing', '$.ownerId', 'crashed-owner', '$.ownerLeaseUntil', ?) WHERE state = 'ready'",
+      Array(2).fill(new Date(Date.now() - 1000).toISOString())
     );
     await f.restart();
     const seen: string[] = [];

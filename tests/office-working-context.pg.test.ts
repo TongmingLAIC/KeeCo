@@ -2,22 +2,24 @@ import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import pg from 'pg';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   buildExecutionBinding,
   sessionToolEvidence,
   type AgentReferenceRequest
 } from '@keeco/agent-runtime';
-import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import {
   createPgOfficeWorkingResourceContributor,
   pgOfficeWorkingResourceSource,
-  PgSessionModelMessages,
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource,
   SessionEvidenceReader,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
@@ -31,9 +33,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const sessions = new PgSessionStore(pool),
+      const sessions = pgSessionStore(pool),
         runs = new PgRunStore(pool),
-        documents = new PgDocumentStore(pool, testDocumentContent(pool));
+        documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
       const actor = { tenantId: 'tenant', userId: 'owner' };
       const principal = {
         tenantId: 'tenant',
@@ -178,7 +180,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await insert('bad-digest', { ...valid, digest: 'wrong' });
         if (kind === 'harness') await insert('error-envelope', valid, { isError: true });
         const identity = (await runs.getWorkingIdentity(kind))!;
-        const query = vi.spyOn(pool, 'query');
+        const query = vi.spyOn(pg.Client.prototype, 'query');
         const facts = (await source.read(identity))!;
         expect(facts.totalResources).toBe(10);
         expect(facts.resources).toHaveLength(8);
@@ -189,8 +191,21 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         });
         expect(JSON.stringify(facts)).not.toMatch(/OMIT|BODY/);
         // Only the bounded projection, never raw input/result columns, leaves PostgreSQL.
-        const projection = query.mock.calls.find(([sql]) => String(sql).includes('WITH run AS'))!;
-        expect(projection[1]).toEqual([kind, 'tenant', 'workspace', principal, 8]);
+        const calls = query.mock.calls as unknown as [unknown, unknown?][];
+        const projection = calls.findIndex(([sql]) => String(sql).includes('AS document_id'));
+        expect(calls[projection]![1]).toEqual([kind, 8]);
+        const { fields, rows } = await (query.mock.results[projection]!
+          .value as Promise<pg.QueryResult>);
+        expect(rows).toHaveLength(8);
+        expect(fields.map(({ name }) => name).sort()).toEqual([
+          'call_id',
+          'digest',
+          'document_id',
+          'operation',
+          'recorded_at',
+          'total',
+          'version'
+        ]);
         query.mockRestore();
         const request: AgentReferenceRequest = {
           runId: kind,
@@ -216,7 +231,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await createPgOfficeWorkingResourceContributor(
           pool,
           new PgRunStore(pool),
-          new PgDocumentStore(pool, testDocumentContent(pool))
+          new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool))
         ).validate!(request, content);
         await pool.query(
           `UPDATE agent_runs SET binding=jsonb_set(binding,'{tools}','[]') WHERE id=$1`,
@@ -278,8 +293,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         // still-visible source from the prior legacy/native ledger.
         const resumeId = `resume-${kind}`;
         const callId = `${kind}-receipt-9`;
-        const messages = new PgSessionModelMessages(
-          pool,
+        const messages = new SessionModelMessages(
+          new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
           new PgRunLedgerPort(pool, { leaseMs: 30000 }),
           sessions
         );

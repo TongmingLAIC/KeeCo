@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
-import { resolvePersonalDataRoot } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['disposal', 'unexpected'] as const)(
@@ -124,7 +124,7 @@ it.each(['disposal', 'unexpected'] as const)(
       expect(running.runtime.context.whiteboard.lifecycle.active).toBe(false);
       const rows = (
         await running.runtime.context.sqliteDatabase.query(
-          "SELECT json_extract(record,'$.status') AS status FROM artifacts WHERE idempotency_key LIKE 'whiteboard-image-v%'"
+          "SELECT status FROM artifacts WHERE idempotency_key LIKE 'whiteboard-image-v%'"
         )
       ).rows;
       expect(rows).toHaveLength(1);
@@ -138,7 +138,7 @@ it.each(['disposal', 'unexpected'] as const)(
       });
       const owner = (await running.owners.current())!;
       const artifacts = new ArtifactService(
-        new SqliteArtifactMetaStore(running.runtime.context.sqliteDatabase),
+        new SqlArtifactMetaStore(sqliteEngine(running.runtime.context.sqliteDatabase)),
         new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir)
       );
       const ordinary = await artifacts.put({

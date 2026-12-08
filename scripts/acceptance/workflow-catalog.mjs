@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAgentPlatformStore, WorkflowAuthoringService } from '@keeco/plugins/agents';
+import { WorkflowAuthoringService, openSqliteAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   baseNode,
   definition,
@@ -111,7 +111,7 @@ try {
     !actor.unavailableFeatures.includes('workflowCatalog'),
     'assembled local workflow runtime must expose the authoring entry'
   );
-  const store = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+  const store = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
   const service = new WorkflowAuthoringService(store);
   const created = await api('/api/v1/workflows', {
     name: '目录核对流程',

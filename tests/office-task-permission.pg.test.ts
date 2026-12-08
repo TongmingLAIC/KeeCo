@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { CapabilityPermissions, permissionDigest } from '@keeco/execution-plane';
 import { OfficeTaskPermissionEvidence } from '../packages/execution-plane/dist/office-task-permission.js';
 import { buildApp } from '../apps/api/src/app.js';
@@ -105,7 +105,7 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
       );
       const run = (await runs.getRun(runId))!;
       const args = { arguments: { format, title: 'Isolated PPT' } };
-      const approvals = new PgRunToolApprovalPort(pool);
+      const approvals = new SqlRunToolApprovalPort(postgresEngine(pool));
       await approvals.recordPendingApproval({
         runId,
         runtimeSessionId: sessionId,

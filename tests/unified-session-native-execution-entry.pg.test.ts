@@ -7,7 +7,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
  * idempotency) and `agent_executions`/`agent_runtime_sessions` stay pure
  * projections/credentials.
  *
- * Two describes: (1) the projection over the REAL PgSessionStore /
+ * Two describes: (1) the projection over the REAL SqlSessionStore /
  * PgSessionAdmission twins and REAL agent_runs rows — alias convergence,
  * root/child discipline, live-root invariant under races, replay
  * idempotency, tenant scoping, honest run_already_bound; (2) the REAL
@@ -27,7 +27,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import {
   AgentRunService,
   type RunRecord,
@@ -71,14 +71,14 @@ async function freshSchema(): Promise<Pool> {
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   projection: SessionNativeExecutionProjection;
 }
 
 async function harness(): Promise<Harness> {
   const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   return {
     pool,

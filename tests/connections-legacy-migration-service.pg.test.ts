@@ -6,20 +6,20 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import type { Principal } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import {
   AccountIdentityService,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   readResourceUserAccount
 } from '@keeco/identity';
 import {
   ConnectionsHost,
-  PgConnectionCoreStore,
+  SqlConnectionCoreStore,
   EgressService,
   createHttpRequestConnector
 } from '@keeco/connections';
-import { PgCredentialStore } from '@keeco/credentials';
+import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   httpRequestProviderDefinition,
@@ -54,7 +54,9 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
       });
       const authentication = registered.login.principal.authentication;
       const userId = await accounts.ensureOwnerContext(authentication);
-      const user = await new PgIdentityStore(pool).getUser(userId);
+      const user = await new SqlIdentityStore(postgresEngine(pool, { detached: true })).getUser(
+        userId
+      );
       if (!user) throw new Error('Expected registered owner');
       const scope = { tenantId: user.tenantId, userId };
       const principal: Principal = {
@@ -88,10 +90,13 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
       const bothEntered = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const core = new PgConnectionCoreStore(pool, schema);
+      const core = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
       const host = new ConnectionsHost(context, {
         coreStore: core,
-        store: new PgCredentialStore(pool, new SecretsBox({ masterKey: generateMasterKey() })),
+        store: new SqlCredentialStore(
+          postgresIsolatedEngine(pool),
+          new SecretsBox({ masterKey: generateMasterKey() })
+        ),
         egress: new EgressService(context),
         adapters: [createHttpRequestConnector()],
         resolveAccountId: async (tenantId, id, reader) => {

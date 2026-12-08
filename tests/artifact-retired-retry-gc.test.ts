@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
+import { FsBlobStore, SqlArtifactMetaStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
 
@@ -14,11 +14,10 @@ it.each(retiredGcSchedules)(
     const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
       const owner = await ensureTestLocalOwner(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const meta = await openSqliteArtifactMetaStore(db);
       await exerciseRetiredRetryGc(
         meta,
-        new SqliteArtifactMetaStore(db),
+        new SqlArtifactMetaStore(sqliteEngine(db)),
         new FsBlobStore(join(root, 'blobs')),
         owner,
         schedule

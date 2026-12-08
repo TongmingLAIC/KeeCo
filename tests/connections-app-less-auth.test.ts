@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionAuthService,
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createSecretInputAuthMethod,
   createDeviceCodeAuthMethod,
   type ProviderDefinition
@@ -37,10 +38,9 @@ async function fixture() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const database = await SqliteDatabase.open(join(root, 'owner.sqlite'));
   cleanup.push(() => database.close());
-  const core = new SqliteConnectionCoreStore(database);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(database);
   const masterKey = generateMasterKey();
-  const credentials = await SqliteCredentialStore.open(database, new SecretsBox({ masterKey }));
+  const credentials = await openSqliteCredentialStore(database, new SecretsBox({ masterKey }));
   const context = new Context();
   cleanup.push(() => context.fiber.dispose());
   const registry = new ConnectorRegistry();
@@ -242,8 +242,8 @@ it('restores the same app-less attempt after the SQLite database and auth servic
   await f.database.close();
   const reopened = await SqliteDatabase.open(join(f.root, 'owner.sqlite'));
   cleanup.push(() => reopened.close());
-  const core = new SqliteConnectionCoreStore(reopened);
-  const credentials = await SqliteCredentialStore.open(
+  const core = new SqlConnectionCoreStore(sqliteEngine(reopened));
+  const credentials = await openSqliteCredentialStore(
     reopened,
     new SecretsBox({ masterKey: f.masterKey })
   );

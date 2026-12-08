@@ -2,9 +2,9 @@ import { deferred } from './helpers/resource-deferred.js';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
 import {
-  PgTraceStore,
+  TraceStore,
   archiveDueTraceTenants,
   archiveDueTraces,
   decodeTraceArchive,
@@ -135,7 +135,7 @@ it.each(['missing', 'corrupt'] as const)(
 
     store.put = put;
     expect(await apply()).toMatchObject({ deleted: 2, ledgerRows: 2, reconciled: true });
-    const traces = new PgTraceStore(pool);
+    const traces = new TraceStore(postgresEngine(pool, { detached: true }));
     for (const id of ids) {
       const detail = await traces.getTrace(store, tenantId, id);
       expect(detail).toMatchObject({ requestId: id, archived: true, totalTokens: 10 });
@@ -185,7 +185,7 @@ it.each(['COMMIT', 'ROLLBACK'] as const)(
         .toBe(true);
       await writer.query(finish);
       const report = await running;
-      const lookup = new PgTraceStore(pool);
+      const lookup = new TraceStore(postgresEngine(pool, { detached: true }));
       const legacyCommitted = finish === 'COMMIT';
       expect(await lookup.getTrace(store, tenantId, id)).toMatchObject({
         status: 'succeeded',

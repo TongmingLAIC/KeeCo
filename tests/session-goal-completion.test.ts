@@ -5,17 +5,18 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
-import { historyContentDigest, type CallRecord } from '@keeco/agent-runtime';
+import { historyContentDigest, SqliteRunStore, type CallRecord } from '@keeco/agent-runtime';
+import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
   InMemorySessionAdmission,
-  SqliteSessionStore,
   SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
   type SessionDelegationRecord,
-  type SessionAdmissionRunPort
+  type SessionAdmissionRunPort,
+  openSqliteSessionStore
 } from '@keeco/session';
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
@@ -102,10 +103,8 @@ async function fixture(sqlite = false) {
       await rm(root, { recursive: true, force: true });
     });
   }
-  const store = db
-    ? new SqliteSessionStore(db, { bindSessionRun: async () => ({ outcome: 'bound' }) })
-    : new InMemorySessionStore(core);
-  if (store instanceof SqliteSessionStore) await store.initialize();
+  const store = db ? await openSqliteSessionStore(db) : new InMemorySessionStore(core);
+  if (db) await SqliteRunStore.open(db);
   const admission = db ? new SqliteSessionAdmission(db, idle) : new InMemorySessionAdmission(core);
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
     actor = { type: 'human' as const, id: newEntityId() };
@@ -115,7 +114,10 @@ async function fixture(sqlite = false) {
     admission,
     execution: {
       preflight: async () => ({ ok: true }),
-      submitRun: async () => ({ outcome: 'created', runId }),
+      submitRun: async (input) => {
+        if (db) await insertLedgerRun(db, input.sessionId, runId);
+        return { outcome: 'created', runId };
+      },
       cancelRun: async () => true
     }
   });
@@ -414,10 +416,7 @@ it.each([false, true])(
       await f.db.close();
       const reopened = await SqliteDatabase.open(f.path);
       try {
-        const store = new SqliteSessionStore(reopened, {
-          bindSessionRun: async () => ({ outcome: 'bound' })
-        });
-        await store.initialize();
+        const store = await openSqliteSessionStore(reopened);
         expect(await store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(completed);
       } finally {
         await reopened.close();
@@ -622,12 +621,12 @@ it('retries atomic completion before settling the input after a database failure
 
 it('checks the session fence inside the SQLite completion transaction', async () => {
   const f = await fixture(true);
-  const transaction = f.db!.transaction.bind(f.db);
-  vi.spyOn(f.db!, 'transaction').mockImplementationOnce(async (statements) => {
+  const transact = f.db!.transact.bind(f.db);
+  vi.spyOn(f.db!, 'transact').mockImplementationOnce(async (work) => {
     await f.db!.query('UPDATE sessions SET next_input_seq=next_input_seq+1 WHERE id=?', [
       f.sessionId
     ]);
-    return transaction(statements);
+    return transact(work);
   });
   await expect(f.reconcile()).rejects.toThrow();
   expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.status).toBe('budget_exhausted');
@@ -852,10 +851,7 @@ it.each(['valid', 'missing-purpose', 'changed-purpose', 'changed-receipt', 'fail
     await f.db!.close();
     const reopened = await SqliteDatabase.open(f.path);
     try {
-      const store = new SqliteSessionStore(reopened, {
-        bindSessionRun: async () => ({ outcome: 'bound' })
-      });
-      await store.initialize();
+      const store = await openSqliteSessionStore(reopened);
       expect(await store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(goal);
       if (mode === 'valid')
         expect(goal.completion).toMatchObject({

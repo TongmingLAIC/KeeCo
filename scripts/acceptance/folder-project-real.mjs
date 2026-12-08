@@ -198,7 +198,7 @@ try {
     report.calls = provider.calls;
     report.events = (
       await host.runtime.context.sqliteDatabase.query(
-        'SELECT event FROM runtime_session_events ORDER BY session_id,seq'
+        'SELECT event FROM agent_session_events ORDER BY runtime_session_id,seq'
       )
     ).rows
       .map((r) => JSON.parse(String(r.event)))

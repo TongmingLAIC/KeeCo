@@ -4,15 +4,16 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
 import {
   PgRunStore,
   initialDriverState,
   workingRunIdentity,
   type AgentReferenceRequest
 } from '@keeco/agent-runtime';
-import { createPgTaskContinuationContributor } from '@keeco/execution-plane';
+import { readResourceIdentity } from '@keeco/identity';
+import { createTaskContinuationContributor } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -39,7 +40,7 @@ it.skipIf(!existsSync(configPath))(
       const profile = (await app.inject({ url: '/api/v1/account/profile', headers })).json();
       const context = (await app.inject({ url: '/api/v1/account/contexts', headers })).json()
         .contexts[0];
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       await sessions.createSession({
         sessionId: 'session',
         tenantId: context.tenantId,
@@ -114,7 +115,13 @@ it.skipIf(!existsSync(configPath))(
         scope: { tenantId: context.tenantId, workspaceId: 'workspace' },
         sessionId: 'session'
       };
-      const contributor = createPgTaskContinuationContributor(pool, source);
+      const continuation = (runs: typeof source) =>
+        createTaskContinuationContributor(
+          postgresEngine(pool, { detached: true }),
+          (lookup) => readResourceIdentity(pool, lookup),
+          runs
+        );
+      const contributor = continuation(source);
       const content = (await contributor.contribute(request))!;
       const state = JSON.parse(content);
       expect(state.predecessors.map((value: { runId: string }) => value.runId)).toEqual([
@@ -135,9 +142,7 @@ it.skipIf(!existsSync(configPath))(
         ]
       });
       expect(content).not.toContain('PRIVATE_TOOL_BODY');
-      expect(
-        await createPgTaskContinuationContributor(pool, new PgRunStore(pool)).contribute(request)
-      ).toBe(content);
+      expect(await continuation(new PgRunStore(pool)).contribute(request)).toBe(content);
       await pool.query(
         "UPDATE agent_calls SET status='succeeded',result='{}',updated_at=now() WHERE id='effect'"
       );

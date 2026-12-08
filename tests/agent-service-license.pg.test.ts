@@ -1,3 +1,4 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -5,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgAuthorizationAuditStore } from '@keeco/identity';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
+import { SqlAuthorizationAuditStore } from '@keeco/identity';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { serviceLicenseContract, licenseFixture } from './helpers/agent-service-license.js';
 import { serviceLicenseDelegationContract } from './helpers/agent-service-license-delegation.js';
@@ -23,12 +24,16 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       await migrate(pool, resolve('migrations'), schema);
       return {
         pool,
-        store: new PgAgentPlatformStore(pool),
-        audit: new PgAuthorizationAuditStore(pool),
+        store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        audit: new SqlAuthorizationAuditStore(postgresEngine(pool)),
         async reopen() {
           return {
-            store: new PgAgentPlatformStore(reader),
-            audit: new PgAuthorizationAuditStore(reader)
+            store: new SqlAgentPlatformStore(postgresEngine(reader, { detached: true }), {
+              personalDataOwner: 'accountId'
+            }),
+            audit: new SqlAuthorizationAuditStore(postgresEngine(reader))
           };
         },
         async close() {

@@ -13,21 +13,19 @@ import {
   ProjectRepositoryClones,
   ProjectWorkspaceManager,
   projectWorkspaceDirectory,
+  repositoryCloneAuthorityReader,
   type ProjectRepositoryCloneStart
 } from '@keeco/execution-plane';
-import { PgProjectFiles, PgProjects, projectOwnerAccount } from '@keeco/plugins/sessions';
+import { pgProjectFiles, pgProjects, projectOwnerAccount } from '@keeco/plugins/sessions';
 import type { RepositoryCloneRunner } from '@keeco/plugins/project-files';
 import { accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
-import type { PoolClient } from 'pg';
+import type { StorageTransaction } from '@keeco/storage';
 
 // These owner tests supply their own authority; real connection grants are
 // exercised by repository-clone-server.pg.test.ts.
-const authorityReader = (db: PoolClient) => ({
-  resolveAccountId: (tenantId: string, userId: string) =>
-    projectOwnerAccount(db, { tenantId, userId }),
-  readRecord: async () => undefined
-});
+const authorityReader = (tx: StorageTransaction) =>
+  repositoryCloneAuthorityReader(tx, { holdRecord: async () => undefined });
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
@@ -54,7 +52,7 @@ testPg(
         )
       ).rows[0]!;
       const actor = { tenantId: String(user.tenant_id), userId: String(user.id) };
-      const accountId = (await projectOwnerAccount(world.pool, actor))!;
+      const accountId = (await projectOwnerAccount(pgProjects(world.pool), actor))!;
       let transactionalChecks = 0,
         accountUpdateBlocked = false;
       let accountUpdate: Promise<void> = Promise.resolve();
@@ -65,8 +63,8 @@ testPg(
             await writeFile(join(destination, 'main.ts'), 'export {};');
           }
         },
-        authorityReader: (db) => ({
-          ...authorityReader(db),
+        authorityReader: (tx) => ({
+          ...authorityReader(tx),
           resolveAccountId: async (tenantId, userId) => {
             transactionalChecks++;
             if (transactionalChecks === 2) {
@@ -80,11 +78,11 @@ testPg(
                 .then(() => {})
                 .finally(() => competing.release());
               for (let attempt = 0; attempt < 100; attempt++) {
-                const waiting = await db.query<{ blocked: boolean }>(
-                  'SELECT cardinality(pg_blocking_pids($1))>0 AS blocked',
+                const waiting = await tx.query(
+                  'SELECT cardinality(pg_blocking_pids(?))>0 AS blocked',
                   [pid]
                 );
-                if (waiting.rows[0]!.blocked) {
+                if (waiting.rows[0]!['blocked'] === 1) {
                   accountUpdateBlocked = true;
                   break;
                 }
@@ -92,7 +90,7 @@ testPg(
               }
               expect(accountUpdateBlocked).toBe(true);
             }
-            return projectOwnerAccount(db, { tenantId, userId });
+            return authorityReader(tx).resolveAccountId!(tenantId, userId);
           }
         })
       });
@@ -127,7 +125,7 @@ testPg(
           revalidate: async (reader) => {
             const current = reader
               ? await reader.resolveAccountId!(actor.tenantId, actor.userId)
-              : await projectOwnerAccount(world.pool, actor);
+              : await projectOwnerAccount(pgProjects(world.pool), actor);
             expect(current).toBe(accountId);
           }
         }
@@ -192,7 +190,7 @@ testPg(
         },
         authority: {
           ...actor,
-          accountId: (await projectOwnerAccount(world.pool, actor))!,
+          accountId: (await projectOwnerAccount(pgProjects(world.pool), actor))!,
           connectionId: newEntityId(),
           lifetime: new AbortController().signal,
           revalidate: vi.fn(async () => {})
@@ -294,7 +292,7 @@ testPg(
       expect((await git(destination, ['remote', 'get-url', 'origin'])).stdout.trim()).toBe(
         input.repository.cloneUrl
       );
-      const files = new PgProjectFiles(world.pool);
+      const files = pgProjectFiles(world.pool);
       const main = await files.read(actor, projectId, 'main.ts');
       expect('text' in main && main.text).toContain('answer = 42');
       expect((await files.read(actor, projectId, 'image.bin')).formatClass).toBe('binary');
@@ -411,7 +409,7 @@ testPg(
       expect(failed.error).toContain('1 MiB');
       expect(failed.projectId).toBeNull();
       expect((await readFile(join(downloadTarget, 'large.bin'))).length).toBe(1_048_577);
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(1);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(1);
 
       let began!: () => void;
       const started = new Promise<void>((resolve) => {
@@ -442,7 +440,7 @@ testPg(
       expect((await terminal(observer, pending.id)).status).toBe('canceled');
       expect(stopped).toBe(true);
       expect(await readFile(join(downloadTarget, 'partial'), 'utf8')).toBe('downloaded');
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(1);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(1);
       // Revocation during a running download must stop further publication, even
       // when no browser remains connected to the request that admitted the job.
       let revoked = false,
@@ -481,7 +479,7 @@ testPg(
       revoked = true;
       expect((await terminal(observer, revocationJob.id)).status).toBe('failed');
       expect(revocationStopped).toBe(true);
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(1);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(1);
 
       // Shutdown also drains admissions that have not yet inserted their durable
       // claim. Otherwise a late admission could escape the host's lifecycle.
@@ -540,7 +538,7 @@ testPg(
         status: 'completed'
       });
       expect(downloads).toBe(2);
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(2);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(2);
       const rows = (await world.pool.query('SELECT record FROM repository_clone_jobs')).rows;
       expect(JSON.stringify(rows)).not.toContain(input.token);
     } finally {

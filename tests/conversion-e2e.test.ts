@@ -1,4 +1,5 @@
 import { accountAuthority } from './helpers/account-world.js';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
 
 import type { SessionPrincipal } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
@@ -23,13 +24,7 @@ import {
 } from '@keeco/agent-platform';
 import { SkillService, InMemorySkillStore } from '@keeco/skills';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import {
-  IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryIdentityTransactor
-} from '@keeco/identity';
+import { IdentityAuthorizationService } from '@keeco/identity';
 import { MatterService } from './helpers/retired-matter/index.js';
 import {
   ConversionService,
@@ -130,7 +125,8 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
     guard
   } = await accountAuthority(authCleanup, TENANT);
   const identity = { resolveSession: guard.resolve };
-  const identityStore = new InMemoryIdentityStore();
+  const directory = await openIdentityDirectory({ now: () => NOW });
+  authCleanup.push(() => directory.close());
   const user = await accountDirectory.createUser({
     email: 'user@example.com',
     displayName: 'User',
@@ -156,15 +152,13 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
     userAgent: 'vitest'
   });
   if (!userLogin || !adminLogin) throw new Error('test logins must succeed');
-  await identityStore.createUser(user);
-  await identityStore.createUser(admin);
-  const directory = new InMemoryRoleDirectoryStore(identityStore, () => NOW);
-  directory.defineTenantStatus(TENANT, 'active');
+  await directory.seedUser({ id: user.id, tenantId: TENANT, roles: ['member'] });
+  await directory.seedUser({ id: admin.id, tenantId: TENANT, roles: ['tenant_admin'] });
   const authorization = new IdentityAuthorizationService({
-    users: identityStore,
-    directory,
-    transactor: new MemoryIdentityTransactor(),
-    audit: new InMemoryIdentityAuditLog(),
+    users: directory.users,
+    directory: directory.directory,
+    transactor: directory.transactor,
+    audit: directory.audit,
     now: () => NOW
   });
 

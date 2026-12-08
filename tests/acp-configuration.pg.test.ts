@@ -4,11 +4,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AcpClientRole,
-  PgAcpProtocolStore,
+  SqlAcpProtocolStore,
   executionPrincipalFromTransport
 } from '@keeco/protocol-acp';
 
@@ -24,7 +24,7 @@ const configPath = resolve('.local/test-database.yaml');
       const roles: AcpClientRole[] = [];
       try {
         await migrate(pool, resolve('migrations'), schema);
-        const store = new PgAcpProtocolStore(pool, { schema });
+        const store = new SqlAcpProtocolStore(postgresEngine(pool, { detached: true }));
         const principal = {
           kind: 'user' as const,
           id: newEntityId(),
@@ -78,7 +78,7 @@ const configPath = resolve('.local/test-database.yaml');
         await role.close();
         const fresh = new AcpClientRole({
           ...deps,
-          protocolStore: new PgAcpProtocolStore(pool, { schema })
+          protocolStore: new SqlAcpProtocolStore(postgresEngine(pool, { detached: true }))
         });
         roles.push(fresh);
         const history = await fresh.configurationHistory({

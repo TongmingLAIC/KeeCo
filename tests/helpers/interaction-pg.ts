@@ -66,7 +66,8 @@ export async function openInteractionPgDatabase(): Promise<InteractionPgDatabase
         'migrations/0268_interaction_session_resources.sql',
         'migrations/0269_interaction_enterprise_attach.sql',
         'migrations/0270_interaction_enterprise_devices.sql',
-        'migrations/0413_interaction_lease_handback.sql'
+        'migrations/0413_interaction_lease_handback.sql',
+        'migrations/0540_interaction_resource_attach_endpoint.sql'
       ]) {
         const ddl = await readFile(resolve(file), 'utf8');
         await client.query(ddl);

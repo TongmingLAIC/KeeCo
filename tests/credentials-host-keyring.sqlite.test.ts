@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsAccess, SecretsBox, generateMasterKey, type MasterKeyState } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 
@@ -23,7 +23,7 @@ async function fixture() {
     historical: async (id) => slots.find((slot) => slot.keyId === id) ?? null,
     retiredKeyIds: async () => slots.slice(0, current).map((slot) => slot.keyId)
   });
-  const credentials = await SqliteCredentialStore.open(db, () => secrets.box());
+  const credentials = await openSqliteCredentialStore(db, () => secrets.box());
   const tenant = newEntityId(),
     key = credentialKey('provider-app', newEntityId());
   return {

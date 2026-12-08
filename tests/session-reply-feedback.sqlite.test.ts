@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { SqliteReplyFeedbackStore } from '../apps/api/src/feedback-store.js';
+import { openSqliteReplyFeedbackStore } from '../apps/api/src/feedback-store.js';
 import { registerSessionFeedbackRoutes } from '../apps/api/src/session-feedback.js';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -18,12 +18,7 @@ async function setup() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   let db = await SqliteDatabase.open(join(root, 'owner.db'));
   cleanup.push(() => db.close());
-  const store = new SqliteSessionStore(db, {
-    bindSessionRun: async () => {
-      throw new Error('No execution in feedback persistence test');
-    }
-  });
-  await store.initialize();
+  const store = await openSqliteSessionStore(db);
   const scope = { tenantId: newEntityId() };
   const userId = newEntityId();
   const sessionId = newEntityId();
@@ -46,7 +41,7 @@ async function setup() {
     payload: { text: '保存的回复', sourceInputSeq: 1 },
     now: new Date()
   });
-  const feedback = await SqliteReplyFeedbackStore.open(db);
+  const feedback = await openSqliteReplyFeedbackStore(db);
   const app = Fastify();
   cleanup.push(() => app.close());
   registerSessionFeedbackRoutes(app, {
@@ -72,7 +67,7 @@ async function setup() {
     reopen: async () => {
       await db.close();
       db = await SqliteDatabase.open(join(root, 'owner.db'));
-      return SqliteReplyFeedbackStore.open(db);
+      return openSqliteReplyFeedbackStore(db);
     }
   };
 }

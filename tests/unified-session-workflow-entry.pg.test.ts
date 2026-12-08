@@ -1,7 +1,7 @@
 /**
  * US11 workflow entry (migration map §2, Workflows row): graph 编译产物作为
  * Session 的 sealed_strategy='graph' root Run. Two describes: (1) the
- * projection over the REAL PgSessionStore/PgSessionAdmission twins and REAL
+ * projection over the REAL SqlSessionStore/PgSessionAdmission twins and REAL
  * agent_runs rows — per-execution Session convergence, root/graph/mainline
  * binding, replay idempotency, tenant namespaces, title derivation, honest
  * run_already_bound; (2) the REAL PgWorkflowRuntime + second AgentRunService
@@ -21,16 +21,16 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
-  type CatalogActor
+  type CatalogActor,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { AgentRunService, LocalTrustedTarget, PgRunStore } from '@keeco/agent-runtime';
 import {
@@ -41,11 +41,11 @@ import {
   workflowBindingAuthority
 } from '@keeco/execution-plane';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { modelCallGraph as graphSpec } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
@@ -92,14 +92,14 @@ async function insertRun(pool: Pool, id: string, tenantId = TENANT): Promise<voi
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   projection: SessionWorkflowProjection;
 }
 
 async function harness(): Promise<Harness> {
   const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   return {
     pool,
@@ -108,7 +108,9 @@ async function harness(): Promise<Harness> {
     projection: new SessionWorkflowProjection({
       store,
       admission,
-      workflows: new PgAgentPlatformStore(pool)
+      workflows: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
     })
   };
 }
@@ -372,7 +374,9 @@ async function glueFixture(): Promise<GlueFixture> {
   );
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 
-  const catalog = new PgModelCatalogStore(pool);
+  const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -416,7 +420,9 @@ async function glueFixture(): Promise<GlueFixture> {
   });
   const targets = [new LocalTrustedTarget(dispatchClient, [])];
 
-  const agentPlatformStore = new PgAgentPlatformStore(pool);
+  const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const authoring = new WorkflowAuthoringService(agentPlatformStore);
   const lifecycle = new WorkflowLifecycleService(agentPlatformStore);
   const spec = graphSpec(model.id);
@@ -470,15 +476,22 @@ async function glueFixture(): Promise<GlueFixture> {
       targets,
       scope: graphPrincipal
     },
-    new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
+    new WorkflowAgentPinAuthority({
+      store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
+      models: catalog
+    })
   );
   const store = new PgRunStore(pool);
-  const sessionStore = new PgSessionStore(pool);
+  const sessionStore = pgSessionStore(pool);
   const sessionAdmission = new PgSessionAdmission(pool);
   const projection = new SessionWorkflowProjection({
     store: sessionStore,
     admission: sessionAdmission,
-    workflows: new PgAgentPlatformStore(pool)
+    workflows: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    })
   });
   const projectionMode = { fail: false };
   const runtime = new PgWorkflowRuntime({
@@ -599,7 +612,7 @@ describePg('US11 workflow lane session projection (real runtime + graph service)
     expect(String(row.agent_run_id)).not.toBe('');
     expect(await runCount(f, executionId)).toBe(1);
     const runId = String(row.agent_run_id);
-    const sessionStore = new PgSessionStore(f.pool);
+    const sessionStore = pgSessionStore(f.pool);
     const alias = await sessionStore.resolveAlias(graphPrincipal.tenantId, 'workflow', executionId);
     expect(alias).not.toBeNull();
     const session = await sessionStore.getSession(
@@ -647,7 +660,7 @@ describePg('US11 workflow lane session projection (real runtime + graph service)
     expect(row.status).toBe('succeeded');
     expect(await runCount(f, executionId)).toBe(1);
     expect(String(row.agent_run_id)).toBe(await runIdOf(f, executionId));
-    const sessionStore = new PgSessionStore(f.pool);
+    const sessionStore = pgSessionStore(f.pool);
     const alias = await sessionStore.resolveAlias(graphPrincipal.tenantId, 'workflow', executionId);
     expect(alias).not.toBeNull();
     const run = await f.pool.query<{ session_id: string | null; run_role: string | null }>(
@@ -664,7 +677,7 @@ describePg('US11 workflow lane session projection (real runtime + graph service)
     await f.runtime.pump();
     await f.runtime.pump();
     expect(await runCount(f, executionId)).toBe(1);
-    const sessionStore = new PgSessionStore(f.pool);
+    const sessionStore = pgSessionStore(f.pool);
     const alias = await sessionStore.resolveAlias(graphPrincipal.tenantId, 'workflow', executionId);
     expect(alias).not.toBeNull();
     const started = await f.pool.query<{ count: string }>(

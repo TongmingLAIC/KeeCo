@@ -1,11 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  InMemoryServiceAccountStore,
-  MemoryIdentityTransactor,
   ServiceAccountService,
   type AuthorizationActor,
   type ServiceAccountWriteInput
@@ -24,10 +19,11 @@ import {
   MachineCredentialError,
   MachineCredentialFailureLog
 } from '../apps/api/src/protocol-authentication.js';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01c C5: the MachineCredentialAuthority adapter over the
- * real C1/C2 services. Invariants: the subject is the ACCOUNT
+ * The MachineCredentialAuthority adapter over the real services (a
+ * throwaway SQLite identity directory, memory gateway keys). Invariants: the subject is the ACCOUNT
  * (`{kind:'service', id}`), never the owner; the account is re-read per
  * authentication (disabled account, suspended owner, revoked/expired/
  * rotated key all fail the next call, each with a deterministic code);
@@ -43,12 +39,16 @@ const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 const TENANT = 'tenant-a';
 const MANAGER: AuthorizationActor = { userId: 'manager', tenantId: TENANT };
 
-function makeWorld() {
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((directory) => directory.close()));
+});
+
+async function makeWorld() {
   const clock = { now: FIXED_NOW };
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+  const h = await openIdentityDirectory({ now: () => clock.now });
+  opened.push(h);
+  const { users, directory, transactor, audit } = h;
   const service = new IdentityAuthorizationService({
     users,
     directory,
@@ -56,25 +56,10 @@ function makeWorld() {
     audit,
     now: () => clock.now
   });
-  directory.defineTenantStatus(TENANT, 'active');
-  users.createUser({
-    id: 'manager',
-    tenantId: TENANT,
-    email: 'manager@example.com',
-    displayName: 'Manager',
-    roles: ['api_admin'],
-    passwordHash: 'test-hash'
-  });
-  users.createUser({
-    id: 'colleague',
-    tenantId: TENANT,
-    email: 'colleague@example.com',
-    displayName: 'Colleague',
-    roles: ['member'],
-    passwordHash: 'test-hash'
-  });
+  await h.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
+  await h.seedUser({ id: 'colleague', tenantId: TENANT, roles: ['member'] });
 
-  const accountStore = new InMemoryServiceAccountStore(users);
+  const accountStore = h.serviceAccounts;
   const accounts = new ServiceAccountService({
     store: accountStore,
     authorization: service,
@@ -135,7 +120,7 @@ type MintGrant = Partial<
 >;
 
 async function mintKey(
-  world: ReturnType<typeof makeWorld>,
+  world: Awaited<ReturnType<typeof makeWorld>>,
   grant: MintGrant = {}
 ): Promise<{ accountId: string; keyId: string; token: string }> {
   const account = await world.accounts.create(MANAGER, {
@@ -162,7 +147,7 @@ function rejection(error: unknown): MachineCredentialError {
 
 describe('machine credential authority', () => {
   it('authenticates a governed key to the service subject, never the owner', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId, token } = await mintKey(world);
 
     const credential = await world.authority.authenticate({ bearer: `Bearer ${token}` });
@@ -181,7 +166,7 @@ describe('machine credential authority', () => {
   });
 
   it('requires a bearer credential and rejects malformed or unknown tokens without echoing them', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { token } = await mintKey(world);
 
     const missing = rejection(
@@ -205,7 +190,7 @@ describe('machine credential authority', () => {
   });
 
   it('rejects personal keys: they are user credentials, not machine credentials', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { token } = await world.keys.create({ tenantId: TENANT, userId: 'manager', name: 'p' });
     const error = rejection(
       await world.authority.authenticate({ bearer: `Bearer ${token}` }).catch((e: unknown) => e)
@@ -214,7 +199,7 @@ describe('machine credential authority', () => {
   });
 
   it('re-reads the account: a disabled account fails the very next authentication', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, token } = await mintKey(world);
     await expect(
       world.authority.authenticate({ bearer: `Bearer ${token}` })
@@ -235,7 +220,7 @@ describe('machine credential authority', () => {
   });
 
   it('enforces the credential IP allowlist with CIDR and fails closed without an address', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { token } = await mintKey(world, {
       ipAllowlist: ['10.0.0.0/8', '192.168.1.5', '::1/128']
     }); // empty key request inherits the account allowlist
@@ -264,7 +249,7 @@ describe('machine credential authority', () => {
   });
 
   it('enforces the endpoint scope with the legacy wildcard semantics; absent = unrestricted', async () => {
-    const restricted = makeWorld();
+    const restricted = await makeWorld();
     const narrow = await mintKey(restricted, { endpointScope: ['/v1/*'] });
     await expect(
       restricted.authority.authenticate({
@@ -284,7 +269,7 @@ describe('machine credential authority', () => {
     );
     expect(blocked.code).toBe('machine_credential_endpoint_rejected');
 
-    const open = makeWorld(); // empty endpointScope = no restriction recorded
+    const open = await makeWorld(); // empty endpointScope = no restriction recorded
     const any = await mintKey(open, { endpointScope: [] });
     await expect(
       open.authority.authenticate({ bearer: `Bearer ${any.token}`, endpoint: '/anything' })
@@ -292,7 +277,7 @@ describe('machine credential authority', () => {
   });
 
   it('a revoked key stops authenticating', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { keyId, token } = await mintKey(world);
     await world.governed.revoke(MANAGER, keyId);
     const error = rejection(
@@ -304,7 +289,7 @@ describe('machine credential authority', () => {
 
 describe('machine credential revalidation (§4)', () => {
   it('allows a healthy credential and reports the current revision and intersection', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world, { scopes: ['models.read', 'models.write'] });
 
     const verdict = await world.authority.revalidate({
@@ -338,7 +323,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('a narrowed key intersects: the effective grant is account ∩ key scopes', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const account = await world.accounts.create(MANAGER, {
       tenantId: TENANT,
       name: 'CI Bot',
@@ -373,7 +358,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('an empty operation dimension denies EVERYTHING: protocol access is an explicit grant', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const account = await world.accounts.create(MANAGER, {
       tenantId: TENANT,
       name: 'No operations',
@@ -398,7 +383,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('revocation, expiry and the rotation deadline each deny with their own reason', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
     const subject = { kind: 'service', id: accountId } as const;
 
@@ -473,7 +458,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('account and owner state deny deterministically: disabled, suspended owner, missing account', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world, { ownerUserId: 'colleague' });
     const subject = { kind: 'service', id: accountId } as const;
     const query = {
@@ -486,12 +471,12 @@ describe('machine credential revalidation (§4)', () => {
     await expect(world.authority.revalidate(query)).resolves.toMatchObject({ decision: 'allow' });
 
     // Owner suspended: the account is fine, the OWNER is not.
-    world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
+    await world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
     await expect(world.authority.revalidate(query)).resolves.toMatchObject({
       decision: 'deny',
       reason: 'owner_inactive'
     });
-    world.users.setUserStatus('colleague', 'active', FIXED_NOW.toISOString());
+    await world.users.setUserStatus('colleague', 'active', FIXED_NOW.toISOString());
     await expect(world.authority.revalidate(query)).resolves.toMatchObject({ decision: 'allow' });
 
     // Account disabled.
@@ -520,7 +505,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('a credential bound to ANOTHER account is not this subject’s credential', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const a = await mintKey(world);
     const b = await mintKey(world);
     await expect(
@@ -534,7 +519,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('workspace scope: the account boundary and a narrowed key both apply', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const scoped = await mintKey(world, { workspaceScope: ['ws-1', 'ws-2'] });
     const subject = { kind: 'service', id: scoped.accountId } as const;
     await expect(
@@ -606,7 +591,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('endpoint and address resource checks deny with their own reasons', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world, {
       endpointScope: ['/v1/*'],
       ipAllowlist: ['10.0.0.0/8']
@@ -635,7 +620,7 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('a dependency failure is unavailable — and nothing stale survives the outage', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
     const query = {
       tenantId: TENANT,
@@ -674,7 +659,7 @@ describe('machine credential revalidation (§4)', () => {
     });
 
     // The key authority closing is unavailable too, for both ports.
-    const fresh = makeWorld();
+    const fresh = await makeWorld();
     const minted = await mintKey(fresh);
     fresh.keys.close();
     await expect(
@@ -695,13 +680,13 @@ describe('machine credential revalidation (§4)', () => {
   });
 
   it('an owner suspended between authentications fails the next authenticate distinctly', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { token } = await mintKey(world, { ownerUserId: 'colleague' });
     await expect(
       world.authority.authenticate({ bearer: `Bearer ${token}` })
     ).resolves.toMatchObject({ subjectKind: 'service' });
 
-    world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
+    await world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
     const error = rejection(
       await world.authority.authenticate({ bearer: `Bearer ${token}` }).catch((e: unknown) => e)
     );
@@ -713,7 +698,7 @@ describe('machine credential revalidation (§4)', () => {
     // The adapter's own account re-read is the second line of defense: wire
     // a key service WITHOUT the accounts reader and a disabled account still
     // fails the next authentication, now with the distinct account code.
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, token } = await mintKey(world);
     const bareKeys = new GatewayKeyService(world.keysStore, { now: () => world.clock.now });
     const bareAuthority = createMachineCredentialAuthority({
@@ -737,7 +722,7 @@ describe('machine credential revalidation (§4)', () => {
 
 describe('machine credential replacement (§5)', () => {
   it('resolves the stored successor of a governed rotation, even past the deadline', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
     const rotated = await world.governed.rotate(MANAGER, keyId, { overlapHours: 1 });
 
@@ -764,7 +749,7 @@ describe('machine credential replacement (§5)', () => {
   });
 
   it('an unlinked or widening hand-over is a RECORDED recoverable rejection', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
 
     // No rotation yet: no link.
@@ -840,7 +825,7 @@ describe('machine credential replacement (§5)', () => {
   });
 
   it('a non-service subject or an unavailable key authority rejects without recording', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
     await expect(
       world.authority.resolveCredentialReplacement({
@@ -854,7 +839,7 @@ describe('machine credential replacement (§5)', () => {
       recorded: false
     });
 
-    const closed = makeWorld();
+    const closed = await makeWorld();
     const minted = await mintKey(closed);
     closed.keys.close();
     const rejected = await closed.authority.resolveCredentialReplacement({
@@ -873,7 +858,7 @@ describe('machine credential replacement (§5)', () => {
 
 describe('machine credential failure log (§5)', () => {
   it('records sanitized, bounded failures — never the token', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { token } = await mintKey(world);
 
     await world.authority
@@ -901,7 +886,7 @@ describe('machine credential failure log (§5)', () => {
   });
 
   it('covers the revalidate and replacement phases with ids and codes only', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world);
     await world.authority.revalidate({
       tenantId: TENANT,

@@ -1,10 +1,14 @@
-import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
-import { PgOrganizationTeams } from '../apps/api/src/storage/organization-team-store-pg.js';
-import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
-import { PgEnterpriseAuthStore } from '../apps/api/src/storage/enterprise-auth-store-pg.js';
+import { SqlAdminDirectory } from '../apps/api/src/storage/admin-directory-store.js';
+import { SqlOrganizationTeams } from '../apps/api/src/storage/organization-team-store.js';
+import { SqlMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store.js';
+import {
+  SqlCostGovernanceStore,
+  webCostGovernanceHost
+} from '../apps/api/src/storage/cost-governance-store.js';
+import { SqlEnterpriseAuthStore } from '../apps/api/src/storage/enterprise-auth-store.js';
 import { registerAdminAuditRoutes } from '../apps/api/src/admin-audit.js';
-import { PgAdminAuditStore } from '../apps/api/src/storage/admin-audit-store-pg.js';
-import { PgLoginHostStore } from '../apps/api/src/storage/login-host-store-pg.js';
+import { SqlAdminAuditStore } from '../apps/api/src/storage/admin-audit-store.js';
+import { SqlLoginHostStore } from '../apps/api/src/storage/login-host-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,14 +16,38 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { IdentityService, PgIdentityStore } from '@keeco/identity';
+import { MonthlyBudgetService } from '@keeco/usage';
+import { IdentityService, SqlIdentityStore } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
 import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+
+function pgMonthlyQuotaAdmin(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlMonthlyQuotaAdmin(
+    budget.ledger,
+    budget,
+    new SqlCostGovernanceStore(
+      postgresEngine(pool, { detached: true }),
+      webCostGovernanceHost(pool, async () => new Map())
+    )
+  );
+}
+
+function pgAdminDirectory(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlAdminDirectory(budget.ledger, budget);
+}
+
+function pgOrganizationTeams(pool: Pool) {
+  return new SqlOrganizationTeams(postgresEngine(pool), new MonthlyBudgetService(pool), {
+    directorySync: true
+  });
+}
 
 /**
  * Admin + settings surfaces against real PostgreSQL: the user lifecycle
@@ -42,7 +70,7 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 async function makeApp(pool: Pool): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const identity = new IdentityService({
-    store: new PgIdentityStore(pool),
+    store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
     tenantId: 'local'
   });
   const actor = await identity.createUser({
@@ -69,16 +97,19 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
   };
   registerAdminRoutes(app, {
     ...options,
-    directory: new PgAdminDirectory(pool),
-    teams: new PgOrganizationTeams(pool),
-    monthly: new PgMonthlyQuotaAdmin(pool)
+    directory: pgAdminDirectory(pool),
+    teams: pgOrganizationTeams(pool),
+    monthly: pgMonthlyQuotaAdmin(pool)
   });
-  registerAdminAuditRoutes(app, { ...options, store: new PgAdminAuditStore(pool) });
-  registerLoginHostRoutes(app, { ...options, store: new PgLoginHostStore(pool) });
+  registerAdminAuditRoutes(app, {
+    ...options,
+    store: new SqlAdminAuditStore(postgresEngine(pool))
+  });
+  registerLoginHostRoutes(app, { ...options, store: new SqlLoginHostStore(postgresEngine(pool)) });
   registerEnterpriseAuthRoutes(app, {
     ...options,
-    enterpriseAuth: new PgEnterpriseAuthStore(pool),
-    loginHosts: new PgLoginHostStore(pool)
+    enterpriseAuth: new SqlEnterpriseAuthStore(postgresEngine(pool)),
+    loginHosts: new SqlLoginHostStore(postgresEngine(pool))
   });
   cleanup.push(() => app.close());
   await app.ready();
@@ -121,7 +152,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     expect(created.statusCode).toBe(409);
     expect(created.json().error.code).toBe('member_invitation_required');
     const fixture = new IdentityService({
-      store: new PgIdentityStore(pool),
+      store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
       tenantId: 'local'
     });
     const userId = (

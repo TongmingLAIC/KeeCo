@@ -93,7 +93,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     db.exec(`CREATE TABLE capability_task_delegations(id TEXT,run_id TEXT,executor_key TEXT,capability TEXT,scope TEXT,policy_revision INT,source_call_id TEXT);
       CREATE TABLE agent_runs(id TEXT,tenant_id TEXT);
       CREATE TABLE agent_call_correlations(run_id TEXT,call_id TEXT,kind TEXT,dispatch_state TEXT,intent TEXT,receipt TEXT);
-      CREATE TABLE document_sync_heads(tenant_id TEXT,owner_user_id TEXT,document_id TEXT,version INT,content_digest TEXT,format TEXT,source_name TEXT);
+      CREATE TABLE document_revisions(tenant_id TEXT,owner_user_id TEXT,document_id TEXT,version INT,content_digest TEXT,format TEXT,source_name TEXT);
       CREATE TABLE artifacts(id TEXT,tenant_id TEXT,created_by TEXT,status TEXT,name TEXT,media_type TEXT,digest TEXT);
       CREATE TABLE session_inputs(id TEXT,session_id TEXT,tenant_id TEXT,actor_type TEXT,actor_id TEXT,content TEXT,authority_ceiling TEXT,claim TEXT,input_seq INT);
       CREATE TABLE session_questions(session_id TEXT,tenant_id TEXT,question_id TEXT,asked_by_run TEXT,status TEXT,follow_up_requested INT,source_input_seq INT,follow_up_input_id TEXT);`);
@@ -235,7 +235,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     );
     db.prepare('INSERT INTO agent_runs VALUES(?,?)').run(root.id, tenant);
     receipt(root, 'tool:create-call', format === 'pdf' ? 'open' : 'create', 1);
-    db.prepare('INSERT INTO document_sync_heads VALUES(?,?,?,?,?,?,?)').run(
+    db.prepare('INSERT INTO document_revisions VALUES(?,?,?,?,?,?,?)').run(
       tenant,
       user,
       documentId,
@@ -253,7 +253,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     expect(await allows()).toBe(true);
     receipt(root, 'outline', firstWriteOperation, 2);
     receipt(root, 'page', writeOperation, 3);
-    db.exec("UPDATE document_sync_heads SET version=3,content_digest='digest3'");
+    db.exec("UPDATE document_revisions SET version=3,content_digest='digest3'");
     expect(await allows()).toBe(true);
     expect(await allows(root, newEntityId())).toBe(false);
     expect(await allows(root, documentId, 'create')).toBe(false);
@@ -261,7 +261,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     expect(await allows(root, documentId, 'share')).toBe(false);
     expect(await permissions.officeTaskAllows(root, 'files.write', { documentId })).toBe(false);
     receipt(root, 'later-edit', 'transact', 5);
-    db.exec("UPDATE document_sync_heads SET version=5,content_digest='digest5'");
+    db.exec("UPDATE document_revisions SET version=5,content_digest='digest5'");
     expect(await allows()).toBe(false); // version 4 came from outside this grant
   });
   it('keeps legacy PPT grants restricted to their original format and operations', async () => {
@@ -342,12 +342,12 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       })
     ).rejects.toThrow('capability_permission_denied');
     receipt(root, 'second-write', 'transact', 2);
-    db.exec("UPDATE document_sync_heads SET version=2,content_digest='digest2'");
+    db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
     expect(await open()).toBe(true);
-    db.exec("UPDATE document_sync_heads SET version=3,content_digest='external'");
+    db.exec("UPDATE document_revisions SET version=3,content_digest='external'");
     expect(await open()).toBe(false);
     db.exec(
-      "UPDATE document_sync_heads SET version=2,content_digest='digest2'; UPDATE artifacts SET digest='changed'"
+      "UPDATE document_revisions SET version=2,content_digest='digest2'; UPDATE artifacts SET digest='changed'"
     );
     expect(await open()).toBe(false);
   });
@@ -380,7 +380,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     await expect(
       permissions.assertCall(root, 'office.transact', args, 'existing-write')
     ).resolves.toBeDefined();
-    db.exec("UPDATE document_sync_heads SET version=2,content_digest='external-change'");
+    db.exec("UPDATE document_revisions SET version=2,content_digest='external-change'");
     await expect(
       permissions.assertCall(root, 'office.transact', args, 'existing-write')
     ).rejects.toThrow('capability_permission_denied');
@@ -389,7 +389,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     for (let version = 2; version <= 4; version++) {
       expect(await allows(root, documentId, firstWriteOperation)).toBe(true);
       receipt(root, `section-${version}`, firstWriteOperation, version);
-      db.prepare('UPDATE document_sync_heads SET version=?,content_digest=?').run(
+      db.prepare('UPDATE document_revisions SET version=?,content_digest=?').run(
         version,
         `digest${version}`
       );
@@ -439,7 +439,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       JSON.stringify({ executionPin: { capability: 'office.transact' }, arguments: args }),
       null
     );
-    db.exec("UPDATE document_sync_heads SET version=2,content_digest='digest2'");
+    db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
     const written = { documentId, format, version: 2, digest: 'digest2' };
     await expect(
       permissions.assertCall(root, 'office.transact', args, 'write-call', written)
@@ -459,11 +459,11 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
   it('requires fresh explicit consent after external writes and for existing documents', async () => {
     db.exec('DELETE FROM capability_task_delegations');
     expect(await allows()).toBe(false);
-    db.exec("UPDATE document_sync_heads SET version=2,content_digest='digest2'");
+    db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
     expect(
       (await permissions.offer(root, 'office.transact', { arguments: { documentId } }))?.taskScope
     ).toBeDefined();
-    db.exec("UPDATE document_sync_heads SET version=1,content_digest='digest1'");
+    db.exec("UPDATE document_revisions SET version=1,content_digest='digest1'");
     db.exec("UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.outcome','failed')");
     expect(
       (await permissions.offer(root, 'office.transact', { arguments: { documentId } }))?.taskScope
@@ -502,7 +502,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
         result: { value: { documentId, version: 2, digest: 'digest2', format } }
       })
     );
-    db.exec("UPDATE document_sync_heads SET version=2,content_digest='digest2'");
+    db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
     expect(await allows()).toBe(true);
   });
   it.each([false, true])(
@@ -535,7 +535,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
             sideEffect: 'idempotent',
             schema: z.object({ arguments: z.object({ documentId: z.string() }) }),
             async run() {
-              db.exec("UPDATE document_sync_heads SET version=2,content_digest='digest2'");
+              db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
               if (revokeDuringWrite)
                 await evidence.revoke(grantId, [
                   { id: root.input.principal!.subject.id, tenantId: root.tenantId }
