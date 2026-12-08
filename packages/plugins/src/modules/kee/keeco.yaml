@@ -1,0 +1,47 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata:
+  namespace: keeco
+  name: kee
+  version: 1.0.0
+  title: Kee
+spec:
+  path: agents/kee.json
+  contains:
+    skills: [get-to-know, follow-through, attention, daily-brief, stand-in]
+  uses:
+    skills: [get-to-know, follow-through, attention, daily-brief, stand-in]
+    plugins: [linkeemem, todos, calendar, sessions, projects, notifications, websearch]
+  dependencies:
+    linkeemem: keeco://plugins/linkeemem/keeco.yaml
+    todos: keeco://plugins/todos/keeco.yaml
+    calendar: keeco://plugins/calendar/keeco.yaml
+    sessions: keeco://plugins/sessions/keeco.yaml
+    projects: keeco://plugins/projects/keeco.yaml
+    notifications: keeco://plugins/notifications/keeco.yaml
+    websearch: keeco://plugins/websearch/keeco.yaml
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: keeco, name: get-to-know, title: 了解用户 }
+spec: { path: skills/get-to-know/SKILL.md }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: keeco, name: follow-through, title: 跟进 }
+spec: { path: skills/follow-through/SKILL.md }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: keeco, name: attention, title: 留意 }
+spec: { path: skills/attention/SKILL.md }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: keeco, name: daily-brief, title: 每日简报 }
+spec: { path: skills/daily-brief/SKILL.md }
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata: { namespace: keeco, name: stand-in, title: 代表 }
+spec: { path: skills/stand-in/SKILL.md }

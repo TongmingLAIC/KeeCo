@@ -15,8 +15,34 @@ export const automationResourceRef = z.strictObject({
 export type AutomationResourceRef = z.infer<typeof automationResourceRef>;
 export type AutomationResourceChoice = { ref: AutomationResourceRef; name: string };
 
+export const automationQuietHoursSchema = z
+  .strictObject({
+    start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    timeZone: z
+      .string()
+      .min(1)
+      .max(128)
+      .refine((value) => {
+        try {
+          new Intl.DateTimeFormat('en', { timeZone: value });
+          return true;
+        } catch {
+          return false;
+        }
+      })
+  })
+  .refine(({ start, end }) => start !== end);
+
 export const definitionSchema = z.strictObject({
   projectId: z
+    .uuidv7()
+    .regex(/^[0-9a-f-]+$/)
+    .optional(),
+  deliveryPolicy: z.literal('owner_review').optional(),
+  reviewMode: z.enum(['remind', 'draft']).optional(),
+  reviewSources: z.array(z.string().trim().min(1).max(256)).min(1).max(8).optional(),
+  targetSessionId: z
     .uuidv7()
     .regex(/^[0-9a-f-]+$/)
     .optional(),
@@ -49,6 +75,10 @@ export const definitionSchema = z.strictObject({
 });
 export const fields = [
   'projectId',
+  'targetSessionId',
+  'deliveryPolicy',
+  'reviewMode',
+  'reviewSources',
   'name',
   'prompt',
   'agentId',
@@ -70,6 +100,7 @@ export const commandSchema = definitionSchema.partial().extend({
 });
 export type TaskDefinition = z.infer<typeof definitionSchema>;
 export type TaskCommand = z.input<typeof commandSchema>;
+export type AutomationCreationSession = { id: string; title: string };
 export interface AutomationTask extends TaskDefinition {
   id: string;
   tenantId: string;

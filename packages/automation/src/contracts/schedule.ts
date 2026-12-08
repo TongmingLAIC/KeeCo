@@ -5,6 +5,7 @@ export const scheduleSchema = z
     kind: z.enum(['daily', 'weekly', 'monthly', 'once', 'change']),
     source: z.string().min(1).max(256).optional(),
     resource: z.string().min(1).max(1024).optional(),
+    coalesceMs: z.number().int().min(0).max(600_000).optional(),
     initialCursor: z.string().min(1).max(1024).optional(),
     time: z
       .string()
@@ -49,7 +50,13 @@ type CalendarSchedule =
 type NormalizedSchedule = { timezone: string } & (
   | CalendarSchedule
   | { kind: 'once'; runAt: string }
-  | { kind: 'change'; source: string; resource: string; initialCursor?: string }
+  | {
+      kind: 'change';
+      source: string;
+      resource: string;
+      initialCursor?: string;
+      coalesceMs?: number;
+    }
 );
 
 export function normalizeSchedule(input: unknown): NormalizedSchedule {
@@ -64,6 +71,7 @@ export function normalizeSchedule(input: unknown): NormalizedSchedule {
         timezone,
         source: value.source!,
         resource: value.resource!,
+        ...(value.coalesceMs ? { coalesceMs: value.coalesceMs } : {}),
         ...(value.initialCursor ? { initialCursor: value.initialCursor } : {})
       };
     case 'once':

@@ -10,7 +10,16 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
-import { PRINCIPAL, echoCapability, makeAuthority } from './execution-binding/fixtures.js';
+import {
+  AGENT_IDS,
+  EMPTY_SPEC,
+  PRINCIPAL,
+  SCOPE,
+  echoCapability,
+  releaseView,
+  makeAuthority,
+  submit
+} from './execution-binding/fixtures.js';
 
 const principal: ExecutionPrincipal = PRINCIPAL;
 const request = {
@@ -495,4 +504,74 @@ it('treats an explicit empty selection on an untargeted queue turn as its own ad
   expect(binding.tools.map((tool) => tool.capability).sort()).toEqual([...hostTools].sort());
   // Host defaults are skipped for the explicit empty selection.
   expect(plugins).not.toHaveBeenCalled();
+});
+
+it('uses the same capability facts for an opted-in conversation Agent as the ordinary Session', async () => {
+  const plugin = {
+    installationId: newEntityId(),
+    controlVersion: 1,
+    versionPolicy: 'pinned' as const,
+    operations: ['read']
+  };
+  const h = makeAuthority({
+    release: releaseView({
+      spec: { ...EMPTY_SPEC, capabilityPolicy: 'session' }
+    }),
+    deps: () => ({
+      components: {
+        context: async () => new Map(),
+        resolve: async () => null,
+        revalidate: async () => {},
+        withCommitGuard: async (_principal, _tools, task) => task()
+      },
+      sessionPlugins: async () => [
+        {
+          capability: 'test.product',
+          capabilityVersion: '1.0.0',
+          plugin: {
+            installationId: plugin.installationId,
+            installationControlVersion: plugin.controlVersion,
+            packageKey: '@test/optional',
+            packageVersion: '1.0.0',
+            packageDigest: 'sha256:' + '1'.repeat(64)
+          },
+          operations: plugin.operations,
+          sessionPlugin: plugin
+        }
+      ]
+    })
+  });
+  h.target.register(echoCapability);
+  h.target.register({ ...echoCapability, id: 'tools.load' });
+  const submission = {
+    idempotencyKey: 'session-capability-policy',
+    prompt: 'Read',
+    tools: [echoCapability.id, 'tools.load']
+  };
+  const common = {
+    submission,
+    principal: PRINCIPAL,
+    scope: SCOPE,
+    existing: null,
+    onDemandPluginContext: true,
+    automaticPlugins: [plugin]
+  };
+  const selection = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+  const ordinary = await h.authority.resolveForSubmission({ ...common, agent: null });
+  const selected = await h.authority.resolveForSubmission({
+    ...common,
+    agent: { ...selection, sessionCapabilities: true }
+  });
+  expect(ordinary.ok && selected.ok).toBe(true);
+  if (!ordinary.ok || !selected.ok) return;
+  expect(selected.binding.tools).toEqual(ordinary.binding.tools);
+  expect(selected.binding.onDemandPluginContext).toBe(true);
+  expect(selected.binding.agent).toMatchObject({ ...selection, capabilityPolicy: 'session' });
+  expect(await h.authority.availableAutomaticTools(selected.binding)).toEqual(
+    new Set(['test.product'])
+  );
+  expect(await submit(h, { submission, agent: selection })).toMatchObject({
+    ok: false,
+    reason: 'unknown_capability'
+  });
 });

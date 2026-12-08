@@ -31,12 +31,23 @@ export function createSessionAgentResolver(
           : {}),
         principal: selection.principal
       });
-      if (!installed.storeInstallation || installed.installation.id !== selection.installationId)
+      if (
+        installed.installation.id !== selection.installationId ||
+        (selection.installationRevisionId !== undefined &&
+          installed.storeInstallation?.installationRevisionId !== selection.installationRevisionId)
+      )
         throw new Error('agent_installation_selection_mismatch');
       return {
         agentId,
         installationId: installed.installation.id,
-        installationRevisionId: installed.storeInstallation.installationRevisionId,
+        ...(installed.spec.capabilityPolicy === 'session' &&
+        !installed.graph &&
+        !installed.storeInstallation
+          ? { sessionCapabilities: true as const }
+          : {}),
+        ...(installed.storeInstallation
+          ? { installationRevisionId: installed.storeInstallation.installationRevisionId }
+          : {}),
         expected: {
           installationVersion: installed.installation.version,
           releaseId: installed.release.id,
@@ -52,6 +63,10 @@ export function createSessionAgentResolver(
     });
     return {
       agentId: installed.installation.agentId,
+      ...('capabilityPolicy' in installed.canonicalSpec &&
+      installed.canonicalSpec.capabilityPolicy === 'session'
+        ? { sessionCapabilities: true as const }
+        : {}),
       installationId: installed.installation.id,
       expected: {
         installationVersion: installed.installation.version,

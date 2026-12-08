@@ -28,27 +28,32 @@ export function openLinkeeMem<Actor>(store: CoreMemoryPort<Actor>): CoreMemoryPo
     drain: () => store.drain(),
     authorityHandoff: store.authorityHandoff,
     scopes: store.scopes.bind(store),
+    listPersonalEntries: store.listPersonalEntries.bind(store),
+    writePersonalEntry: store.writePersonalEntry.bind(store),
     list: store.list.bind(store),
     current: store.current.bind(store),
+    recordScopes: store.recordScopes.bind(store),
     currentMany: store.currentMany.bind(store),
     document: store.document.bind(store),
     history: store.history.bind(store),
     historyIndex: store.historyIndex.bind(store),
     historyVersion: store.historyVersion.bind(store),
-    save(actor, input, source) {
-      return save(input.scope, input.body, (body) => store.save(actor, { ...input, body }, source));
-    },
-    saveDocument(actor, input, source) {
-      return save(input.scope, input.memory.text, (text) =>
-        store.saveDocument(actor, { ...input, memory: { text } }, source)
+    save(actor, input, source, call) {
+      return save(input.scope, input.body, (body) =>
+        store.save(actor, { ...input, body }, source, call)
       );
     },
-    forget(actor, input, source) {
+    saveDocument(actor, input, source, call) {
+      return save(input.scope, input.memory.text, (text) =>
+        store.saveDocument(actor, { ...input, memory: { text } }, source, call)
+      );
+    },
+    forget(actor, input, source, call) {
       // The host resolves a scope-only forget inside its write transaction, including replays.
       const target = input.id ?? key(input.scope);
       return forgetDocument(target, (itemId, hard) => {
         if (!hard || itemId !== target) throw new CoreMemoryError('memory_invalid');
-        return store.forget(actor, input, source);
+        return store.forget(actor, input, source, call);
       });
     }
   };

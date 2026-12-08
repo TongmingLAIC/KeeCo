@@ -77,6 +77,7 @@ export function modelSelectionValue(selected: ModelSubmissionReference): ModelSu
 export interface AgentSubmissionReference {
   readonly agentId: string;
   readonly installationId: string;
+  readonly sessionCapabilities?: true;
   readonly installationRevisionId?: string;
   readonly expected?: Pick<
     BoundAgent,

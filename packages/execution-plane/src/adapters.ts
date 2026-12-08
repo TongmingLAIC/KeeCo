@@ -189,6 +189,7 @@ export function agentPinAuthorityOf(
           tenantId,
           agentId,
           allowGraph: true,
+          ...(input.pinned ? { retainedReleaseId: input.pinned.releaseId } : {}),
           ...(input.principal
             ? {
                 personalUseBy:
