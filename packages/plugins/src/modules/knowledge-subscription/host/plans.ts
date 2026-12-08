@@ -254,10 +254,12 @@ export class KnowledgeSubscriptionPlans {
    * changes could delete the voice another just chose, or leave a proof for a voice
    * that is gone. Separate from the source lock: the two guard different rows.
    */
+  private coordinateVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
+    return this.db.coordinate('knowledge-subscription-speech:' + actor.ownerId, task);
+  }
+
   private admittedVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
-    return this.admitted(actor, () =>
-      this.db.coordinate('knowledge-subscription-speech:' + actor.ownerId, task)
-    );
+    return this.admitted(actor, () => this.coordinateVoiceChange(actor, task));
   }
 
   private async customSources(ownerId: string) {
@@ -967,20 +969,22 @@ export class KnowledgeSubscriptionPlans {
    * already gone, so there is no choice left to protect.
    */
   async forgetSpeechModel(actor: LocalActor, modelId: string): Promise<void> {
-    await this.db.transaction([
-      {
-        sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
-        params: [actor.ownerId, modelId]
-      },
-      {
-        sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
-        params: [actor.ownerId, modelId]
-      },
-      {
-        sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
-        params: [actor.ownerId, modelId]
-      }
-    ]);
+    await this.coordinateVoiceChange(actor, () =>
+      this.db.transaction([
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
+          params: [actor.ownerId, modelId]
+        }
+      ])
+    );
   }
 }
 

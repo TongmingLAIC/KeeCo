@@ -573,6 +573,38 @@ it('forgets every saved voice of a deleted speech model, and the choice of it', 
   expect(verified).toEqual([]);
 });
 
+it('serializes deleted-model cleanup after an in-flight voice save', async () => {
+  const plans = plansWith();
+  await plans.initialize();
+  let entered!: () => void;
+  let release!: () => void;
+  const checkingModel = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const finishModelCheck = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  plans.ttsModelIds = async () => {
+    entered();
+    await finishModelCheck;
+    return [modelA, modelB];
+  };
+
+  const saving = plans.saveSpeechPrefs(actor, {
+    provider: 'gateway-tts',
+    modelId: modelA,
+    voice: 'Cherry'
+  });
+  await checkingModel;
+  const forgetting = plans.forgetSpeechModel(actor, modelA);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  release();
+  await Promise.all([saving, forgetting]);
+
+  expect(await plans.speechPrefs(actor)).toBeNull();
+  expect((await plans.voiceReport(actor, modelA)).voices).toEqual([]);
+});
+
 it('forgetting a speech model that was the one in use leaves no narration chosen', async () => {
   const plans = plansWith();
   await plans.initialize();
