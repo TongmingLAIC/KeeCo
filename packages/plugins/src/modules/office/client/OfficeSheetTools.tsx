@@ -977,6 +977,23 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageMarginsHeaderFooter')
+                    ? {
+                        header: sheet.pageMargins?.header,
+                        footer: sheet.pageMargins?.footer,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageMarginsHeaderFooter',
+                                sheetId: sheet.sheetId,
+                                ...change
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintOptions')
                     ? {
                         gridLines: sheet.printOptions?.gridLines,

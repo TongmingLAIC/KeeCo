@@ -404,8 +404,16 @@ export interface XlsxSheet {
   pageOrientation?: 'portrait' | 'landscape';
   /** Paper size name from pageSetup@paperSize; absent keeps the default. */
   paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
-  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
-  pageMargins?: { left: number; right: number; top: number; bottom: number };
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults.
+   *  header/footer are the distances from the page edge to the header/footer. */
+  pageMargins?: {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    header?: number;
+    footer?: number;
+  };
   /** Print flags from printOptions; each is absent when the file does not set it. */
   printOptions?: {
     gridLines?: boolean;

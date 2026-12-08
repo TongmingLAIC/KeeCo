@@ -103,8 +103,16 @@ interface ParsedSheet {
   pageOrientation?: 'portrait' | 'landscape';
   /** Paper size name from pageSetup@paperSize; absent keeps the default. */
   paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
-  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
-  pageMargins?: { left: number; right: number; top: number; bottom: number };
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults.
+   *  header/footer are the distances from the page edge to the header/footer. */
+  pageMargins?: {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    header?: number;
+    footer?: number;
+  };
   /** printOptions flags; each is absent when the file does not set it. */
   printOptions?: {
     gridLines?: boolean;
@@ -200,6 +208,14 @@ type CellEdit =
       type: 'setPageMargins';
       sheetId: string;
       preset: 'normal' | 'narrow' | 'wide';
+    }
+  | {
+      type: 'setPageMarginsHeaderFooter';
+      sheetId: string;
+      /** Distance in inches from the page edge to the header. */
+      header: number;
+      /** Distance in inches from the page edge to the footer. */
+      footer: number;
     }
   | {
       type: 'setPrintOptions';
@@ -318,6 +334,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageOrientation',
         'setPaperSize',
         'setPageMargins',
+        'setPageMarginsHeaderFooter',
         'setPrintOptions',
         'setPageScale',
         'setColumnPageBreak',
@@ -728,6 +745,19 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !['normal', 'narrow', 'wide'].includes(String(command['preset']))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page margins are invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageMarginsHeaderFooter') {
+      const inches = (value: unknown): boolean =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10;
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'header', 'footer'].includes(key)
+        ) ||
+        !inches(command['header']) ||
+        !inches(command['footer'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet header/footer margins are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintOptions') {
@@ -1576,9 +1606,22 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const marginNode = child(root, 'pageMargins');
   const margin = (key: string) => Number(attr(marginNode ?? root, key));
   const margins = ['left', 'right', 'top', 'bottom'].map(margin);
+  const headerMargin = marginNode ? attr(marginNode, 'header') : undefined;
+  const footerMargin = marginNode ? attr(marginNode, 'footer') : undefined;
   const pageMargins =
     marginNode && margins.every((value) => Number.isFinite(value))
-      ? { left: margins[0]!, right: margins[1]!, top: margins[2]!, bottom: margins[3]! }
+      ? {
+          left: margins[0]!,
+          right: margins[1]!,
+          top: margins[2]!,
+          bottom: margins[3]!,
+          ...(headerMargin !== undefined && Number.isFinite(Number(headerMargin))
+            ? { header: Number(headerMargin) }
+            : {}),
+          ...(footerMargin !== undefined && Number.isFinite(Number(footerMargin))
+            ? { footer: Number(footerMargin) }
+            : {})
+        }
       : undefined;
   const printNode = child(root, 'printOptions');
   const flag = (key: string) => {
@@ -2670,6 +2713,44 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
     root,
     'pageMargins',
     childMarkup(root.prefix, 'pageMargins', values)
+  );
+}
+
+/** Set `<pageMargins header="H" footer="F">` (inches from the page edge),
+ * creating the element with Excel's default body margins when absent. Existing
+ * left/right/top/bottom margins stay. */
+function patchPageMarginsHeaderFooter(
+  source: Uint8Array,
+  header: number,
+  footer: number
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const margins = directChildren(root, SHEET, 'pageMargins');
+  if (margins.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
+  const existing = margins[0];
+  const values = { header: String(header), footer: String(footer) };
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, values))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageMargins',
+    childMarkup(root.prefix, 'pageMargins', {
+      left: '0.7',
+      right: '0.7',
+      top: '0.75',
+      bottom: '0.75',
+      ...values
+    })
   );
 }
 
@@ -8635,6 +8716,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       preset: { type: 'string', enum: ['normal', 'narrow', 'wide'] }
     }
   },
+  setPageMarginsHeaderFooter: {
+    type: 'object',
+    required: ['type', 'sheetId', 'header', 'footer'],
+    additionalProperties: false,
+    description:
+      'Set the header and footer distance from the page edge in inches (pageMargins@header/@footer, 0–10). The body margins left/right/top/bottom stay.',
+    properties: {
+      type: { const: 'setPageMarginsHeaderFooter' },
+      sheetId: { type: 'string' },
+      header: { type: 'number' },
+      footer: { type: 'number' }
+    }
+  },
   setPrintOptions: {
     type: 'object',
     required: ['type', 'sheetId'],
@@ -9074,6 +9168,7 @@ export class XlsxFormatEngine {
         'setPageOrientation',
         'setPaperSize',
         'setPageMargins',
+        'setPageMarginsHeaderFooter',
         'setPrintOptions',
         'setPageScale',
         'setColumnPageBreak',
@@ -9899,6 +9994,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageOrientation' ||
         command.type === 'setPaperSize' ||
         command.type === 'setPageMargins' ||
+        command.type === 'setPageMarginsHeaderFooter' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
         command.type === 'setColumnPageBreak' ||
@@ -10108,6 +10204,12 @@ export class XlsxFormatEngine {
         replacement = patchPaperSize(archive.part(entry.part), command.paperSize);
       } else if (command.type === 'setPageMargins') {
         replacement = patchPageMargins(archive.part(entry.part), command.preset);
+      } else if (command.type === 'setPageMarginsHeaderFooter') {
+        replacement = patchPageMarginsHeaderFooter(
+          archive.part(entry.part),
+          command.header,
+          command.footer
+        );
       } else if (command.type === 'setPrintOptions') {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {

@@ -546,6 +546,12 @@ export function officeSheetViewItems(
     onSet?: (preset: 'normal' | 'narrow' | 'wide') => void;
     disabled?: boolean;
   },
+  marginHeaderFooter?: {
+    header?: number;
+    footer?: number;
+    onSet?: (change: { header: number; footer: number }) => void;
+    disabled?: boolean;
+  },
   print?: {
     gridLines?: boolean;
     headings?: boolean;
@@ -784,6 +790,29 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-margins', interfaceCopy('页边距')),
+    marginHeaderFooter?.onSet
+      ? {
+          key: 'view-margin-header-footer',
+          label: interfaceCopy('页眉页脚边距'),
+          disabled: marginHeaderFooter.disabled,
+          children: (
+            [
+              [0.3, 0.3, '0.3 英寸'],
+              [0.5, 0.5, '0.5 英寸'],
+              [0.75, 0.75, '0.75 英寸']
+            ] as const
+          ).map(([header, footer, label]) => ({
+            key: `view-margin-header-footer:${header}`,
+            label:
+              (Math.abs((marginHeaderFooter.header ?? 0.3) - header) < 0.001 &&
+              Math.abs((marginHeaderFooter.footer ?? 0.3) - footer) < 0.001
+                ? '✓ '
+                : '') + interfaceCopy(label),
+            disabled: marginHeaderFooter.disabled,
+            onClick: () => marginHeaderFooter.onSet!({ header, footer })
+          }))
+        }
+      : pending('view-margin-header-footer', interfaceCopy('页眉页脚边距')),
     print?.onToggle
       ? {
           key: 'view-print',

@@ -53,7 +53,14 @@ test('updates existing margins and keeps header/footer margins', () => {
     ),
     [{ type: 'setPageMargins', sheetId: 's1', preset: 'wide' }]
   );
-  expect(marginsOf(saved.document)).toEqual({ left: 1, right: 1, top: 1, bottom: 1 });
+  expect(marginsOf(saved.document)).toEqual({
+    left: 1,
+    right: 1,
+    top: 1,
+    bottom: 1,
+    header: 0.5,
+    footer: 0.4
+  });
   const zip = parseZip(saved.document);
   const part = zip.entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!;
   const sheet = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
