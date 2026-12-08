@@ -1845,9 +1845,7 @@ export function AgentInputComposer({
                   }
                   selected={command.selected}
                   checkable={command.selected !== undefined}
-                  name={
-                    command.pending ? command.pendingName || command.name : command.name
-                  }
+                  name={command.pending ? command.pendingName || command.name : command.name}
                   description={composerHostCommandDescription(command)}
                   disabled={command.disabled || command.pending}
                   onSelect={() => selectComposerCommand(command)}
@@ -2308,6 +2306,13 @@ export function AgentInputComposer({
           event.preventDefault();
       }}
       onClick={activatePlusTrigger}
+      onKeyDown={(event) => {
+        if (!plusMenuOpen) return;
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowRight') return;
+        // 面板开态：方向键把焦点从触发按钮送进面板首个可用项。
+        event.preventDefault();
+        paletteRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      }}
     >
       {attachmentPickerBusy ? (
         <LoaderCircle
@@ -4338,6 +4343,29 @@ interface ComposerCascadeFolder {
   content: ReactNode;
 }
 
+function cascadeRectContains(x: number, y: number, rect: DOMRect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function cascadePointInTriangle(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number
+) {
+  // 叉积同号判定：d1/d2/d3 分别对应边 AB、BC、CA 的同一侧
+  const d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  const d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+  const d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
+}
+
 /**
  * hover intent：开 120ms、关宽限 150ms；is-open 状态由 hover 与键盘共享同一 DOM。
  * 浮层是 cascade item 的 absolute 子元素（在 paletteRef 内），外点关闭判定不受影响。
@@ -4358,6 +4386,7 @@ function ComposerCascadeFolders({
   const keyboardOpen = useRef(false);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
   const flyoutRefs = useRef(new Map<string, HTMLDivElement>());
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const clearTimers = useCallback(() => {
     window.clearTimeout(openTimer.current);
     window.clearTimeout(closeTimer.current);
@@ -4371,6 +4400,44 @@ function ComposerCascadeFolders({
       .get(openId)
       ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
       ?.focus();
+  }, [openId]);
+  // 触发行与浮层之间是鼠标死区（悬停桥伪元素被 palette groups 的滚动容器裁剪，
+  // elementFromPoint 落到面板外），mouseleave 会在穿越时安排关闭。改用 safe
+  // triangle：只要指针正从触发行右缘朝浮层方向移动（上一采样点落在锥形
+  // 保持区内）或已在浮层/行内，就撤销 pending 的关闭。
+  useEffect(() => {
+    if (!openId) return;
+    lastPointer.current = null;
+    const item = itemRefs.current.get(openId);
+    if (!item) return;
+    const rtl = getComputedStyle(item).direction === 'rtl';
+    function handlePointerMove(event: MouseEvent) {
+      const flyout = flyoutRefs.current.get(openId);
+      if (!flyout) return;
+      const itemRect = item.getBoundingClientRect();
+      const flyoutRect = flyout.getBoundingClientRect();
+      // 无布局环境（jsdom 默认零矩形）：几何不可用，保持既有 mouseleave 行为
+      if (!itemRect.right && !itemRect.left && !itemRect.top) return;
+      const x = event.clientX;
+      const y = event.clientY;
+      if (cascadeRectContains(x, y, itemRect) || cascadeRectContains(x, y, flyoutRect)) {
+        window.clearTimeout(closeTimer.current);
+        lastPointer.current = { x, y };
+        return;
+      }
+      const edgeX = rtl ? itemRect.left : itemRect.right;
+      const prev = lastPointer.current;
+      if (
+        prev &&
+        cascadePointInTriangle(prev.x, prev.y, edgeX, itemRect.top, edgeX, itemRect.bottom, x, y)
+      ) {
+        window.clearTimeout(closeTimer.current);
+        return;
+      }
+      lastPointer.current = { x, y };
+    }
+    document.addEventListener('mousemove', handlePointerMove);
+    return () => document.removeEventListener('mousemove', handlePointerMove);
   }, [openId]);
   function focusFolderTrigger(id: string) {
     itemRefs.current.get(id)?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -4391,7 +4458,9 @@ function ComposerCascadeFolders({
     ) {
       event.preventDefault();
       event.stopPropagation();
-      // 回到父节点并保持子菜单展开。
+      // 收回子菜单：焦点回文件夹行、浮层关闭（与 Esc 逐级收回一致）。
+      clearTimers();
+      onOpenChange(null);
       focusFolderTrigger(id);
     }
   }
@@ -4423,7 +4492,8 @@ function ComposerCascadeFolders({
               disabled={folder.disabled}
               onMouseEnter={() => {
                 clearTimers();
-                if (!open) openTimer.current = window.setTimeout(() => onOpenChange(folder.id), 120);
+                if (!open)
+                  openTimer.current = window.setTimeout(() => onOpenChange(folder.id), 120);
               }}
               onClick={(event) => {
                 clearTimers();
@@ -4446,11 +4516,7 @@ function ComposerCascadeFolders({
                   </span>
                 ) : null}
               </span>
-              <ChevronRight
-                className="agent-home-palette-cascade-chevron"
-                size={14}
-                aria-hidden
-              />
+              <ChevronRight className="agent-home-palette-cascade-chevron" size={14} aria-hidden />
             </button>
             {open ? (
               <div

@@ -1551,22 +1551,38 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
     const node = within(panel).getByRole('button', { name: /^指令/ });
+    // 文件夹行触发器：原生 button（role=button、默认可 tab 聚焦）+ 披露语义
+    expect(node.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(node.getAttribute('aria-expanded')).toBe('false');
     node.focus();
     fireEvent.keyDown(node, { key: 'ArrowRight' });
     const flyout = screen.getByRole('listbox', { name: '指令' });
     const firstOption = within(flyout).getByRole('option', { name: /^权限/ });
     expect(document.activeElement).toBe(firstOption);
+    expect(node.getAttribute('aria-expanded')).toBe('true');
+    // ArrowLeft 收回子菜单：焦点回文件夹行、浮层关闭
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(node);
-    expect(screen.getByRole('listbox', { name: '指令' })).toBeTruthy();
-    // Esc 逐级：先只关子菜单并把焦点还给节点，再一次 Esc 才关整个面板回 + 按钮
-    fireEvent.keyDown(node, { key: 'Escape' });
     expect(screen.queryByRole('listbox', { name: '指令' })).toBeNull();
+    expect(node.getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('listbox', { name: '添加内容' })).toBeTruthy();
-    expect(document.activeElement).toBe(node);
+    // 子菜单已由 ArrowLeft 收回，Esc 直接关整个面板回 + 按钮
     fireEvent.keyDown(node, { key: 'Escape' });
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开扩展菜单' }));
+  });
+
+  it('moves focus into the open plus palette from the trigger with ArrowDown/ArrowRight', () => {
+    render(<ComposerHarness />);
+    const plus = screen.getByRole('button', { name: '打开扩展菜单' });
+    fireEvent.click(plus);
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    plus.focus();
+    fireEvent.keyDown(plus, { key: 'ArrowRight' });
+    expect(document.activeElement !== plus && panel.contains(document.activeElement)).toBe(true);
+    plus.focus();
+    fireEvent.keyDown(plus, { key: 'ArrowDown' });
+    expect(document.activeElement !== plus && panel.contains(document.activeElement)).toBe(true);
   });
 
   it('closes the plus palette from an outside click even with a flyout open', () => {
@@ -1581,6 +1597,95 @@ describe('AgentInputComposer', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(screen.queryByRole('listbox', { name: '指令' })).toBeNull();
+  });
+
+  it('keeps the cascade flyout open across the trigger-to-flyout dead zone and keeps options clickable', () => {
+    vi.useFakeTimers();
+    try {
+      const onSelect = vi.fn();
+      render(
+        <ComposerHarness
+          pluginControl={{
+            count: 0,
+            onOpen: vi.fn(),
+            palette: {
+              plugins: [{ id: 'p1', name: '网页阅读', description: '', onSelect }],
+              operations: [],
+              loading: false,
+              onBrowse: vi.fn(),
+              onRetry: vi.fn()
+            }
+          }}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+      const panel = screen.getByRole('listbox', { name: '添加内容' });
+      const row = within(panel).getByRole('button', { name: /^插件/ });
+      fireEvent.click(row);
+      const flyout = screen.getByRole('listbox', { name: '插件' });
+      const item = row.closest('.agent-home-palette-cascade-item') as HTMLElement;
+      const rowRect = {
+        left: 1150,
+        top: 500,
+        right: 1239,
+        bottom: 538,
+        width: 89,
+        height: 38,
+        x: 1150,
+        y: 500,
+        toJSON: () => null
+      } as DOMRect;
+      const flyoutRect = {
+        left: 1247,
+        top: 178,
+        right: 1495,
+        bottom: 538,
+        width: 248,
+        height: 360,
+        x: 1247,
+        y: 178,
+        toJSON: () => null
+      } as DOMRect;
+      vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(rowRect);
+      vi.spyOn(flyout, 'getBoundingClientRect').mockReturnValue(flyoutRect);
+      // 指针离开文件夹行进入 8px 死区（面板右缘 1239 → 浮层左缘 1247），
+      // mouseleave 安排 150ms 后关闭；死区内朝浮层右移必须撤销关闭。
+      fireEvent.mouseLeave(item);
+      fireEvent.mouseMove(document, { clientX: 1240, clientY: 519 });
+      fireEvent.mouseMove(document, { clientX: 1244, clientY: 519 });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByRole('listbox', { name: '插件' })).toBeTruthy();
+      // 抵达浮层后保持打开，浮层子项可点击
+      fireEvent.mouseMove(document, { clientX: 1250, clientY: 519 });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByRole('listbox', { name: '插件' })).toBeTruthy();
+      fireEvent.click(within(flyout).getByRole('option', { name: /网页阅读/ }));
+      expect(onSelect).toHaveBeenCalledOnce();
+      // 反向离开：锥形区只保护朝浮层的移动，向左移走照常宽限关闭
+      fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+      const rowAgain = within(screen.getByRole('listbox', { name: '添加内容' })).getByRole(
+        'button',
+        { name: /^插件/ }
+      );
+      fireEvent.click(rowAgain);
+      const flyoutAgain = screen.getByRole('listbox', { name: '插件' });
+      const itemAgain = rowAgain.closest('.agent-home-palette-cascade-item') as HTMLElement;
+      vi.spyOn(itemAgain, 'getBoundingClientRect').mockReturnValue(rowRect);
+      vi.spyOn(flyoutAgain, 'getBoundingClientRect').mockReturnValue(flyoutRect);
+      fireEvent.mouseLeave(itemAgain);
+      fireEvent.mouseMove(document, { clientX: 1240, clientY: 519 });
+      fireEvent.mouseMove(document, { clientX: 1200, clientY: 300 });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.queryByRole('listbox', { name: '插件' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('inserts a plugin mention from the plus plugin folder and closes the palette', () => {
@@ -1603,7 +1708,11 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(panel).getByRole('button', { name: /^插件/ }));
-    fireEvent.click(within(screen.getByRole('listbox', { name: '插件' })).getByRole('option', { name: /网页阅读/ }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '插件' })).getByRole('option', {
+        name: /网页阅读/
+      })
+    );
     expect(onSelect).toHaveBeenCalledOnce();
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
   });
@@ -1630,7 +1739,9 @@ describe('AgentInputComposer', () => {
     const node = within(panel).getByRole('button', { name: /^插件/ });
     expect(within(node).queryByLabelText(/项/)).toBeNull();
     fireEvent.click(node);
-    expect(within(screen.getByRole('listbox', { name: '插件' })).getByText('正在读取插件…')).toBeTruthy();
+    expect(
+      within(screen.getByRole('listbox', { name: '插件' })).getByText('正在读取插件…')
+    ).toBeTruthy();
 
     cleanup();
     render(
