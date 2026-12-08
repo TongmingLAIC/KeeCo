@@ -1,9 +1,16 @@
-import { parsePluginPackageMetadata } from '@keeco/contracts';
+import { packageIconSource, parsePluginPackageMetadata, parseResourceIcon } from '@keeco/contracts';
 import type { ManifestResource } from '@keeco/imports/manifest';
 import type { ManifestAssembly, ManifestFile } from './manifest-assembly.js';
 import { contentDigest, iconMediaTypes, packageInventoryDigest } from './formats/bytes.js';
 import { parseStandardManifest } from './standard/manifest.js';
 import { standardMemberComponents } from './standard/supply.js';
+
+/** A Model declaration carries its icon inline; the host never reads package files to draw it. */
+function modelServiceIcon(value: unknown, files: readonly ManifestFile[]) {
+  const icon = parseResourceIcon(value);
+  const src = icon && 'path' in icon ? packageIconSource(files)(icon) : undefined;
+  return src ? { icon: src } : {};
+}
 
 export interface ManifestInstallMember {
   key: string;
@@ -84,7 +91,7 @@ export function composedManifestSupply(
   }));
   const components: {
     id: string;
-    kind: 'manifest-member' | 'agent-skill' | 'mcp-server';
+    kind: 'manifest-member' | 'agent-skill' | 'mcp-server' | 'model-service';
     name: string;
     assetPaths: string[];
     descriptor: Record<string, unknown>;
@@ -115,6 +122,24 @@ export function composedManifestSupply(
         });
         continue;
       }
+    }
+    if (asset.kind === 'Model') {
+      // The host compiles the declaration against its protocols when the component is acquired.
+      components.push({
+        id: key,
+        kind: 'model-service',
+        name: member.metadata.title ?? member.metadata.name,
+        assetPaths: ['keeco.yaml'],
+        descriptor: {
+          display,
+          declaration: {
+            id: key,
+            metadata: { ...member.metadata, ...modelServiceIcon(member.metadata.icon, files) },
+            spec: member.spec
+          }
+        }
+      });
+      continue;
     }
     components.push({
       id: key,

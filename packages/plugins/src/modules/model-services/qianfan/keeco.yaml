@@ -1,0 +1,30 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: qianfan
+  version: 0.1.0
+  title: '百度千帆'
+  i18n: { en-US: { title: Baidu Qianfan } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    qianfan:
+      title: '百度千帆'
+      i18n: { en-US: { title: Baidu Qianfan } }
+      baseUrl: https://qianfan.baidubce.com/v2
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        qianfan:
+          endpoint: qianfan
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 13
+            suggestedModel: 'ernie-5.1'
+            models:
+              - { id: ernie-x1.1, contextLength: 64000 }

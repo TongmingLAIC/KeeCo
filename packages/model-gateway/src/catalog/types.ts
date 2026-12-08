@@ -1,5 +1,14 @@
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { AssetLocalization, ProviderModelCapability } from '@keeco/contracts';
+import {
+  connectionModelServiceSetup,
+  type ModelServicePin
+} from '@keeco/contracts/omniroute/model-service-setup';
+import type {
+  ModelProviderModelDirectory,
+  ModelProviderSpendSnapshot,
+  ModelServiceQuery
+} from '@keeco/contracts/model-service-interfaces';
 import { sha256Hex } from '@keeco/contracts/sha256';
 /**
  * Model catalog records — database-owned model assets. Field names mirror the
@@ -22,6 +31,8 @@ export interface ProviderRecord {
   readonly name: string;
   readonly alias?: string;
   readonly baseUrl: string;
+  /** Absent on a row saved before registrations were recorded; `null` for an unregistered address. */
+  readonly modelService?: ModelServicePin | null;
   /** Write-only credential envelope. Older rows may contain a legacy unbound envelope. */
   readonly credentialRef: string;
   readonly rpmLimit: number | null;
@@ -134,7 +145,11 @@ export interface ProviderCapabilitySnapshot {
 }
 
 export function providerDiscoveryProtocol(provider: ProviderRecord, protocol?: LanguageProtocol) {
-  return protocol ?? (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat');
+  return (
+    protocol ??
+    connectionModelServiceSetup(provider)?.protocol ??
+    (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat')
+  );
 }
 
 export function providerConnectionDigest(provider: ProviderRecord) {
@@ -142,14 +157,17 @@ export function providerConnectionDigest(provider: ProviderRecord) {
 }
 
 /**
- * STRUCTURAL provider-probe port: exactly the two operations the catalog
- * application service requires. The Node `ProviderProbe` class (network
+ * STRUCTURAL provider-probe port. The Node `ProviderProbe` class (network
  * handshakes via fetch) implements it as-is; a non-Node host supplies its own
  * object — a typed-unavailable probe on mobile, where the network facility
  * does not exist yet — WITHOUT casting a stub into the nominal class or
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
+  readProviderQuery?(
+    provider: ProviderRecord,
+    query: ModelServiceQuery
+  ): Promise<ModelProviderSpendSnapshot | ModelProviderModelDirectory>;
   discoverModels(
     provider: ProviderRecord,
     protocol?: LanguageProtocol,

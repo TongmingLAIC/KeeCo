@@ -1,0 +1,40 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: stepfun
+  version: 0.1.0
+  title: '阶跃星辰 StepFun'
+  i18n: { en-US: { title: StepFun } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    stepfun:
+      title: '阶跃星辰 StepFun'
+      i18n: { en-US: { title: StepFun } }
+      baseUrl: https://api.stepfun.com/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        stepfun:
+          endpoint: stepfun
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 12
+            suggestedModel: 'step-5-preview'
+            models:
+              - {
+                  id: step-5-preview,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1024000
+                }
+              - { id: step-3.7-flash, contextLength: 262144 }
+              - { id: step-3.5-flash, contextLength: 262144 }
+              - { id: step-3.5-flash-2603, contextLength: 262144 }
+              - { id: step-1o-turbo-vision, contextLength: 32768 }

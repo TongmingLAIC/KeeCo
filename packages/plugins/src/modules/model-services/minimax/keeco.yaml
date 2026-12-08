@@ -1,0 +1,59 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: minimax
+  version: 0.1.0
+  title: 'MiniMax（国际）'
+  i18n: { en-US: { title: MiniMax (International) } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    minimax-cn:
+      title: 'MiniMax（中国）'
+      i18n: { en-US: { title: MiniMax (China) } }
+      baseUrl: https://api.minimaxi.com/v1
+      credentialOptions: [api-key]
+    minimax:
+      title: 'MiniMax（国际）'
+      i18n: { en-US: { title: MiniMax (International) } }
+      baseUrl: https://api.minimax.io/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        minimax-cn:
+          endpoint: minimax-cn
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 10
+            suggestedModel: 'MiniMax-M3'
+            models:
+              - { id: MiniMax-M3, vision: true, contextLength: 1048576 }
+              - {
+                  id: MiniMax-M3.1-Flash,
+                  vision: true,
+                  video: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+        minimax:
+          endpoint: minimax
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 11
+            suggestedModel: 'MiniMax-M3'
+            models:
+              - { id: MiniMax-M3, vision: true, contextLength: 1048576 }
+              - {
+                  id: MiniMax-M3.1-Flash,
+                  vision: true,
+                  video: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }

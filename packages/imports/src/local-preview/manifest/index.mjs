@@ -1,5 +1,6 @@
 import { Validator } from '@cfworker/json-schema';
 import { declaredProviderSchema, isPluginReferenceUrl, parseResourceIcon } from '@keeco/contracts';
+import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import semver from 'semver';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
 import schema from './resource.schema.json' with { type: 'json' };
@@ -103,6 +104,49 @@ function checkOperations(spec, location) {
       if (!Object.hasOwn(actions, id))
         fail(location + '.operationGroups.' + group + '.operations', 'unknown public action ' + id);
   }
+}
+
+function checkModelService(spec, location) {
+  const validVersion = (version) =>
+    /^[0-9]/.test(version) && version.trim() === version && semver.valid(version);
+  for (const [name, endpoint] of Object.entries(spec.endpoints)) {
+    const field = location + '.endpoints.' + name;
+    if (!isProviderEndpoint(endpoint.baseUrl))
+      fail(field + '.baseUrl', 'expected an endpoint URL without credentials, query or fragment');
+    for (const alias of endpoint.aliases ?? [])
+      if (!isProviderEndpoint(alias) || new URL(alias).origin !== new URL(endpoint.baseUrl).origin)
+        fail(field + '.aliases', 'expected aliases on the declared endpoint origin');
+    for (const credential of endpoint.credentialOptions)
+      if (!Object.hasOwn(spec.credentials, credential))
+        fail(field + '.credentialOptions', 'unknown credential ' + credential);
+  }
+  const groups = {
+    modelQueries: spec.modelQueries ?? {},
+    usageQueries: spec.usageQueries ?? {},
+    ...(spec.requestUsage && { requestUsage: { query: spec.requestUsage } })
+  };
+  for (const [group, queries] of Object.entries(groups)) {
+    for (const [name, query] of Object.entries(queries)) {
+      const field = location + '.' + group + '.' + name;
+      if (!Object.hasOwn(spec.endpoints, query.endpoint))
+        fail(field + '.endpoint', 'unknown endpoint ' + query.endpoint);
+      if (!spec.endpoints[query.endpoint].credentialOptions.includes(query.credential))
+        fail(field + '.credential', 'credential is not declared for the query endpoint');
+      if (!validVersion(query.version))
+        fail(field + '.version', 'expected a SemVer operation version');
+    }
+  }
+  for (const [role, service] of Object.entries(spec.services))
+    for (const [name, route] of Object.entries(service.routes)) {
+      const field = location + '.services.' + role + '.routes.' + name;
+      if (!Object.hasOwn(spec.endpoints, route.endpoint))
+        fail(field + '.endpoint', 'unknown endpoint ' + route.endpoint);
+      if (route.discovery.endpoint && !Object.hasOwn(spec.endpoints, route.discovery.endpoint))
+        fail(field + '.discovery.endpoint', 'unknown endpoint ' + route.discovery.endpoint);
+      for (const [operation, version] of Object.entries(route.operations))
+        if (!validVersion(version))
+          fail(field + '.operations.' + operation, 'expected a SemVer operation version');
+    }
 }
 
 // The public parser returns the same keyed model for both authoring forms.
@@ -270,6 +314,8 @@ export function parseManifest(source) {
     if (resource.spec.hostEntry && (resource.kind !== 'Skill' || !owners.has(key)))
       fail(key + '.spec.hostEntry', 'only a contained Skill can use a native host entry');
     const version = resource.metadata.version;
+    if (resource.kind === 'Model' && version === undefined)
+      fail(key + '.metadata.version', 'a model service requires a release version');
     if (
       version !== undefined &&
       (key !== root ||
@@ -360,12 +406,13 @@ export function parseManifest(source) {
     if (tags && !isLocaleTagLists(tags)) checkOrder(tags, key + '.metadata.tags');
     checkOrders(spec, key + '.spec');
     checkOperations(spec, key + '.spec');
+    if (resources.get(key).kind === 'Model') checkModelService(spec, key + '.spec');
   }
   return { root, resources, owners };
 }
 
-export function checkManifest(source) {
-  const { root, resources } = parseManifest(source);
+export function checkManifest(source, options) {
+  const { root, resources } = parseManifest(source, options);
   return { root, resources: resources.size };
 }
 

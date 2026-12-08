@@ -1,0 +1,22 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: runway
+  version: 0.1.0
+  title: Runway
+spec:
+  credentials:
+    api-key: { label: Runway API Key, secret: true }
+  endpoints:
+    standard:
+      baseUrl: https://api.dev.runwayml.com/v1
+      credentialOptions: [api-key]
+  services:
+    video:
+      routes:
+        generate:
+          endpoint: standard
+          protocol: runway.video
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }

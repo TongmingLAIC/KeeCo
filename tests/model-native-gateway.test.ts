@@ -10,7 +10,8 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createNativeModelCall,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  resolveModelRoute
 } from '@keeco/model-gateway';
 import {
   createEmbeddingClient,
@@ -87,7 +88,10 @@ async function fixture(
   const provider = await service.createProvider(actor, {
     providerKey: 'loop',
     name: 'Loop',
-    baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    baseUrl:
+      protocol === 'ark.audio.generations'
+        ? 'https://ark.cn-beijing.volces.com/api/v3'
+        : `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     apiKey: 'upstream-secret'
   });
   const model = await service.createModel(actor, {
@@ -102,6 +106,18 @@ async function fixture(
     store,
     policy,
     credentials,
+    ...(protocol === 'ark.audio.generations'
+      ? {
+          fetchImpl: (target, init) => {
+            const url = new URL(String(target));
+            expect(url.origin).toBe('https://ark.cn-beijing.volces.com');
+            return fetch(
+              `http://127.0.0.1:${(server.address() as AddressInfo).port}${url.pathname}`,
+              init
+            );
+          }
+        }
+      : {}),
     onStart: async () => ({
       settle: async (r) => {
         receipts.push(r);
@@ -134,6 +150,31 @@ async function fixture(
 }
 
 describe('native gateway composition without shared database writes', () => {
+  it.each(['/api/gateway/v1', '/api/self/v1/gateway'])(
+    'routes authorized Ark audio through %s',
+    async (prefix) => {
+      const f = await fixture('ark.audio.generations', () => ({ usage: { duration_ms: 1600 } }));
+      const url = `${prefix}/contents/generations`;
+      const payload = { model: 'model', content: [{ type: 'text', text: 'sample' }] };
+      expect((await f.app.inject({ method: 'POST', url, payload })).statusCode).toBe(401);
+      const response = await f.app.inject({
+        method: 'POST',
+        url,
+        payload,
+        headers: { authorization: 'Bearer test-key', cookie: 'isolated-test=yes' }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toEqual({ usage: { duration_ms: 1600 } });
+      expect(f.captured).toEqual([
+        {
+          url: '/api/v3/contents/generations',
+          auth: 'Bearer upstream-secret',
+          body: { ...payload, model: 'upstream' }
+        }
+      ]);
+    }
+  );
+
   it('applies the host transport deadline to a native model operation', async () => {
     const { store, policy, credentials } = await fixture('openai.embeddings');
     const call = createNativeModelCall({
@@ -331,6 +372,20 @@ describe('native gateway composition without shared database writes', () => {
       }
     });
     expect(f.captured).toHaveLength(0);
+  });
+
+  it('names an Ark-only route whose connection moved off the registered endpoint', async () => {
+    const f = await fixture('ark.audio.generations');
+    await f.service.updateProvider(actor, f.model.providerId, {
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3'
+    });
+    const record = (await f.store.getModel(actor.tenantId, f.model.id))!;
+    await expect(resolveModelRoute(f.store, record, 'ark.audio.generations')).rejects.toMatchObject(
+      {
+        code: 'model_route_unavailable',
+        publicDetails: { reason: 'endpoint_not_registered', protocols: ['ark.audio.generations'] }
+      }
+    );
   });
 
   it('keeps provider unavailability distinct from a protocol mismatch', async () => {
