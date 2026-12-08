@@ -1,5 +1,6 @@
 import { Button, Dropdown, IconButton, type MenuProps } from '@keeco/components/basic';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ChevronLeft, Ellipsis, Sparkles, Star, Trash2 } from 'lucide-react';
 
@@ -10,6 +11,7 @@ interface Props {
   kindLabel: string;
   sourceLabel: string;
   busy: boolean;
+  fileBrowser?: boolean;
   onBack(): void;
   onCreate?: () => void;
   onDraft?: () => void;
@@ -25,6 +27,7 @@ export function TemplateDetailHeader({
   kindLabel,
   sourceLabel,
   busy,
+  fileBrowser,
   onBack,
   onCreate,
   onDraft,
@@ -55,6 +58,36 @@ export function TemplateDetailHeader({
       label: interfaceCopy('撤销'),
       onClick: onRevoke
     });
+  const actions = (
+    <>
+      {onCreate && (
+        <Button type="primary" loading={busy} disabled={busy} onClick={onCreate}>
+          {interfaceCopy('用此模板新建')}
+        </Button>
+      )}
+      {manage.length > 0 && (
+        <Dropdown autoFocus trigger={['click']} placement="bottomRight" menu={{ items: manage }}>
+          <IconButton
+            aria-haspopup="menu"
+            label={interfaceCopy('更多操作')}
+            disabled={busy}
+            icon={<Ellipsis size={18} />}
+          />
+        </Dropdown>
+      )}
+    </>
+  );
+  if (fileBrowser)
+    return (
+      <MaterialDetailHeader
+        title={name}
+        onBack={onBack}
+        backDisabled={busy}
+        icon={<FileTypeIcon name={name} extension={format} size={24} />}
+        meta={[`${formatLabel} ${kindLabel}`, sourceLabel].join(' · ')}
+        actions={actions}
+      />
+    );
   return (
     <header className="template-record-head">
       <IconButton
@@ -73,21 +106,7 @@ export function TemplateDetailHeader({
           <span className="template-record-source">{sourceLabel}</span>
         </div>
       </div>
-      {onCreate && (
-        <Button type="primary" loading={busy} disabled={busy} onClick={onCreate}>
-          {interfaceCopy('用此模板新建')}
-        </Button>
-      )}
-      {manage.length > 0 && (
-        <Dropdown autoFocus trigger={['click']} placement="bottomRight" menu={{ items: manage }}>
-          <IconButton
-            aria-haspopup="menu"
-            label={interfaceCopy('更多操作')}
-            disabled={busy}
-            icon={<Ellipsis size={18} />}
-          />
-        </Dropdown>
-      )}
+      {actions}
     </header>
   );
 }

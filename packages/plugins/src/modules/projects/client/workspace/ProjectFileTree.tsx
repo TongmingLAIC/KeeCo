@@ -14,8 +14,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { IconButton } from '@keeco/components/basic/Controls';
-import { Button, Input, Modal, copyTextToClipboard } from '@keeco/components/basic';
+import { Button, Input, Modal, copyTextToClipboard, type MenuProps } from '@keeco/components/basic';
 import {
   ClipboardPaste,
   Copy,
@@ -34,11 +33,9 @@ import {
   type ProjectMaterialView,
   type ProjectGitChange
 } from '@keeco/contracts';
-import {
-  FileNavigator,
-  type ExplorerEntry
-} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import type { ExplorerEntry } from '@keeco/components/advanced/fileExplorer/directoryEntries';
 import { FileDirectoryNavigator } from '@keeco/components/advanced/fileExplorer/FileDirectoryNavigator';
+import { FileSystemCreateMenu } from '@keeco/components/advanced/fileExplorer/FileSystemExplorer';
 import {
   getProjectWorkspace,
   listProjectFiles,
@@ -60,14 +57,14 @@ import { projectReferenceKey } from './useProjectReferences';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 
 interface ProjectFileTreeProps {
-  presentation?: 'tree' | 'directory';
   projectId: string;
+  folderPath?: string | undefined;
   selectedPath?: string;
   archived?: boolean;
   previewContent?: ReactNode;
   onReturn?: () => void;
   references?: ProjectMaterialView[];
-  toolbar?: ReactNode;
+  directoryMenu?: MenuProps['items'];
   notice?: ReactNode;
 }
 const noReferences: ProjectMaterialView[] = [];
@@ -76,17 +73,16 @@ export function ProjectFileTree(props: ProjectFileTreeProps) {
   return <ProjectFiles key={props.projectId} {...props} />;
 }
 function ProjectFiles({
-  presentation = 'tree',
   projectId,
+  folderPath,
   selectedPath,
   archived = false,
   previewContent,
   onReturn,
   references = noReferences,
-  toolbar,
+  directoryMenu,
   notice
 }: ProjectFileTreeProps) {
-  const Navigator = presentation === 'directory' ? FileDirectoryNavigator : FileNavigator;
   useInterfaceLanguage();
   const readOnly = useFileReadOnlyPresentation() || archived;
   const referenceFor = (entry: ExplorerEntry) =>
@@ -95,7 +91,7 @@ function ProjectFiles({
   const { store } = useEditorDraft();
   const [revision, setRevision] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
-  const quickOpenButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const treeRoot = useRef<HTMLDivElement>(null);
   const [directory, setDirectory] = useState('');
   const [dialog, setDialog] = useState<
     | { action: 'create'; parent: string }
@@ -143,8 +139,8 @@ function ProjectFiles({
         event.shiftKey ||
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== 'p' ||
-        !quickOpenButton.current ||
-        quickOpenButton.current.closest('[hidden], [aria-hidden="true"]') ||
+        !treeRoot.current ||
+        treeRoot.current.closest('[hidden], [aria-hidden="true"]') ||
         [...document.querySelectorAll('[role="dialog"]')].some(
           (dialog) => dialog.getClientRects().length > 0
         )
@@ -157,14 +153,14 @@ function ProjectFiles({
     return () => window.removeEventListener('keydown', keydown);
   }, []);
   useEffect(() => {
-    if (presentation === 'tree' && selectedPath !== undefined) {
+    if (selectedPath !== undefined) {
       setDirectory(
         !selectedPath.startsWith('/reference/') && selectedPath.includes('/')
           ? selectedPath.slice(0, selectedPath.lastIndexOf('/'))
           : ''
       );
     }
-  }, [presentation, selectedPath]);
+  }, [selectedPath]);
   const newPath =
     dialog && dialog.action !== 'delete'
       ? dialog.parent
@@ -550,14 +546,8 @@ function ProjectFiles({
       folder: true
     }));
   }, [directory]);
-  const reveal = useMemo(() => {
-    const parts = selectedPath?.startsWith('/reference/') ? [] : (selectedPath?.split('/') ?? []);
-    return parts
-      .slice(0, -1)
-      .map((name, index) => ({ key: parts.slice(0, index + 1).join('/'), name, folder: true }));
-  }, [selectedPath]);
   return (
-    <>
+    <div ref={treeRoot} style={{ display: 'contents' }}>
       <ProjectFileQuickOpen
         projectId={projectId}
         open={quickOpen}
@@ -565,24 +555,25 @@ function ProjectFiles({
         selectedPath={selectedPath}
         references={references}
       />
-      <Navigator
-        browseOnClick
+      <FileDirectoryNavigator
         directoryPath={directoryPath}
         preview={previewContent}
         onReturn={onReturn}
         label={interfaceCopy('项目文件')}
-        expansionScope={ownerScope ? JSON.stringify([ownerScope, 'project', projectId]) : undefined}
+        root={
+          folderPath
+            ? {
+                name: folderPath.split(/[\\/]/).filter(Boolean).at(-1) ?? folderPath,
+                title: folderPath
+              }
+            : undefined
+        }
         notice={
           <>
             {!readOnly && <ProjectRecoveryPanel projectId={projectId} revision={revision} />}
             {notice}
             {(transfer || transferLoading) && (
-              <StatusNotice
-                as="div"
-                tone="loading"
-                className="file-navigator-transfer"
-                role="status"
-              >
+              <StatusNotice as="div" tone="loading" role="status">
                 <span title={transfer?.entry.key}>
                   {transfer
                     ? transfer.action === 'cut'
@@ -611,7 +602,7 @@ function ProjectFiles({
               </StatusNotice>
             )}
             {error && !dialog && (
-              <StatusNotice as="p" tone="error" role="alert" className="file-navigator-error">
+              <StatusNotice as="p" tone="error" role="alert">
                 {error}
               </StatusNotice>
             )}
@@ -621,25 +612,14 @@ function ProjectFiles({
         revision={revision + gitRevision}
         onRefresh={() => setRevision((value) => value + 1)}
         selectedKey={selectedPath}
-        reveal={reveal}
-        onEntrySelect={
-          presentation === 'tree'
-            ? (entry, parent) => setDirectory(entry.folder ? entry.key : (parent?.key ?? ''))
-            : undefined
-        }
-        onFolder={presentation === 'directory' ? (entry) => setDirectory(entry.key) : undefined}
+        onFolder={(entry) => setDirectory(entry.key)}
         onRoot={() => setDirectory('')}
         onOpen={(entry, preview) => {
           const reference = referenceFor(entry);
           if (reference) {
-            if (presentation === 'tree') setDirectory('');
             open?.openProjectReference?.(projectId, reference.id, reference.title);
             return;
           }
-          if (presentation === 'tree')
-            setDirectory(
-              entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : ''
-            );
           open?.openProjectFile(projectId, entry.key, { preview });
         }}
         onRename={
@@ -676,57 +656,60 @@ function ProjectFiles({
           <ContentState
             layout="fill"
             title={interfaceCopy(directory ? '此文件夹为空' : '还没有项目文件')}
-            actions={
-              !readOnly && (
-                <>
-                  <Button variant="outlined" disabled={busy} onClick={() => create(directory)}>
-                    {interfaceCopy('新建文件')}
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    disabled={busy}
-                    onClick={() => create(directory, true)}
-                  >
-                    {interfaceCopy('新建文件夹')}
-                  </Button>
-                </>
-              )
-            }
           />
         }
-        toolbar={
-          <>
-            {toolbar}
-            {!readOnly && open?.openEnvironment && (
-              <IconButton
-                label={interfaceCopy('项目依赖')}
-                icon={<Package size={15} />}
-                onClick={() => open.openEnvironment?.(projectId)}
-              />
-            )}
-            <IconButton
-              ref={quickOpenButton}
-              label={interfaceCopy('快速打开文件（Ctrl / ⌘ P）')}
-              icon={<Search size={15} />}
-              onClick={() => setQuickOpen(true)}
-            />
-            {!readOnly && (
-              <>
-                <IconButton
-                  label={interfaceCopy('新建文件')}
+        directoryMenu={[
+          ...(!readOnly && open?.openGit
+            ? [
+                {
+                  key: 'project-git',
+                  label: interfaceCopy('源代码管理'),
+                  icon: <GitBranch size={15} />,
+                  onClick: () => open.openGit?.(projectId)
+                }
+              ]
+            : []),
+          ...(!readOnly && open?.openEnvironment
+            ? [
+                {
+                  key: 'project-environment',
+                  label: interfaceCopy('项目依赖'),
+                  icon: <Package size={15} />,
+                  onClick: () => open.openEnvironment?.(projectId)
+                }
+              ]
+            : []),
+          {
+            key: 'project-quick-open',
+            label: interfaceCopy('快速打开文件（Ctrl / ⌘ P）'),
+            icon: <Search size={15} />,
+            onClick: () => setQuickOpen(true)
+          },
+          ...(directoryMenu ?? [])
+        ]}
+        renderCreateMenu={
+          !readOnly
+            ? () => (
+                <FileSystemCreateMenu
+                  primary
                   disabled={busy}
-                  icon={<FilePlus size={15} />}
-                  onClick={() => create(directory)}
+                  items={[
+                    {
+                      key: 'create-folder',
+                      label: interfaceCopy('新建文件夹'),
+                      icon: <FolderPlus size={15} />,
+                      onClick: () => create(directory, true)
+                    },
+                    {
+                      key: 'create-file',
+                      label: interfaceCopy('新建文件'),
+                      icon: <FilePlus size={15} />,
+                      onClick: () => create(directory)
+                    }
+                  ]}
                 />
-                <IconButton
-                  label={interfaceCopy('新建文件夹')}
-                  disabled={busy}
-                  icon={<FolderPlus size={15} />}
-                  onClick={() => create(directory, true)}
-                />
-              </>
-            )}
-          </>
+              )
+            : undefined
         }
         menu={(entry, parent) =>
           readOnly
@@ -761,14 +744,14 @@ function ProjectFiles({
                       ]
                     : []),
                   {
-                    key: 'create',
+                    key: 'new-file',
                     label: interfaceCopy('新建文件'),
                     icon: <FilePlus size={15} />,
                     disabled: busy,
                     onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
                   },
                   {
-                    key: 'folder',
+                    key: 'new-folder',
                     label: interfaceCopy('新建文件夹'),
                     icon: <FolderPlus size={15} />,
                     disabled: busy,
@@ -800,14 +783,20 @@ function ProjectFiles({
                           }
                         ]
                       : []),
-                    {
-                      key: 'paste',
-                      label: interfaceCopy('粘贴'),
-                      icon: <ClipboardPaste size={15} />,
-                      extra: 'Ctrl / ⌘ V',
-                      disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
-                      onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
-                    }
+                    ...(transfer || transferLoading
+                      ? [
+                          {
+                            key: 'paste',
+                            label: interfaceCopy('粘贴'),
+                            icon: <ClipboardPaste size={15} />,
+                            extra: 'Ctrl / ⌘ V',
+                            disabled:
+                              busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
+                            onClick: () =>
+                              void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+                          }
+                        ]
+                      : [])
                   ],
                   ...(entry
                     ? [
@@ -857,23 +846,6 @@ function ProjectFiles({
                               }
                             ]
                           : [])
-                      ]
-                    : []),
-                  { type: 'divider' },
-                  {
-                    key: 'git',
-                    label: interfaceCopy('源代码管理'),
-                    icon: <GitBranch size={15} />,
-                    onClick: () => open?.openGit(projectId)
-                  },
-                  ...(open?.openEnvironment
-                    ? [
-                        {
-                          key: 'environment',
-                          label: interfaceCopy('项目依赖'),
-                          icon: <Package size={15} />,
-                          onClick: () => open.openEnvironment?.(projectId)
-                        }
                       ]
                     : [])
                 ]
@@ -968,6 +940,6 @@ function ProjectFiles({
           </StatusNotice>
         )}
       </Modal>
-    </>
+    </div>
   );
 }

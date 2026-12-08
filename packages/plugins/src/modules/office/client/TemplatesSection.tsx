@@ -17,8 +17,19 @@ import {
   Radio,
   UnifiedSearchInput
 } from '@keeco/components/basic';
-import { ArrowLeft, ArrowRight, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Palette, Upload } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { FileSystemCreateMenu } from '@keeco/components/advanced/fileExplorer/FileSystemExplorer';
+import {
+  DocumentBrowser,
+  type DocumentBrowserPreview
+} from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
+import { FileSystemToolbarSelect } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarSelect';
+import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
+import {
+  directoryAddressParts,
+  directoryAddressPath
+} from '@keeco/components/advanced/fileExplorer/directoryAddress';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { useContentLoading } from '@keeco/components/basic/ContentLoadingBoundary';
 import {
@@ -30,7 +41,14 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
+import {
+  compareFileOrder,
+  formatFileSize,
+  formatMaterialTime,
+  type FileOrder
+} from '@keeco/shared/domain/fileMetadata';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
+import { LOCAL_TEMPLATES_CHANGED } from '@keeco/shared/host/localResourceEvents';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import type { SurfaceProps } from '@keeco/shared/pluginUI';
 import { invokeOffice as callOffice } from '@keeco/plugins/documents/client/api/office';
@@ -56,6 +74,7 @@ interface TemplateRow {
   revisionId?: string;
   key?: string;
   name: string;
+  localPath?: string;
   description?: string;
   digest?: string;
   format: 'pptx' | 'docx' | 'xlsx';
@@ -63,6 +82,8 @@ interface TemplateRow {
   origin: 'personal' | 'enterprise' | 'builtin' | 'project';
   manifestStatus: 'pending' | 'confirmed';
   revisionNumber?: number;
+  updatedAt?: string;
+  sizeBytes?: number;
   pages: TemplatePage[];
   layouts: string[];
   palette?: TemplatePalette;
@@ -102,6 +123,8 @@ function displayName(row: TemplateRow): string {
 
 const templateFormats = ['pptx', 'docx', 'xlsx'] as const;
 const formats = new Set<string>(templateFormats);
+const templateKinds = ['template', 'theme'] as const;
+const templateKindLabels = { template: '内容模板', theme: '主题' } as const;
 
 function originLabel(origin: TemplateRow['origin']): string {
   return interfaceCopy(
@@ -528,6 +551,7 @@ function readRows(view: OfficeDocument): TemplateRow[] {
         ...(typeof row.revisionId === 'string' ? { revisionId: row.revisionId } : {}),
         ...(typeof row.key === 'string' ? { key: row.key } : {}),
         name: row.name,
+        ...(typeof row.localPath === 'string' ? { localPath: row.localPath } : {}),
         description: typeof row.description === 'string' ? row.description.trim() : undefined,
         digest: typeof row.digest === 'string' ? row.digest : undefined,
         format: row.format as TemplateRow['format'],
@@ -538,6 +562,14 @@ function readRows(view: OfficeDocument): TemplateRow[] {
             : 'personal',
         manifestStatus: row.manifestStatus === 'pending' ? 'pending' : 'confirmed',
         ...(typeof row.revisionNumber === 'number' ? { revisionNumber: row.revisionNumber } : {}),
+        ...(typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
+          ? { updatedAt: row.updatedAt }
+          : {}),
+        ...(typeof row.sizeBytes === 'number' &&
+        Number.isSafeInteger(row.sizeBytes) &&
+        row.sizeBytes >= 0
+          ? { sizeBytes: row.sizeBytes }
+          : {}),
         pages: readPages(row),
         layouts: readLayouts(row),
         palette: readPalette(row.palette),
@@ -564,6 +596,11 @@ export function OfficeTemplateLibraryPreview() {
   const [rows, setRows] = useState<TemplateRow[]>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const reload = () => setAttempt((value) => value + 1);
+    window.addEventListener(LOCAL_TEMPLATES_CHANGED, reload);
+    return () => window.removeEventListener(LOCAL_TEMPLATES_CHANGED, reload);
+  }, []);
   useContentLoading(!rows && !error);
   useEffect(() => {
     const controller = new AbortController();
@@ -651,6 +688,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     [projectId]
   );
   const location = useLocation();
+  const filesView = !project && location.pathname.replace(/\/$/, '') === '/files';
   const readOnly = useFileReadOnlyPresentation() || project?.active === false;
   const createReceipt = useRef<{ selection: string; key: string } | undefined>(undefined);
 
@@ -659,6 +697,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const [params, setParams] = useSearchParams();
   const { openOfficePreview } = useOfficePreview();
   const [rows, setRows] = useState<TemplateRow[] | null>(null);
+  const [sort, setSort] = useState<FileOrder>('modified');
   const [error, setError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [notice, setNotice] = useState('');
@@ -711,6 +750,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   }
 
   useEffect(() => {
+    if (filesView) return;
     if (selectedId) {
       lastSelectedId.current = selectedId;
     } else if (rows && lastSelectedId.current) {
@@ -720,7 +760,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       row?.focus();
       lastSelectedId.current = null;
     }
-  }, [selectedId, rows]);
+  }, [filesView, selectedId, rows]);
 
   async function uploadTemplate(file: File) {
     const match = /\.(pptx|docx|xlsx)$/i.exec(file.name);
@@ -758,34 +798,49 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
+  const brandCommand = {
+    key: 'template-brands',
+    label: interfaceCopy('品牌'),
+    icon: <Palette size={16} aria-hidden />,
+    disabled: busy || !rows,
+    onClick: openBrands
+  };
+  const uploadCommand = {
+    key: 'upload-template',
+    label: interfaceCopy('上传模板'),
+    icon: <Upload size={16} aria-hidden />,
+    disabled: busy || !rows,
+    onClick: () => fileRef.current?.click()
+  };
+  const uploadPicker = !readOnly && (
+    <FilePicker
+      ref={fileRef}
+      hidden
+      accept=".pptx,.docx,.xlsx"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void uploadTemplate(file);
+      }}
+    />
+  );
   const catalogActions = (
     <>
       {!project && (
-        <Button type="text" disabled={busy} onClick={openBrands}>
-          {interfaceCopy('品牌')}
+        <Button type="text" disabled={brandCommand.disabled} onClick={brandCommand.onClick}>
+          {brandCommand.label}
         </Button>
       )}
+      {uploadPicker}
       {!readOnly && (
-        <>
-          <FilePicker
-            ref={fileRef}
-            hidden
-            accept=".pptx,.docx,.xlsx"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void uploadTemplate(file);
-            }}
-          />
-          <Button
-            type="primary"
-            icon={<Upload size={16} aria-hidden="true" />}
-            disabled={busy}
-            loading={busy}
-            onClick={() => fileRef.current?.click()}
-          >
-            {interfaceCopy('上传模板')}
-          </Button>
-        </>
+        <Button
+          type="primary"
+          icon={uploadCommand.icon}
+          disabled={uploadCommand.disabled}
+          loading={busy}
+          onClick={uploadCommand.onClick}
+        >
+          {uploadCommand.label}
+        </Button>
       )}
     </>
   );
@@ -803,6 +858,12 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       });
     return () => control.abort();
   }, [loadAttempt, invokeOffice]);
+  useEffect(() => {
+    if (project) return;
+    const refresh = () => setLoadAttempt((value) => value + 1);
+    window.addEventListener(LOCAL_TEMPLATES_CHANGED, refresh);
+    return () => window.removeEventListener(LOCAL_TEMPLATES_CHANGED, refresh);
+  }, [project]);
 
   const selected = rows?.find((row) => row.templateId === selectedId) ?? null;
   const draftKey = selected?.revisionId ?? selected?.templateId ?? '';
@@ -1190,7 +1251,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       if (!created.documentId) throw new Error(interfaceCopy('没有返回文档'));
       const file = { documentId: created.documentId, name: displayName(row) };
       window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
-      if (project || location.pathname === '/files') {
+      if (project || filesView) {
         navigate(personalFileHref({ id: file.documentId, kind: 'document' }));
         createReceipt.current = undefined;
         return;
@@ -1209,11 +1270,39 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
-  const stateLayout = location.pathname === '/files' ? 'fill' : 'section';
+  const entries = rows ?? [];
+  const available = templateFormats.filter((format) =>
+    entries.some((row) => row.format === format)
+  );
+  const activeFormat = available.find((format) => format === params.get('templateFormat')) ?? 'all';
+  const filters = ['all', ...available] as const;
+  const search = params.get('templateSearch') ?? '';
+  const query = search.trim().toLocaleLowerCase();
+  const visible = entries.filter(
+    (row) =>
+      (activeFormat === 'all' || row.format === activeFormat) &&
+      (!query ||
+        [displayName(row), row.description, ...row.scenes, ...row.tags].some((text) =>
+          text?.toLocaleLowerCase().includes(query)
+        ))
+  );
+  function setSearch(value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set('templateSearch', value);
+    else next.delete('templateSearch');
+    setParams(next, { replace: true, state: location.state });
+  }
+  function setFormat(format: (typeof filters)[number]) {
+    const next = new URLSearchParams(params);
+    if (format === 'all') next.delete('templateFormat');
+    else next.set('templateFormat', format);
+    setParams(next, { replace: true, state: location.state });
+  }
+  if (!rows && filesView) return renderFileBrowser();
   if (error)
     return (
       <ContentState
-        layout={stateLayout}
+        layout="section"
         tone="error"
         title={error}
         actions={
@@ -1223,7 +1312,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         }
       />
     );
-  if (!rows) return <ContentState layout={stateLayout} busy title={interfaceCopy('正在读取')} />;
+  if (!rows) return <ContentState layout="section" busy title={interfaceCopy('正在读取')} />;
 
   if (brandsOpen) {
     const accent = brandAccent.trim() === '' ? undefined : accentColor(brandAccent);
@@ -1241,30 +1330,34 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       Boolean(accent || font || brandLogo) &&
       (brandAccent.trim() === '' || Boolean(accent)) &&
       (brandFont.trim() === '' || Boolean(font));
-    return (
+    const closeBrands = () => {
+      const next = new URLSearchParams(params);
+      next.delete('panel');
+      setParams(next, { state: location.state });
+    };
+    const createBrand = !brandFormOpen && (
+      <Button
+        type="primary"
+        disabled={!brands || Boolean(brandError)}
+        onClick={() => setBrandFormOpen(true)}
+      >
+        {interfaceCopy('新建品牌')}
+      </Button>
+    );
+    const brandContent = (
       <div className="office-template-list">
-        <div className="office-template-actions">
-          <Button
-            type="text"
-            icon={<ArrowLeft size={16} aria-hidden="true" />}
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.delete('panel');
-              setParams(next, { state: location.state });
-            }}
-          >
-            {interfaceCopy('返回模板')}
-          </Button>
-          {!brandFormOpen && (
+        {!filesView && (
+          <div className="office-template-actions">
             <Button
-              type="primary"
-              disabled={!brands || Boolean(brandError)}
-              onClick={() => setBrandFormOpen(true)}
+              type="text"
+              icon={<ArrowLeft size={16} aria-hidden="true" />}
+              onClick={closeBrands}
             >
-              {interfaceCopy('新建品牌')}
+              {interfaceCopy('返回模板')}
             </Button>
-          )}
-        </div>
+            {createBrand}
+          </div>
+        )}
         {brandFormOpen && (
           <form className="office-template-purposes" onSubmit={(event) => void saveBrandKit(event)}>
             <label className="office-template-purpose">
@@ -1297,7 +1390,6 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
               {interfaceCopy('标志')}
               <FilePicker
                 ref={brandFileRef}
-
                 accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                 onChange={(event) => {
                   const file = logoFile(event.target.files?.[0]);
@@ -1412,18 +1504,52 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         ) : null}
       </div>
     );
+    return filesView
+      ? renderFileBrowser({
+          key: 'brands',
+          onReturn: closeBrands,
+          content: (
+            <>
+              <MaterialDetailHeader
+                title={interfaceCopy('品牌')}
+                onBack={closeBrands}
+                icon={<Palette size={24} aria-hidden />}
+                actions={createBrand}
+              />
+              {brandContent}
+            </>
+          )
+        })
+      : brandContent;
   }
 
   if (selectedId) {
+    const closeTemplate = () => {
+      if (!busy) selectTemplate(null);
+    };
     if (!selected) {
+      const missing = (
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('找不到这份模板')}
+        </StatusNotice>
+      );
+      if (filesView)
+        return renderFileBrowser({
+          key: selectedId,
+          onReturn: closeTemplate,
+          content: (
+            <>
+              <MaterialDetailHeader title={interfaceCopy('模板')} onBack={closeTemplate} />
+              {missing}
+            </>
+          )
+        });
       return (
         <div className="office-template-detail">
           <Button type="text" onClick={() => selectTemplate(null)}>
             {interfaceCopy('返回')}
           </Button>
-          <StatusNotice as="p" tone="error" role="alert">
-            {interfaceCopy('找不到这份模板')}
-          </StatusNotice>
+          {missing}
         </div>
       );
     }
@@ -1459,42 +1585,46 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       ['编号', selected.numbering]
     ];
     const formatSections = specs.filter(([, entries]) => entries.length > 0);
-    return (
+    const header = (
+      <TemplateDetailHeader
+        fileBrowser={filesView}
+        name={displayName(selected)}
+        format={selected.format}
+        formatLabel={formatLabel(selected.format)}
+        kindLabel={interfaceCopy(selected.kind === 'theme' ? '主题' : '模板')}
+        sourceLabel={originLabel(selected.origin)}
+        busy={busy}
+        onBack={closeTemplate}
+        onCreate={
+          !readOnly && selected.manifestStatus === 'confirmed'
+            ? () => void createFrom(selected)
+            : undefined
+        }
+        onDraft={
+          !project && !readOnly && selected.revisionId && selected.manifestStatus === 'confirmed'
+            ? () => setDraftOpen(true)
+            : undefined
+        }
+        isDefault={Boolean(sameDefault)}
+        onDefault={
+          !readOnly && selected.kind === 'theme' && selectedTheme
+            ? () => void saveDefault(selected, sameDefault)
+            : undefined
+        }
+        onRevoke={
+          !readOnly &&
+          (selected.origin === 'personal' || selected.origin === 'project') &&
+          selected.revisionId &&
+          selected.key &&
+          !selected.key.startsWith('builtin.office.')
+            ? () => setRevokeOpen(true)
+            : undefined
+        }
+      />
+    );
+    const detail = (
       <div className="office-template-detail template-record">
-        <TemplateDetailHeader
-          name={displayName(selected)}
-          format={selected.format}
-          formatLabel={formatLabel(selected.format)}
-          kindLabel={interfaceCopy(selected.kind === 'theme' ? '主题' : '模板')}
-          sourceLabel={originLabel(selected.origin)}
-          busy={busy}
-          onBack={() => selectTemplate(null)}
-          onCreate={
-            !readOnly && selected.manifestStatus === 'confirmed'
-              ? () => void createFrom(selected)
-              : undefined
-          }
-          onDraft={
-            !project && !readOnly && selected.revisionId && selected.manifestStatus === 'confirmed'
-              ? () => setDraftOpen(true)
-              : undefined
-          }
-          isDefault={Boolean(sameDefault)}
-          onDefault={
-            !readOnly && selected.kind === 'theme' && selectedTheme
-              ? () => void saveDefault(selected, sameDefault)
-              : undefined
-          }
-          onRevoke={
-            !readOnly &&
-            (selected.origin === 'personal' || selected.origin === 'project') &&
-            selected.revisionId &&
-            selected.key &&
-            !selected.key.startsWith('builtin.office.')
-              ? () => setRevokeOpen(true)
-              : undefined
-          }
-        />
+        {!filesView && header}
         {selected.description && (
           <p className="template-record-description">{selected.description}</p>
         )}
@@ -1712,12 +1842,25 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         )}
       </div>
     );
+    return filesView
+      ? renderFileBrowser({
+          key: selectedId,
+          onReturn: closeTemplate,
+          content: (
+            <>
+              {header}
+              {detail}
+            </>
+          )
+        })
+      : detail;
   }
 
-  if (!rows.length)
+  if (filesView) return renderFileBrowser();
+  if (!entries.length)
     return (
       <ContentState
-        layout={stateLayout}
+        layout="section"
         title={interfaceCopy('模板')}
         description={
           <>
@@ -1733,28 +1876,189 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       />
     );
 
-  const available = templateFormats.filter((format) => rows.some((row) => row.format === format));
-  const activeFormat = available.find((format) => format === params.get('templateFormat')) ?? 'all';
-  const filters = ['all', ...available] as const;
-  const search = params.get('templateSearch') ?? '';
-  const query = search.trim().toLocaleLowerCase();
-  const visible = rows.filter(
-    (row) =>
-      (activeFormat === 'all' || row.format === activeFormat) &&
-      (!query ||
-        [displayName(row), row.description, ...row.scenes, ...row.tags].some((text) =>
-          text?.toLocaleLowerCase().includes(query)
-        ))
-  );
-  function setSearch(value: string) {
-    const next = new URLSearchParams(params);
-    if (value) next.set('templateSearch', value);
-    else next.delete('templateSearch');
-    setParams(next, { replace: true, state: location.state });
+  function renderFileBrowser(preview?: DocumentBrowserPreview) {
+    const diskFolders = new Map<
+      string,
+      { id: string; name: string; parent: string; folder: true; type: string }
+    >();
+    const directoryOf = (row: TemplateRow) => {
+      const parent = row.localPath?.split('/').slice(0, -1).join('/');
+      return row.localPath ? (parent ? `disk:${parent}` : '') : row.kind;
+    };
+    for (const row of entries) {
+      let parent = '';
+      let path = '';
+      for (const name of row.localPath?.split('/').slice(0, -1) ?? []) {
+        path = path ? `${path}/${name}` : name;
+        const id = `disk:${path}`;
+        diskFolders.set(id, { id, name, parent, type: interfaceCopy('文件夹'), folder: true });
+        parent = id;
+      }
+    }
+    const folders = [
+      ...diskFolders.values(),
+      ...templateKinds
+        .filter((kind) => entries.some((row) => !row.localPath && row.kind === kind))
+        .map((kind) => ({
+          id: kind,
+          name: interfaceCopy(templateKindLabels[kind]),
+          parent: '',
+          type: interfaceCopy('文件夹'),
+          folder: true as const
+        }))
+    ];
+    let current = folders.find((folder) => folder.id === params.get('templateFolder'));
+    const directoryId = current?.id ?? '';
+    const trail: typeof folders = [];
+    while (current) {
+      trail.unshift(current);
+      current = folders.find((folder) => folder.id === current?.parent);
+    }
+    const directories = folders.filter((folder) => folder.parent === directoryId);
+    const isDiskLibrary = entries.some((row) => row.localPath);
+    const label = interfaceCopy('模板');
+    const layout = params.get('layout') === 'grid' ? 'grid' : 'list';
+    const availableOrders: FileOrder[] = ['name'];
+    if (entries.some((row) => row.updatedAt)) availableOrders.push('modified');
+    if (entries.some((row) => row.sizeBytes !== undefined)) availableOrders.push('size');
+    const navigateFolder = (id: string) => {
+      const next = new URLSearchParams(params);
+      if (id) next.set('templateFolder', id);
+      else next.delete('templateFolder');
+      next.delete('templateSearch');
+      setParams(next, { state: location.state });
+    };
+    const navigateAddress = async (value: string, signal: AbortSignal) => {
+      const path = directoryAddressPath(value);
+      if (!path) throw new Error(interfaceCopy('输入文件夹路径'));
+      const location =
+        path === label || path.startsWith(label + '/') ? '/' + path.slice(label.length + 1) : path;
+      const parts = directoryAddressParts(
+        location,
+        trail.map((folder) => folder.name)
+      );
+      let destination = '';
+      for (const name of parts) {
+        const next = folders.find(
+          (folder) =>
+            folder.parent === destination &&
+            folder.name.toLocaleLowerCase() === name.toLocaleLowerCase()
+        );
+        if (!next) throw new Error(interfaceCopy('目录不存在或不可访问'));
+        destination = next.id;
+      }
+      signal.throwIfAborted();
+      navigateFolder(destination);
+    };
+    const files = visible
+      .filter((row) =>
+        directoryId
+          ? directoryOf(row) === directoryId
+          : !isDiskLibrary || query || activeFormat !== 'all' || directoryOf(row) === ''
+      )
+      .map((row) => ({
+        id: row.templateId,
+        name: displayName(row),
+        folder: false as const,
+        modifiedAt: row.updatedAt,
+        sizeBytes: row.sizeBytes,
+        modified: row.updatedAt ? formatMaterialTime(row.updatedAt) : undefined,
+        size: row.sizeBytes === undefined ? undefined : formatFileSize(row.sizeBytes),
+        icon: (
+          <FileTypeIcon name={row.name} extension={row.format} size={layout === 'grid' ? 48 : 24} />
+        ),
+        type: formatLabel(row.format),
+        source: [
+          originLabel(row.origin),
+          row.manifestStatus === 'pending' && interfaceCopy('用途待确认')
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      }));
+    return (
+      <>
+        {uploadPicker}
+        <DocumentBrowser<(typeof directories)[number] | (typeof files)[number]>
+          presentation="workbench"
+          label={label}
+          preview={preview}
+          items={(isDiskLibrary && !query && activeFormat === 'all'
+            ? [...directories, ...files]
+            : directoryId || query || activeFormat !== 'all'
+              ? files
+              : directories
+          ).toSorted(compareFileOrder(sort))}
+          path={trail}
+          onNavigate={navigateFolder}
+          onNavigateAddress={navigateAddress}
+          onOpen={(item) => (item.folder ? navigateFolder(item.id) : selectTemplate(item.id))}
+          onPreview={(item) => selectTemplate(item.id)}
+          directorySearch={{ value: search, change: setSearch }}
+          layout={layout}
+          onLayoutChange={(value) => {
+            const next = new URLSearchParams(params);
+            next.set('layout', value);
+            setParams(next, { replace: true, state: location.state });
+          }}
+          renderCreateMenu={
+            readOnly
+              ? undefined
+              : () => (
+                  <FileSystemCreateMenu items={[uploadCommand]} disabled={uploadCommand.disabled} />
+                )
+          }
+          directoryMenu={[brandCommand]}
+          sort={{ value: sort, onChange: setSort, available: availableOrders }}
+          typeFilter={
+            <FileSystemToolbarSelect
+              label={interfaceCopy('模板格式')}
+              value={activeFormat}
+              disabled={available.length === 0}
+              options={filters.map((format) => ({
+                value: format,
+                label: format === 'all' ? interfaceCopy('全部类型') : formatLabel(format)
+              }))}
+              onChange={setFormat}
+            />
+          }
+          loading={!rows && !error}
+          error={error}
+          onRefresh={() => setLoadAttempt((value) => value + 1)}
+          notice={
+            notice && (
+              <StatusNotice tone="info" role="status">
+                {notice}
+              </StatusNotice>
+            )
+          }
+          emptyText={interfaceCopy(
+            query || activeFormat !== 'all'
+              ? '没有匹配的文件'
+              : current
+                ? '此文件夹为空'
+                : '没有模板'
+          )}
+          emptyActions={
+            query || activeFormat !== 'all' ? (
+              <Button
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.delete('templateSearch');
+                  next.delete('templateFormat');
+                  setParams(next, { replace: true, state: location.state });
+                }}
+              >
+                {interfaceCopy('清除筛选')}
+              </Button>
+            ) : undefined
+          }
+        />
+      </>
+    );
   }
   return (
     <div className="office-template-gallery" ref={listRef}>
-      <ListToolbar divided actions={catalogActions}>
+      <ListToolbar divided filters={false} actions={catalogActions}>
         {available.length > 0 && (
           <div className="tm-option-pills" role="group" aria-label={interfaceCopy('模板格式')}>
             {filters.map((format) => (
@@ -1762,12 +2066,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 key={format}
                 htmlType="button"
                 aria-pressed={activeFormat === format}
-                onClick={() => {
-                  const next = new URLSearchParams(params);
-                  if (format === 'all') next.delete('templateFormat');
-                  else next.set('templateFormat', format);
-                  setParams(next, { replace: true, state: location.state });
-                }}
+                onClick={() => setFormat(format)}
               >
                 {format === 'all' ? interfaceCopy('全部') : formatLabel(format)}
               </Button>
@@ -1791,7 +2090,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       )}
       {!visible.length && (
         <ContentState
-          layout={stateLayout}
+          layout="section"
           title={interfaceCopy('模板')}
           description={
             <StatusNotice as="span" tone="neutral" role="status">
@@ -1801,12 +2100,12 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           actions={<Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>}
         />
       )}
-      {(['template', 'theme'] as const).map((kind) => {
+      {templateKinds.map((kind) => {
         const group = visible.filter((row) => row.kind === kind);
         if (!group.length) return null;
         return (
           <section key={kind} className="template-gallery-group">
-            <h2>{kind === 'template' ? interfaceCopy('内容模板') : interfaceCopy('主题')}</h2>
+            <h2>{interfaceCopy(templateKindLabels[kind])}</h2>
             <div className="template-gallery-grid" data-format={activeFormat} data-kind={kind}>
               {group.map((row) => {
                 const name = displayName(row);

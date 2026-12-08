@@ -1,6 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, Form, Input, Modal, Select } from '@keeco/components/basic';
@@ -24,10 +24,12 @@ export function NewDocumentButton({
   onOpen,
   placeInFolder,
   folderLabel,
+  renderTrigger,
   subtle = false
 }: {
   subtle?: boolean;
   folderLabel?: string;
+  renderTrigger?: (showDialog: () => void) => ReactNode;
   placeInFolder?: (entry: FileEntry) => Promise<FileEntry>;
   onOpen(entry: FileEntry): boolean | Promise<boolean>;
 }) {
@@ -131,18 +133,23 @@ export function NewDocumentButton({
     }
   }
   if (readOnly) return null;
+  function showDialog() {
+    setOpen(true);
+    void load();
+  }
   return (
     <>
-      <Button
-        type={subtle ? 'text' : 'primary'}
-        icon={subtle ? <Plus size={16} aria-hidden /> : undefined}
-        onClick={() => {
-          setOpen(true);
-          void load();
-        }}
-      >
-        {interfaceCopy(subtle ? '创建' : '新建')}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(showDialog)
+      ) : (
+        <Button
+          type={subtle ? 'text' : 'primary'}
+          icon={subtle ? <Plus size={16} aria-hidden /> : undefined}
+          onClick={showDialog}
+        >
+          {interfaceCopy(subtle ? '创建' : '新建')}
+        </Button>
+      )}
       <Modal
         open={open}
         title={interfaceCopy('新建文档')}

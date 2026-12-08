@@ -58,6 +58,18 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+function changeBrowser() {
+  return within(screen.getByRole('navigation', { name: 'Git 变更文件' }));
+}
+function changeRows() {
+  return within(changeBrowser().getByLabelText('Git 变更文件文件区域'));
+}
+async function openChangeFolder(...parts: string[]) {
+  const path = within(changeBrowser().getByRole('navigation', { name: '文件夹路径' }));
+  fireEvent.click(path.getByRole('button', { name: 'Git 变更文件' }));
+  for (const name of parts) fireEvent.click(await changeRows().findByRole('button', { name }));
+}
+
 it('reads staged and unstaged changes separately with the selected canonical path', async () => {
   vi.mocked(getProjectWorkspace).mockResolvedValue({
     state: null,
@@ -77,14 +89,10 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   });
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
   await screen.findByLabelText('Git 差异');
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '已暂存: src' })).getByText('src')
-  );
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('a.ts')
-  );
+  await openChangeFolder('已暂存', '已暂存: src');
+  fireEvent.click(await changeRows().findByRole('button', { name: '已暂存: src/a.ts' }));
   expect(
-    within(screen.getByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('A')
+    within(changeRows().getByRole('button', { name: '已暂存: src/a.ts' })).getByText('A')
   ).toBeTruthy();
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
@@ -92,14 +100,10 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   await screen.findByLabelText('Git 差异');
   fireEvent.click(screen.getByRole('button', { name: '并排查看' }));
   fireEvent.click(screen.getByRole('button', { name: '自动换行' }));
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '未暂存: src' })).getByText('src')
-  );
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '未暂存: src/a.ts' })).getByText('a.ts')
-  );
+  await openChangeFolder('未暂存', '未暂存: src');
+  fireEvent.click(await changeRows().findByRole('button', { name: '未暂存: src/a.ts' }));
   expect(
-    within(screen.getByRole('treeitem', { name: '未暂存: src/a.ts' })).getByText('M')
+    within(changeRows().getByRole('button', { name: '未暂存: src/a.ts' })).getByText('M')
   ).toBeTruthy();
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', false)
@@ -112,8 +116,11 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   );
   fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
   await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole('treeitem', { name: '已暂存: src/a.ts' })).toBeTruthy();
-  expect(screen.getByRole('treeitem', { name: '未暂存: src/a.ts' })).toBeTruthy();
+  expect(
+    await changeRows().findByRole('button', { name: '未暂存: src/a.ts', current: true })
+  ).toBeTruthy();
+  await openChangeFolder('已暂存', '已暂存: src');
+  expect(await changeRows().findByRole('button', { name: '已暂存: src/a.ts' })).toBeTruthy();
 });
 it('reports unavailable Git without claiming a clean repository', async () => {
   vi.mocked(getProjectWorkspace).mockRejectedValue(new Error('Git 未开启'));
@@ -157,9 +164,9 @@ it('removes the refresh overlay when the selected file becomes conflicted', asyn
     hasMarkers: false
   });
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '未暂存: a.ts' })).getByText('a.ts')
-  );
+  await screen.findByRole('navigation', { name: 'Git 变更文件' });
+  await openChangeFolder('未暂存');
+  fireEvent.click(await changeRows().findByRole('button', { name: '未暂存: a.ts' }));
   await waitFor(() => expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'a.ts', false));
   await screen.findByLabelText('Git 差异');
 
@@ -234,9 +241,11 @@ it('hides another file’s diff when selection changes during a status refresh',
     />
   );
   await screen.findByText('changes to first.txt');
+  await openChangeFolder('未暂存');
+  const second = await changeRows().findByRole('button', { name: '未暂存: second.txt' });
 
   fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
-  fireEvent.click(screen.getByRole('treeitem', { name: '未暂存: second.txt' }));
+  fireEvent.click(second);
 
   expect(screen.queryByText('changes to first.txt')).toBeNull();
   expect(screen.getByText('读取差异…')).toBeTruthy();
@@ -331,7 +340,7 @@ it('omits empty groups and gives history the whole content area', async () => {
   document.body.append(actions);
   const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
   await screen.findByText('file change');
-  expect(screen.queryByRole('treeitem', { name: '已暂存' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '已暂存' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '提交历史' }));
   await screen.findByText('abc123 saved file');
   expect(screen.queryByRole('navigation', { name: 'Git 变更文件' })).toBeNull();
@@ -361,6 +370,8 @@ it('stages the selected file against the displayed revision and keeps failed ope
   });
   vi.mocked(updateProjectGitIndex).mockRejectedValueOnce(new Error('文件已变化，请刷新后重试。'));
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  await screen.findByRole('navigation', { name: 'Git 变更文件' });
+  await openChangeFolder('未暂存');
   const stage = await screen.findByRole('button', { name: '暂存文件：a.ts' });
   await waitFor(() => expect(stage.hasAttribute('disabled')).toBe(false));
   fireEvent.click(stage);
@@ -373,6 +384,7 @@ it('stages the selected file against the displayed revision and keeps failed ope
   await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
   expect(screen.getByText('文件已变化，请刷新后重试。')).toBeTruthy();
   vi.mocked(updateProjectGitIndex).mockResolvedValue({ action: 'stage', paths: ['a.ts'] });
+  await openChangeFolder();
   const retry = await screen.findByRole('button', { name: '暂存此组变更：未暂存' });
   await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false));
   fireEvent.click(retry);
@@ -403,9 +415,10 @@ it('groups conflicts once, opens resolution rather than combined diff, and offer
   });
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
   await screen.findByRole('region', { name: '处理文件冲突' });
-  await screen.findByRole('treeitem', { name: '待解决: a.ts' });
-  expect(screen.queryByRole('treeitem', { name: '未暂存: a.ts' })).toBeNull();
-  expect(screen.queryByRole('treeitem', { name: '已暂存: a.ts' })).toBeNull();
+  await openChangeFolder('待解决');
+  await changeRows().findByRole('button', { name: '待解决: a.ts' });
+  expect(screen.queryByRole('button', { name: '未暂存: a.ts' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '已暂存: a.ts' })).toBeNull();
   expect(screen.queryByRole('button', { name: '暂存文件：a.ts' })).toBeNull();
   expect(getProjectWorkspaceDiff).not.toHaveBeenCalled();
 });
@@ -434,11 +447,12 @@ it('clears a failed ordinary diff when switching back to a conflict', async () =
   vi.mocked(getProjectWorkspaceDiff).mockRejectedValue(new Error('diff unavailable'));
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
   await screen.findByRole('region', { name: '处理文件冲突' });
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '未暂存: b.ts' })).getByText('b.ts')
-  );
+  await screen.findByRole('navigation', { name: 'Git 变更文件' });
+  await openChangeFolder('未暂存');
+  fireEvent.click(await changeRows().findByRole('button', { name: '未暂存: b.ts' }));
   await screen.findByText('diff unavailable');
-  fireEvent.click(within(screen.getByRole('treeitem', { name: '待解决: a.ts' })).getByText('a.ts'));
+  await openChangeFolder('待解决');
+  fireEvent.click(await changeRows().findByRole('button', { name: '待解决: a.ts' }));
   await screen.findByRole('region', { name: '处理文件冲突' });
   expect(screen.queryByText('diff unavailable')).toBeNull();
 });
@@ -462,12 +476,8 @@ it('refreshes external changes on return without losing the selected staged file
   });
   const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={null} active />);
   await screen.findByLabelText('Git 差异');
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '已暂存: src' })).getByText('src')
-  );
-  fireEvent.click(
-    within(await screen.findByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('a.ts')
-  );
+  await openChangeFolder('已暂存', '已暂存: src');
+  fireEvent.click(await changeRows().findByRole('button', { name: '已暂存: src/a.ts' }));
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
   );
