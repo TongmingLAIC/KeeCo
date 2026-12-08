@@ -62,7 +62,6 @@ function makeContextFixture(): string {
   write('secret.key');
   write('host.pem');
   write('apps/desktop/release/product.dmg');
-  write('src/documentation/build/assets/bundle.js');
   write('public/ui/index.html');
   write('scripts/maintenance/operator.mjs');
   write('deploy/unlisted/override.yaml');
