@@ -43,6 +43,7 @@ import {
 import { OFFICE_HTTP_ERROR_STATUS } from './office-invoker.js';
 import {
   projectCreateSchema,
+  repositoryCloneDirectorySchema,
   projectDirectoryCreateSchema,
   projectFileMoveSchema,
   projectFileCopySchema,
@@ -495,6 +496,49 @@ export function registerProjectRoutes(
           })
           .parse(request.body);
         return { project: await localFolders.create(actor, input, selectionToken) };
+      })
+    );
+    // Default workspace (feat/project-default-workspace): the client supplies a
+    // folder NAME only; the trusted host ladder owns the root. requireLocalOrigin
+    // keeps model/remote callers out of filesystem creation.
+    app.post(
+      '/api/v1/projects/workspace/resolve',
+      use(['projects.create'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { name } = z
+          .strictObject({ name: z.string().max(120).default('') })
+          .parse(request.body);
+        return { workspace: await localFolders.resolveDefaultWorkspace(actor, name) };
+      })
+    );
+    app.post(
+      '/api/v1/projects/workspace/create',
+      use(['projects.create'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { folderName, ...input } = projectCreateSchema
+          .extend({
+            folderName: repositoryCloneDirectorySchema
+          })
+          .parse(request.body);
+        return {
+          project: await localFolders.createWithDefaultWorkspace(actor, input, folderName)
+        };
+      })
+    );
+    app.post(
+      '/api/v1/projects/:projectId/workspace/create',
+      use(['projects.manage'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const input = z
+          .strictObject({ expectedRevision: z.number().int().positive() })
+          .parse(request.body);
+        return {
+          project: await localFolders.createWorkspaceForProject(
+            actor,
+            idOf(request),
+            input.expectedRevision
+          )
+        };
       })
     );
   }

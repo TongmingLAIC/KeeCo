@@ -36,6 +36,7 @@ import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocumen
 import { HighlightsList } from './HighlightsList';
 import {
   announceProjectsChanged,
+  createProjectWorkspace,
   getProject,
   getProjectWorkspace,
   getProjectWorkspaceDiff,
@@ -122,6 +123,7 @@ export function ProjectDetails({
   const nameFieldId = useId();
   const viewId = useId();
   const [busy, setBusy] = useState(false);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
@@ -189,6 +191,21 @@ export function ProjectDetails({
     setAppearance(project.appearance ?? defaultProjectAppearance);
     setEditing(true);
   }
+  /** Empty-state guide: bind a fresh default workspace to this unbound project. */
+  async function createWorkspace() {
+    if (!project || workspaceBusy || busy) return;
+    setWorkspaceBusy(true);
+    setError('');
+    try {
+      const result = await createProjectWorkspace(project);
+      setProject(result.project);
+      announceProjectsChanged();
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
   const shownSessions = [...sessions]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((item) => item.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -244,6 +261,22 @@ export function ProjectDetails({
               {interfaceCopy('项目设置')}
             </TextButton>
           </div>
+          {!project.localFolder && project.lifecycle === 'active' ? (
+            <StatusNotice as="div" tone="info" role="status">
+              <p>
+                {interfaceCopy(
+                  '还没有工作目录。可以按默认根盘策略创建一个项目工作区，也可以在项目设置中选择已有文件夹。'
+                )}
+              </p>
+              <TextButton
+                variant="outlined"
+                disabled={workspaceBusy || busy}
+                onClick={() => void createWorkspace()}
+              >
+                {interfaceCopy('创建默认工作区')}
+              </TextButton>
+            </StatusNotice>
+          ) : null}
           <div className="project-files-mount" id={'project-files-' + project.id} tabIndex={-1}>
             <ProjectFiles
               key={project.id}
@@ -272,9 +305,14 @@ export function ProjectDetails({
                 disabled={busy}
                 icon={<Archive size={14} />}
                 confirmTitle={interfaceCopy('归档“{{v0}}”？', { v0: project.name })}
-                confirmContent={interfaceCopy(
-                  '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。'
-                )}
+                confirmContent={
+                  interfaceCopy('归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。') +
+                  (project.localFolder?.path
+                    ? interfaceCopy('项目工作区目录会保留在磁盘上：{{v0}}', {
+                        v0: project.localFolder.path
+                      })
+                    : '')
+                }
                 onConfirm={() => save({ lifecycle: 'archived' })}
               >
                 {interfaceCopy('归档')}

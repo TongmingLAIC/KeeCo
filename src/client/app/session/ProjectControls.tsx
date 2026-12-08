@@ -3,8 +3,18 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton, IconButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
-import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
+import type {
+  ProjectCatalogView,
+  ProjectGitBranchesReview,
+  ProjectView,
+  ProjectWorkspaceResolution
+} from '@keeco/contracts';
+import {
+  defaultProjectAppearance,
+  projectWorkspaceFolderSlug,
+  type ProjectAppearance
+} from '@keeco/contracts';
+import { formatByteSize } from '../../shared/domain/artifactPayload';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 import { ApiError, createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -25,6 +35,8 @@ import {
   chooseProjectFolder,
   createFolderProject,
   createProject,
+  createWorkspaceProject,
+  resolveDefaultWorkspace,
   getProject,
   getProjectBranches,
   listProjects,
@@ -36,6 +48,27 @@ import './projects.css';
 
 export const projectMessage = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
+
+/** Why the ladder picked this root (feat/project-default-workspace). */
+export function workspaceReason(workspace: ProjectWorkspaceResolution): string {
+  const free =
+    workspace.freeBytes === undefined
+      ? ''
+      : interfaceCopy('空闲 {{v0}}', { v0: formatByteSize(workspace.freeBytes) });
+  const drive = /^([A-Za-z]:)/u.exec(workspace.root)?.[1] ?? '';
+  switch (workspace.source) {
+    case 'configured-root':
+      return `${interfaceCopy('已配置的工作区根目录')} · ${workspace.root}`;
+    case 'd-drive':
+      return free ? interfaceCopy('优先 D 盘（{{v0}}）', { v0: free }) : interfaceCopy('优先 D 盘');
+    case 'largest-drive':
+      return free
+        ? interfaceCopy('空闲最大的盘 {{v0}}（{{v1}}）', { v0: drive, v1: free })
+        : interfaceCopy('空闲最大的盘 {{v0}}', { v0: drive });
+    default:
+      return interfaceCopy('未找到满足条件的外部盘，使用 KeeCo 数据目录') + ` · ${workspace.root}`;
+  }
+}
 
 export function useProjectsCatalog() {
   useInterfaceLanguage();
@@ -120,12 +153,19 @@ export function CreateProjectDialog({
     'loading' | 'available' | 'unavailable' | 'error'
   >('loading');
   const [capabilityRevision, setCapabilityRevision] = useState(0);
+  // Default workspace (feat/project-default-workspace): a prefilled folder name
+  // under the host-resolved root. Clearing the name falls back to a plain group.
+  const [workspace, setWorkspace] = useState<ProjectWorkspaceResolution | null>(null);
+  const [workspaceFolder, setWorkspaceFolder] = useState('');
+  const [workspaceTouched, setWorkspaceTouched] = useState(false);
   const commandKey = useRef('');
   const working = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const folderAction = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const nameFieldId = useId();
   const folderLabelId = useId();
+  const workspaceFieldId = useId();
+  const workspaceLabelId = useId();
   const initialNameRef = useRef(initialName);
   const autoName = useRef('');
   const generation = useRef(0);
@@ -149,6 +189,9 @@ export function CreateProjectDialog({
     setOperation(null);
     working.current = false;
     autoName.current = '';
+    setWorkspace(null);
+    setWorkspaceTouched(false);
+    setWorkspaceFolder(projectWorkspaceFolderSlug(initialNameRef.current));
     commandKey.current = createClientIdempotencyKey('create-project');
     return () => {
       generation.current += 1;
@@ -170,6 +213,22 @@ export function CreateProjectDialog({
       active = false;
     };
   }, [open, capabilityRevision]);
+  // One ladder preview per dialog open; the slug itself is derived locally so
+  // typing never rounds-trips the server.
+  useEffect(() => {
+    if (!open || folderCapability !== 'available') return;
+    let active = true;
+    void resolveDefaultWorkspace(initialNameRef.current)
+      .then((resolution) => {
+        if (active) setWorkspace(resolution);
+      })
+      .catch(() => {
+        if (active) setWorkspace(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, folderCapability]);
   function edited() {
     setError('');
     commandKey.current = createClientIdempotencyKey('create-project');
@@ -213,9 +272,13 @@ export function CreateProjectDialog({
         appearance,
         commandKey: commandKey.current
       };
+      // Precedence: a chooser-selected folder wins; then the default workspace
+      // (if the folder name survived); then a plain grouping-only project.
       const { project } = folder
         ? await createFolderProject({ ...body, selectionToken: folder.token })
-        : await createProject(body);
+        : workspace && workspaceFolder.trim()
+          ? await createWorkspaceProject({ ...body, folderName: workspaceFolder.trim() })
+          : await createProject(body);
       announceProjectsChanged();
       if (requestGeneration === generation.current) onCreated(project);
     } catch (cause) {
@@ -277,6 +340,8 @@ export function CreateProjectDialog({
             onChange={(event) => {
               setName(event.target.value);
               autoName.current = '';
+              if (!workspaceTouched)
+                setWorkspaceFolder(projectWorkspaceFolderSlug(event.target.value));
               edited();
             }}
             onPressEnter={(event) => {
@@ -286,6 +351,46 @@ export function CreateProjectDialog({
             }}
           />
         </div>
+        {folderCapability === 'available' && !folder ? (
+          <div className="sess-project-folder-selection">
+            <span className="sess-project-field-label" id={workspaceLabelId}>
+              {interfaceCopy('默认工作区')}
+            </span>
+            <div
+              className="sess-project-folder-panel"
+              role="group"
+              aria-labelledby={workspaceLabelId}
+            >
+              <div className="sess-project-folder-panel-row">
+                <div className="sess-project-folder-panel-copy">
+                  {workspace ? (
+                    <p className="sess-project-folder-path" title={workspace.root}>
+                      {workspaceReason(workspace)}
+                    </p>
+                  ) : (
+                    <p className="sess-muted">{interfaceCopy('正在读取工作区根目录…')}</p>
+                  )}
+                  <p className="sess-muted">
+                    {interfaceCopy('认可默认值时只需保留文件夹名称；清空则创建不带工作区的项目。')}
+                  </p>
+                </div>
+              </div>
+              <TextInput
+                id={workspaceFieldId}
+                aria-label={interfaceCopy('工作区文件夹名')}
+                placeholder={interfaceCopy('文件夹名称')}
+                maxLength={100}
+                value={workspaceFolder}
+                disabled={busy}
+                onChange={(event) => {
+                  setWorkspaceFolder(event.target.value);
+                  setWorkspaceTouched(true);
+                  edited();
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
         {folderCapability !== 'unavailable' ? (
           <div className="sess-project-folder-selection">
             <span className="sess-project-field-label" id={folderLabelId}>

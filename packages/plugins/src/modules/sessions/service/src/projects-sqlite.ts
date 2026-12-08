@@ -1,10 +1,11 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectView, ProjectRepositoryLink } from '@keeco/contracts';
+import type { ProjectView, ProjectRepositoryLink, WorkspaceRootSource } from '@keeco/contracts';
 import {
   projectAppearanceSchema,
   projectSessionBatchSchema,
+  workspaceRootSourceSchema,
   type ProjectSessionQuery
 } from '@keeco/contracts';
 import {
@@ -35,6 +36,9 @@ const view = (r: Row): ProjectView => ({
   updatedAt: new Date(Number(r.updated_at)).toISOString(),
   ...(r.repository_link
     ? { repository: JSON.parse(String(r.repository_link)) as ProjectRepositoryLink }
+    : {}),
+  ...(r.workspace_source
+    ? { workspaceSource: workspaceRootSourceSchema.parse(String(r.workspace_source)) }
     : {}),
   ...(r.local_path ? { localFolder: { path: String(r.local_path) } } : {})
 });
@@ -102,6 +106,13 @@ export class SqliteProjects implements ProjectRepository {
     ]);
     await database.migrate('project-external-history', 1, [
       { sql: 'ALTER TABLE projects ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
+    ]);
+    await database.migrate('project-workspace-source', 1, [
+      {
+        sql:
+          'ALTER TABLE projects ADD COLUMN workspace_source TEXT CHECK(workspace_source IS NULL ' +
+          "OR workspace_source IN ('configured-root','d-drive','largest-drive','data-root-fallback','user-selected'))"
+      }
     ]);
     return new SqliteProjects(database);
   }
@@ -242,7 +253,9 @@ export class SqliteProjects implements ProjectRepository {
       repository: ProjectRepositoryLink;
       statements: (projectId: string) => SessionSqlStatement[];
       validate: () => Promise<void>;
-    }
+    },
+    /** Why the folder above was chosen (feat/project-default-workspace). */
+    workspaceSource?: WorkspaceRootSource
   ) {
     return this.database.coordinate(
       `project-create:${actor.tenantId}:${actor.userId}`,
@@ -255,6 +268,7 @@ export class SqliteProjects implements ProjectRepository {
             input.description,
             ...(folder ? [folder] : []),
             ...(publication ? [publication.repository] : []),
+            ...(workspaceSource ? [workspaceSource] : []),
             ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
           ])
         );
@@ -306,7 +320,7 @@ export class SqliteProjects implements ProjectRepository {
             expectRows: 1
           },
           {
-            sql: `INSERT INTO projects(id,tenant_id,${ownership.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
+            sql: `INSERT INTO projects(id,tenant_id,${ownership.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,workspace_source) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
             params: [
               id,
               actor.tenantId,
@@ -322,7 +336,8 @@ export class SqliteProjects implements ProjectRepository {
               publication ? JSON.stringify(publication.repository) : null,
               input.appearance
                 ? JSON.stringify(projectAppearanceSchema.parse(input.appearance))
-                : null
+                : null,
+              workspaceSource ?? null
             ]
           },
           {
@@ -354,7 +369,9 @@ export class SqliteProjects implements ProjectRepository {
     id: string,
     expectedRevision: number,
     folder: { path: string; device: string; inode: string } | null,
-    validate: () => Promise<void>
+    validate: () => Promise<void>,
+    /** Chooser updates record 'user-selected'; the default ladder records its rung. */
+    workspaceSource: WorkspaceRootSource = 'user-selected'
   ) {
     return this.database.coordinate(`local-code:${id}`, () =>
       this.database.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
@@ -416,11 +433,12 @@ export class SqliteProjects implements ProjectRepository {
             await this.accessGuard(actor, id, expectedRevision, true),
             idle,
             {
-              sql: 'UPDATE projects SET local_path=?,local_device=?,local_inode=?,folder_revision=folder_revision+1,revision=revision+1,updated_at=? WHERE id=? AND revision=? RETURNING id',
+              sql: 'UPDATE projects SET local_path=?,local_device=?,local_inode=?,workspace_source=?,folder_revision=folder_revision+1,revision=revision+1,updated_at=? WHERE id=? AND revision=? RETURNING id',
               params: [
                 folder?.path ?? null,
                 folder?.device ?? null,
                 folder?.inode ?? null,
+                folder ? workspaceSource : null,
                 Date.now(),
                 id,
                 expectedRevision

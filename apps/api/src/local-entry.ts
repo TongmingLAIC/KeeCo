@@ -550,7 +550,10 @@ import {
   applyPersonalDiskWriteReservation,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
+  nodeStatFs,
   resolvePersonalDataRoot,
+  resolveWorkspaceMinFreeBytes,
+  selectWorkspaceRoot,
   type PersonalDataLayout
 } from '@keeco/storage/local';
 import { computeCostMicros, resolvePricingAt } from '@keeco/usage';
@@ -4429,13 +4432,37 @@ export async function startPersonalLocal(
   const nativeLibrary = runtime.context.nativeAgentCatalog?.library;
   const nativeCatalogLinks = runtime.context.nativeAgentCatalog?.links;
   if (options.hostKey?.chooseProjectDirectory) {
+    // Default workspace ladder (feat/project-default-workspace): configured
+    // root → D: with headroom → largest other volume → dataRoot/workspaces.
+    const resolveWorkspaceRoot = async () => {
+      const resolution = await selectWorkspaceRoot({
+        dataRoot: layout.root,
+        configuredRoot: config.personal?.workspaceRoot,
+        platform: process.platform,
+        statfs: nodeStatFs,
+        thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
+      });
+      return resolution.freeBytes === null
+        ? {
+            root: resolution.root,
+            source: resolution.source,
+            thresholdBytes: resolution.thresholdBytes
+          }
+        : {
+            root: resolution.root,
+            source: resolution.source,
+            freeBytes: resolution.freeBytes,
+            thresholdBytes: resolution.thresholdBytes
+          };
+    };
     const folderFiber = runtime.context.plugin(
       createLocalProjectFoldersPlugin({
         db: database,
         projects,
         dataRoot: layout.root,
         ...(options.localPathSearchHome ? { searchHome: options.localPathSearchHome } : {}),
-        pick: () => options.hostKey!.chooseProjectDirectory!()
+        pick: () => options.hostKey!.chooseProjectDirectory!(),
+        resolveWorkspaceRoot
       })
     );
     await folderFiber;

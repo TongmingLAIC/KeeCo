@@ -58,6 +58,49 @@ export const projectFolderUpdateSchema = z.strictObject({
   expectedRevision: z.number().int().positive(),
   selectionToken: z.string().min(32).max(100).nullable()
 });
+/**
+ * Where a project's working folder came from (feat/project-default-workspace).
+ * `user-selected` is recorded only for a directory picked through the desktop
+ * chooser; the probe ladder never returns it. NULL column = 未启用（既有项目，
+ * 行为不变）。The path itself stays in local_path — a single authority for
+ * folder identity, revision guards and the projects_local_folder unique index.
+ */
+export const workspaceRootSourceSchema = z.enum([
+  'configured-root',
+  'd-drive',
+  'largest-drive',
+  'data-root-fallback',
+  'user-selected'
+]);
+export type WorkspaceRootSource = z.infer<typeof workspaceRootSourceSchema>;
+/**
+ * Derives the pre-filled default workspace folder name from a project name.
+ * Deterministic and filesystem-safe, always valid against the same rules as
+ * repositoryCloneDirectorySchema (repository-connections.ts): allowed character
+ * classes only, no Windows reserved device names, no trailing dot/space, ≤ 100
+ * chars. The server re-validates the (possibly user-edited) name before use.
+ */
+export function projectWorkspaceFolderSlug(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[^\p{L}\p{N}_. -]+/gu, '-')
+    .replace(/[\s_]+/gu, '-')
+    .replace(/-{2,}/gu, '-')
+    .replace(/^[^\p{L}\p{N}_-]+/u, '')
+    .replace(/^-+/u, '')
+    .slice(0, 100)
+    .replace(/[. -]+$/u, '');
+  if (!cleaned) return 'project';
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned) ? `${cleaned}-project` : cleaned;
+}
+/** Server answer for the workspace-root preview behind the create dialog. */
+export interface ProjectWorkspaceResolution {
+  root: string;
+  source: WorkspaceRootSource;
+  /** Free bytes of the chosen volume; absent when the volume cannot be measured. */
+  freeBytes?: number;
+  thresholdBytes: number;
+}
 export interface ProjectView {
   /** Host-confirmed navigation grouping only; never replaces project ownership or grants. */
   navigationGroupId?: string;
@@ -75,6 +118,8 @@ export interface ProjectView {
   localFolder?: { path: string };
   /** Changes only when the host folder association changes. */
   folderRevision?: number;
+  /** How the folder above came into being; absent for pre-feature projects. */
+  workspaceSource?: WorkspaceRootSource;
   /** Saved navigation target only; never grants repository access or changes Git config. */
   repository?: ProjectRepositoryLink;
 }
