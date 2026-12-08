@@ -7,6 +7,16 @@ import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 
 let fixtureSequence = 0;
 
+export { nativeToolResultJson as withoutToolReceipt } from '../../scripts/acceptance/native-tool-result.mjs';
+
+export function parseNativePeerToolJson(message: { content: string; tool_call_id: string }) {
+  const receipt = 'Receipt callId: ' + JSON.stringify(message.tool_call_id);
+  const content = message.content.endsWith(receipt)
+    ? message.content.slice(0, -receipt.length)
+    : message.content;
+  return JSON.parse(content);
+}
+
 /** Isolated model fixture; the original native Run discovers and invokes the real plugin. */
 export async function invokeNativePeerTool(
   host: {
@@ -61,8 +71,7 @@ export async function invokeNativePeerTool(
           args = { pairingId: scope.pairingId, grantId: scope.grantId };
         } else {
           try {
-            // The host appends a receipt locator after the tool value; parse the value only.
-            result = JSON.parse(String(last.content).replace(/Receipt callId: "[^"]*"$/, ''));
+            result = parseNativePeerToolJson(last);
           } catch {
             // Complete the model turn before reporting a tool refusal to the caller.
             toolFailure = new Error(lastTool + ': ' + String(last.content));

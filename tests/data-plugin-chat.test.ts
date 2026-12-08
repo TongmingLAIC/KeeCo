@@ -660,15 +660,13 @@ it('uses the prepared native application without legacy installation and seals t
   );
   expect(item.lifecycle).toBeUndefined();
   expect(await preparedDataBinding()).toEqual(dataBinding);
-  const legacy = await runtime.runtime.context.sqliteDatabase.query(
-    'SELECT state FROM standard_plugin_state'
-  );
-  for (const row of legacy.rows)
-    expect(
-      JSON.parse(String(row.state)).packages.some(
-        (item: { packageKey: string }) => item.packageKey === 'keeco-data'
+  expect(
+    (
+      await runtime.runtime.context.sqliteDatabase.query(
+        "SELECT id FROM plugin_packages WHERE package_key = 'keeco-data'"
       )
-    ).toBe(false);
+    ).rows
+  ).toEqual([]);
   const ready = (await catalog()).find(
     (row: { packageKey: string }) => row.packageKey === 'keeco-data'
   );
@@ -784,7 +782,7 @@ async function turn(
               `SELECT e.seq, json_extract(e.event,'$.type') AS type,
           json_extract(e.event,'$.data.error') AS error,
           json_extract(e.event,'$.data.reason') AS reason
-          FROM runtime_session_events e JOIN agent_session_mappings m ON m.runtime_session_id=e.session_id
+          FROM agent_session_events e JOIN agent_session_mappings m ON m.runtime_session_id=e.runtime_session_id
           WHERE m.run_id=? ORDER BY e.seq DESC LIMIT 12`,
               [last.id]
             )

@@ -5,6 +5,7 @@ import {
   historyContentDigest,
   isolatedHistoricalPairIndex,
   renderHistoricalToolFact,
+  withoutNativeToolReceipt,
   type AgentReferenceRequest,
   type DriverTranscriptEntry,
   type RunStore,
@@ -14,7 +15,6 @@ import {
 import { budgetedRunResultView } from './tool-result-preview.js';
 import { officeReceipt, isOfficeCommittedTool } from './office-history-context.js';
 import type { RunEvidenceAuthorizer } from './office-run-evidence.js';
-import { renderNativeToolReceiptLocator } from './harness/native-tool-receipt.js';
 
 const VERSION = 'office-current-run-v1';
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -39,21 +39,6 @@ function sameJson(left: string, right: string): boolean {
   } catch {
     return false;
   }
-}
-
-function matchesReceiptResult(
-  evidence: RunToolEvidence,
-  content: string,
-  nativeCallId: string | undefined
-): boolean {
-  if (evidence.result.encoding === 'text') return evidence.result.content === content;
-  if (nativeCallId !== undefined && evidence.callId === `tool:${nativeCallId}`) {
-    const locator = renderNativeToolReceiptLocator(nativeCallId);
-    if (content.endsWith(locator)) {
-      return sameJson(evidence.result.content, content.slice(0, -locator.length));
-    }
-  }
-  return sameJson(evidence.result.content, content);
 }
 
 /** Derived view only. Readback digests refer to the ledger encoding, never invented original bytes. */
@@ -253,11 +238,14 @@ export function officeCurrentRunStrategy(
           !(evidence.arguments.encoding === 'recorded-json'
             ? evidence.arguments.content === call.arguments
             : sameJson(evidence.arguments.content, call.arguments)) ||
-          !matchesReceiptResult(
-            evidence,
-            result.content,
-            run.executionKind === 'harness' ? call.id : undefined
-          )
+          !(evidence.result.encoding === 'text'
+            ? evidence.result.content === result.content
+            : sameJson(
+                evidence.result.content,
+                run.executionKind === 'harness'
+                  ? withoutNativeToolReceipt(evidence, call.id, result.content)
+                  : result.content
+              ))
         )
           continue;
         const source: SessionToolEvidence = {

@@ -6,6 +6,7 @@ import {
   AgentRunService,
   InMemoryRunStore,
   LocalTrustedTarget,
+  nativeToolReceiptLocator,
   buildExecutionBinding,
   sessionContextTranscript,
   type RunToolEvidence
@@ -484,6 +485,22 @@ describe('memory input source guard', () => {
     expect(f.request.transcript).toEqual(before);
     f.memory.readMaterials.mockRejectedValue(new Error('memory_revoked'));
     await expect(f.guard.validate(f.request)).rejects.toThrow('memory_revoked');
+  });
+  it('checks the canonical memory result with its exact native receipt locator', async () => {
+    const f = await fixture();
+    const content = JSON.stringify({ text: JSON.stringify(f.material) });
+    f.runs.readToolEvidence.mockResolvedValue({
+      ...f.evidence,
+      callId: 'tool:alias',
+      arguments: { content: '{}', encoding: 'stored-json' },
+      result: { content, encoding: 'stored-json' }
+    });
+    f.request.transcript[1]!.content = content + nativeToolReceiptLocator('alias');
+    await f.guard.validate(f.request);
+    f.request.transcript[1]!.content = content + nativeToolReceiptLocator('another-call');
+    await expect(f.guard.validate(f.request)).rejects.toThrow(
+      'core_memory_input_evidence_mismatch'
+    );
   });
   it.each(['scope', 'pair', 'receipt', 'ledger', 'revision'] as const)(
     'rejects %s mismatch',
