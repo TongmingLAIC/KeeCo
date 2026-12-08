@@ -56,8 +56,6 @@ import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
   resolvePersonalDataRoot
@@ -226,16 +224,33 @@ export async function composeBoot(d: Entry) {
   options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
-  const capacity = await measurePersonalDataCapacity(layout.root);
-  if (
-    capacity.freeBytes < PERSONAL_DATA_CAPACITY_WARN_BYTES ||
-    (capacity.totalBytes > 0 &&
-      capacity.freeBytes / capacity.totalBytes < PERSONAL_DATA_CAPACITY_WARN_RATIO)
-  ) {
-    // §1 preflight: warn thresholds are advisory; local data use is never
-    // blocked on them, and the warning names the fact, not a guess.
+  // Disk headroom preflight (feat/disk-policy, replaces the §1 10%-ratio
+  // line): the minimum free requirement is derived from the dataRoot's own
+  // occupancy — clamp(2 × dataRootBytes, 1 GiB, 32 GiB) — never from a share
+  // of the volume, so a large disk is not harassed over KeeCo's ~130 MB
+  // footprint. Tier facts ride the existing diagnostics: this `[personal-local]`
+  // stderr channel is what the desktop supervisor pipes into its rotating
+  // backend log, and the same measurement is re-served verbatim through the
+  // existing `/api/v1/system/local-performance` endpoint (`disk` field). The
+  // IPC stage enum (LocalHostStartupStage) is a frozen contracts value set
+  // consumed by apps/desktop — extending it is outside this change's scope.
+  // Advisory, as before: no tier here ever blocks startup.
+  const capacity = await measurePersonalDataCapacity(layout.root, config.personal?.diskPolicy);
+  if (capacity.tier === 'warn') {
     console.warn(
-      `[personal-local] low disk at ${layout.root}: ${capacity.freeBytes} bytes free of ${capacity.totalBytes}`
+      `[personal-local] disk headroom below project requirement at ${layout.root}: ` +
+        `${capacity.freeBytes} bytes free, dataRoot uses ${capacity.dataDirBytes} bytes ` +
+        `(scan complete: ${capacity.dataDirBytesComplete}), minimum required ${capacity.minFreeBytes} bytes`
+    );
+  } else if (capacity.tier === 'critical') {
+    // Escalated log line — same channel, error level. Startup still proceeds;
+    // the EC-08 write reservation below bounds further growth instead.
+    console.error(
+      `[personal-local] CRITICAL disk headroom at ${layout.root}: ` +
+        `${capacity.freeBytes} bytes free, minimum required ${capacity.minFreeBytes} bytes ` +
+        `(critical below ${capacity.criticalBelowBytes} bytes), dataRoot uses ${capacity.dataDirBytes} bytes ` +
+        `(scan complete: ${capacity.dataDirBytesComplete}); EC-08 write reservation ` +
+        `${capacity.writeReservationBytes} bytes will be set — startup continues (advisory)`
     );
   }
 
@@ -734,6 +749,7 @@ export async function composeBoot(d: Entry) {
     repositoryDns,
     runInHostContext,
     layout,
+    capacity,
     hostKey,
     secrets,
     outboundSealer,

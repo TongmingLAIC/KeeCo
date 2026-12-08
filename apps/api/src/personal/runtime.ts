@@ -90,6 +90,7 @@ import {
   createSyncRuntime,
   sqliteTimeParam
 } from '@keeco/session';
+import { applyPersonalDiskWriteReservation } from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
 import type { FastifyRequest } from 'fastify';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -116,6 +117,7 @@ type Later = {
 export async function composeRuntime(d: BootScope) {
   const {
     actorResolution,
+    capacity,
     catalogAccounts,
     catalogServices,
     config,
@@ -165,6 +167,12 @@ export async function composeRuntime(d: BootScope) {
     beforeDatabaseMigrations: async (db) => {
       await pinLegacyOwnerDatabase(db, layout.backupsDir);
       db.beginInitialSchema();
+      // EC-08 wiring (feat/disk-policy): set the preflight's write reservation
+      // after the boot's own schema writes — the reservation admits mutating
+      // batches against free space, and the boot's own writes must never be
+      // gated by it. warn/critical reserve min(256 MiB, ⌊free/4⌋); ok stays
+      // 0/disabled.
+      applyPersonalDiskWriteReservation(db, capacity);
     },
     localOwner: {
       sessionTtlMs: config.identity.sessionTtlMs,
