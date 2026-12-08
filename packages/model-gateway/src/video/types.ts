@@ -29,10 +29,15 @@ export interface VideoJob {
   terminalState?: 'succeeded' | 'failed' | 'cancelled' | 'outcome_unknown';
   receipt?: NativeReceipt;
   upstreamTaskId?: string;
-  observation?: VideoObservation;
+  observation?: Omit<VideoObservation, 'result' | 'lastFrameUrl'> & {
+    result?: VideoObservation['result'] | { kind: 'provider-lookup' };
+  };
   artifactId?: string;
   artifactDigest?: string | null;
   artifactBlobKey?: string | null;
+  lastFrameArtifactId?: string;
+  lastFrameDelivery?: 'pending' | 'ready' | 'unavailable';
+  deliveryDeadline?: number;
   delivery: 'pending' | 'ready' | 'unavailable';
   billing: 'pending' | 'recorded' | 'unconfirmed';
   cancelRequested: boolean;
@@ -76,6 +81,10 @@ export function videoJobView(job: VideoJob) {
     delivery: job.delivery,
     billing: job.billing,
     artifactId: job.artifactId ?? null,
+    ...(job.lastFrameDelivery && {
+      lastFrameArtifactId: job.lastFrameArtifactId ?? null,
+      lastFrameDelivery: job.lastFrameDelivery
+    }),
     errorCode: job.errorCode,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,

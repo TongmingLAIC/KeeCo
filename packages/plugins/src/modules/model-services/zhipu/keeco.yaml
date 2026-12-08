@@ -1,0 +1,142 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: zhipu
+  version: 0.1.0
+  title: 智谱 GLM
+  i18n: { en-US: { title: Zhipu GLM } }
+spec:
+  presentation: { featured: true }
+  credentials:
+    standard-key:
+      { label: 标准 API Key, i18n: { en-US: { label: Standard API Key } }, secret: true }
+    coding-personal-key:
+      {
+        label: 个人 Coding Plan API Key,
+        i18n: { en-US: { label: Personal Coding Plan API Key } },
+        secret: true
+      }
+    coding-team-key:
+      {
+        label: 团队 Coding Plan API Key,
+        i18n: { en-US: { label: Team Coding Plan API Key } },
+        secret: true
+      }
+  endpoints:
+    standard:
+      title: 智谱标准 API（中国）
+      i18n: { en-US: { title: Zhipu API (China) } }
+      baseUrl: https://open.bigmodel.cn/api/paas/v4
+      credentialOptions: [standard-key]
+    coding-plan:
+      title: 智谱 Coding Plan（中国）
+      i18n: { en-US: { title: Zhipu Coding Plan (China) } }
+      baseUrl: https://open.bigmodel.cn/api/anthropic/v1
+      credentialOptions: [coding-personal-key, coding-team-key]
+    coding-catalog:
+      baseUrl: https://open.bigmodel.cn/api/coding/paas/v4
+      credentialOptions: [coding-personal-key, coding-team-key]
+  services:
+    language:
+      routes:
+        bigmodel:
+          endpoint: standard
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 2
+            suggestedModel: glm-5.3-flash
+            models:
+              - { id: glm-5.3, vision: false, tools: true, reasoning: true, contextLength: 1000000 }
+              - {
+                  id: glm-5.3-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - { id: glm-5.2, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: glm-5.1, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-5, tools: true, reasoning: true, contextLength: 200000 }
+        glm-cn:
+          endpoint: coding-plan
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, endpoint: coding-catalog, protocol: openai.models }
+          setup:
+            order: 1
+            suggestedModel: glm-5.3-flash
+            models:
+              - {
+                  id: glm-5.3-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - { id: glm-5.3, vision: false, tools: true, reasoning: true, contextLength: 1000000 }
+              - {
+                  id: glm-5.3-high,
+                  vision: false,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: glm-5.3-low,
+                  vision: false,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: glm-5.3-max,
+                  vision: false,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: glm-5.3-flash-high,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: glm-5.3-flash-low,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: glm-5.3-flash-max,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - { id: glm-5.2, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: glm-5.2-high, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: glm-5.2-max, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: glm-5.1, tools: true, reasoning: true, contextLength: 204800 }
+              - { id: glm-5, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-5-turbo, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-4.7-flash, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-4.7, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-4.6v, vision: true, tools: true, reasoning: true, contextLength: 128000 }
+              - { id: glm-4.6, tools: true, reasoning: true, contextLength: 200000 }
+              - { id: glm-4.5v, vision: true, tools: true, reasoning: true, contextLength: 16000 }
+              - { id: glm-4.5, tools: true, reasoning: true, contextLength: 128000 }
+              - { id: glm-4.5-air, tools: true, reasoning: true, contextLength: 128000 }
+          wire: { retryParameterRefusalModels: [glm-5.3] }
+    embeddings:
+      routes:
+        text:
+          endpoint: standard
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }

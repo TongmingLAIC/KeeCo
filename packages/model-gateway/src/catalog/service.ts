@@ -1,3 +1,4 @@
+import { syncModelServicePolicy } from '../model-service-policy.js';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { applyProviderPatch, applyModelPatch, applyRoutePatch } from './record-patches.js';
@@ -11,13 +12,28 @@ import { resolveDefaultModelIdentifier } from '../default-model.js';
 // Deep import into the PURE protocol registry (not the adapter barrel): the
 // barrel pulls the provider factories and node:timers, which would break the
 // Node-free mobile closure that loads this service.
-import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import {
+  connectionModelService,
+  connectionModelServiceRoute,
+  connectionModelServiceSetup,
+  disabledModelServiceEndpoint,
+  modelServiceBinding,
+  modelServiceDirectory,
+  pinModelService,
+  type ModelServiceBinding,
+  type ModelServiceConnection
+} from '@keeco/contracts/omniroute/model-service-setup';
+import { modelProviderQueryProtocols } from '@keeco/contracts/model-service-interfaces';
 import { lookupProtocol } from '@keeco/model-adapters/providers/catalog';
 import { newEntityId } from '@keeco/ids';
 import type { ProviderProbePort, DiscoveredModel } from './types.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
 import type { ModelAccessPolicy, ModelPrincipal } from '../resolver-core.js';
-import { resolveAuthorizedModel, modelCandidates } from '../resolver-core.js';
+import {
+  resolveAuthorizedModel,
+  modelCandidates,
+  protocolAllowsProvider
+} from '../resolver-core.js';
 import type {
   CatalogActor,
   GrantRecord,
@@ -28,8 +44,9 @@ import type {
   ProviderRecord,
   RouteRecord
 } from './types.js';
-import { CatalogError, providerDiscoveryProtocol } from './types.js';
+import { CatalogError, providerConnectionDigest, providerDiscoveryProtocol } from './types.js';
 import { modelPricingView } from './pricing-view.js';
+import { describeProviderInterfaces } from './provider-interfaces.js';
 import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
 
 /** List scoping: platform rows are admin-managed, own rows are the self/MaaS scope. */
@@ -120,6 +137,8 @@ export interface ProviderView {
   readonly name: string;
   readonly alias?: string;
   readonly baseUrl: string;
+  /** The registration the connection was saved against; `changed` once it no longer claims the address. */
+  readonly modelService: ModelServiceBinding | null;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
   readonly spendLimitMicros: number | null;
@@ -166,6 +185,7 @@ export interface ModelView extends AssetLocalization {
 
 interface CatalogProviderView {
   readonly configured: boolean;
+  readonly connection: ModelServiceConnection | undefined;
   readonly providerName: string | undefined;
   readonly catalogProviderId: string | undefined;
   readonly snapshots: readonly ProviderCapabilitySnapshot[];
@@ -228,6 +248,16 @@ export class ModelCatalogService {
 
   // ---- providers ----
 
+  private async refuseDisabledModelService(actor: CatalogActor, baseUrl: string) {
+    await syncModelServicePolicy(this.store, actor.tenantId);
+    if (disabledModelServiceEndpoint(baseUrl, actor.tenantId))
+      throw new CatalogError(
+        'model_not_authorized',
+        403,
+        'Your organization turned off the Model service at this address'
+      );
+  }
+
   async createProvider(actor: CatalogActor, input: ProviderInput): Promise<ProviderView> {
     if (input.providerKey.length === 0 || !isProviderEndpoint(input.baseUrl))
       throw new CatalogError(
@@ -235,6 +265,7 @@ export class ModelCatalogService {
         400,
         'A provider key and an HTTP(S) or WSS endpoint without credentials, query or fragment are required'
       );
+    await this.refuseDisabledModelService(actor, input.baseUrl);
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const id = newEntityId();
     const alias = input.alias?.trim();
@@ -247,6 +278,7 @@ export class ModelCatalogService {
       name: input.name,
       ...(alias && alias !== input.name ? { alias } : {}),
       baseUrl: input.baseUrl,
+      modelService: pinModelService(input.baseUrl, actor.tenantId),
       credentialRef: input.apiKey
         ? this.credentials.seal(input.apiKey, {
             id,
@@ -280,6 +312,7 @@ export class ModelCatalogService {
     scope: CatalogScope,
     page?: ListPage
   ): Promise<ProviderView[]> {
+    await syncModelServicePolicy(this.store, actor.tenantId);
     const rows = await this.store.listProviders(actor.tenantId, {
       ownerUserId: scopeOwner(actor, scope),
       ...(page !== undefined ? { page } : {})
@@ -287,12 +320,79 @@ export class ModelCatalogService {
     return rows.map((row) => this.providerView(row));
   }
 
+  /** The Model services the tenant installed and disabled; the host ships the built-in ones. */
+  async modelServices(actor: CatalogActor) {
+    await syncModelServicePolicy(this.store, actor.tenantId);
+    return {
+      builtin: modelServiceDirectory.builtin(actor.tenantId),
+      installed: modelServiceDirectory.installed(actor.tenantId),
+      disabled: [...modelServiceDirectory.disabled(actor.tenantId)]
+    };
+  }
+
+  /** How many of the organization's connections, its members' included, each service serves. */
+  async modelServiceConnections(actor: CatalogActor) {
+    requireAdmin(actor);
+    await syncModelServicePolicy(this.store, actor.tenantId);
+    const counts: Record<string, number> = {};
+    for (const row of await this.store.listProviders(actor.tenantId, {})) {
+      const id = modelServiceBinding(row)?.id;
+      if (id) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return { connections: counts };
+  }
+
   async getProvider(actor: CatalogActor, id: string): Promise<ProviderView> {
+    await syncModelServicePolicy(this.store, actor.tenantId);
     const row = await this.store.getProvider(actor.tenantId, id);
     if (!row) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     if (!this.maySee(actor, row.ownerUserId))
       throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     return this.providerView(row);
+  }
+
+  async providerInterfaces(actor: CatalogActor, id: string) {
+    return describeProviderInterfaces(
+      await this.getProvider(actor, id),
+      actor.tenantId,
+      !!this.probe.readProviderQuery
+    );
+  }
+
+  async readProviderQuery(
+    actor: CatalogActor,
+    id: string,
+    group: 'models' | 'usage',
+    queryId: string
+  ) {
+    const provider = await this.mustSeeProvider(actor, id);
+    const registration = connectionModelService(provider);
+    const queries =
+      group === 'models' ? registration?.service.modelQueries : registration?.service.usageQueries;
+    const query = queries?.find(({ id }) => id === queryId);
+    if (
+      !registration ||
+      !query ||
+      modelProviderQueryProtocols[query.protocol].execution !== 'gateway'
+    )
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        '该供应商查询接口尚未接入宿主。'
+      );
+    if (!this.probe.readProviderQuery)
+      throw new CatalogError('modelhub_unavailable', 503, '当前宿主不支持供应商查询。');
+    if (provider.status !== 'active' || query.endpoint !== registration.endpoint.id)
+      throw new CatalogError('modelhub_conflict', 409, '请使用已启用的对应供应商连接查询。');
+
+    const result = await this.probe.readProviderQuery(provider, query);
+    const current = await this.mustSeeProvider(actor, id);
+    if (
+      providerConnectionDigest(provider) !== providerConnectionDigest(current) ||
+      current.status !== 'active'
+    )
+      throw new CatalogError('modelhub_conflict', 409, '供应商连接已变更，请重新查询。');
+    return result;
   }
 
   async updateProvider(
@@ -309,6 +409,7 @@ export class ModelCatalogService {
         'Enter an endpoint without embedded credentials, query or fragment'
       );
     }
+    await this.refuseDisabledModelService(actor, baseUrl);
     if (
       prior.credentialRef &&
       baseUrl !== prior.baseUrl &&
@@ -332,6 +433,12 @@ export class ModelCatalogService {
         ? { alias: alias && alias !== (input.name ?? prior.name) ? alias : null }
         : {}),
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+      // Saving the connection records what its address is registered as now.
+      ...(input.baseUrl !== undefined ||
+      prior.modelService === undefined ||
+      (prior.modelService && modelServiceBinding(prior)?.state !== 'registered')
+        ? { modelService: pinModelService(baseUrl, prior.tenantId) }
+        : {}),
       ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
       ...(input.tpmLimit !== undefined ? { tpmLimit: input.tpmLimit } : {}),
       ...(input.spendLimitMicros !== undefined ? { spendLimitMicros: input.spendLimitMicros } : {}),
@@ -390,6 +497,12 @@ export class ModelCatalogService {
   ): Promise<DiscoveredModel[]> {
     const provider = await this.mustSeeProvider(actor, providerId);
     const models = await this.probe.discoverModels(provider, protocol, onPage);
+    const current = await this.mustSeeProvider(actor, providerId);
+    if (
+      providerConnectionDigest(provider) !== providerConnectionDigest(current) ||
+      provider.status !== current.status
+    )
+      throw new CatalogError('modelhub_conflict', 409, '供应商连接已变更，请重新获取模型。');
     await this.store.saveProviderCapabilities?.(provider, {
       protocol: providerDiscoveryProtocol(provider, protocol),
       models: Object.fromEntries(
@@ -437,6 +550,7 @@ export class ModelCatalogService {
         404,
         `provider ${input.providerId} not found in this scope`
       );
+    requireRegisteredEndpoint(input.protocol ?? 'openai.chat', provider);
     const record: ModelRecord = {
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -605,19 +719,31 @@ export class ModelCatalogService {
     for (const route of await this.store.listRoutes(record.tenantId, id)) {
       const descriptor = lookupProtocol(route.protocol);
       const provider = await this.store.getProvider(record.tenantId, route.providerId);
+      const registered = provider && connectionModelServiceRoute(provider, route.protocol);
       const configured =
         model.status === 'enabled' &&
         route.status === 'enabled' &&
         provider?.status === 'active' &&
-        Boolean(provider.credentialRef);
+        Boolean(provider.credentialRef) &&
+        protocolAllowsProvider(route.protocol, provider);
       operations.push({
         protocol: route.protocol,
         configured,
         modelDeclaration: declared[route.protocol] ?? null,
         modelVerification: 'not-probed' as const,
+        ...(registered && {
+          modelService: {
+            id: registered.modelService.id,
+            version: registered.modelService.version,
+            endpoint: registered.modelService.endpoint,
+            route: registered.id,
+            operations: registered.operations
+          }
+        }),
         gateway: descriptor
           ? {
               native: true,
+              execution: descriptor.role === 'video' ? 'task' : 'request',
               internalLanguage: descriptor.modelClient,
               operations: descriptor.operations.map((operation) => ({
                 name: operation.name,
@@ -677,7 +803,11 @@ export class ModelCatalogService {
               route.providerId,
               providerViews
             );
-            return provider.configured ? route : null;
+            return provider.configured &&
+              provider.connection &&
+              protocolAllowsProvider(route.protocol, provider.connection)
+              ? route
+              : null;
           })
         );
         routes = connectedRoutes.filter((route) => route !== null);
@@ -731,8 +861,9 @@ export class ModelCatalogService {
     if (cached) return cached;
     const value = this.store.getProvider(tenantId, providerId).then(async (provider) => ({
       configured: provider?.status === 'active' && Boolean(provider.credentialRef),
+      connection: provider ?? undefined,
       providerName: provider?.name,
-      catalogProviderId: matchSetupProvider(provider?.baseUrl)?.id,
+      catalogProviderId: provider ? connectionModelServiceSetup(provider)?.id : undefined,
       snapshots: provider ? ((await this.store.listProviderCapabilities?.(provider)) ?? []) : []
     }));
     cache.set(key, value);
@@ -763,8 +894,18 @@ export class ModelCatalogService {
 
   async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {
     const prior = await this.mustSeeModel(actor, id);
-    if (input.providerId !== undefined) await this.mustSeeProvider(actor, input.providerId);
     const { protocol, ...patch } = input;
+    if (input.providerId !== undefined || protocol !== undefined) {
+      const provider =
+        input.providerId !== undefined
+          ? await this.mustSeeProvider(actor, input.providerId)
+          : await this.store.getProvider(actor.tenantId, prior.providerId);
+      const defaultRoute = (await this.store.listRoutes(actor.tenantId, id)).find(
+        (route) => route.routeKind === 'catalog_default'
+      );
+      if (provider)
+        requireRegisteredEndpoint(protocol ?? defaultRoute?.protocol ?? 'openai.chat', provider);
+    }
     if (actor.sourceAuthor) {
       const next = { ...applyModelPatch(prior, patch), updatedAt: new Date() };
       const changes: ModelSourceChange[] = [{ kind: 'model', before: prior, after: next }];
@@ -863,7 +1004,10 @@ export class ModelCatalogService {
     }
   ): Promise<RouteView> {
     const model = await this.mustSeeModel(actor, input.modelCatalogId);
-    await this.mustSeeProvider(actor, input.providerId);
+    requireRegisteredEndpoint(
+      input.protocol ?? 'openai.chat',
+      await this.mustSeeProvider(actor, input.providerId)
+    );
     const record: RouteRecord = {
       id: newEntityId(),
       routeKind: 'manual',
@@ -894,7 +1038,15 @@ export class ModelCatalogService {
 
   async updateRoute(actor: CatalogActor, routeId: string, patch: RoutePatch): Promise<RouteView> {
     await this.mustManageRoute(actor, routeId);
-    if (patch.providerId !== undefined) await this.mustSeeProvider(actor, patch.providerId);
+    if (patch.providerId !== undefined || patch.protocol !== undefined) {
+      const current = await this.store.getRoute(actor.tenantId, routeId);
+      if (!current) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+      const provider =
+        patch.providerId !== undefined
+          ? await this.mustSeeProvider(actor, patch.providerId)
+          : await this.store.getProvider(actor.tenantId, current.providerId);
+      if (provider) requireRegisteredEndpoint(patch.protocol ?? current.protocol, provider);
+    }
     const prior = actor.sourceAuthor ? await this.store.getRoute(actor.tenantId, routeId) : null;
     const next = prior ? { ...applyRoutePatch(prior, patch), updatedAt: new Date() } : null;
     const updated =
@@ -1087,6 +1239,7 @@ export class ModelCatalogService {
       name: provider.name,
       ...(provider.alias ? { alias: provider.alias } : {}),
       baseUrl: provider.baseUrl,
+      modelService: modelServiceBinding(provider),
       rpmLimit: provider.rpmLimit,
       tpmLimit: provider.tpmLimit,
       spendLimitMicros: provider.spendLimitMicros,
@@ -1168,6 +1321,15 @@ function requireUserId(actor: CatalogActor): string {
 }
 
 /** Management permission cannot silently change an operation's ownership. */
+function requireRegisteredEndpoint(protocol: string, provider: ProviderRecord) {
+  if (!protocolAllowsProvider(protocol, provider))
+    throw new CatalogError(
+      'modelhub_protocol_unsupported',
+      422,
+      `协议 ${protocol} 只能用于已登记的模型服务端点。`
+    );
+}
+
 function requiredScope(actor: CatalogActor): CatalogScope {
   return actor.managementScope ?? 'own';
 }

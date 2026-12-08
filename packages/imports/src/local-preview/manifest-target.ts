@@ -174,6 +174,7 @@ export function manifestPackageSupply(
       (p) =>
         p.uses.length ||
         p.asset.kind === 'Workflow' ||
+        p.asset.kind === 'Model' ||
         (p.asset.kind === 'Agent' && (p.owner !== null || !p.asset.contract)) ||
         (p.asset.kind === 'Plugin' && p.owner !== null)
     )

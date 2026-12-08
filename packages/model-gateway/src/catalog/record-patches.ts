@@ -12,6 +12,7 @@ export const applyProviderPatch = (
     ...(alias ? { alias } : {}),
     ...(patch.name !== undefined && patch.name !== null ? { name: patch.name } : {}),
     ...(patch.baseUrl !== undefined && patch.baseUrl !== null ? { baseUrl: patch.baseUrl } : {}),
+    ...(patch.modelService !== undefined ? { modelService: patch.modelService } : {}),
     ...(patch.credentialRef !== undefined && patch.credentialRef !== null
       ? { credentialRef: patch.credentialRef }
       : {}),

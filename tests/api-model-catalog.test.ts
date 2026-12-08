@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { ProviderHttpError } from '@keeco/model-adapters';
@@ -15,6 +15,7 @@ import {
   registerModelCatalogRoutes,
   type ModelCatalogRouteOptions
 } from '../apps/api/src/model-catalog.js';
+import { ArkModelConnection } from '@keeco/plugins/volcengine-ark/service';
 
 /**
  * REST-surface tests for the model catalog. buildApp wiring belongs to P00,
@@ -36,7 +37,11 @@ async function server(
   checkModel?: () => Promise<void>,
   batch?: Pick<
     ModelCatalogRouteOptions,
-    'canEnableProviderModels' | 'validateGrantSubject' | 'onSpeechModelRemoved'
+    | 'canEnableProviderModels'
+    | 'validateGrantSubject'
+    | 'arkConnection'
+    | 'sourceAuthor'
+    | 'onSpeechModelRemoved'
   >
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
@@ -68,6 +73,490 @@ async function server(
 const admin = { 'x-test-user': 'admin-1' };
 const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
+
+describe('model provider interfaces', () => {
+  const providers = '/api/self/v1/maas/providers';
+
+  it('imports an authorized Ark profile into an owned connection without exposing the Key', async () => {
+    const login = Promise.withResolvers<string>();
+    let owner = 'trn:fixture';
+    const command = vi.fn(async (args: string[]) => {
+      if (args[0] === 'auth') return login.promise;
+      if (args[1] === 'list')
+        return JSON.stringify({
+          profiles: [
+            {
+              name: 'main',
+              type: 'platform',
+              region: 'cn-beijing',
+              project: 'workspace',
+              owner_trn: owner
+            },
+            { name: 'plan', type: 'coding-plan', region: 'cn-beijing', project: '' },
+            { name: 'another-region', type: 'platform', region: 'cn-shanghai', project: '' }
+          ]
+        });
+      if (args.join(' ') === 'profile apikey get --profile main --plain') return CANARY + '\n';
+      throw new Error('unexpected fixture CLI command');
+    });
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ data: [] }));
+    const sourceAuthor = vi.fn<NonNullable<ModelCatalogRouteOptions['sourceAuthor']>>(
+      async () => undefined
+    );
+    const app = await server({ impl: fetchImpl }, undefined, {
+      arkConnection: new ArkModelConnection(command),
+      sourceAuthor
+    });
+    const authorize = `${providers}/ark/authorize`;
+    try {
+      const started = await app.inject({
+        method: 'POST',
+        url: authorize,
+        headers: userA,
+        payload: { preset: 'volcengine-ark' }
+      });
+      expect(started.statusCode, started.body).toBe(200);
+      expect(started.json().data.status).toBe('authorizing');
+      expect(sourceAuthor).not.toHaveBeenCalled();
+      const id = started.json().data.id;
+      const read = (headers = userA) => app.inject({ url: `${authorize}?id=${id}`, headers });
+      const connect = (profile: string, headers = userA) =>
+        app.inject({
+          method: 'POST',
+          url: `${providers}/ark/import`,
+          headers,
+          payload: { id, profile, providerKey: 'ark-cli-fixture' }
+        });
+      expect((await read(userB)).statusCode).toBe(404);
+      expect((await connect('main')).statusCode).toBe(409);
+      login.resolve('{}');
+      await vi.waitFor(async () =>
+        expect((await read()).json().data).toMatchObject({
+          status: 'ready',
+          profiles: [{ name: 'main', region: 'cn-beijing', project: 'workspace' }]
+        })
+      );
+      expect((await connect('plan')).statusCode).toBe(409);
+      expect((await connect('main', userB)).statusCode).toBe(404);
+      const competing = await app.inject({
+        method: 'POST',
+        url: authorize,
+        headers: userB,
+        payload: { preset: 'volcengine-ark' }
+      });
+      expect(competing.statusCode, competing.body).toBe(409);
+      expect((await read()).json().data.status).toBe('ready');
+      owner = 'trn:another-fixture';
+      expect((await connect('main')).statusCode).toBe(404);
+      expect(command.mock.calls.some(([args]) => args.includes('apikey'))).toBe(false);
+      owner = 'trn:fixture';
+      const created = await connect('main');
+      expect(created.statusCode, created.body).toBe(201);
+      expect(sourceAuthor).toHaveBeenLastCalledWith(
+        expect.objectContaining({ url: `${providers}/ark/import` }),
+        expect.objectContaining({ userId: 'user-a', managementScope: 'own' })
+      );
+      expect(created.body).not.toContain(CANARY);
+      expect(created.json().data).toMatchObject({
+        baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        credentialStatus: 'ok'
+      });
+      expect((await connect('main')).statusCode).toBe(404);
+      const providerId = created.json().data.id;
+      expect(
+        (
+          await app.inject({
+            url: `${providers}/models?id=${providerId}&query=base-models`,
+            headers: userA
+          })
+        ).statusCode
+      ).toBe(200);
+      expect(fetchImpl).toHaveBeenCalledWith(
+        'https://ark.cn-beijing.volces.com/api/v3/models',
+        expect.objectContaining({ headers: { authorization: `Bearer ${CANARY}` } })
+      );
+    } finally {
+      login.resolve('{}');
+      await app.close();
+    }
+  });
+
+  async function connect(
+    app: FastifyInstance,
+    providerKey: string,
+    baseUrl: string
+  ): Promise<string> {
+    const response = await app.inject({
+      method: 'POST',
+      url: providers,
+      headers: userA,
+      payload: { providerKey, name: providerKey, baseUrl, apiKey: CANARY }
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json().data.id;
+  }
+
+  it('describes the gateway operations, formats and organization-only credentials', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const app = await server({ impl: fetchImpl });
+    try {
+      const openai = await connect(app, 'openai-fixture', 'https://api.openai.com/v1');
+      const result = await app.inject({
+        url: `${providers}/interfaces?id=${openai}`,
+        headers: userA
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.headers['cache-control']).toBe('private, no-store');
+      expect(result.body).not.toContain(CANARY);
+      expect(result.json().data).toMatchObject({
+        identity: { match: 'exact', id: 'Model/keeco/openai', endpoint: 'openai' },
+        routes: expect.arrayContaining([
+          expect.objectContaining({
+            protocol: 'openai.chat',
+            authentication: { scheme: 'bearer', header: 'authorization' },
+            discovery: expect.objectContaining({
+              mode: 'list',
+              method: 'GET',
+              path: '/models',
+              pagination: { mode: 'single' }
+            }),
+            wireOperations: [
+              expect.objectContaining({
+                method: 'POST',
+                path: '/chat/completions',
+                responseEncodings: ['json', 'sse']
+              })
+            ]
+          }),
+          expect.objectContaining({
+            protocol: 'openai.images.edits',
+            contracts: { 'model.image.edit': '1.0.0' },
+            wireOperations: [
+              expect.objectContaining({
+                method: 'POST',
+                path: '/images/edits',
+                requestEncoding: 'multipart'
+              })
+            ]
+          }),
+          expect.objectContaining({
+            protocol: 'openai.audio.speech',
+            contracts: { 'model.audio.synthesize': '1.0.0' },
+            wireOperations: [
+              expect.objectContaining({ path: '/audio/speech', responseEncodings: ['binary'] })
+            ]
+          })
+        ]),
+        usageQueries: [
+          {
+            id: 'organization-language',
+            availability: 'declared',
+            credential: { id: 'admin-key', kind: 'api-key', purpose: 'administration' },
+            interface: {
+              path: '/organization/usage/completions',
+              scope: 'organization',
+              window: { from: 'start_time', encoding: 'unix-seconds' },
+              pagination: { request: 'page', response: 'next_page' }
+            }
+          }
+        ]
+      });
+      const adminUsage = await app.inject({
+        url: `${providers}/usage?id=${openai}&query=organization-language`,
+        headers: userA
+      });
+      expect(adminUsage.statusCode).toBe(422);
+      expect(
+        (await app.inject({ url: `${providers}/interfaces?id=${openai}`, headers: userB }))
+          .statusCode
+      ).toBe(404);
+
+      const zhipu = await connect(
+        app,
+        'zhipu-fixture',
+        'https://open.bigmodel.cn/api/anthropic/v1'
+      );
+      const zhipuResult = await app.inject({
+        url: `${providers}/interfaces?id=${zhipu}`,
+        headers: userA
+      });
+      expect(zhipuResult.json().data.routes[0]).toMatchObject({
+        baseUrl: 'https://open.bigmodel.cn/api/anthropic/v1',
+        authentication: { scheme: 'api-key', header: 'x-api-key' },
+        wireOperations: [
+          expect.objectContaining({ path: '/messages' }),
+          expect.objectContaining({ path: '/messages/count_tokens', billable: false })
+        ],
+        discovery: {
+          endpoint: 'coding-catalog',
+          baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
+          authentication: { scheme: 'bearer', header: 'authorization' }
+        }
+      });
+
+      const gemini = await connect(
+        app,
+        'gemini-fixture',
+        'https://generativelanguage.googleapis.com/v1beta'
+      );
+      const geminiResult = await app.inject({
+        url: `${providers}/interfaces?id=${gemini}`,
+        headers: userA
+      });
+      expect(
+        geminiResult
+          .json()
+          .data.routes.find(
+            ({ protocol }: { protocol: string }) => protocol === 'gemini.generate_content'
+          )
+      ).toMatchObject({
+        authentication: { scheme: 'api-key', header: 'x-goog-api-key' },
+        wireOperations: [
+          expect.objectContaining({
+            path: '/models/{model}:generateContent',
+            responseEncodings: ['json']
+          }),
+          expect.objectContaining({
+            path: '/models/{model}:streamGenerateContent',
+            query: { alt: 'sse' },
+            responseEncodings: ['sse']
+          })
+        ],
+        discovery: {
+          pagination: { mode: 'cursor', request: 'pageToken', response: 'nextPageToken' }
+        }
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('lists Ark foundation models on the standard connection and describes its separate management API', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () =>
+      Response.json({
+        data: [
+          {
+            id: 'seedance-fixture',
+            domain: 'VideoGeneration',
+            modalities: { input_modalities: ['image', 'text'], output_modalities: ['video'] },
+            status: 'Published'
+          },
+          {
+            id: 'doubao-fixture',
+            domain: 'VLM',
+            token_limits: { context_window: 100000, max_output_token_length: 10000 }
+          }
+        ]
+      })
+    );
+    const app = await server({ impl: fetchImpl });
+    const host = 'https://ark.cn-beijing.volces.com';
+    try {
+      const standard = await connect(app, 'ark-standard', `${host}/api/v3`);
+      const coding = await connect(app, 'ark-coding', `${host}/api/coding/v3`);
+      const interfaces = (id: string) =>
+        app.inject({ url: `${providers}/interfaces?id=${id}`, headers: userA });
+      expect((await interfaces(standard)).json().data).toMatchObject({
+        identity: { endpoint: 'standard', credentials: [{ id: 'ark-key' }] },
+        routes: expect.arrayContaining([
+          expect.objectContaining({
+            protocol: 'ark.video',
+            execution: 'task',
+            wireOperations: [
+              expect.objectContaining({ method: 'POST', path: '/contents/generations/tasks' }),
+              expect.objectContaining({
+                method: 'GET',
+                path: '/contents/generations/tasks/{taskId}'
+              })
+            ]
+          })
+        ]),
+        modelQueries: [
+          {
+            id: 'base-models',
+            availability: 'configured',
+            interface: { method: 'GET', path: '/models', scope: 'foundation-models' }
+          },
+          {
+            id: 'inference-endpoints',
+            availability: 'declared',
+            credential: { kind: 'access-key-pair', purpose: 'administration' },
+            interface: {
+              method: 'POST',
+              query: { Action: 'ListEndpoints', Version: '2024-01-01' },
+              authentication: {
+                scheme: 'volcengine-hmac-sha256',
+                region: 'cn-beijing',
+                service: 'ark'
+              }
+            }
+          }
+        ]
+      });
+      expect((await interfaces(coding)).json().data).toMatchObject({
+        identity: { endpoint: 'coding', credentials: [{ id: 'coding-key' }] },
+        routes: [expect.objectContaining({ protocol: 'openai.chat' })],
+        modelQueries: [
+          expect.objectContaining({ id: 'base-models', availability: 'connection-required' }),
+          expect.objectContaining({ availability: 'declared' })
+        ]
+      });
+      const models = (id: string, query: string) =>
+        app.inject({ url: `${providers}/models?id=${id}&query=${query}`, headers: userA });
+      expect((await models(standard, 'inference-endpoints')).statusCode).toBe(422);
+      expect((await models(coding, 'base-models')).statusCode).toBe(409);
+      const result = await models(standard, 'base-models');
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json().data).toEqual({
+        source: 'provider',
+        providerId: standard,
+        queryId: 'base-models',
+        scope: 'foundation-models',
+        models: [
+          {
+            id: 'seedance-fixture',
+            domain: 'VideoGeneration',
+            inputModalities: ['image', 'text'],
+            outputModalities: ['video'],
+            lifecycleStatus: 'Published'
+          },
+          { id: 'doubao-fixture', domain: 'VLM', contextWindow: 100000, maxOutputTokens: 10000 }
+        ]
+      });
+      expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+        `${host}/api/v3/models`,
+        expect.objectContaining({
+          method: 'GET',
+          redirect: 'error',
+          headers: { authorization: `Bearer ${CANARY}` }
+        })
+      );
+      const chat = await app.inject({
+        method: 'POST',
+        url: `${providers}/discover-models`,
+        headers: userA,
+        payload: { providerId: standard, protocol: 'openai.chat' }
+      });
+      expect(chat.statusCode, chat.body).toBe(200);
+      expect(chat.json().data).toMatchObject([
+        { id: 'doubao-fixture', contextLength: 100000, maxOutputTokens: 10000 }
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses Ark-only protocols on connections other than their registered endpoint', async () => {
+    const app = await server();
+    const host = 'https://ark.cn-beijing.volces.com';
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: userA, payload });
+    try {
+      const standard = await connect(app, 'ark-standard', `${host}/api/v3`);
+      const coding = await connect(app, 'ark-coding', `${host}/api/coding/v3`);
+      const model = (providerId: string, modelId: string) =>
+        post('/api/self/v1/maas/models', {
+          providerId,
+          modelId,
+          name: modelId,
+          upstreamModelId: 'seedance-fixture',
+          protocol: 'ark.video'
+        });
+      const refused = await model(coding, 'coding-video');
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.json().error.code).toBe('modelhub_protocol_unsupported');
+      const created = await model(standard, 'standard-video');
+      expect(created.statusCode, created.body).toBe(201);
+      const route = await post(`/api/v1/models/routes?scope=own&id=${created.json().data.id}`, {
+        providerId: coding,
+        upstreamModelId: 'seedance-fixture',
+        protocol: 'ark.video'
+      });
+      expect(route.statusCode, route.body).toBe(422);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('queries OpenRouter key credits exactly and rejects stale connection results', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () =>
+          new Response(
+            '{"data":{"usage":0.01234567890123456789,"usage_daily":0,"usage_weekly":1e-9,"label":"private-key-label"}}'
+          )
+      );
+    const app = await server({ impl: fetchImpl });
+    try {
+      const id = await connect(
+        app,
+        'openrouter-real-endpoint',
+        'https://OPENROUTER.AI:443/api/v1/'
+      );
+      const custom = await connect(
+        app,
+        'openrouter',
+        'https://openrouter.ai.example.invalid/api/v1'
+      );
+      const usage = (providerId = id, headers = userA) =>
+        app.inject({ url: `${providers}/usage?id=${providerId}&query=current-key`, headers });
+      expect((await usage(custom)).statusCode).toBe(422);
+      expect((await usage(id, userB)).statusCode).toBe(404);
+      const result = await usage();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.headers['cache-control']).toBe('private, no-store');
+      expect(result.json().data).toEqual({
+        providerId: id,
+        queryId: 'current-key',
+        source: 'provider',
+        scope: 'api-key',
+        unit: 'credit',
+        total: '0.01234567890123456789',
+        daily: '0',
+        weekly: '1e-9',
+        monthly: null
+      });
+      expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+        'https://openrouter.ai/api/v1/key',
+        expect.objectContaining({
+          method: 'GET',
+          redirect: 'error',
+          headers: { authorization: `Bearer ${CANARY}` }
+        })
+      );
+
+      const started = Promise.withResolvers<void>();
+      const upstream = Promise.withResolvers<Response>();
+      fetchImpl.mockImplementationOnce(() => {
+        started.resolve();
+        return upstream.promise;
+      });
+      const pending = usage();
+      await started.promise;
+      const rotated = await app.inject({
+        method: 'POST',
+        url: `${providers}/update?id=${id}`,
+        headers: userA,
+        payload: { apiKey: 'rotated-fixture' }
+      });
+      upstream.resolve(Response.json({ data: { usage: 1 } }));
+      expect(rotated.statusCode, rotated.body).toBe(200);
+      expect((await pending).statusCode).toBe(409);
+      fetchImpl.mockResolvedValueOnce(Response.json({ data: {} }));
+      expect((await usage()).statusCode).toBe(502);
+      expect(fetchImpl).toHaveBeenLastCalledWith(
+        'https://openrouter.ai/api/v1/key',
+        expect.objectContaining({ headers: { authorization: 'Bearer rotated-fixture' } })
+      );
+    } finally {
+      await app.close();
+    }
+  });
+});
 
 describe('model catalog API', () => {
   it('persists a personal provider alias separately from its name and clears it at the default', async () => {
@@ -1154,15 +1643,23 @@ describe('model catalog API', () => {
     }
   });
 
-  it.each(['anthropic.messages', 'gemini.generate_content'])(
-    'reads every %s discovery page before exposing the selection',
-    async (protocol) => {
-      const gemini = protocol === 'gemini.generate_content';
-      const baseUrl = 'https://example.invalid' + (gemini ? '/v1beta' : '/v1');
+  it.each([
+    ['anthropic.messages', 'https://example.invalid/v1', 'anthropic.messages'],
+    ['gemini.generate_content', 'https://example.invalid/v1beta', 'gemini.generate_content'],
+    ['anthropic.messages', 'https://api.anthropic.com/v1', undefined],
+    ['gemini.generate_content', 'https://generativelanguage.googleapis.com/v1beta', undefined]
+  ] as const)(
+    'reads every %s discovery page at %s before exposing the selection',
+    async (expectedProtocol, baseUrl, protocol) => {
+      const gemini = expectedProtocol === 'gemini.generate_content';
       const cursor = 'next/1+';
       const requests: URL[] = [];
       const fakeFetch = {
-        impl: async (input: RequestInfo | URL) => {
+        impl: async (input: RequestInfo | URL, init?: RequestInit) => {
+          expect(new Headers(init?.headers).get(gemini ? 'x-goog-api-key' : 'x-api-key')).toBe(
+            'fixture'
+          );
+          expect(init?.redirect).toBe('error');
           const url = new URL(String(input));
           requests.push(url);
           const first = !url.search;
@@ -1224,6 +1721,158 @@ describe('model catalog API', () => {
       }
     }
   );
+
+  it.each([
+    ['https://open.bigmodel.cn/api/anthropic/v1', 'anthropic.messages'],
+    ['https://open.bigmodel.cn/api/anthropic/', undefined]
+  ])('refreshes the Coding Plan model directory for %s', async (baseUrl, protocol) => {
+    const modelsUrl = 'https://open.bigmodel.cn/api/coding/paas/v4/models';
+    const messagesUrl = 'https://open.bigmodel.cn/api/anthropic/v1/messages';
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === modelsUrl)
+        return Response.json({
+          data: [{ id: 'glm-5.3', max_output_tokens: 4096, supported_parameters: ['tools'] }]
+        });
+      if (String(input) === messagesUrl) return new Response(null, { status: 200 });
+      return Response.json({ code: 404, success: false });
+    });
+    const app = await server({ impl: fetchImpl });
+    const post = (path: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/providers${path}`,
+        headers: userA,
+        payload
+      });
+    try {
+      const saved = await post('', {
+        providerKey: 'fixture-coding-plan',
+        name: 'GLM Coding Plan',
+        baseUrl,
+        apiKey: 'fixture'
+      });
+      expect(saved.statusCode, saved.body).toBe(201);
+      const { id: providerId } = saved.json().data;
+      const refreshed = await post('/discover-models', { providerId, protocol });
+      expect(refreshed.statusCode, refreshed.body).toBe(200);
+      const { data } = refreshed.json();
+      expect(data.map((model: { id: string }) => model.id)).toEqual(['glm-5.3']);
+      expect(data[0]).not.toHaveProperty('maxOutputTokens');
+      expect(data[0]).not.toHaveProperty('providerCapabilities');
+      expect(fetchImpl).toHaveBeenNthCalledWith(
+        1,
+        modelsUrl,
+        expect.objectContaining({ headers: { authorization: 'Bearer fixture' }, redirect: 'error' })
+      );
+
+      const checked = await post('/test-connection', {
+        providerId,
+        protocol: 'anthropic.messages',
+        upstreamModelId: 'glm-5.3'
+      });
+      expect(checked.json().data.status).toBe('passed');
+      expect(fetchImpl).toHaveBeenNthCalledWith(
+        2,
+        messagesUrl,
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'x-api-key': 'fixture' })
+        })
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('allows manual Ark registration without an upstream directory request', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const app = await server({ impl: fetchImpl });
+    const post = (path: string, payload: object) =>
+      app.inject({ method: 'POST', url: `/api/self/v1/maas/${path}`, headers: userA, payload });
+    try {
+      const saved = await post('providers', {
+        providerKey: 'ark-fixture',
+        name: 'Ark',
+        baseUrl: 'https://ARK.CN-BEIJING.VOLCES.COM:443/api/v3/',
+        apiKey: 'fixture'
+      });
+      expect(saved.statusCode, saved.body).toBe(201);
+      const { id: providerId } = saved.json().data;
+      const registered = await post('models', {
+        providerId,
+        modelId: 'ark-fixture-model',
+        upstreamModelId: 'ep-fixture',
+        name: 'Ark model'
+      });
+      expect(registered.statusCode, registered.body).toBe(201);
+      expect(registered.json().data).toMatchObject({ providerId, upstreamModelId: 'ep-fixture' });
+      const capabilities = await app.inject({
+        url: `/api/self/v1/models/capabilities?id=${registered.json().data.id}`,
+        headers: userA
+      });
+      expect(capabilities.json().data.operations).toMatchObject([
+        {
+          protocol: 'openai.chat',
+          configured: true,
+          modelVerification: 'not-probed',
+          modelService: {
+            id: 'Model/keeco/volcengine-ark',
+            route: 'volcengine-ark',
+            version: '0.1.0',
+            operations: { 'model.language.generate': '1.0.0' }
+          }
+        }
+      ]);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects discovery results from a credential replaced during the request', async () => {
+    const started = Promise.withResolvers<void>();
+    const upstream = Promise.withResolvers<Response>();
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(() => {
+      started.resolve();
+      return upstream.promise;
+    });
+    const app = await server({ impl: fetchImpl });
+    const post = (path: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/providers${path}`,
+        headers: userA,
+        payload
+      });
+    try {
+      const saved = await post('', {
+        providerKey: 'discovery-fixture',
+        name: 'Discovery service',
+        baseUrl: 'https://discovery.example.test/v1',
+        apiKey: 'original-fixture-key'
+      });
+      expect(saved.statusCode, saved.body).toBe(201);
+      const { id: providerId } = saved.json().data;
+      const refreshing = post('/discover-models', { providerId });
+      await Promise.race([started.promise, refreshing]);
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      const updated = await post(`/update?id=${providerId}`, { apiKey: 'new-fixture-key' });
+      expect(updated.statusCode, updated.body).toBe(200);
+
+      upstream.resolve(Response.json({ data: [{ id: 'old-account-model' }] }));
+      const stale = await refreshing;
+      expect(stale.statusCode, stale.body).toBe(409);
+      expect(stale.json().error.code).toBe('modelhub_conflict');
+
+      fetchImpl.mockResolvedValueOnce(Response.json({ data: [{ id: 'new-account-model' }] }));
+      const fresh = await post('/discover-models', { providerId });
+      expect(fresh.statusCode, fresh.body).toBe(200);
+      expect(fresh.json().data).toEqual([expect.objectContaining({ id: 'new-account-model' })]);
+    } finally {
+      upstream.resolve(Response.json({ data: [] }));
+      await app.close();
+    }
+  });
 
   it('runs discovery and protocol checks against the provider, recording evidence', async () => {
     const fakeFetch = { impl: fetch as typeof fetch };

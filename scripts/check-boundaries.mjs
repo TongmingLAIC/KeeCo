@@ -517,6 +517,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
       rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
       rel === 'src/client/app/plugins/catalog/PluginBundledContents.tsx';
+    const modelServiceRenderer = [
+      'src/client/app/model-services/ModelServiceCatalogPage.tsx',
+      'src/client/app/model-services/ModelServiceConnectionDialog.tsx',
+      'src/client/app/model-services/connectionUi.ts',
+      'src/client/app/onboarding/ModelConnectionForm.tsx',
+      'src/client/components/advanced/ProviderConnectionFields.tsx'
+    ].includes(rel);
     const resourceRenderer =
       rel.startsWith('src/client/app/pages/plugin-resources/') && !CLIENT_TEST_NOISE.test(rel);
     const isPackage = rel.startsWith('packages/');
@@ -571,6 +578,17 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
               'Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.'
             );
         }
+        if (
+          modelServiceRenderer &&
+          (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+          /^Model\//.test(node.text)
+        )
+          push(
+            rel,
+            sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+            'model-service-owner',
+            'Read Model service behavior from its registration or plugin contribution, not its identity.'
+          );
         const zodValidator =
           node.parent &&
           ts.isPropertyAccessExpression(node.parent) &&

@@ -1,0 +1,31 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: tencent
+  version: 0.1.0
+  title: '腾讯混元'
+  i18n: { en-US: { title: Tencent Hunyuan } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    tencent:
+      title: '腾讯混元'
+      i18n: { en-US: { title: Tencent Hunyuan } }
+      baseUrl: https://api.hunyuan.cloud.tencent.com/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        tencent:
+          endpoint: tencent
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 14
+            suggestedModel: 'hunyuan-turbos-latest'
+            models:
+              - { id: hunyuan-turbos-latest, contextLength: 200000 }
+              - { id: hunyuan-t1-latest, contextLength: 256000 }

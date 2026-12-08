@@ -1,0 +1,22 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: cohere
+  version: 0.1.0
+  title: Cohere
+spec:
+  credentials:
+    api-key: { label: Cohere API Key, secret: true }
+  endpoints:
+    standard:
+      baseUrl: https://api.cohere.com/v2
+      credentialOptions: [api-key]
+  services:
+    rerank:
+      routes:
+        rerank:
+          endpoint: standard
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }

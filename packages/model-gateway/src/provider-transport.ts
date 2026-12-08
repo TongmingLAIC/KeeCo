@@ -6,6 +6,16 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
 import { ProviderHttpError } from '@keeco/model-adapters';
+import { readProviderMedia } from './media-read.js';
+
+const fetchPublic = createModelProviderFetch({ allowPrivate: false });
+
+export function readPublicProviderOutput(url: string, limit: number, signal?: AbortSignal) {
+  const target = new URL(url);
+  if (target.protocol !== 'https:')
+    throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid provider output URL');
+  return readProviderMedia(fetchPublic, target.href, limit, signal);
+}
 
 const privateAddresses = new BlockList();
 for (const [address, prefix] of [

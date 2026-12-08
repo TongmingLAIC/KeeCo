@@ -1,0 +1,144 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: volcengine-ark
+  version: 0.1.0
+  title: 火山引擎方舟
+  i18n: { en-US: { title: Volcano Engine Ark } }
+spec:
+  presentation: { mark: volcengine, featured: true }
+  credentials:
+    ark-key: { label: 方舟 API Key, i18n: { en-US: { label: Ark API Key } }, secret: true }
+    coding-key:
+      {
+        label: 方舟 Coding Plan API Key,
+        i18n: { en-US: { label: Ark Coding Plan API Key } },
+        secret: true
+      }
+    ark-iam:
+      label: 火山 IAM Access Key
+      i18n: { en-US: { label: Volcengine IAM Access Key } }
+      secret: true
+      kind: access-key-pair
+      purpose: administration
+  endpoints:
+    standard:
+      title: 火山方舟通用 API（北京）
+      i18n: { en-US: { title: Volcano Ark API (Beijing) } }
+      baseUrl: https://ark.cn-beijing.volces.com/api/v3
+      credentialOptions: [ark-key]
+      connection:
+        modelIdHelp: 可直接输入模型 ID 或推理接入点 ID。加载列表时会保存连接。
+        i18n:
+          en-US:
+            modelIdHelp: Enter a model ID or an inference endpoint ID. Loading the list saves your connection.
+    coding:
+      title: 火山方舟 Coding Plan
+      i18n: { en-US: { title: Volcano Ark Coding Plan } }
+      baseUrl: https://ark.cn-beijing.volces.com/api/coding/v3
+      credentialOptions: [coding-key]
+    management:
+      baseUrl: https://ark.cn-beijing.volcengineapi.com
+      credentialOptions: [ark-iam]
+  modelQueries:
+    base-models:
+      endpoint: standard
+      credential: ark-key
+      protocol: ark.base-models
+      version: 1.0.0
+    inference-endpoints:
+      endpoint: management
+      credential: ark-iam
+      protocol: ark.inference-endpoints
+      version: 1.0.0
+  services:
+    language:
+      routes:
+        volcengine-coding-plan:
+          endpoint: coding
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 5
+            suggestedModel: glm-5.2
+            models:
+              - {
+                  id: doubao-seed-2-1-turbo,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - {
+                  id: doubao-seed-2.0-lite,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - { id: deepseek-v4-flash, tools: true, reasoning: true, contextLength: 1048576 }
+              - { id: glm-5.2, tools: true, reasoning: true, contextLength: 1048576 }
+              - {
+                  id: kimi-k2.7-code,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: minimax-m3,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - { id: deepseek-v4-pro, tools: true, reasoning: true, contextLength: 1048576 }
+              - { id: minimax-m2.7, tools: true, reasoning: true, contextLength: 1048576 }
+              - {
+                  id: kimi-k2.6,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+        volcengine-ark:
+          endpoint: standard
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: ark.language-models }
+          setup: { order: 25 }
+        responses:
+          endpoint: standard
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    embeddings:
+      routes:
+        vision-embedding:
+          endpoint: standard
+          protocol: ark.multimodal.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: standard
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        seed-audio:
+          endpoint: standard
+          protocol: ark.audio.generations
+          operations: { model.audio.generate: 1.0.0 }
+          discovery: { mode: manual }
+    video:
+      routes:
+        seedance:
+          endpoint: standard
+          protocol: ark.video
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
