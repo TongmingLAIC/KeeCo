@@ -87,7 +87,7 @@ export function CreationSession({ scopeKey, sessionId }: SessionExtensionOwner) 
                   node: (
                     <section
                       className="sess-creations"
-                      aria-label={zh ? 'KeeCo 创作结果' : 'KeeCo Creation result'}
+                      aria-label={zh ? 'KeeCo 创作结果' : 'KeeCo Creator result'}
                     >
                       <StatusNotice
                         tone="error"
@@ -169,7 +169,7 @@ export function CreationCandidateCard({
     }
   };
   return (
-    <section className="sess-creations" aria-label={t('KeeCo 创作结果', 'KeeCo Creation result')}>
+    <section className="sess-creations" aria-label={t('KeeCo 创作结果', 'KeeCo Creator result')}>
       <article className="sess-creation" aria-busy={busy}>
         <header className="sess-creation-header">
           <div className="sess-creation-heading">

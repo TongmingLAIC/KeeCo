@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: agent-optimizer
   title: 智能体优化
-  description: 指导 KeeCo 优化已有智能体：评测并改进配置与指令，保留原有权限边界，由用户确认是否采用。
+  description: KeeCo 在会话里优化已有智能体时遵循的流程。它先选定个人库里真实存在的智能体和评测套件，开发案例和独立验证案例分开保存；你在卡片上确认预算后，宿主运行基线、提出候选并比较开发集上的表现。优化保持用途、输入输出、模型、工具、依赖和沙箱选择不变，主要改进指令，工作流只在确实带来收益时才比较增减；不能靠关闭沙箱、删除插件需求或放宽操作权限来提高分数。达到门槛的候选再做一次独立验证，由你确认是否采用；没有可信提升时保留原版本。
   i18n:
     en:
       title: Agent optimization
-      description: 'Guides KeeCo through improving an existing agent: evaluate and revise its configuration and instructions within the existing permission boundaries; adoption requires the user’s confirmation.'
+      description: 'The workflow KeeCo follows to optimize an existing agent in a conversation. It first selects an agent and an evaluation suite that really exist in your personal library, with development cases and independent validation cases stored separately. After you confirm the budget on the card, the host runs the baseline, proposes candidates and compares them on the development set. The purpose, inputs, outputs, model, tools, dependencies and sandbox choice stay fixed; the work is mainly on the instructions, and workflows are only added or removed when that brings a real gain. Scores are not raised by turning off the sandbox, dropping plugin requirements or relaxing operation permissions. A candidate that meets the threshold gets one independent validation, and you decide whether to adopt it; without a credible improvement the original version is kept.'
   tags:
     zh-CN:
       - 能力创建
