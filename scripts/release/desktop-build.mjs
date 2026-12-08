@@ -346,6 +346,10 @@ async function main() {
   };
   const platform = value('platform', process.platform);
   const arch = value('arch', process.arch);
+  // --dir: pack only the win-unpacked directory. Skips the NSIS installer and
+  // its winCodeSign/nsis-resources downloads entirely (they hang on machines
+  // without access to the electron-builder binaries mirror).
+  const dirOnly = args.includes('--dir');
   const desktopPackage = JSON.parse(
     await readFile(join(repo, 'apps/desktop/package.json'), 'utf8')
   );
@@ -504,7 +508,7 @@ async function main() {
     ...(pkg ? [{ target: 'pkg', arch: [arch] }] : []),
     ...(updateConfigPath ? [{ target: 'zip', arch: [arch] }] : [])
   ];
-  config.win.target = [{ target: 'nsis', arch: [arch] }];
+  config.win.target = [{ target: dirOnly ? 'dir' : 'nsis', arch: [arch] }];
   // The legacy makensis bundle only ships an Intel binary for macOS.
   if (platform === 'win32' && process.platform === 'darwin' && process.arch === 'arm64') {
     config.toolsets = { ...config.toolsets, nsis: '1.2.1' };
@@ -569,7 +573,7 @@ async function main() {
     }
     updateChannel = publicConfig.feedUrl;
   }
-  if (platform === 'win32') {
+  if (platform === 'win32' && !dirOnly) {
     await configureWindowsInstaller(config, work, {
       appHooks: resolve(config.directories.buildResources, config.nsis.include)
     });
@@ -615,7 +619,7 @@ async function main() {
   run(
     process.execPath,
     [
-      ...(platform === 'win32'
+      ...(platform === 'win32' && !dirOnly
         ? [join(repo, 'scripts/release/windows-nsis.cjs'), work]
         : [join(repo, 'node_modules/electron-builder/out/cli/cli.js')]),
       '--projectDir',
