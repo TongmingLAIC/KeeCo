@@ -148,6 +148,7 @@ import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
 import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
+import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
@@ -5085,6 +5086,8 @@ export function OfficeSheetEditor({
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
+  /** The cell whose hyperlink is being edited, when the link dialog is open. */
+  const [linkCell, setLinkCell] = useState<string>();
   const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
@@ -5595,6 +5598,13 @@ export function OfficeSheetEditor({
       );
     }
   };
+  // Follow an external cell link in a new tab. Internal `#` jumps stay in the
+  // workbook and are left to the sheet the link names, which this view may not
+  // show; a plain click still selects the cell.
+  const openSheetHyperlink = (target: string) => {
+    if (/^(?:https?:|mailto:|file:)/i.test(target))
+      window.open(target, '_blank', 'noopener,noreferrer');
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -6059,6 +6069,11 @@ export function OfficeSheetEditor({
         onConditionalFormat={
           !cellLocked && xlsxCommands?.includes('setConditionalFormat')
             ? () => setConditionalFormatOpen(true)
+            : undefined
+        }
+        onHyperlink={
+          !cellLocked && xlsxCommands?.includes('setHyperlink')
+            ? (cell) => setLinkCell(cell)
             : undefined
         }
         clearFormatAction={
@@ -6871,6 +6886,13 @@ export function OfficeSheetEditor({
                         (value?.calculation === 'deferred'
                           ? '待重算'
                           : (value?.displayValue ?? value?.value ?? ''));
+                      // A link only shows in its resting state; an open editor
+                      // keeps the plain value so the URL styling never fights
+                      // the caret.
+                      const cellLink =
+                        editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell
+                          ? undefined
+                          : value?.hyperlink;
                       const textStyle: CSSProperties = {
                         fontWeight: style.bold ? 700 : 400,
                         fontStyle: style.italic ? 'italic' : 'normal',
@@ -6949,6 +6971,13 @@ export function OfficeSheetEditor({
                               (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
                             )
                               return;
+                            // Ctrl/⌘+click follows a link, matching Excel; a
+                            // plain click still selects the cell.
+                            if (cellLink && (event.ctrlKey || event.metaKey)) {
+                              event.preventDefault();
+                              openSheetHyperlink(cellLink);
+                              return;
+                            }
                             if (event.pointerType !== 'touch') event.preventDefault();
                             const anchor = event.shiftKey ? activeCell : cell;
                             draggingCells.current =
@@ -7081,9 +7110,21 @@ export function OfficeSheetEditor({
                             title={
                               value?.formula
                                 ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
-                                : undefined
+                                : cellLink
+                                  ? `${cellLink} · Ctrl/⌘ 单击打开`
+                                  : undefined
                             }
-                            style={rotating ? { ...textStyle, display: 'none' } : textStyle}
+                            style={
+                              rotating
+                                ? { ...textStyle, display: 'none' }
+                                : cellLink
+                                  ? {
+                                      ...textStyle,
+                                      color: 'var(--color-primary)',
+                                      textDecoration: 'underline'
+                                    }
+                                  : textStyle
+                            }
                             onFocus={() => {
                               // Only F2/double-click/programmatic editing focuses the inner input.
                               if (
@@ -7448,6 +7489,15 @@ export function OfficeSheetEditor({
           session={session}
           disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
           onClose={() => setConditionalFormatOpen(false)}
+        />
+      ) : null}
+      {linkCell && sheet ? (
+        <OfficeSheetLinkDialog
+          sheetId={sheet.sheetId}
+          cell={linkCell}
+          current={cells.get(linkCell)?.hyperlink}
+          session={session}
+          onClose={() => setLinkCell(undefined)}
         />
       ) : null}
       {sheetPrinting ? (

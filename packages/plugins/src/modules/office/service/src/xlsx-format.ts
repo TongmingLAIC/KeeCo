@@ -78,6 +78,9 @@ interface SheetCell {
   formula: string;
   type: string;
   style: number;
+  /** External URL or internal `#Sheet!A1` target of a `<hyperlink ref>` that
+   *  covers this cell; absent when the cell has no link. */
+  hyperlink?: string;
 }
 
 /** One column's value filter inside a worksheet autoFilter. `values` lists the
@@ -347,6 +350,7 @@ type CellEdit =
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
+  | { type: 'setHyperlink'; sheetId: string; cell: string; url: string | null }
   | { type: 'setPrintArea'; sheetId: string; range: string }
   | {
       type: 'setPrintTitles';
@@ -474,6 +478,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
@@ -1292,6 +1297,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet column insertion is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setHyperlink') {
+      const url = command['url'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'cell', 'url'].includes(key)) ||
+        typeof command['cell'] !== 'string' ||
+        !cellPosition(command['cell']) ||
+        (url !== null && (typeof url !== 'string' || !validHyperlinkTarget(url)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet hyperlink is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setDefaultRowHeight') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'height'].includes(key)) ||
@@ -1390,6 +1406,15 @@ function validCellText(value: string): boolean {
       code !== 0xffff
     );
   });
+}
+
+/** A hyperlink target: an http(s)/mailto URL, a `#`-prefixed internal jump, or
+ *  a `file:` link. Whitespace and control characters would corrupt the
+ *  relationship Target or the `location` attribute, so they are refused. */
+function validHyperlinkTarget(value: string): boolean {
+  if (!value || [...value].length > 2083 || /\s/.test(value) || !validCellText(value)) return false;
+  if (value.startsWith('#')) return value.length > 1;
+  return /^(?:https?:|mailto:|file:)/i.test(value);
 }
 
 function child(parent: XmlElement, local: string): XmlElement | undefined {
@@ -1898,6 +1923,75 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
   });
 }
 
+/** The worksheet's relationship part, e.g. `xl/worksheets/_rels/sheet1.xml.rels`. */
+function sheetRelsPath(entry: SheetEntry): string {
+  return `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+}
+
+/** The URL or internal target of a `<hyperlink>`: an external link points at a
+ *  relationship by `r:id` (whose Target is the URL, or a `#fragment` internal
+ *  jump), while an in-workbook link carries its destination in `location`. */
+function hyperlinkTarget(
+  link: XmlElement,
+  relations: Map<string, { target: string; external: boolean }>
+): string | undefined {
+  const relationId = attr(link, 'id', REL);
+  const relation = relationId ? relations.get(relationId) : undefined;
+  const location = attr(link, 'location');
+  if (location) {
+    if (relation?.external && relation.target.startsWith('#')) {
+      // A `#Sheet!A1` internal target lives on the relationship; keep its form.
+      return relation.target;
+    }
+    return `#${location}`;
+  }
+  if (relation) return relation.target;
+  return undefined;
+}
+
+/** Copy each `<hyperlink ref>`'s target onto the covered cells. A ref is a
+ *  single cell or an `A1:B2` range; only cells the engine already materialized
+ *  (non-empty) receive the link. */
+function applyCellHyperlinks(
+  root: XmlElement,
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  cells: SheetCell[]
+): void {
+  const hyperlinks = child(root, 'hyperlinks');
+  if (!hyperlinks) return;
+  const relations = new Map<string, { target: string; external: boolean }>();
+  const relsPart = sheetRelsPath(entry);
+  if (archive.has(relsPart)) {
+    const relsRoot = parseXml(archive.part(relsPart));
+    if (relsRoot.ns === PACKAGE_REL && relsRoot.localName === 'Relationships')
+      for (const relation of directChildren(relsRoot, PACKAGE_REL, 'Relationship')) {
+        const id = attr(relation, 'Id');
+        const target = attr(relation, 'Target');
+        if (id && target)
+          relations.set(id, {
+            target,
+            external: attr(relation, 'TargetMode') === 'External'
+          });
+      }
+  }
+  for (const link of directChildren(hyperlinks, SHEET, 'hyperlink')) {
+    const ref = attr(link, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    const target = hyperlinkTarget(link, relations);
+    if (!bounds || !target) continue;
+    for (const cell of cells) {
+      if (
+        cell.row >= bounds.top &&
+        cell.row <= bounds.bottom &&
+        cell.column >= bounds.left &&
+        cell.column <= bounds.right
+      )
+        cell.hyperlink = target;
+    }
+  }
+}
+
 function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]): ParsedSheet {
   const root = parseXml(archive.part(entry.part));
   if (root.ns !== SHEET || root.localName !== 'worksheet')
@@ -1982,6 +2076,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     )
       sortConstraint = true;
   });
+  applyCellHyperlinks(root, archive, entry, cells);
   const mergedCells = child(root, 'mergeCells')
     ? directChildren(child(root, 'mergeCells')!, SHEET, 'mergeCell').map(
         (element) => attr(element, 'ref') ?? ''
@@ -8608,7 +8703,11 @@ function refuseInsertInlineReferences(root: XmlElement, axis: string): void {
       'operationUnsupported',
       `工作表含有条件公式或验证公式，插入${axis}未改写这些引用，原文件未修改。`
     );
-  if (directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) => attr(link, 'location')))
+  if (
+    directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) =>
+      attr(link, 'location')
+    )
+  )
     throw new OfficeError(
       'operationUnsupported',
       `工作表含有内部超链接目标，插入${axis}未改写这些引用，原文件未修改。`
@@ -10247,6 +10346,121 @@ function placeExcelChart(
   return archive.replaceParts(replacements);
 }
 
+/** Set or clear the hyperlink on one cell. An http(s)/mailto/file target is an
+ *  external link stored as a worksheet relationship (`TargetMode="External"`)
+ *  referenced by `r:id`; a `#`-prefixed target is an in-workbook jump stored in
+ *  the `<hyperlink>`'s `location` attribute. Every other `<hyperlink>` and any
+ *  orphaned relationship are preserved, so a link removed here never disturbs
+ *  the cell's other formatting or an unrelated relationship. */
+function placeSheetHyperlink(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  command: Extract<CellEdit, { type: 'setHyperlink' }>
+): Uint8Array {
+  const position = cellPosition(command.cell)!;
+  const cellRef = cellName(position.row, position.column);
+  const root = parseXml(archive.part(entry.part));
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'hyperlinks');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple hyperlink groups.');
+  const container = containers[0];
+  const existing = container ? directChildren(container, SHEET, 'hyperlink') : [];
+  if (
+    container &&
+    container.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'hyperlink'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Hyperlink group has unsupported content.');
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(archive.part(entry.part).subarray(element.start, element.end));
+  const matches = (link: XmlElement): boolean => {
+    const ref = attr(link, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    return Boolean(
+      bounds &&
+      position.row >= bounds.top &&
+      position.row <= bounds.bottom &&
+      position.column >= bounds.left &&
+      position.column <= bounds.right
+    );
+  };
+  const target = command.url;
+  // Re-emit every hyperlink except the ones covering this cell, then append the
+  // new link (if any) so a single cell never ends up with two targets.
+  const others = existing.filter((link) => !matches(link));
+  const removed = existing.filter((link) => matches(link));
+  const removedIds = new Set(
+    removed.map((link) => attr(link, 'id', REL)).filter((id): id is string => Boolean(id))
+  );
+  const relsPart = sheetRelsPath(entry);
+  const relsXml = archive.has(relsPart) ? decoder.decode(archive.part(relsPart)) : undefined;
+  let nextRels = relsXml;
+  let markup = '';
+  if (target) {
+    if (target.startsWith('#')) {
+      // An in-workbook jump carries its destination in `location`.
+      markup = `<hyperlink ref="${xmlAttribute(cellRef)}" location="${xmlAttribute(target.slice(1))}"/>`;
+    } else {
+      // A fresh id keeps the new relationship independent of any link removed
+      // from this cell; the old relationship is dropped below as an orphan.
+      let index = 1;
+      while (relsXml?.includes(`Id="rIdHyperlink${index}"`)) index += 1;
+      const newId = `rIdHyperlink${index}`;
+      const relationship = `<Relationship Id="${newId}" Type="${REL}/hyperlink" Target="${xmlAttribute(target)}" TargetMode="External"/>`;
+      nextRels = relsXml
+        ? relsXml.replace('</Relationships>', `${relationship}</Relationships>`)
+        : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${relationship}</Relationships>`;
+      markup = `<hyperlink ref="${xmlAttribute(cellRef)}" r:id="${newId}"/>`;
+    }
+  }
+  // Drop the relationships of links removed from this cell that no surviving
+  // hyperlink still references.
+  if (nextRels && removedIds.size) {
+    const stillUsed = new Set(
+      others.map((link) => attr(link, 'id', REL)).filter((id): id is string => Boolean(id))
+    );
+    for (const id of removedIds)
+      if (!stillUsed.has(id))
+        nextRels = nextRels!.replace(
+          new RegExp(`<Relationship[^>]*\\bId="${xmlAttribute(id)}"[^>]*/>`),
+          ''
+        );
+  }
+  const children = [...others.map(raw), markup].filter((value) => value !== '');
+  const encoderParts: Record<string, Uint8Array> = {};
+  if (children.length) {
+    if (container) {
+      const open = openMarkup(container, {});
+      const body = open.endsWith('/>')
+        ? `${open.slice(0, -2)}>${children.join('')}</${container.rawName}>`
+        : `${open}${children.join('')}</${container.rawName}>`;
+      encoderParts[entry.part] = applyBytePatches(archive.part(entry.part), [
+        { start: container.start, end: container.end, bytes: encoder.encode(body) }
+      ]);
+    } else {
+      encoderParts[entry.part] = insertWorksheetChild(
+        archive.part(entry.part),
+        root,
+        'hyperlinks',
+        `<hyperlinks>${children.join('')}</hyperlinks>`
+      );
+    }
+  } else if (container) {
+    encoderParts[entry.part] = applyBytePatches(archive.part(entry.part), [
+      { start: container.start, end: container.end, bytes: new Uint8Array() }
+    ]);
+  }
+  if (nextRels !== relsXml) encoderParts[relsPart] = encoder.encode(nextRels!);
+  return archive.replaceParts(encoderParts);
+}
+
 const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
   setTableCell: {
     type: 'object',
@@ -10372,6 +10586,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       range: { type: 'string' },
       values: { type: 'array' },
       parseFormulas: { type: 'boolean' }
+    }
+  },
+  setHyperlink: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cell', 'url'],
+    additionalProperties: false,
+    description:
+      'Put a hyperlink on one cell, replacing any link already covering it. url is an http(s), mailto or file address (stored as a worksheet relationship), a #-prefixed in-workbook jump such as #Sheet2!A1, or null to remove the cell’s link. Other links on the sheet and the cell content are untouched.',
+    properties: {
+      type: { const: 'setHyperlink' },
+      sheetId: { type: 'string' },
+      cell: { type: 'string' },
+      url: { type: ['string', 'null'] }
     }
   },
   setPrintArea: {
@@ -11211,6 +11438,7 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
@@ -11380,6 +11608,7 @@ export class XlsxFormatEngine {
             ...(cachedDisagrees(cell, calculated.get(cell.cell))
               ? { calculationMismatch: true }
               : {}),
+            ...(cell.hyperlink ? { hyperlink: cell.hyperlink } : {}),
             format: styles[cell.style] ?? {}
           }));
           // The default inspect also covers the empty cells in the initial
@@ -12191,6 +12420,9 @@ export class XlsxFormatEngine {
           command.enabled
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        continue;
+      } else if (command.type === 'setHyperlink') {
+        updated = placeSheetHyperlink(archive, entry, command);
         continue;
       } else if (command.type === 'setPrintTitles') {
         updated = archive.replaceParts({

@@ -65,7 +65,8 @@ export function officeSheetInsertItems(
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
   insertRows?: (edit: { at: number; count: number }) => void,
-  insertColumns?: (edit: { at: number; count: number }) => void
+  insertColumns?: (edit: { at: number; count: number }) => void,
+  link?: { edit: (cell: string) => void; cell?: string; current?: string }
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -167,13 +168,17 @@ export function officeSheetInsertItems(
       interfaceCopy('插入单元格，现有单元格下移')
     ])
   };
+  const linkItem = link?.cell
+    ? {
+        key: 'insert-link',
+        label: interfaceCopy(link.current ? '编辑链接' : '链接'),
+        onClick: () => link.edit(link.cell!)
+      }
+    : pending('insert-object:2', interfaceCopy('链接'));
   const objects = [
     chartItem,
-    ...pendingItems('insert-object', [
-      interfaceCopy('迷你图'),
-      interfaceCopy('形状'),
-      interfaceCopy('链接')
-    ])
+    ...pendingItems('insert-object', [interfaceCopy('迷你图'), interfaceCopy('形状')]),
+    linkItem
   ];
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
