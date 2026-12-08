@@ -28,6 +28,8 @@ export const PROTECTED_API_PREFIXES: readonly string[] = [
   '/api/v1/intent-suggestions',
   '/api/v1/team-spaces',
   '/api/v1/sessions',
+  '/api/v1/resident-agents',
+  '/api/v1/agent-activity',
   '/api/v1/session-aliases',
   '/api/v1/session-attention',
   // EC-06 delegation read surface (W5): both faces resolve their tenant

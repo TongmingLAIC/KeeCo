@@ -84,6 +84,10 @@ it('allows a client-only paired device to use the desktop owner identity after o
       ])
     );
     expect(directory.groups[0]?.sessions).toHaveLength(2);
+    await expect(command('resource-grants', { pairingId })).resolves.toEqual({
+      grants: [],
+      ownerSessions: true
+    });
     expect(await owner.command('sessions-list')).toEqual({ groups: [] });
     expect((await owner.status()).pairs[0]?.grants).toEqual([]);
     const request = (path: string, sessionId = session.id, body?: object) =>

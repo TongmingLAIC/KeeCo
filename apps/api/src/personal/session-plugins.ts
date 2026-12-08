@@ -1,0 +1,452 @@
+import { SqliteWorkspaceSearch } from '../workspace-search-sqlite.js';
+import { searchStandardPlugins } from '../workspace-search-plugins.js';
+import { localSearchSources } from '../local-workspace-search-sources.js';
+import { requestOwner } from '../host.js';
+import { executionValueDigest } from '@keeco/agent-runtime';
+import { isKnowledgeSubscription, sessionPluginSelectionKey } from '@keeco/contracts';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
+import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { PluginLifecycleWriter } from '@keeco/session';
+import {
+  createSessionCatalog,
+  registeredSessionDelegates,
+  type SessionCatalogStore
+} from '../session-catalog.js';
+import { installedSessionSkillProvider } from '../session-skill-providers.js';
+import { sessionPluginContextIdentity } from '../session-plugin-context.js';
+import type { Principal, SessionPluginSelection } from '@keeco/contracts';
+import { AgentRunOrchestrator, type PersonalLocalBridgedRunRouter } from '@keeco/execution-plane';
+import { isDataSelection } from '@keeco/plugins/data';
+import { SessionPreviewHub } from '@keeco/plugins/sessions';
+import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
+import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
+import { withSessionExecutions } from '../cordis-plugin-views.js';
+import {
+  resolveSessionPluginComposition,
+  withSessionPluginProducts
+} from '../cordis-session-binding.js';
+import type { AgentRuntimeScope } from './agent-runtime.js';
+
+/** @internal */
+export async function composeSessionPlugins(d: AgentRuntimeScope) {
+  const {
+    app,
+    commandPlugins,
+    config,
+    hostBundles,
+    initializeLocalBundles,
+    linkeePlugin,
+    localExecutionPrincipal,
+    localFolders,
+    memoryServer,
+    openPluginPlatform,
+    projects,
+    resolveActor
+  } = d;
+  if (!d.pluginPlatform) {
+    d.pluginPlatform = await openPluginPlatform();
+    const owner = (await d.owners.current())!;
+    const actor = {
+      tenantId: owner.tenantId,
+      subjectId: owner.userId,
+      subjectKind: 'user' as const
+    };
+    await initializeLocalBundles(d.pluginPlatform.service, actor);
+  }
+  if (!d.runtime.context.personalLocalRuns)
+    d.product.projects({
+      projects,
+      office: () => (d.runtime.context.office?.available ? d.runtime.context.office : undefined),
+      localFolders,
+      ...(localFolders ? { folderGitReads: localFolders } : {}),
+      ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {})
+    });
+  const sessionPluginContextKey = async (
+    principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+    input: unknown
+  ) =>
+    executionValueDigest([
+      sessionPluginContextIdentity(principal),
+      await d.pluginPlatform?.store.contextRevision(principal.tenantId),
+      d.runtime.composition.snapshot(),
+      d.localMcp?.catalogRevision,
+      input
+    ]);
+  Object.defineProperty(d, 'sessionPluginContextKey', {
+    value: sessionPluginContextKey,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const readLocalCordisCatalog = async (
+    actor: { tenantId: string; userId: string },
+    prepareCommands = true,
+    metadataOnly = false
+  ) => {
+    const owner = await resolveActor();
+    if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
+      throw new Error('local_plugin_actor_mismatch');
+    if (d.localData && prepareCommands)
+      await commandPlugins.list({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+    const documents = bundledPluginCatalog(d.runtime.composition.snapshot()).map((document) => ({
+      ...document,
+      context: { ...document.context, kind: 'public' as const }
+    }));
+    const capabilities = documents
+      .flatMap((document) => document.sessionModule?.capabilities ?? [])
+      .flatMap((id) => {
+        const capability = d.localTools?.describeCapability(id);
+        return capability ? [capability] : [];
+      });
+    return [
+      ...withSessionExecutions(documents, [], capabilities),
+      ...(d.localData
+        ? await d.localData.catalog(
+            {
+              tenantId: actor.tenantId,
+              subjectId: actor.userId,
+              subjectKind: 'user'
+            },
+            metadataOnly
+          )
+        : []),
+      ...(d.localMcp?.session ? await d.localMcp.session.catalog(actor, metadataOnly) : []),
+      ...(d.localBundles ? await d.localBundles.catalog(actor, metadataOnly) : [])
+    ];
+  };
+  Object.defineProperty(d, 'readLocalCordisCatalog', {
+    value: readLocalCordisCatalog,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const localInstalledSkills = async (actor: { tenantId: string; userId: string }) => {
+    const owner = await resolveActor();
+    if (
+      !owner ||
+      owner.userId !== actor.userId ||
+      owner.tenantId !== actor.tenantId ||
+      !d.localSkills
+    )
+      throw new Error('skill_catalog_unavailable');
+    return d.localSkills.listInstalled(owner, true);
+  };
+  await d.runtime.context.plugin({
+    name: 'session-capability-providers',
+    apply(ctx) {
+      new SessionSkillProviders(ctx);
+      new SessionAgentProviders(ctx);
+      ctx.sessionSkills.registerProvider(
+        'installed',
+        installedSessionSkillProvider(localInstalledSkills, () => d.localSkills?.service ?? null)
+      );
+    }
+  });
+  const sessionSkills = d.runtime.context.sessionSkills;
+  Object.defineProperty(d, 'sessionSkills', {
+    value: sessionSkills,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const localCatalogStore: SessionCatalogStore = async (actor) => {
+    const owner = await resolveActor(),
+      service = d.runtime.context.get('pluginResources')?.management;
+    return service && owner && owner.tenantId === actor.tenantId && owner.userId === actor.userId
+      ? { service, owner: { kind: 'local-owner', id: owner.ownerId } }
+      : null;
+  };
+  const localDelegates = registeredSessionDelegates(
+    d.runtime.context.sessionAgents,
+    (actor) => sessionSkills.list(actor),
+    () => d.localAgents ?? null,
+    {
+      store: localCatalogStore,
+      pins: () => d.localWorkflows?.pins ?? d.localAgents?.pins
+    }
+  );
+  Object.defineProperty(d, 'localDelegates', {
+    value: localDelegates,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const localCatalog = createSessionCatalog({
+    allowed: async (actor) => {
+      const current = await resolveActor();
+      return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    },
+    plugins: (actor) => readLocalCordisCatalog(actor, false, true),
+    skills: (actor) => sessionSkills.list(actor),
+    agents: () => d.localAgents ?? null,
+    externalAgents: async () => (await d.externalDiscovery?.scan()) ?? [],
+    store: localCatalogStore,
+    community: async (actor) => {
+      const scope = {
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user' as const
+      };
+      if (!d.pluginPlatform || !(await linkeePlugin.resolve(scope))) return null;
+      await d.pluginPlatform.service.assertAction(scope, 'read');
+      return d.runtime.context.get('linkeeCommunity') ?? null;
+    }
+  });
+  Object.defineProperty(d, 'localCatalog', {
+    value: localCatalog,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  if (d.localMcp) await d.localMcp.mount(readLocalCordisCatalog);
+  // What an earlier process's cleanup stopped returns now that every owner has resumed.
+  const stoppedOwner = await d.owners.current();
+  if (stoppedOwner && d.pluginPlatform)
+    await d.pluginPlatform.service
+      .recoverSystemStopped({
+        tenantId: stoppedOwner.tenantId,
+        subjectId: stoppedOwner.userId,
+        subjectKind: 'user'
+      })
+      .catch((error: unknown) => app.log.warn({ err: error }, 'System plugin restore failed'));
+  void memoryServer?.resumeHosted();
+  async function composeLocalPluginsLazy(
+    principal: Parameters<typeof resolveSessionPluginComposition>[2],
+    selections: readonly SessionPluginSelection[]
+  ) {
+    return composeLocalPlugins(principal, selections);
+  }
+  Object.defineProperty(d, 'composeLocalPluginsLazy', {
+    value: composeLocalPluginsLazy,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const composeLocalPlugins = async (
+    principal: Parameters<typeof resolveSessionPluginComposition>[2],
+    selections: readonly SessionPluginSelection[],
+    metadataOnly = false
+  ) => {
+    const dataSelections = selections.filter(isDataSelection);
+    if (dataSelections.length > 1) throw new Error('Duplicate data plugin selection');
+    if (principal.subject.kind !== 'user') throw new Error('Plugin selection requires a user');
+    const actor = {
+      tenantId: principal.tenantId,
+      subjectId: principal.subject.id,
+      subjectKind: 'user' as const
+    };
+    const bundleSelections: SessionPluginSelection[] = [],
+      otherSelections: SessionPluginSelection[] = [];
+    for (const selection of selections.filter((row) => !isDataSelection(row))) {
+      if (d.localBundles && (await d.localBundles.handles(actor, selection, true)))
+        bundleSelections.push(selection);
+      else otherSelections.push(selection);
+    }
+    const result = await resolveSessionPluginComposition(
+      null,
+      [
+        ...(d.localTools ? [d.localTools] : []),
+        ...(d.localConnectorTarget ? [d.localConnectorTarget] : []),
+        ...(d.localMcp ? [d.localMcp.target] : []),
+        ...(d.localBundles ? [d.localBundles.target] : [])
+      ],
+      principal,
+      otherSelections,
+      (actor) => readLocalCordisCatalog(actor, false, true),
+      d.runtime.composition,
+      d.localMcp?.session
+        ? {
+            handles: (actor, selection) => d.localMcp!.session!.handles(actor, selection, true),
+            compose: (principal, selection) =>
+              d.localMcp!.session!.compose(principal, selection, metadataOnly)
+          }
+        : undefined,
+      undefined,
+      async (selection, requested) => {
+        if (!isKnowledgeSubscription(selection)) return requested;
+        const ownerId = principal.localOwnerAuthentication?.ownerId;
+        if (!ownerId || !d.knowledgePlans) throw Error('知识订阅插件不可用。');
+        return d.knowledgePlans.sessionConfig(
+          { ownerId, tenantId: actor.tenantId, userId: actor.subjectId },
+          requested
+        );
+      },
+      metadataOnly
+    );
+    const products = new Map<string, CordisPluginDocument['product']>();
+    for (const selection of bundleSelections) {
+      const projected = await d.localBundles!.compose(principal, selection, metadataOnly);
+      result.tools.push(...projected.tools);
+      result.composition.push(...projected.composition);
+      if (projected.product) products.set(sessionPluginSelectionKey(selection), projected.product);
+    }
+    for (const selection of dataSelections) {
+      if (!d.localData) throw new Error('Data plugin unavailable');
+      const data = await d.localData.compose(principal, selection, metadataOnly);
+      result.tools.push(...data.tools);
+      result.composition.push(...data.composition);
+      products.set(sessionPluginSelectionKey(selection), data.product);
+    }
+    return withSessionPluginProducts(result, products);
+  };
+  Object.defineProperty(d, 'composeLocalPlugins', {
+    value: composeLocalPlugins,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const workspaceSearch = new SqliteWorkspaceSearch(d.database, config.runtime.workspaceId);
+  d.product.workspaceSearch({
+    sourcesForRequest: (request, actor, input) => [
+      ...(d.standardPluginService
+        ? [
+            {
+              category: 'capabilities' as const,
+              search: (query: string, take: number) =>
+                searchStandardPlugins(
+                  d.standardPluginService,
+                  hostBundles,
+                  actor,
+                  input.language,
+                  query,
+                  take
+                )
+            }
+          ]
+        : []),
+      {
+        category: 'sessions',
+        search: (query, take) =>
+          d.database.withReadConsumerGuard(() =>
+            d.sessionApplicationGuard.withPermissions(actor, ['sessions.read'], () =>
+              workspaceSearch.sessions(actor, query, take)
+            )
+          )
+      },
+      ...(d.projectApplicationGuard
+        ? [
+            {
+              category: 'projects' as const,
+              search: (query: string, take: number) =>
+                d.database.withReadConsumerGuard(() =>
+                  d.projectApplicationGuard!.withPermissions(actor, ['projects.read'], () =>
+                    projects.search(actor, query, take).then((rows) =>
+                      rows.map((row) => ({
+                        id: row.id,
+                        kind: 'project',
+                        title: row.name,
+                        excerpt: row.description.slice(0, 180),
+                        location: '',
+                        updated_at: new Date(row.updatedAt),
+                        matched_field: row.name.toLocaleLowerCase().includes(query)
+                          ? ('title' as const)
+                          : ('content' as const)
+                      }))
+                    )
+                  )
+                )
+            }
+          ]
+        : []),
+      ...(d.runtime.context.get('personalFiles')
+        ? [
+            {
+              category: 'files' as const,
+              search: async (query: string, take: number) => {
+                const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+                if (principal?.kind !== 'local-owner') throw new Error('files_owner_required');
+                const rows = await d.database.withReadConsumerGuard(() =>
+                  d.runtime.context.personalFiles
+                    .forInvocation({ kind: 'human', principal })
+                    .search(actor, { query, take })
+                );
+                return rows.map((row) => ({
+                  id: row.id,
+                  kind: row.kind,
+                  title: row.name,
+                  excerpt: row.excerpt,
+                  location: '',
+                  ...(row.parentId ? { parent_id: row.parentId } : {}),
+                  updated_at: new Date(row.updatedAt),
+                  matched_field: row.matchedField
+                }));
+              }
+            }
+          ]
+        : []),
+      ...localSearchSources({
+        actor,
+        principal: (request as { keecoPrincipal?: Principal | null }).keecoPrincipal,
+        ownerId: requestOwner(request)?.id,
+        services: {
+          todos: d.todoService,
+          notifications: d.notifications,
+          automation: d.runtime.context.get('automation'),
+          memory: d.runtime.context.get('memory')?.available ? d.localMemory?.core : null,
+          knowledge: d.knowledgeService
+        }
+      })
+    ]
+  });
+  d.product.sessionPlugins({
+    catalog: null,
+    cordis: readLocalCordisCatalog,
+    search: localCatalog,
+    workspaceId: config.runtime.workspaceId,
+    compose: async (actor, selections) => {
+      const result = await composeLocalPlugins(await localExecutionPrincipal(actor), selections);
+      return {
+        entries: result.composition.map((row) => ({
+          ...row.entry,
+          inject: row.inject,
+          provide: row.provide
+        }))
+      };
+    }
+  });
+  let bridge:
+    | {
+        readonly orchestrator: AgentRunOrchestrator;
+        readonly router: PersonalLocalBridgedRunRouter;
+        readonly previewHub: SessionPreviewHub;
+      }
+    | undefined;
+  Object.defineProperty(d, 'bridge', {
+    get: () => bridge,
+    set: (value) => {
+      bridge = value;
+    },
+    enumerable: true,
+    configurable: true
+  });
+  let pluginLifecycle: PluginLifecycleWriter | undefined;
+  return {
+    sessionPluginContextKey,
+    readLocalCordisCatalog,
+    sessionSkills,
+    localDelegates,
+    localCatalog,
+    composeLocalPluginsLazy,
+    composeLocalPlugins,
+    get bridge() {
+      return bridge;
+    },
+    set bridge(value) {
+      bridge = value;
+    },
+    get pluginLifecycle() {
+      return pluginLifecycle;
+    },
+    set pluginLifecycle(value) {
+      pluginLifecycle = value;
+    }
+  };
+}
+
+/** @internal */
+export type SessionPluginsScope = AgentRuntimeScope &
+  Awaited<ReturnType<typeof composeSessionPlugins>>;

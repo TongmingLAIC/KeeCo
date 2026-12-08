@@ -249,21 +249,6 @@ export async function buildSystemStatus(deps: SystemSurfaceDeps): Promise<System
   });
 }
 
-export interface SystemSurfaceRoutesDeps {
-  readonly status: () => Promise<SystemStatus>;
-  readonly monitor: SystemSurfaceMonitor;
-  /** Live SSE connections; the composition root closes them during preClose. */
-  readonly streams: Set<() => void>;
-}
-
-export function registerSystemSurfaceRoutes(
-  app: FastifyInstance,
-  deps: SystemSurfaceRoutesDeps
-): void {
-  registerSystemStatusSurface(app, { status: deps.status, monitor: deps.monitor });
-  registerMonitorStream(app, { monitor: deps.monitor, streams: deps.streams });
-}
-
 export interface SystemSurfaceWarningFacts {
   readonly hasPool: boolean;
   readonly hasSecrets: boolean;

@@ -1,3 +1,4 @@
+import { requestActor } from './host.js';
 import type { Principal } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -155,14 +156,8 @@ export function registerPluginToolRoutes(
     });
 
     const invokeTool = async (request: FastifyRequest, reply: FastifyReply) => {
-      const principal =
-        request.sessionPrincipal ??
-        (request.localActor
-          ? { user: { id: request.localActor.userId, tenantId: request.localActor.tenantId } }
-          : undefined);
-      if (!principal || principal.user.tenantId === '' || principal.user.id === '') {
-        return writePluginToolFailure(reply, 401, 'unauthorized');
-      }
+      const actor = requestActor(request);
+      if (!actor) return writePluginToolFailure(reply, 401, 'unauthorized');
       const params = request.params as { installation: string; tool: string };
       if (
         !validPluginToolPathValue(params.installation) ||
@@ -194,8 +189,8 @@ export function registerPluginToolRoutes(
           ...((request as { keecoPrincipal?: Principal | null }).keecoPrincipal
             ? { principal: (request as { keecoPrincipal?: Principal | null }).keecoPrincipal! }
             : {}),
-          tenantId: principal.user.tenantId,
-          actorUserId: principal.user.id,
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
           installationId: params.installation,
           toolName: params.tool,
           idempotencyKey: typeof idempotencyHeader === 'string' ? idempotencyHeader : '',

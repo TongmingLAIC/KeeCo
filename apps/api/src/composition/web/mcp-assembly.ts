@@ -1,4 +1,4 @@
-import type { ArtifactService, PgArtifactMetaStore } from '@keeco/artifacts';
+import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import { documentModelOutputWriter, startMcpDshToolSync } from '@keeco/execution-plane';
 import {
@@ -9,15 +9,15 @@ import {
 import type { MonitorService } from '@keeco/monitor';
 import {
   InstalledMcpOwner,
-  PgInstalledMcpStore,
-  PgMcpInputDecisionStore,
-  PgMcpIntentStore,
+  SqlInstalledMcpStore,
+  SqlMcpInputDecisionStore,
+  SqlMcpIntentStore,
   createNodeProcessHost,
   type InstalledMcpPolicy
 } from '@keeco/protocol-mcp';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import type { SecretsBox } from '@keeco/secrets';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import { DocumentHostAttachments } from '../../document-attachments.js';
 import { McpInputDecisionRegistry } from '../../mcp-admin.js';
 import { createMcpPluginExecutor } from '../../mcp-invoker.js';
@@ -37,7 +37,7 @@ export interface McpAssemblyDeps {
   readonly runtime: PlatformRuntime;
   readonly resourceAuthorization: IdentityAuthorizationService | null;
   readonly artifacts: ArtifactService | null;
-  readonly artifactMeta: PgArtifactMetaStore | null;
+  readonly artifactMeta: ArtifactMetaStore | null;
   readonly secretsBox: SecretsBox | null;
   /** Late-bound: declared with the native run plane further below. */
   readonly nativeRunResolver: () => NonNullable<
@@ -47,26 +47,22 @@ export interface McpAssemblyDeps {
 
 export interface McpAssembly {
   readonly standardPluginsRef: { current: StandardPluginService | null };
-  readonly installedMcpStore: PgInstalledMcpStore | null;
+  readonly installedMcpStore: SqlInstalledMcpStore | null;
   readonly mcpInputDecisions: McpInputDecisionRegistry | null;
   readonly installedMcp: InstalledMcpOwner | null;
 }
 
 /**
- * Installed MCP plane (B06/B09/V88/V89, round 25): the operator-approved
- * owner over the 0146-era stores, the elicitation decision port, and the DSH
- * tool sync that mirrors the owner's live tool catalog into the harness
- * generation's ToolRuntime — additions register, schema changes re-register
- * under a new capability identity, disconnects/withdrawals drop registrations.
- * Fail-closed when any authority is absent.
+ * Installed MCP plane: the operator-approved owner, the elicitation decision
+ * port, and the tool sync that mirrors the owner's live tool catalog into the
+ * harness ToolRuntime. Fail-closed when any authority is absent.
  */
 export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
   const { pool, config, monitor, startupCleanup, runtime } = deps;
   const { resourceAuthorization, artifacts, artifactMeta, secretsBox } = deps;
   const mcpPolicy: InstalledMcpPolicy | null = resourceAuthorization
     ? {
-        // Round 25 production wiring: the workspace dimension is a configured
-        // deployment fact (config.runtime.workspaceId scopes every execution
+        // The workspace dimension is a configured deployment fact (config.runtime.workspaceId scopes every execution
         // principal in this profile), not a package/request claim; the actor
         // record carries the trusted subject. The owner still rejects any
         // principal whose tenant/subject disagree with the platform actor
@@ -107,19 +103,23 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
   // authorizeComponent. The ref is assigned synchronously below, before any
   // owner operation can run.
   const standardPluginsRef: McpAssembly['standardPluginsRef'] = { current: null };
-  // Hoisted (round 25): the MCP admin HTTP surface lists approvals through the
-  // SAME store instance the owner writes.
-  const installedMcpStore = pool ? new PgInstalledMcpStore(pool) : null;
-  // Elicitation decision port (round 25): parks peer input requests until an
-  // authorized operator settles them over HTTP; fail-closed when absent.
+  // The MCP admin HTTP surface lists approvals through the same store
+  // instance the owner writes.
+  const installedMcpStore = pool
+    ? new SqlInstalledMcpStore(postgresEngine(pool, { detached: true }))
+    : null;
+  // Parks peer input requests until an authorized operator settles them over
+  // HTTP; fail-closed when absent.
   const mcpInputDecisions = installedMcpStore
-    ? new McpInputDecisionRegistry(64, new PgMcpInputDecisionStore(pool!))
+    ? new McpInputDecisionRegistry(
+        64,
+        new SqlMcpInputDecisionStore(postgresEngine(pool!, { detached: true }))
+      )
     : null;
   if (mcpInputDecisions)
     startupCleanup.borrow('mcp-input-decisions', () => mcpInputDecisions.close());
-  // B06/V88: catalog-change notifications kick the DSH tool sync the moment
-  // the owner observably withdraws or changes a served tool set — the sync
-  // stops being poll-only for exactly the events the owner knows about.
+  // Catalog-change notifications kick the tool sync the moment the owner
+  // withdraws or changes a served tool set, instead of waiting for the poll.
   const mcpCatalogChanged: { current: () => void } = { current: () => undefined };
   const installedMcp =
     pool && installedMcpStore && artifacts && secretsBox && mcpPolicy && mcpInputDecisions
@@ -140,11 +140,10 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
           artifacts,
           policy: mcpPolicy,
           secrets: secretsBox,
-          intents: new PgMcpIntentStore(pool),
+          intents: new SqlMcpIntentStore(postgresEngine(pool, { detached: true })),
           decisions: mcpInputDecisions,
-          // B06/V89: the composition root's stdio process owner. Only the
-          // operator-approved executables below can ever spawn; everything
-          // else refuses ('executable_not_approved'), never a silent miss.
+          // Only operator-approved executables can spawn; everything else
+          // refuses with 'executable_not_approved'.
           host: createNodeProcessHost({
             executables: Object.fromEntries(
               (config.mcp?.executables ?? []).map((executable) => [
@@ -178,10 +177,9 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
         })
       : null;
   if (installedMcp) startupCleanup.borrow('installed-mcp', () => installedMcp.close());
-  // B06/B09: mirror the installed MCP owner's live tool catalog into the
-  // harness generation's ToolRuntime — additions register, schema changes
-  // re-register under a new capability identity, disconnects/withdrawals
-  // drop registrations. Resources/prompts stay explicitly unsupported.
+  // Additions register, schema changes re-register under a new capability
+  // identity, disconnects and withdrawals drop registrations. Resources and
+  // prompts stay unsupported.
   if (installedMcp) {
     const mcpDshSync = startMcpDshToolSync({
       owner: installedMcp,
@@ -207,9 +205,8 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
 }
 
 /**
- * MCP executors (P25d, round-22): one executor per operator-declared served
- * package (config.mcp.servedPackages), registered BEFORE createPluginTarget
- * snapshots the registry. Operations are a live projection of approved, ready
+ * One executor per operator-declared served package, registered before the
+ * plugin target snapshots the executor registry. Operations are a live projection of approved, ready
  * components — an unapproved package declares the capability with zero
  * operations. Resume re-verifies bindings a previous process suspended
  * cleanly; per-binding failures are reported, never thrown into startup.

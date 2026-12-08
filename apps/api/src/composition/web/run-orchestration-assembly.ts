@@ -2,11 +2,11 @@ import type {
   ExecutionBinding,
   ExecutionPrincipal,
   InMemoryRunStore,
-  PgRunStore,
   RunSessionContext
 } from '@keeco/agent-runtime';
 import {
   ExecutionCapacityExceededError,
+  PgRunStore,
   executionCapacity,
   routeBeforeHarness
 } from '@keeco/agent-runtime';
@@ -14,6 +14,7 @@ import type { AppConfig } from '@keeco/config';
 import type { CreatorRegistry } from '@keeco/creator-runtime';
 import {
   AgentRunOrchestrator,
+  CapabilityPermissions,
   ConnectorToolPreparation,
   GraphSessionCompositions,
   QueuedRunClaimError,
@@ -22,13 +23,15 @@ import {
   createConnectorRunAuthorityPlugin,
   createGovernedAdHocModelCall,
   createNativeRunCompaction,
-  createPgRunToolApprovalPolicy,
+  createRunToolApprovalPolicy,
   createSessionModelReceiptProjector,
+  createSkillMetadataSource,
   describeSessionSkills,
   nativeSessionHistoryContext,
   recordSessionDecisions,
   recordSessionSkillAdoption,
   scanBridgeRecoverableRuns,
+  sessionOwnershipPolicy,
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
@@ -38,16 +41,17 @@ import {
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
 import {
-  PgHumanDecisions,
+  HumanDecisions,
   PgRunLedgerPort,
-  PgRunToolApprovalPort,
+  SqlRunToolApprovalPort,
   type BridgeRunSettlement
 } from '@keeco/plugin-platform';
 import type { Composition } from '@keeco/plugins';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
+import { pgSessionStore } from '@keeco/plugins/sessions';
 import { PluginLifecycleWriter } from '@keeco/session';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
 import type { BundleSession } from '../../bundle-session.js';
 import { readCatalogOnce } from '../../catalog-read-once.js';
@@ -55,6 +59,7 @@ import type { CordisPluginDocument } from '../../cordis-plugin-catalog.js';
 import { resolveSealedSessionModule } from '../../cordis-session-binding.js';
 import type { ExecutionBindingService } from '../../execution-binding.js';
 import type { PlatformRuntime } from '../../runtime.js';
+import { pluginLifecycleSource } from '../../session-plugin-lifecycle.js';
 import { SharedSessionPreviewHub } from '../../shared-session-preview.js';
 import type { ApiStartupCleanup } from '../../startup-cleanup.js';
 import type { ModelCatalogCore } from './model-catalog-assembly.js';
@@ -89,8 +94,8 @@ export interface RunOrchestrationAssemblyDeps {
 
 export interface RunOrchestrationAssembly {
   readonly apiRunLedger: PgRunLedgerPort | null;
-  readonly humanDecisions: PgHumanDecisions | null;
-  readonly apiToolApprovals: PgRunToolApprovalPort | null;
+  readonly humanDecisions: HumanDecisions | null;
+  readonly apiToolApprovals: SqlRunToolApprovalPort | null;
   readonly sessionPreviewHub: SharedSessionPreviewHub;
   readonly apiRunBindingReader: RunBindingReader | null;
   readonly graphSessionCompositions: GraphSessionCompositions;
@@ -136,12 +141,14 @@ export function assembleRunOrchestration(
     assemblyModelCapacity
   } = deps;
   const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
-  const humanDecisions = pool ? new PgHumanDecisions(pool, runStore) : null;
+  const humanDecisions = pool
+    ? new HumanDecisions(postgresEngine(pool), runStore, undefined, 'account')
+    : null;
   if (humanDecisions) runtime.harness.registerDecisionProvider(humanDecisions.provider);
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
   // gate); the run routes read/decide the same rows.
-  const apiToolApprovals = pool ? new PgRunToolApprovalPort(pool) : null;
+  const apiToolApprovals = pool ? new SqlRunToolApprovalPort(postgresEngine(pool)) : null;
   // US06: the process-wide transient preview channel. Created BEFORE the
   // orchestrator so the pool-gated session wiring below always binds the SAME
   // hub instance the bridge publishes into. The port resolves each run's
@@ -282,7 +289,7 @@ export function assembleRunOrchestration(
   });
   // Execution and interrupted-run recovery share the writer's per-row queue. A checkpoint
   // that fails to be written is logged and never fails the run.
-  const pluginLifecycle = pool ? new PluginLifecycleWriter(new PgSessionStore(pool)) : undefined;
+  const pluginLifecycle = pool ? new PluginLifecycleWriter(pgSessionStore(pool)) : undefined;
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
       ? new AgentRunOrchestrator({
@@ -294,7 +301,7 @@ export function assembleRunOrchestration(
           bootstrap: runtime.harness,
           ledger: apiRunLedger,
           committedModel: createSessionModelReceiptProjector(
-            new PgSessionStore(pool!),
+            pgSessionStore(pool!),
             runStore!,
             apiRunLedger
           ),
@@ -302,31 +309,10 @@ export function assembleRunOrchestration(
           decisionIdle: async (agent, runId) => {
             await humanDecisions!.sync(agent);
             const run = await runStore!.getRun(runId);
-            if (run) await recordSessionDecisions(new PgSessionStore(pool!), run, agent);
+            if (run) await recordSessionDecisions(pgSessionStore(pool!), run, agent);
           },
           sessionPlugins: loadSessionComposition,
-          pluginLifecycle: ({ runId, sessionId, sourceInputSeq, tenantId }) =>
-            sessionId
-              ? (update) => {
-                  const { title, ...checkpoint } = update;
-                  const { installationId, controlVersion } = checkpoint;
-                  void pluginLifecycle!
-                    .write(
-                      { tenantId },
-                      sessionId,
-                      runId,
-                      { installationId, controlVersion, title, sourceInputSeq },
-                      checkpoint,
-                      new Date()
-                    )
-                    .catch((err: unknown) =>
-                      app.log.warn(
-                        { err, runId, sessionId },
-                        'session plugin lifecycle not recorded'
-                      )
-                    );
-                }
-              : undefined,
+          pluginLifecycle: pluginLifecycleSource(pluginLifecycle!, app.log),
           // P11/V94: the bridge mounts the approval service on the generation
           // (ask decisions persist as agent_run_tool_approvals rows and replay
           // across holder restarts); settlement/cancel converge pending asks.
@@ -334,18 +320,23 @@ export function assembleRunOrchestration(
             ? {
                 approvals: {
                   port: apiToolApprovals,
-                  policy: createPgRunToolApprovalPolicy(
-                    pool!,
-                    () => {
-                      const optimizationServices = deps.optimizationServices();
-                      return [
-                        ...creatorSessionOwnedTools(deps.creatorRegistry()),
-                        ...(optimizationServices
-                          ? optimizationSessionOwnedTools(optimizationServices)
-                          : [])
-                      ];
-                    },
-                    runtime.harness.capabilityCatalog.list
+                  policy: createRunToolApprovalPolicy(
+                    new PgRunStore(pool!),
+                    sessionOwnershipPolicy({
+                      runs: new PgRunStore(pool!),
+                      officeUse: (invocation) =>
+                        authorizeOfficeUse(postgresEngine(pool!, { detached: true }), invocation),
+                      sessionOwnedTools: () => {
+                        const optimizationServices = deps.optimizationServices();
+                        return [
+                          ...creatorSessionOwnedTools(deps.creatorRegistry()),
+                          ...(optimizationServices
+                            ? optimizationSessionOwnedTools(optimizationServices)
+                            : [])
+                        ];
+                      }
+                    }),
+                    new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list)
                   )
                 }
               }
@@ -547,11 +538,11 @@ export function assembleRunOrchestration(
                       })),
                       load: async () => skillDocuments!,
                       onApplied: async (snapshots) =>
-                        recordSessionSkillAdoption(new PgSessionStore(pool!), {
+                        recordSessionSkillAdoption(pgSessionStore(pool!), {
                           tenantId: facts.tenant_id,
                           runId: run.id,
                           skills: await describeSessionSkills(
-                            pool!,
+                            createSkillMetadataSource(postgresEngine(pool!, { detached: true })),
                             facts.tenant_id,
                             snapshots.map((snapshot) => ({
                               skillId: snapshot.skillId,

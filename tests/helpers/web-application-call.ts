@@ -86,7 +86,7 @@ export async function allowWebApplication(
   if (rows.length !== 1) throw new Error(`Expected one active ${domain} Bundle for this account`);
   for (const capability of capabilities)
     await pool.query(
-      `INSERT INTO account_capability_settings(account_id,executor_key,capability,revision,enabled,mode)
+      `INSERT INTO account_capability_settings(owner_id,executor_key,capability,revision,enabled,mode)
       VALUES($1,$2,$3,1,true,'allow')`,
       [accountId, 'application:' + rows[0]!.id, capability]
     );

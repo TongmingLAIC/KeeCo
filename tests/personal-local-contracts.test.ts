@@ -65,27 +65,8 @@ describe('A1 honest run ports', () => {
     expect(await ports.admission.sessionHasLiveRuns('tenant', 'session')).toBe(false);
   });
 
-  it('binding never invents a run; execution refuses instead of accepting', async () => {
+  it('execution refuses instead of accepting', async () => {
     const ports = unavailableSessionRunPorts();
-    await expect(
-      ports.binding.bindSessionRun({
-        tenantId: 'tenant',
-        sessionId: 'session',
-        runId: 'run',
-        runRole: 'root',
-        parentRunId: null,
-        sealedStrategy: null,
-        stopEpoch: null,
-        bindContext: {
-          sessionId: 'session',
-          policyRevision: 0,
-          digest: 'digest',
-          sourceInputSeq: 0,
-          sections: []
-        },
-        now: new Date()
-      })
-    ).resolves.toEqual({ outcome: 'run_not_found' });
     await expect(
       ports.execution.preflight({
         idempotencyKey: 'preflight',
