@@ -14,6 +14,8 @@ import {
 // Public certificate from the first KeeCo Android production release (0.6.0).
 const productionCertificate = 'd8cb584878dcfddf5fd0c7751f84f02d33f3a230653985727ae45ba0d34ca0f2';
 const applicationId = 'ac.cn.tlaic.keeco';
+// The x86 ABIs exist for emulators; a production APK that carries them only grows.
+const deviceAbis = ['arm64-v8a', 'armeabi-v7a'];
 const checksumsFilename = 'SHA256SUMS.txt';
 const apkContentType = 'application/vnd.android.package-archive';
 const exec = promisify(execFile);
@@ -64,6 +66,13 @@ export async function inspectAndroidApk(apk, run = runTool) {
   }
   if (/^application-debuggable\s*$/m.test(manifest)) {
     throw new Error('The APK must be a non-debuggable Android release build.');
+  }
+  const nativeCode = /^native-code:(.*)$/m.exec(manifest)?.[1] ?? '';
+  const abis = [...nativeCode.matchAll(/'([^']+)'/g)].map((match) => match[1]).sort();
+  if (abis.join(' ') !== deviceAbis.join(' ')) {
+    throw new Error(
+      `The APK must carry native code for ${deviceAbis.join(' and ')} only. Found: ${abis.join(', ') || 'none'}.`
+    );
   }
 
   const filename = `KeeCo-${version}-android-production.apk`;
