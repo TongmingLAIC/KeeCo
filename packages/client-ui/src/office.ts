@@ -504,6 +504,9 @@ export interface XlsxSheet {
   rowHeights?: Record<number, number>;
   defaultColumnWidth?: number;
   defaultRowHeight?: number;
+  /** True when sheetFormatPr@zeroHeight hides every row that has no custom
+   *  height; absent shows default-height rows. */
+  zeroHeight?: boolean;
   hiddenColumns?: string[];
   /** One-based row numbers hidden within the loaded window — rows the workbook
    *  marks hidden plus rows an auto-filter value list rejects. */

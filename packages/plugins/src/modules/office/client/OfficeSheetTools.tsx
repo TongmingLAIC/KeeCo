@@ -1324,6 +1324,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetZeroHeight')
+                    ? {
+                        zeroHeight: sheet.zeroHeight,
+                        disabled: locked,
+                        onToggle: (zeroHeight) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetZeroHeight', sheetId: sheet.sheetId, zeroHeight }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,
