@@ -2,6 +2,7 @@ import { assetLocalization, type AccountResourceCatalogEntry } from '@keeco/cont
 import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
 import type { Pool } from 'pg';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
+import type { StandardMcpSession } from './standard-mcp-session.js';
 
 export type DeviceCapabilityMetadata = Omit<AccountResourceCatalogEntry, 'source'>;
 
@@ -64,4 +65,22 @@ export async function listEnterpriseDevicePlugins(
     });
     return [{ ...text, id: installation.id, name: text.name || revision.packageKey }];
   });
+}
+
+export async function listEnterpriseDeviceMcp(
+  session: StandardMcpSession,
+  actor: { tenantId: string; userId: string }
+): Promise<DeviceCapabilityMetadata[] | null> {
+  const rows = await session.catalog(actor).catch((error: unknown) => {
+    if (error instanceof StandardPluginError && error.code === 'unauthorized') return null;
+    throw error;
+  });
+  return (
+    rows?.flatMap((row) => {
+      const installation = row.sessionInstallation;
+      if (installation?.scopeKind !== 'tenant' || !row.sessionExecution) return [];
+      const text = assetLocalization(row.product);
+      return [{ ...text, id: installation.id, name: text.name || installation.id }];
+    }) ?? null
+  );
 }

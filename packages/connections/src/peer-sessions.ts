@@ -221,6 +221,37 @@ export class PeerSessions implements PeerSessionPort {
   get ownerAccessAvailable() {
     return Boolean(this.owner?.account);
   }
+
+  async readOwnerAccess(pair: PeerPair, signal: AbortSignal) {
+    return (await this.readOwnerDirectory(pair, undefined, signal)) !== null;
+  }
+
+  private async readOwnerDirectory(pair: PeerPair, cursor?: string, signal?: AbortSignal) {
+    return ownerDirectorySchema.parse(
+      await this.peer
+        .call(
+          pair,
+          '/v1/sessions/owner/directory',
+          {
+            version: 1,
+            pairingId: pair.id,
+            ...(cursor ? { cursor } : {})
+          },
+          undefined,
+          false,
+          signal
+        )
+        .catch((error: unknown) => {
+          if (
+            error instanceof PeerTrustError &&
+            ['peer_use_credential_required', 'peer_operation_unavailable'].includes(error.code)
+          )
+            return null;
+          throw error;
+        })
+    );
+  }
+
   private readonly credentials = new Map<string, Promise<z.infer<typeof PeerCredentialSchema>>>();
   private readonly credentialDeadlines = new Map<string, number>();
   private async credential(pair: PeerPair, grantId: string) {
@@ -504,24 +535,7 @@ export class PeerSessions implements PeerSessionPort {
           let failed = false,
             requested = false;
           try {
-            const ownerPage = ownerDirectorySchema.parse(
-              await this.peer
-                .call(pair, '/v1/sessions/owner/directory', {
-                  version: 1,
-                  pairingId: pair.id,
-                  ...(selection.data.cursor ? { cursor: selection.data.cursor } : {})
-                })
-                .catch((error: unknown) => {
-                  if (
-                    error instanceof PeerTrustError &&
-                    ['peer_use_credential_required', 'peer_operation_unavailable'].includes(
-                      error.code
-                    )
-                  )
-                    return null;
-                  throw error;
-                })
-            );
+            const ownerPage = await this.readOwnerDirectory(pair, selection.data.cursor);
             if (ownerPage) {
               group.sessions = ownerPage.sessions.map((session) => ({
                 ...session,

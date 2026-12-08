@@ -309,6 +309,7 @@ export interface PeerConnectionsStatus {
   ownerSessionAccessAvailable?: true;
   listener: 'off' | 'listening' | 'unavailable';
   error: string | null;
+  observedAt?: string;
   endpoint: string | null;
   device: {
     deviceId: string;
@@ -373,6 +374,11 @@ export const PeerHelloSchema = z.strictObject({
 });
 
 export type PeerGrantView = z.infer<typeof PeerGrantViewSchema>;
+
+export interface PeerResourceGrantsView {
+  grants: PeerGrantView[];
+  ownerSessions?: true;
+}
 
 export function peerErrorMessage(code: string): string {
   const messages: Record<string, string> = {

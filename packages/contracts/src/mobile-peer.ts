@@ -33,7 +33,7 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   ...(['preview', 'join'] as const).map((action) =>
     z.strictObject({ action: z.literal(action), input: PeerJoinSchema })
   ),
-  ...(['sync', 'revoke', 'inspect', 'check-connection'] as const).map((action) =>
+  ...(['sync', 'revoke', 'inspect', 'check-connection', 'resource-grants'] as const).map((action) =>
     z.strictObject({ action: z.literal(action), input: PeerLocalRefSchema })
   ),
   z.strictObject({ action: z.literal('decide'), input: PeerDecisionSchema }),
