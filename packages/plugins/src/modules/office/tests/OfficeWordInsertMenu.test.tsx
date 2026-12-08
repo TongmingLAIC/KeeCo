@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
@@ -6,11 +8,29 @@ import {
   wordBreakItems,
   wordInsertItems,
   wordMenuDisabledReason
-} from './OfficeWordInsertMenu';
-import { OfficeToolbarPopover } from './OfficeToolbarPopover';
-import { OfficeWordTools } from './OfficeWordTools';
-import { OfficeViewActive } from './officeViewState';
-import type { OfficeSession } from './useOfficeSession';
+} from '../client/OfficeWordInsertMenu';
+import { OfficeToolbarPopover } from '../client/OfficeToolbarPopover';
+import { OfficeWordTools } from '../client/OfficeWordTools';
+import { OfficeViewActive } from '../client/officeViewState';
+import type { OfficeSession } from '../client/useOfficeSession';
+
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (message: string, values: Record<string, string> = {}) =>
+      message.replace(/{{(\w+)}}/g, (_, key: string) => values[key] ?? `{{${key}}}`)
+  };
+});
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
 
 afterEach(cleanup);
 const session = {
@@ -43,7 +63,7 @@ it('uses the observed insert order in both entry points and keeps unavailable co
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'
@@ -111,7 +131,7 @@ it('opens quick insert submenus without editing and closes nested menus one leve
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'

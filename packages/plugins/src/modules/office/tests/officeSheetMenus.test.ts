@@ -1,4 +1,13 @@
 import { expect, it, vi } from 'vitest';
+
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (message: string, values: Record<string, string> = {}) =>
+      message.replace(/{{(\w+)}}/g, (_, key: string) => values[key] ?? `{{${key}}}`)
+  };
+});
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
@@ -8,7 +17,7 @@ import {
   officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
-} from './officeSheetMenus';
+} from '../client/officeSheetMenus';
 
 type Item = {
   label?: unknown;
