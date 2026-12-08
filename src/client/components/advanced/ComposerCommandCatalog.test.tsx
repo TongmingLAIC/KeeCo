@@ -81,6 +81,8 @@ it('uses identical commands, selection and unavailable reasons in slash and Add'
         (item as HTMLButtonElement).disabled,
         item.getAttribute('aria-selected')
       ]);
+  // `+` 面板的指令是级联文件夹：展开后子项快照才与 slash 平铺面板可比。
+  fireEvent.click(within(plus).getByRole('button', { name: /^指令/ }));
   const expected = snapshot(plus);
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
   fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), { target: { value: '/' } });
@@ -143,6 +145,11 @@ it.each(['/ask', '/plan'])(
     );
     const view = render(renderComposer(''));
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^指令/
+      })
+    );
     for (const name of [/^问答/, /^计划/]) {
       const option = screen.getByRole('option', { name }) as HTMLButtonElement;
       expect(option.disabled).toBe(true);
@@ -179,6 +186,11 @@ it('removes and restores live contributions in both menus and blocks a retired t
   );
   const view = render(content(commands));
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(
+    within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+      name: /^指令/
+    })
+  );
   expect(screen.getByRole('option', { name: /^压缩/ })).toBeTruthy();
   const disabled = commands.filter((c) => c.id !== 'compact');
   view.rerender(content(disabled));
