@@ -475,6 +475,9 @@ export interface XlsxSheet {
   /** True when sheetPr/outlinePr@summaryBelow places row summary rows below
    *  their detail; absent follows Excel's default of below. */
   outlineSummaryBelow?: boolean;
+  /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
+   *  absent follows Excel's default of automatic breaks. */
+  autoPageBreaks?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
