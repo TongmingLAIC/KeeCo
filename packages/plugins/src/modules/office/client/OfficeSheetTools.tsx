@@ -1307,6 +1307,23 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+,
+                  commands.includes('setOutlineSummaryBelow')
+                    ? {
+                        summaryBelow: sheet.outlineSummaryBelow,
+                        disabled: locked,
+                        onToggle: (summaryBelow) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setOutlineSummaryBelow',
+                                sheetId: sheet.sheetId,
+                                summaryBelow
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,

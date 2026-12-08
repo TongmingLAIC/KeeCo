@@ -472,6 +472,9 @@ export interface XlsxSheet {
   /** True when sheetPr/outlinePr@summaryRight places column summary columns to
    *  the right of their detail; absent follows Excel's default of right. */
   outlineSummaryRight?: boolean;
+  /** True when sheetPr/outlinePr@summaryBelow places row summary rows below
+   *  their detail; absent follows Excel's default of below. */
+  outlineSummaryBelow?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };

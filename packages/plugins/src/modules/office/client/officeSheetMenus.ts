@@ -682,6 +682,11 @@ export function officeSheetViewItems(
     onToggle?: (summaryRight: boolean) => void;
     disabled?: boolean;
   },
+  outlineSummary?: {
+    summaryBelow?: boolean;
+    onToggle?: (summaryBelow: boolean) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -1166,6 +1171,14 @@ export function officeSheetViewItems(
           onClick: () => outlineSummaryRight.onToggle!(!outlineSummaryRight.summaryRight)
         }
       : pending('view-outline-summary-right', interfaceCopy('分级汇总列在明细右侧')),
+    outlineSummary?.onToggle
+      ? {
+          key: 'view-outline-summary',
+          label: (outlineSummary.summaryBelow ? '✓ ' : '') + interfaceCopy('分级汇总行在明细下方'),
+          disabled: outlineSummary.disabled,
+          onClick: () => outlineSummary.onToggle!(!outlineSummary.summaryBelow)
+        }
+      : pending('view-outline-summary', interfaceCopy('分级汇总行在明细下方')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',
