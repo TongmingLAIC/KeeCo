@@ -20,9 +20,9 @@ import {
 } from '@keeco/components/basic';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import type {
   CreateCatalogRequest,
   DiscoveredProviderModel,
@@ -52,6 +52,7 @@ import {
   type RecommendedModelConfig
 } from '@keeco/shared/selfModelRecommendation';
 import './ProviderModelDialog.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 interface SelfModelValues {
   upstreamModelId?: string;
@@ -115,7 +116,6 @@ export function ProviderModelDialog({
   onEditConnection?(): void;
 }) {
   useInterfaceLanguage();
-  const manualOnly = !discover;
   const queryClient = useQueryClient();
   const [form] = Form.useForm<SelfModelValues>();
   const [kind, setKind] = useState<ModelProtocol | 'chat'>('chat');
@@ -141,6 +141,9 @@ export function ProviderModelDialog({
     ? (modelLanguageProtocol(editing) ?? editing.nativeProtocols?.[0] ?? 'openai.chat')
     : (operation?.protocol ?? protocol);
   const configurable = editing ? modelLanguageProtocol(editing) !== undefined : kind === 'chat';
+  const manualOnly =
+    !discover ||
+    requiresManualModelRegistration(provider.baseUrl, configurable ? protocol : undefined);
   const discoverable = provider.status === 'active' && provider.credentialStatus === 'ok';
   const discovery = useQuery({
     queryKey: [scope, 'model-discovery', provider.id, provider.updatedAt, route],
@@ -386,7 +389,7 @@ export function ProviderModelDialog({
                   .filter(
                     (item) =>
                       scope === 'enterprise' ||
-                      !hasMobileNativeCarrier() ||
+                      hostCapability('modelOperations') ||
                       item.protocol === 'dashscope.asr.realtime'
                   )
                   .map((item) => ({ value: item.protocol, label: interfaceCopy(item.label) }))

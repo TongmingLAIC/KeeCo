@@ -35,6 +35,7 @@ import {
 import { FLOWGRAM_NODE_SIZE, flowgramNodeRegistries } from './flowgramNodeRegistries';
 import { flowgramPortID } from './flowgramPorts';
 import { WorkflowCanvas } from './WorkflowCanvas';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
 async function expandSettings(container: HTMLElement, label = '更多设置') {
   const summary = within(container).getByLabelText(`展开${label}`);
@@ -367,7 +368,7 @@ describe('WorkflowCanvas render', () => {
     const original = window.matchMedia;
     const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original.call(window, query),
-      matches: query === '(max-width: 767px)'
+      matches: query === MOBILE_FORM_QUERY
     }));
     try {
       const spec = createGuidedWorkflowSpec({

@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { Drawer } from '../basic';
 
 export function prefersCompactFormSurface() {
-  return window.matchMedia('(max-width: 767px)').matches;
+  return window.matchMedia(MOBILE_FORM_QUERY).matches;
 }
 
 /** Select a form surface when opened; keep editors mounted until the form closes. */

@@ -70,6 +70,10 @@
   font-weight: 500;
   color: var(--ant-color-text-secondary);
 }
+.keeco-sidebar-item-button.keeco-button.ant-btn {
+  --ant-btn-bg-color-hover: transparent;
+  --ant-btn-bg-color-active: transparent;
+}
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .keeco-sidebar-navigation--compact {
     --keeco-sidebar-entry-indent: var(--keeco-space-8);
@@ -133,7 +137,7 @@
   opacity: 1;
   pointer-events: auto;
 }
-@media (hover: none), (max-width: 720px) {
+@media (hover: none), (max-width: 767px) {
   .keeco-sidebar-row .keeco-sidebar-reveal {
     opacity: 1;
     pointer-events: auto;

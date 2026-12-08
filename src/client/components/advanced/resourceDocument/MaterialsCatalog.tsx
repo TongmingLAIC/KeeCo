@@ -32,6 +32,7 @@ export function MaterialsSection({ tools, children }: { tools?: ReactNode; child
 export function MaterialDetailHeader({
   title,
   backLabel,
+  backDisabled,
   onBack,
   icon,
   meta,
@@ -39,6 +40,7 @@ export function MaterialDetailHeader({
 }: {
   title: string;
   backLabel?: string;
+  backDisabled?: boolean;
   onBack?: (() => void) | undefined;
   icon?: ReactNode;
   meta?: ReactNode;
@@ -50,12 +52,13 @@ export function MaterialDetailHeader({
         <IconButton
           label={backLabel ?? interfaceCopy('返回文件列表')}
           icon={<ChevronLeft size={18} />}
+          disabled={backDisabled}
           onClick={onBack}
         />
       )}
       {icon ?? <FileTypeIcon name={title} size={24} />}
       <div className="materials-detail-heading">
-        <h2>{title}</h2>
+        <h2 title={typeof meta === 'string' && meta ? `${title} · ${meta}` : title}>{title}</h2>
         {meta && <div className="materials-detail-meta">{meta}</div>}
       </div>
       {actions}

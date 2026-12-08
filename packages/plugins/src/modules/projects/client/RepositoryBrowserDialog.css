@@ -114,6 +114,7 @@ ul.repository-browser-list {
   gap: 12px;
 }
 .repository-pull-form {
+  container: repository-pull / inline-size;
   padding-block: 8px 16px;
   border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
 }
@@ -154,7 +155,7 @@ ul.repository-browser-list {
 .repository-submission > small:last-child {
   flex-basis: 100%;
 }
-@media (max-width: 480px) {
+@container repository-pull (max-width: 420px) {
   .repository-pull-branches {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;

@@ -26,6 +26,7 @@ type RegistrationScope = SlotSource & { [activation]?: Activation };
 
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {
+  pluginPackage?: string;
   connection?: SessionConnectionRequiredCardProps;
   settings?: {
     subjectId?: string;

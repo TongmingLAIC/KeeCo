@@ -89,7 +89,7 @@
   justify-content: center;
 }
 
-.content-state-actions > a {
+.content-state-actions > a:not(.ant-btn) {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
@@ -97,7 +97,7 @@
   text-decoration: none;
 }
 
-.content-state-actions > a:hover {
+.content-state-actions > a:not(.ant-btn):hover {
   text-decoration: underline;
 }
 

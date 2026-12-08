@@ -1,0 +1,15 @@
+.keeco-dropdown-sheet .ant-drawer-body {
+  padding-inline: var(--keeco-space-2);
+}
+.keeco-dropdown-sheet .ant-menu {
+  border: 0;
+  background: transparent;
+}
+.keeco-dropdown-sheet .ant-menu-item,
+.keeco-dropdown-sheet .ant-menu-submenu-title {
+  height: auto;
+  min-height: var(--keeco-touch-target);
+  margin-block: var(--keeco-space-1);
+  line-height: var(--keeco-leading-body);
+  white-space: normal;
+}

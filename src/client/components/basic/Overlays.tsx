@@ -1,7 +1,7 @@
 import { LoadFailureScope } from './LoadFailure';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
 import { ButtonDefaultType } from './Controls';
-import { createContext, forwardRef, useContext, useMemo } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useMemo, useState } from 'react';
 import {
   App as AntApp,
   type AppProps,
@@ -13,6 +13,8 @@ import {
   type ModalProps as AntModalProps
 } from 'antd';
 import { claimNativeBack, useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
+import { useMobileForm } from '../mobile/useMobileForm';
+import { useSwipeDownToClose } from '../mobile/useSwipeDownToClose';
 import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
@@ -112,9 +114,18 @@ function drawerBackClosePath(
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
   bodyLayout?: 'scroll' | 'canvas' | 'fixed' | 'long-form';
+  /**
+   * Below the mobile breakpoint a dialog is a bottom sheet, or a full page when
+   * it is `form`, `wide` or `full` sized, holds more than six form fields or
+   * holds a multi-line input.
+   * Set this to decide the form explicitly.
+   */
   mobileFullscreen?: boolean;
   headerHidden?: boolean;
 }
+
+const MOBILE_SHEET_FIELDS = 6;
+const MULTILINE_INPUTS = 'textarea, .monaco-editor, .code-editor-plain';
 
 // A dialog's focus and motion belong to one visible workspace entry. The
 // owning workspace can keep its page state while starting a new dialog cycle.
@@ -122,7 +133,7 @@ export const OverlayLifecycleContext = createContext(0);
 
 function ResponsiveModal({
   overlaySize = 'compact',
-  mobileFullscreen = overlaySize === 'form',
+  mobileFullscreen,
   bodyLayout = 'scroll',
   headerHidden = false,
   className,
@@ -144,6 +155,44 @@ function ResponsiveModal({
   // consumed without closing while confirmLoading/nondismissible.
   useNativeOverlayBackClaim(open === true, modalBackClosePath(onCancel, confirmLoading, keyboard));
   const lifecycle = useContext(OverlayLifecycleContext);
+  const mobile = useMobileForm();
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [crowded, setCrowded] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setCrowded(false);
+      return;
+    }
+    if (!mobile || crowded || !surface) return;
+    const measure = () => {
+      if (
+        surface.querySelectorAll('.ant-form-item').length > MOBILE_SHEET_FIELDS ||
+        surface.querySelector(MULTILINE_INPUTS)
+      )
+        setCrowded(true);
+    };
+    measure();
+    // Fields may arrive after the dialog opens.
+    const observer = new MutationObserver(measure);
+    observer.observe(surface, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open, mobile, crowded, surface]);
+  const fullPage =
+    mobileFullscreen ??
+    (overlaySize === 'form' ||
+      (mobile && (overlaySize === 'wide' || overlaySize === 'full' || crowded)));
+  const sheet = mobile && !fullPage && overlaySize !== 'screen' && overlaySize !== 'square';
+  // Swiping down is the sheet's equivalent of its mask and close button.
+  const swipe = useSwipeDownToClose(
+    sheet &&
+      props.closable !== false &&
+      props.maskClosable !== false &&
+      (typeof props.mask !== 'object' || props.mask.closable !== false)
+      ? modalBackClosePath(onCancel, confirmLoading, keyboard)
+      : undefined,
+    '.ant-modal-container',
+    '.ant-modal-body'
+  );
   return (
     <AntModal
       {...props}
@@ -154,7 +203,9 @@ function ResponsiveModal({
       onCancel={onCancel}
       modalRender={(node) => (
         <div
+          ref={setSurface}
           style={{ display: 'contents' }}
+          {...(sheet ? swipe : {})}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return;
             // A nested overlay consumes its own key; it must never dismiss a parent too.
@@ -163,6 +214,7 @@ function ResponsiveModal({
             if (keyboard !== false && !confirmLoading) onCancel?.(event);
           }}
         >
+          {sheet && <span className="keeco-overlay-sheet-grabber" aria-hidden />}
           <ButtonDefaultType.Provider value="default">
             {modalRender ? modalRender(node) : node}
           </ButtonDefaultType.Provider>
@@ -179,7 +231,7 @@ function ResponsiveModal({
       }
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
-      width={overlayWidth(overlaySize)}
+      width={sheet ? '100%' : overlayWidth(overlaySize)}
       okButtonProps={overlayButtonProps(
         { ...okButtonProps, danger: okButtonProps?.danger ?? okType === 'danger' },
         true
@@ -189,7 +241,8 @@ function ResponsiveModal({
         'modal',
         [
           className,
-          mobileFullscreen && 'keeco-overlay-form',
+          fullPage && 'keeco-overlay-form',
+          sheet && 'keeco-overlay-sheet',
           overlaySize === 'screen' && 'keeco-overlay-screen',
           overlaySize === 'square' && 'keeco-overlay-square',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',

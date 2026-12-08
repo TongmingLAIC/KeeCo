@@ -1,0 +1,59 @@
+.keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-content-wrapper {
+  bottom: var(--keeco-keyboard-inset);
+  max-height: calc(
+    var(--keeco-viewport-height) - var(--keeco-safe-top) - var(--keeco-mobile-bar-height)
+  );
+}
+.keeco-bottom-sheet-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+  height: 100%;
+}
+.keeco-bottom-sheet .keeco-bottom-sheet-surface > .ant-drawer-section {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) 0 0;
+}
+.keeco-bottom-sheet-grabber {
+  position: absolute;
+  top: var(--keeco-space-2);
+  left: 50%;
+  z-index: 1;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-border);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-header {
+  padding-top: var(--keeco-space-5);
+}
+.keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-body {
+  padding: var(--keeco-space-4) max(var(--keeco-space-4), var(--keeco-safe-right))
+    calc(var(--keeco-space-4) + var(--keeco-safe-bottom))
+    max(var(--keeco-space-4), var(--keeco-safe-left));
+}
+.keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-footer {
+  padding: var(--keeco-space-2) max(var(--keeco-space-4), var(--keeco-safe-right))
+    calc(var(--keeco-space-2) + var(--keeco-safe-bottom))
+    max(var(--keeco-space-4), var(--keeco-safe-left));
+}
+.keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-body:has(~ .ant-drawer-footer) {
+  padding-bottom: var(--keeco-space-4);
+}
+.keeco-bottom-sheet.keeco-overlay-drawer
+  :is(.ant-drawer-body, .ant-drawer-footer)
+  :is(button, a).keeco-button {
+  min-height: var(--keeco-touch-target);
+}
+@media (prefers-reduced-motion: reduce) {
+  .keeco-bottom-sheet :is(.ant-drawer-content-wrapper, .ant-drawer-mask) {
+    transition: none;
+    animation: none;
+  }
+}

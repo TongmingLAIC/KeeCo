@@ -11,6 +11,14 @@ export interface ApplicationIdentity {
 
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
+  kee: {
+    name: 'Kee',
+    get description() {
+      return interfaceCopy('打开个人智能体 Kee');
+    },
+    icon: spectrumIcons.agent,
+    href: '/kee'
+  },
   agenda: {
     get name() {
       return interfaceCopy('日程');
@@ -47,7 +55,7 @@ export const applicationCatalog = {
   },
   files: {
     get name() {
-      return interfaceCopy('资料');
+      return interfaceCopy('文件（导航）');
     },
     get description() {
       return interfaceCopy('浏览、整理和使用工作资料');
@@ -57,7 +65,7 @@ export const applicationCatalog = {
   },
   knowledge: {
     get name() {
-      return interfaceCopy('知识库');
+      return interfaceCopy('知识');
     },
     get description() {
       return interfaceCopy('整理知识，支持检索与引用');

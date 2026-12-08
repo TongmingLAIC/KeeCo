@@ -10,7 +10,7 @@ import {
   localDevelopmentEntryPlugin,
   resolveApiProxyTarget
 } from './apiProxyTarget.ts';
-import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets.ts';
+import { brandingAssetDefines, defaultFaviconUrl, startupStyles } from './brandingAssets.ts';
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
 import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/authoring/client/agentWorkflow/canvas/viteDedupe';
@@ -100,7 +100,10 @@ export default defineConfig(() => {
         name: 'keeco-branding-assets',
         transformIndexHtml: {
           order: 'pre',
-          handler: (html) => html.replace('%KEECO_DEFAULT_FAVICON_URL%', defaultFaviconUrl)
+          handler: (html) =>
+            html
+              .replace('%KEECO_DEFAULT_FAVICON_URL%', defaultFaviconUrl)
+              .replace('/* %KEECO_STARTUP_STYLES% */', startupStyles)
         }
       }
     ],

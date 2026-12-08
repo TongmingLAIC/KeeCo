@@ -1,48 +1,3 @@
-/* Existing control appearance retained for compatibility. */
-
-.center-lifecycle-item {
-  display: grid;
-  align-items: center;
-  min-width: 0;
-  width: 100%;
-  gap: 12px;
-  padding: 12px;
-  color: var(--keeco-color-text-body);
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--keeco-color-split);
-  border-radius: 0;
-}
-
-.center-risk-list button,
-.center-governance-list button {
-  display: grid;
-  align-items: center;
-  min-width: 0;
-  width: 100%;
-  gap: 12px;
-  text-align: left;
-}
-
-.center-lifecycle-item div,
-.center-risk-list button div,
-.center-governance-list button span {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.center-risk-list button,
-.center-governance-list button {
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-}
-
-.center-governance-list button {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-}
-
-.center-activity-list span,
 .tenant-drawer-audit-list > span {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
@@ -59,21 +14,10 @@
   border-top: 0;
 }
 
-.center-activity-list button {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  min-width: 0;
-  width: 100%;
-  gap: 2px 8px;
-  text-align: left;
-}
-
 .tenant-drawer-audit-list > span {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-1);
 }
-
-.center-activity-list span:last-child,
 .tenant-drawer-audit-list > span:last-child {
   border-bottom: 0;
 }

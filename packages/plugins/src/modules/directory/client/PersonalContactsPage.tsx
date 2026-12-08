@@ -152,7 +152,7 @@ function PersonalContactsPage() {
     <ProPageContainer className="personal-contacts-page" scrollable>
       <PageHeader
         title={interfaceCopy('联系人')}
-        actions={
+        primaryAction={
           !showEmptyCreate && (
             <Button type="primary" disabled={!ownerId} onClick={() => open('new')}>
               {interfaceCopy('新建联系人')}

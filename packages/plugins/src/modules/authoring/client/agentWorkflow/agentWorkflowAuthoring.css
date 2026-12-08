@@ -12,6 +12,7 @@
 }
 
 .agent-studio {
+  container: agent-studio / inline-size;
   display: flex;
   box-sizing: border-box;
   width: 100%;
@@ -87,10 +88,9 @@
 }
 
 /* Only a side-by-side debug preview needs a divider. */
-@media (min-width: 1200px) {
-  .agent-studio-workspace-split:not(.agent-studio-workspace-page) > .agent-studio-pane-config {
-    border-right: 1px solid var(--ant-color-border-secondary);
-  }
+.agent-studio-workspace-split:not(.agent-studio-workspace-page)
+  > .agent-studio-pane-config:not(:last-child) {
+  border-right: 1px solid var(--ant-color-border-secondary);
 }
 
 .agent-workbench-topbar {
@@ -3206,12 +3206,6 @@
   margin-bottom: 20px;
 }
 
-@media (max-width: 1199px) {
-  .agent-workbench-source-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .agent-workbench-construction-status {
   display: grid;
   gap: 16px;
@@ -3393,18 +3387,9 @@
   }
 }
 
-@media (max-width: 1023px) {
-  .agent-workbench-topbar,
+@container agent-studio (max-width: 800px) {
   .agent-studio-toolbar {
     align-items: flex-start;
-  }
-
-  .agent-workbench-actions {
-    flex: 1;
-  }
-
-  .agent-conversation-identity {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3478,6 +3463,11 @@
     bottom: 52px;
     left: 8px;
     max-width: calc(100% - 64px);
+    gap: 7px;
+  }
+
+  .agent-workbench-serial-repair-icon {
+    display: none;
   }
 
   .agent-workbench-serial-repair-copy small {
@@ -3505,20 +3495,6 @@
   }
 }
 
-@media (max-width: 420px) {
-  .agent-workbench-canvas-status--floating {
-    max-width: calc(100% - 64px);
-  }
-
-  .agent-workbench-serial-repair {
-    gap: 7px;
-  }
-
-  .agent-workbench-serial-repair-icon {
-    display: none;
-  }
-}
-
 /* Shared creation/editing studio: quiet navigation, explicit execution state. */
 .agent-conversation-form > [hidden] {
   display: none;
@@ -3542,7 +3518,7 @@
   padding: 22px 24px;
   scrollbar-width: thin;
 }
-@media (max-width: 575px) {
+@container agent-config (max-width: 575px) {
   .agent-conversation-config .agent-conversation-form {
     padding: 18px 16px;
   }
@@ -3621,7 +3597,7 @@
   flex-wrap: nowrap;
   gap: 6px;
 }
-@media (max-width: 575px) {
+@container agent-config (max-width: 575px) {
   .agent-studio-identity {
     grid-template-columns: 64px minmax(0, 1fr);
     gap: 14px;
@@ -3631,7 +3607,7 @@
     height: 60px;
   }
   .agent-studio-actionbar {
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    padding: 10px 16px calc(10px + var(--keeco-safe-bottom));
     gap: 6px;
   }
   .agent-studio-actionbar .agent-conversation-header-actions {
@@ -3922,11 +3898,9 @@
   height: 100%;
   flex: 1 1 auto;
 }
-
 .workflow-console-editor-bar,
 .workflow-console-editor-actions,
 .workflow-console-canvas-commands,
-.workflow-console-auth-line,
 .workflow-console-debug-rerun {
   display: flex;
   flex-wrap: wrap;
@@ -3947,10 +3921,8 @@
 .workflow-console-editor-actions {
   margin-left: auto;
 }
-
 .workflow-console-editor-meta,
-.workflow-console-note,
-.workflow-console-auth-line {
+.workflow-console-note {
   margin: 0;
   color: var(--keeco-color-text-secondary);
 }
@@ -4056,10 +4028,6 @@
 .workflow-console-debug-failure {
   margin: 0;
   color: var(--keeco-color-error);
-}
-
-.workflow-console-auth-line {
-  margin-bottom: var(--keeco-space-3);
 }
 
 @media (max-width: 960px) {

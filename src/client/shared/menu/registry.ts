@@ -1,16 +1,18 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { applicationCatalog } from '../applications/catalog';
 import {
+  Activity,
   Bot,
-  Brush,
   Boxes,
   Building2,
-  FileSearch,
+  ChartColumn,
   Gauge,
   Globe2,
-  Network,
+  MonitorCog,
+  Palette,
+  ScrollText,
+  Settings,
   ShieldCheck,
-  Tags,
   UserRoundCog,
   WalletCards
 } from 'lucide-react';
@@ -20,124 +22,133 @@ import type {
   DesktopMenuGroup,
   ManagementScope
 } from './types';
-import { restoredManagementCapabilities } from './restoredCapabilities';
-
-function restoredPages(applicationId: string): ApplicationPage[] {
-  return restoredManagementCapabilities
-    .filter((item) => item.applicationId === applicationId)
-    .map((item) => ({
-      id: item.key,
-      label: item.name,
-      path: item.path,
-      pending: true,
-      permissions: item.permissions,
-      aliases: item.aliases
-    }));
-}
 
 /**
  * 管理与个人应用及页面的权威注册表；数量由 menuApplications/countRegistryPages 派生。
- * 未接通与无用途分别判断，尚未接通页面保留入口并标记 pending。
+ * 管理页面的名称、路径与分组和管理端侧栏一致（menu.test 校验）。
  */
 
 const platformApplications: DesktopMenuApplication[] = [
   {
     id: 'platform.overview',
-    name: '平台总览',
-    description: '跨租户运营概览、风险与待办',
+    name: '平台首页',
+    description: '平台调用、节点状态与入驻企业概况',
     scope: 'platform',
     icon: { glyph: Gauge },
     entrancePermissions: ['tenant.manage'],
-    pages: restoredPages('platform.overview')
+    pages: [{ id: 'overview', label: '首页', path: '', aliases: ['平台总览', '总览'] }]
   },
   {
     id: 'platform.tenants',
-    name: '租户 / 工作区',
-    description: '创建、修改与治理平台租户',
+    name: '企业',
+    description: '创建、停用与配置入驻企业',
     scope: 'platform',
     icon: { glyph: Building2 },
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
         id: 'workspaces',
-        label: '租户 / 工作区',
+        label: '企业',
         path: 'workspaces',
-        aliases: ['租户', '工作区', '平台租户']
+        aliases: ['租户', '工作区', '租户 / 工作区']
       }
     ]
   },
   {
     id: 'platform.ai-resources',
-    name: 'AI 资源供给',
-    description: '平台标准模型资产与元数据',
+    name: '模型规格',
+    description: '社区模型库中的标准模型规格，只读',
     scope: 'platform',
     icon: { glyph: Boxes },
     entrancePermissions: ['platform.catalog.manage'],
     pages: [
       {
         id: 'model-specs',
-        label: '标准模型资产',
+        label: '模型规格',
         path: 'model-specs',
-        aliases: ['模型资产', '模型规格']
+        aliases: ['标准模型资产', '模型资产']
       }
     ]
   },
   {
+    id: 'platform.operations',
+    name: '运行与运维',
+    description: '平台服务实例与执行隔离环境',
+    scope: 'platform',
+    icon: { glyph: Activity },
+    entrancePermissions: ['tenant.manage'],
+    pages: [
+      {
+        id: 'instances',
+        label: '服务实例',
+        path: 'instances',
+        permissions: ['tenant.manage'],
+        aliases: ['实例与运行时', '实例']
+      },
+      {
+        id: 'sandboxes',
+        label: '隔离环境',
+        path: 'sandboxes',
+        permissions: ['tenant.manage'],
+        aliases: ['Sandbox 治理', '沙箱']
+      }
+    ]
+  },
+  {
+    id: 'platform.cost-governance',
+    name: '平台用量分析',
+    description: '跨企业的调用、Token 与成本',
+    scope: 'platform',
+    icon: { glyph: ChartColumn },
+    entrancePermissions: ['tenant.manage'],
+    pages: [
+      {
+        id: 'usage',
+        label: '用量分析',
+        path: 'usage',
+        permissions: ['tenant.manage'],
+        aliases: ['平台用量', '用量', '成本']
+      }
+    ]
+  },
+  {
+    id: 'platform.audit',
+    name: '平台审计日志',
+    description: '平台管理员的身份与授权操作记录',
+    scope: 'platform',
+    icon: { glyph: ScrollText },
+    entrancePermissions: ['platform.audit.view'],
+    pages: [{ id: 'audit', label: '审计日志', path: 'audit', aliases: ['平台审计'] }]
+  },
+  {
     id: 'platform.login-hosts',
-    name: '域名与准入',
-    description: '登录域名与 OAuth 准入配置',
+    name: '域名与登录',
+    description: '登录域名与登录方式',
     scope: 'platform',
     icon: { glyph: Globe2 },
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
         id: 'login-hosts',
-        label: '域名与准入',
+        label: '域名与登录',
         path: 'login-hosts',
-        aliases: ['域名', '登录域名', '准入']
+        aliases: ['域名与准入', '域名', '登录域名']
       }
     ]
   },
   {
-    id: 'platform.audit',
-    name: '平台审计',
-    description: '平台管理操作追溯（待接通）',
-    scope: 'platform',
-    icon: { glyph: ShieldCheck },
-    entrancePermissions: ['platform.audit.view'],
-    pages: [{ id: 'audit', label: '平台审计', path: 'audit' }]
-  },
-  {
-    id: 'platform.operations',
-    name: '运行与运维',
-    description: '平台实例、沙箱、容量、告警与运行事件',
-    scope: 'platform',
-    icon: { glyph: Network },
-    entrancePermissions: ['tenant.manage'],
-    pages: restoredPages('platform.operations')
-  },
-  {
-    id: 'platform.cost-governance',
-    name: '平台成本与用量',
-    description: '跨租户用量聚合与成本分析',
-    scope: 'platform',
-    icon: { glyph: WalletCards },
-    entrancePermissions: ['tenant.manage'],
-    pages: restoredPages('platform.cost-governance')
-  },
-  {
     id: 'platform.branding',
-    name: '网站外观设置',
+    name: '网站外观',
     description: '品牌、站点外观与上传资源',
     scope: 'platform',
-    icon: { glyph: Brush },
+    icon: { glyph: Palette },
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
         id: 'branding',
-        label: '网站外观设置',
+        label: '网站外观',
         path: 'branding',
-        aliases: ['品牌', '外观设置', '网站外观']
+        aliases: ['网站外观设置', '品牌', '外观设置']
       }
     ]
   }
@@ -146,25 +157,22 @@ const platformApplications: DesktopMenuApplication[] = [
 const tenantApplications: DesktopMenuApplication[] = [
   {
     id: 'tenant.overview',
-    name: '工作区总览',
-    description: '租户用量与健康概览',
+    name: '企业首页',
+    description: '企业的调用、Token 与成本概况',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
     icon: { glyph: Gauge },
-    pages: [
-      { id: 'overview', label: '总览', path: '', aliases: ['总览驾驶舱', '驾驶舱', '首页'] },
-      ...restoredPages('tenant.overview')
-    ]
+    pages: [{ id: 'overview', label: '首页', path: '', aliases: ['总览', '总览驾驶舱', '驾驶舱'] }]
   },
   {
     id: 'tenant.models-and-providers',
     name: '模型与供应商',
-    description: '供应商、模型目录与网关排障',
+    description: '供应商、模型、模型服务与请求排障',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: { glyph: Network },
+    icon: { glyph: Boxes },
     pages: [
       {
         id: 'endpoints',
@@ -180,16 +188,9 @@ const tenantApplications: DesktopMenuApplication[] = [
         details: ['models/new']
       },
       {
-        id: 'speech-recognition',
-        label: '语音识别',
-        path: 'speech-recognition',
-        aliases: ['语音', 'ASR', '转写']
-      },
-      {
-        id: 'gateway-security',
-        label: '网关安全策略',
-        path: 'gateway-security',
-        aliases: ['安全', '网关安全'],
+        id: 'model-services',
+        label: '模型服务',
+        path: 'model-services',
         permissions: ['api.manage']
       },
       {
@@ -198,23 +199,27 @@ const tenantApplications: DesktopMenuApplication[] = [
         path: 'traces',
         aliases: ['链路追踪', '调用链', 'Tracing', '排障'],
         details: ['traces/detail', 'traces/span']
+      },
+      {
+        id: 'gateway-security',
+        label: '网关安全',
+        path: 'gateway-security',
+        aliases: ['网关安全策略', '安全'],
+        permissions: ['api.manage']
+      },
+      {
+        id: 'speech-recognition',
+        label: '语音识别',
+        path: 'speech-recognition',
+        aliases: ['语音', 'ASR', '转写'],
+        permissions: ['model.manage']
       }
     ]
   },
   {
-    id: 'tenant.tags',
-    name: '全局标签',
-    description: '标签资产与资源关联检索',
-    scope: 'tenant',
-    requiresTenant: true,
-    entrancePermissions: ['workspace.access'],
-    icon: { glyph: Tags },
-    pages: [{ id: 'tags', label: '全局标签', path: 'tags', aliases: ['标签'] }]
-  },
-  {
     id: 'tenant.agent-apps',
     name: '智能体与应用',
-    description: '智能体、工作流、插件与技能治理',
+    description: '智能体、工作流、插件与技能',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
@@ -222,16 +227,16 @@ const tenantApplications: DesktopMenuApplication[] = [
     pages: [
       {
         id: 'agent-center',
-        label: '智能体管理',
+        label: '智能体',
         path: 'agent',
-        aliases: ['智能体'],
+        aliases: ['智能体管理'],
         details: ['agent/studio', 'agent/git-studio', 'agent/source-studio']
       },
       {
         id: 'workflows',
-        label: '工作流管理',
+        label: '工作流',
         path: 'workflows',
-        aliases: ['工作流', '流程编排'],
+        aliases: ['工作流管理', '流程编排'],
         details: ['workflow']
       },
       {
@@ -240,20 +245,15 @@ const tenantApplications: DesktopMenuApplication[] = [
         path: 'agent/observability',
         aliases: ['运行记录', '执行观察']
       },
-      { id: 'plugins', label: '插件治理', path: 'plugins', aliases: ['插件'] },
-      { id: 'skills', label: '技能管理', path: 'skills', aliases: ['技能'] },
-      {
-        id: 'websearch',
-        label: 'WebSearch 策略',
-        path: 'websearch',
-        aliases: ['搜索策略', '联网搜索']
-      }
+      { id: 'session-monitor', label: '会话监控', path: 'session-monitor' },
+      { id: 'plugins', label: '插件', path: 'plugins', aliases: ['插件治理'] },
+      { id: 'skills', label: '技能', path: 'skills', aliases: ['技能管理'] }
     ]
   },
   {
     id: 'tenant.organization',
     name: '组织与访问',
-    description: '用户、团队与企业集成',
+    description: '成员、团队与登录记录',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
@@ -261,38 +261,61 @@ const tenantApplications: DesktopMenuApplication[] = [
     pages: [
       {
         id: 'users',
-        label: '用户管理',
+        label: '成员',
         path: 'users',
         permissions: ['user.create'],
-        aliases: ['成员管理']
+        aliases: ['用户管理', '成员管理', '用户']
       },
+      { id: 'teams', label: '团队', path: 'teams', aliases: ['团队与成员'] },
       {
         id: 'login-events',
         label: '登录记录',
         path: 'login-events',
         permissions: ['user.create', 'audit.view']
+      }
+    ]
+  },
+  {
+    id: 'tenant.devices',
+    name: '设备与终端',
+    description: '浏览器、桌面、共享设备与节点配对',
+    scope: 'tenant',
+    requiresTenant: true,
+    entrancePermissions: ['workspace.access'],
+    icon: { glyph: MonitorCog },
+    pages: [
+      {
+        id: 'interaction-ops',
+        label: '浏览器与桌面',
+        path: 'interaction-ops',
+        permissions: ['sandbox.read']
       },
       {
-        id: 'default-password',
-        label: '默认初始密码',
-        path: 'default-password',
-        permissions: ['user.create'],
-        pending: true,
-        aliases: ['初始凭据策略', '初始密码']
+        id: 'interaction-endpoints',
+        label: '浏览器端点',
+        path: 'interaction-endpoints',
+        aliases: ['企业浏览器端点']
       },
-      { id: 'teams', label: '团队与成员', path: 'teams', aliases: ['团队'] },
       {
-        id: 'enterprise-integration',
-        label: '企业集成',
-        path: 'enterprise-integration',
-        aliases: ['组织同步', '集成']
+        id: 'interaction-devices',
+        label: '共享设备',
+        path: 'interaction-devices',
+        aliases: ['企业共享设备']
+      },
+      { id: 'node-pairing', label: '节点配对', path: 'node-pairing' },
+      {
+        id: 'computer-use-guide',
+        label: '电脑操作',
+        path: 'computer-use-guide',
+        permissions: ['sandbox.read'],
+        aliases: ['电脑操作权限', 'Computer Use']
       }
     ]
   },
   {
     id: 'tenant.cost-governance',
-    name: '成本与治理',
-    description: '用量分析、预算配额与多币种换算',
+    name: '用量与成本',
+    description: '用量分析、预算配额与汇率',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
@@ -306,40 +329,61 @@ const tenantApplications: DesktopMenuApplication[] = [
         aliases: ['用量', '成本']
       },
       {
+        id: 'quotas',
+        label: '预算与配额',
+        path: 'quotas',
+        permissions: ['quota.manage'],
+        aliases: ['预算', '配额', '限额']
+      },
+      {
         id: 'exchange-rates',
-        label: '汇率管理',
+        label: '汇率',
         path: 'exchange-rates',
         permissions: ['usage.viewAll'],
-        aliases: ['汇率']
-      },
-      ...restoredPages('tenant.cost-governance')
+        aliases: ['汇率管理']
+      }
     ]
   },
   {
-    id: 'tenant.operations',
-    name: '运行与运维',
-    description: '工作区实例、沙箱、容量、告警与运行事件',
-    scope: 'tenant',
-    requiresTenant: true,
-    icon: { glyph: Network },
-    entrancePermissions: ['workspace.access'],
-    pages: restoredPages('tenant.operations')
-  },
-  {
     id: 'tenant.audit',
-    name: '操作审计',
-    description: '租户管理操作追溯（待接通）',
+    name: '安全与审计',
+    description: '能力策略与企业管理员的操作记录',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: { glyph: FileSearch },
+    icon: { glyph: ShieldCheck },
     pages: [
       {
+        id: 'capability-policies',
+        label: '能力策略',
+        path: 'capability-policies',
+        permissions: ['capability.policy.manage']
+      },
+      {
         id: 'audit',
-        label: '操作审计',
+        label: '审计日志',
         path: 'audit',
-        permissions: ['audit.view']
+        permissions: ['audit.view'],
+        aliases: ['操作审计']
       }
+    ]
+  },
+  {
+    id: 'tenant.settings',
+    name: '企业设置',
+    description: '企业集成与标签',
+    scope: 'tenant',
+    requiresTenant: true,
+    entrancePermissions: ['workspace.access'],
+    icon: { glyph: Settings },
+    pages: [
+      {
+        id: 'enterprise-integration',
+        label: '企业集成',
+        path: 'enterprise-integration',
+        aliases: ['组织同步', '集成']
+      },
+      { id: 'tags', label: '标签', path: 'tags', aliases: ['全局标签'] }
     ]
   }
 ];
@@ -449,32 +493,27 @@ export const menuGroups: DesktopMenuGroup[] = [
   {
     id: 'group.organization',
     name: '组织与空间',
-    applicationIds: ['tenant.organization', 'platform.tenants']
+    applicationIds: ['tenant.organization', 'tenant.devices', 'platform.tenants']
   },
   {
     id: 'group.ai',
     name: 'AI 与应用管理',
-    applicationIds: [
-      'tenant.models-and-providers',
-      'tenant.agent-apps',
-      'platform.ai-resources',
-      'tenant.tags'
-    ]
+    applicationIds: ['tenant.models-and-providers', 'tenant.agent-apps', 'platform.ai-resources']
   },
   {
     id: 'group.cost',
-    name: '成本与用量',
+    name: '用量与成本',
     applicationIds: ['tenant.cost-governance', 'platform.cost-governance']
   },
   {
     id: 'group.operations',
     name: '运行与审计',
-    applicationIds: ['tenant.operations', 'platform.operations', 'tenant.audit', 'platform.audit']
+    applicationIds: ['platform.operations', 'tenant.audit', 'platform.audit']
   },
   {
     id: 'group.site',
-    name: '网站与准入',
-    applicationIds: ['platform.branding', 'platform.login-hosts']
+    name: '设置',
+    applicationIds: ['tenant.settings', 'platform.login-hosts', 'platform.branding']
   }
 ];
 

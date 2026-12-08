@@ -557,7 +557,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .agent-message-content {
     gap: 14px;
   }
