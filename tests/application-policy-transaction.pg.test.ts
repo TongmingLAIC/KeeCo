@@ -46,7 +46,7 @@ it('retains the caller transaction and identity while ignoring legacy per-operat
     };
     permissions.attachApplications(applications);
     await world.pool.query(
-      "INSERT INTO account_capability_settings(account_id,executor_key,capability,revision,enabled,mode) VALUES ($1,$2,$3,1,true,'allow')",
+      "INSERT INTO account_capability_settings(owner_id,executor_key,capability,revision,enabled,mode) VALUES ($1,$2,$3,1,true,'allow')",
       [accountId, key, capability]
     );
     const client = await world.pool.connect();
@@ -75,7 +75,7 @@ it('retains the caller transaction and identity while ignoring legacy per-operat
         1
       );
       await world.pool.query(
-        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE account_id=$1 AND executor_key=$2 AND capability=$3",
+        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE owner_id=$1 AND executor_key=$2 AND capability=$3",
         [accountId, key, capability]
       );
       await client.query('BEGIN');

@@ -1,12 +1,8 @@
 import { PublicSkillSource, SkillHubError } from '@keeco/plugins/skills';
 import { WebSearchError, type SafeWebTransport } from '@keeco/websearch';
 
-/** Public packages use the deployment's normal DNS/proxy and current tenant egress rules. */
-export function publicSkillSource(
-  transport: SafeWebTransport,
-  tenant: () => Promise<string>,
-  blacklist: (tenantId: string) => Promise<string[]> = async () => []
-) {
+/** Public packages use the deployment's normal DNS/proxy and SSRF rules. */
+export function publicSkillSource(transport: SafeWebTransport, tenant: () => Promise<string>) {
   return new PublicSkillSource(async (url, limit) => {
     const tenantId = await tenant();
     try {
@@ -17,10 +13,7 @@ export function publicSkillSource(
         purpose: 'fetch',
         allowTruncation: false,
         signal: AbortSignal.timeout(30000),
-        policy: async () => ({
-          internetBlacklist: await blacklist(tenantId),
-          internalWhitelist: []
-        }),
+        policy: async () => ({ internetBlacklist: [], internalWhitelist: [] }),
         authorizeUrl: (hop) => {
           const target = new URL(hop);
           if (target.protocol !== 'https:' || target.port || target.username || target.password)

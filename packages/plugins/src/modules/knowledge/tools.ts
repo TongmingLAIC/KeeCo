@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { EngineValue, StorageEngine } from '@keeco/storage';
 import type { KnowledgeActor, KnowledgeBase, KnowledgeService } from '@keeco/knowledge';
 import { authorizeContexts } from '@keeco/plugin-permissions/context';
 import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
@@ -11,7 +11,7 @@ import {
 } from './capabilities.js';
 
 export interface KnowledgeToolsOptions {
-  readonly pool: Pool;
+  readonly engine: StorageEngine;
   /** The host authorization entry; the module never constructs its own. */
   readonly permissions: CapabilityPermissionPort;
   readonly knowledge: KnowledgeService;
@@ -23,7 +23,7 @@ export interface KnowledgeToolsOptions {
  * live ACLs of each knowledge base before returning anything.
  */
 export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContribution[] {
-  const { pool, permissions, knowledge } = options;
+  const { engine, permissions, knowledge } = options;
   return knowledgeCapabilityDefinitions.map((definition) => ({
     id: definition.id,
     activity: definition.id === 'knowledge.sources.read' ? 'resourceRead' : 'knowledge',
@@ -35,7 +35,7 @@ export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContr
     async run(raw, run, signal, dispatch) {
       signal?.throwIfAborted();
       const { contexts, shared, revalidate } = await authorizeContexts({
-        pool,
+        engine,
         permissions,
         run,
         capability: definition.id,
@@ -60,12 +60,12 @@ export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContr
             continue;
           }
           if (shared && base.visibility === 'private') continue;
-          const row = await pool.query<{ id: string }>(
-            "SELECT id FROM knowledge_documents WHERE tenant_id=$1 AND knowledge_base_id=$2 AND engine_document_id=$3 AND status<>'deleted'",
+          const row = await engine.query(
+            "SELECT id FROM knowledge_documents WHERE tenant_id=? AND knowledge_base_id=? AND engine_document_id=? AND status<>'deleted'",
             [context.tenantId, base.id, input.engineDocumentId]
           );
           if (!row.rows[0]) throw new Error('knowledge_source_unavailable');
-          const document = await knowledge.getDocument(actor, row.rows[0].id);
+          const document = await knowledge.getDocument(actor, String(row.rows[0]['id']));
           const chunks = await knowledge.listChunks(actor, base.id, document.id, input.limit);
           signal?.throwIfAborted();
           const latest = await knowledge.get(actor, base.id);
@@ -88,34 +88,39 @@ export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContr
         throw new Error('knowledge_query_required');
       // Apply current ACLs before paging, with one global bounded page across
       // all memberships. Explicit base IDs use the same discovery boundary.
-      const page = await pool.query<{ id: string; tenant_id: string }>(
-        `SELECT b.id,b.tenant_id FROM knowledge_bases b
-        JOIN jsonb_to_recordset($1::jsonb) AS actor(tenant_id text,user_id text) ON actor.tenant_id=b.tenant_id
-        WHERE (b.visibility='tenant' OR ($2::boolean=false AND b.visibility='private' AND b.owner_user_id=actor.user_id))
-          AND ($3::text[] IS NULL OR b.id=ANY($3::text[]))
-          AND ($4::text='' OR position(lower($4) in lower(b.name || ' ' || b.description))>0)
-        ORDER BY b.created_at DESC,b.id DESC LIMIT $5 OFFSET $6`,
-        [
-          JSON.stringify(
-            contexts.map((context) => ({ tenant_id: context.tenantId, user_id: context.id }))
-          ),
-          shared,
-          input.baseIds ?? null,
-          definition.id === 'knowledge.bases.search' ? input.query : '',
-          input.limit + 1,
-          input.offset
-        ]
-      );
+      const params: EngineValue[] = [];
+      const scopes = contexts.map((context) => {
+        params.push(context.tenantId, shared ? 1 : 0, context.id);
+        return "(b.tenant_id=? AND (b.visibility='tenant' OR (?=0 AND b.visibility='private' AND b.owner_user_id=?)))";
+      });
+      const filters = [`(${scopes.join(' OR ')})`];
+      if (input.baseIds) {
+        filters.push(`b.id IN (${input.baseIds.map(() => '?').join(',')})`);
+        params.push(...input.baseIds);
+      }
+      const named = definition.id === 'knowledge.bases.search' ? input.query : '';
+      if (named) {
+        filters.push("LOWER(b.name || ' ' || b.description) LIKE ? ESCAPE '\\'");
+        params.push(`%${named.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+      }
+      const page =
+        scopes.length && input.baseIds?.length !== 0
+          ? await engine.query(
+              `SELECT b.id,b.tenant_id FROM knowledge_bases b WHERE ${filters.join(' AND ')}
+               ORDER BY b.created_at DESC,b.id DESC LIMIT ? OFFSET ?`,
+              [...params, input.limit + 1, input.offset]
+            )
+          : { rows: [] };
       const more = page.rows.length > input.limit;
       const candidates: { base: KnowledgeBase; actor: KnowledgeActor }[] = [];
       for (const row of page.rows.slice(0, input.limit)) {
-        const context = contexts.find((entry) => entry.tenantId === row.tenant_id)!;
+        const context = contexts.find((entry) => entry.tenantId === row['tenant_id'])!;
         const actor: KnowledgeActor = {
           tenantId: context.tenantId,
           userId: context.id,
           permissions: []
         };
-        const base = await knowledge.get(actor, row.id);
+        const base = await knowledge.get(actor, String(row['id']));
         if (shared && base.visibility !== 'tenant') throw new Error('permission_scope_changed');
         candidates.push({ base, actor });
       }

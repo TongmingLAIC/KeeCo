@@ -87,11 +87,11 @@ describe.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/te
           definitionDigest: permissionDigest(w.catalog[0]!.schema)
         };
         await w.pool.query(
-          "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode,authorization_scope) VALUES ($1,$2,'computer.open',true,7,'allow',$3)",
+          "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,authorization_scope) VALUES ($1,$2,'computer.open',true,7,'allow',$3)",
           [w.auth.accountId, SYSTEM_PERMISSION_KEY, scope]
         );
         await w.pool.query(
-          "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode) VALUES ($1,'builtin:assistant','computer.open',false,1,'deny')",
+          "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode) VALUES ($1,'builtin:assistant','computer.open',false,1,'deny')",
           [w.auth.accountId]
         );
         const historicalId = newEntityId();
