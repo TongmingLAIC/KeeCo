@@ -661,6 +661,39 @@ export function officeSheetViewItems(
     current?: { width: number; height: number };
     onSet?: (fit: { width: number; height: number }) => void;
     disabled?: boolean;
+  },
+  columnBreak?: {
+    active: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+  },
+  rowBreak?: {
+    active: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+  },
+  headerFooter?: {
+    current?: { header?: string; footer?: string };
+    onSet?: (change: { header?: string; footer?: string }) => void;
+    disabled?: boolean;
+  },
+  outlineSummaryRight?: {
+    summaryRight?: boolean;
+    onToggle?: (summaryRight: boolean) => void;
+    disabled?: boolean;
+  },
+  printTitles?: {
+    rows?: string;
+    columns?: string;
+    onSet?: (titles: { rows?: string; columns?: string }) => void;
+    disabled?: boolean;
+  },
+  printArea?: {
+    current?: string;
+    onSet?: (range: string) => void;
+    onClear?: () => void;
+    selection?: string;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -1078,6 +1111,109 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-fit', interfaceCopy('缩放至页面')),
+    columnBreak?.onToggle
+      ? {
+          key: 'view-column-break',
+          label: (columnBreak.active ? '✓ ' : '') + interfaceCopy('在选中列左侧分页'),
+          disabled: columnBreak.disabled,
+          onClick: columnBreak.onToggle
+        }
+      : pending('view-column-break', interfaceCopy('在选中列左侧分页')),
+    rowBreak?.onToggle
+      ? {
+          key: 'view-row-break',
+          label: (rowBreak.active ? '✓ ' : '') + interfaceCopy('在选中行上方分页'),
+          disabled: rowBreak.disabled,
+          onClick: rowBreak.onToggle
+        }
+      : pending('view-row-break', interfaceCopy('在选中行上方分页')),
+    headerFooter?.onSet
+      ? {
+          key: 'view-header-footer',
+          label: interfaceCopy('页眉页脚'),
+          disabled: headerFooter.disabled,
+          children: [
+            {
+              key: 'view-header-footer:page-number',
+              label: interfaceCopy('页脚加页码'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ footer: '&C第 &P 页，共 &N 页' })
+            },
+            {
+              key: 'view-header-footer:sheet-name',
+              label: interfaceCopy('页眉加工作表名'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ header: '&C&A' })
+            },
+            {
+              key: 'view-header-footer:clear',
+              label: interfaceCopy('清除页眉页脚'),
+              disabled:
+                headerFooter.disabled ||
+                (headerFooter.current?.header === undefined &&
+                  headerFooter.current?.footer === undefined),
+              onClick: () => headerFooter.onSet!({ header: '', footer: '' })
+            }
+          ]
+        }
+      : pending('view-header-footer', interfaceCopy('页眉页脚')),
+    outlineSummaryRight?.onToggle
+      ? {
+          key: 'view-outline-summary-right',
+          label:
+            (outlineSummaryRight.summaryRight ? '✓ ' : '') + interfaceCopy('分级汇总列在明细右侧'),
+          disabled: outlineSummaryRight.disabled,
+          onClick: () => outlineSummaryRight.onToggle!(!outlineSummaryRight.summaryRight)
+        }
+      : pending('view-outline-summary-right', interfaceCopy('分级汇总列在明细右侧')),
+    printTitles?.onSet
+      ? {
+          key: 'view-print-titles',
+          label: interfaceCopy('打印标题'),
+          disabled: printTitles.disabled,
+          children: [
+            {
+              key: 'view-print-titles:rows',
+              label: (printTitles.rows ? '✓ ' : '') + interfaceCopy('重复首行'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: '1:1', columns: printTitles.columns })
+            },
+            {
+              key: 'view-print-titles:columns',
+              label: (printTitles.columns ? '✓ ' : '') + interfaceCopy('重复首列'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: printTitles.rows, columns: 'A:A' })
+            },
+            {
+              key: 'view-print-titles:clear',
+              label: interfaceCopy('取消打印标题'),
+              disabled: printTitles.disabled || (!printTitles.rows && !printTitles.columns),
+              onClick: () => printTitles.onSet!({ rows: '', columns: '' })
+            }
+          ]
+        }
+      : pending('view-print-titles', interfaceCopy('打印标题')),
+    printArea?.onSet
+      ? {
+          key: 'view-print-area',
+          label: interfaceCopy('打印区域'),
+          disabled: printArea.disabled,
+          children: [
+            {
+              key: 'view-print-area:selection',
+              label: interfaceCopy('将所选单元格设为打印区域'),
+              disabled: printArea.disabled || !printArea.selection,
+              onClick: () => printArea.selection && printArea.onSet!(printArea.selection)
+            },
+            {
+              key: 'view-print-area:clear',
+              label: interfaceCopy('取消打印区域'),
+              disabled: printArea.disabled || !printArea.current,
+              onClick: () => printArea.onClear?.()
+            }
+          ]
+        }
+      : pending('view-print-area', interfaceCopy('打印区域')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

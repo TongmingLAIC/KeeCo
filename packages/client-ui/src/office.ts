@@ -463,6 +463,21 @@ export interface XlsxSheet {
   /** Fit-to-page dimensions in pages; absent when the sheet keeps its manual
    * scale. width/height are page counts, 0 meaning automatic. */
   pageFit?: { width: number; height: number };
+  /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
+  columnPageBreaks?: number[];
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
+  /** Printed odd-page header/footer text from headerFooter; absent when unset. */
+  printHeaderFooter?: { header?: string; footer?: string };
+  /** True when sheetPr/outlinePr@summaryRight places column summary columns to
+   *  the right of their detail; absent follows Excel's default of right. */
+  outlineSummaryRight?: boolean;
+  /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
+   *  absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
+  /** Print area range, e.g. A1:D20, from the workbook _xlnm.Print_Area; absent
+   *  means the sheet prints in full. */
+  printArea?: string;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
