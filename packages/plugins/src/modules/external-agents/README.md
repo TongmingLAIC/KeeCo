@@ -2,6 +2,27 @@
 
 每个提供方的子目录包含独立的 `kind: Agent` 根清单 `keeco.yaml`、Cordis 入口和发行包定义。`npm run bundles:build` 生成可分别安装的桌面 Bundle。智能体目录从发行清单读取显示名称、简介、图标、协议、提及别名和安装指南；本机程序的安装与连接状态由桌面宿主检测。
 
+## 探测策略（跨平台普适逻辑）
+
+探测实现集中在 `executable-discovery.ts`：全部发现来自系统机制，不硬编码任何用户特定路径；`DiscoveryPlatform`/`DiscoveryIo` 均可注入，测试用临时目录构造场景。检测与委托支持解耦——任何平台都如实报告 `installed` 与发现路径；委托门槛（win32 codex/claude-code、ACP 仅 darwin、Seatbelt 类仅 darwin）保持不变，仅影响 `supported`/状态词。
+
+| 发现来源 | win32 | unix |
+|---|---|---|
+| 程序目录 | `dirname(process.execPath)` | 同左 |
+| PATH | `process.env.PATH` 按 `;` 分割（空项丢弃、引号剥离、`~` 展开、相对项按 cwd 规范化、去重） | 同左，按 `:` 分割 |
+| 系统标准目录 | 无（PATH 已覆盖） | `/usr/local/bin`、`/opt/homebrew/bin`、`/usr/bin`、`/bin`、`/usr/sbin`、`/sbin` |
+| 家目录约定 | `%APPDATA%\npm`（npm 全局默认） | `~/.local/bin`、`~/.npm-global/bin` |
+| npm 前缀（探测） | `npm config get prefix --json` 的返回值本身 | 返回值下的 `bin/` |
+| pnpm / yarn 约定（存在性探测） | `%LOCALAPPDATA%\pnpm`、`%LOCALAPPDATA%\Yarn\bin` | `~/.local/share/pnpm`、`~/.yarn/bin` |
+| 可执行名展开 | PATHEXT 序列（默认 `.com/.exe/.cmd/.bat`）+ 裸名兜底 | 裸名 |
+| 定位兜底 | `where <name>` 输出并入候选集 | `which -a <name>` 输出并入候选集 |
+
+Shim 解析（只读文件头部，不执行）：win32 读 `.cmd`/`.bat` 前 2KB，解析 `node "...\xxx.js"` / `"%~dp0\...\xxx.js"` 目标行，记录 `resolvedTarget`；unix 解析首行 shebang（`#!/path/interp /path/script.js` 才有 script 目标）。找不到目标也按 found 处理——shim 本身即安装证据。
+
+探测量控制：候选路径有上限（512）、单探测软预算（约 3s）、npm/定位器调用各 5s 超时、失败静默跳过；扫描结果进程内 60s 单飞缓存（仿 local-performance，`cacheTtlMs: 0` 可关）。
+
+安全契约：扫描只读——stat/读文件头，从不执行发现的候选二进制（无 `--version` 探测）。扫描会启动的进程只有两类固定命令：`npm config get prefix`（npm 是宿主自身 Node 工具链的组成部分，参数为编译期常量）与系统定位器 `where`/`which`；均不接收用户或候选输入。
+
 Codex、Claude Code、OpenCode、ZCode、WorkBuddy、DeepSeek Harness、OpenClaw、Hermes Agent 和 Cursor 使用原有的 `external.<provider>.run`、`status`、`reconcile` 能力。Kimi Work 的插件只提供项目与会话索引和会话历史。桌面宿主负责插件启停、账号授权和运行时资源。
 
 各连接复用 Cordis 工具生命周期、Run／Call 执行绑定和共享会话。宿主检查提供方的启用状态、账号连接和会话审批。外部协议映射按提供方隔离，宿主启动时只恢复一次账本，装配其他插件不会误将已有插件的任务标记为中断。
@@ -39,7 +60,7 @@ OpenCode 自身会启动内部 HTTP 服务，因此宿主仅放行一个动态�
 
 ## Claude Code
 
-桌面启动时只读查找标准安装目录和用户 `.local/bin` 中的 `claude`；发现不启动任务、不自动授权。默认目录为数据根目录下 `external-agents/claude-code/profile` 与 `external-agents/claude-code/workspaces`。每个账号／会话使用独立任务目录。
+桌面启动时按「探测策略」（见上）在 PATH、家目录约定与包管理器前缀中只读查找 `claude`（win32 含 PATHEXT 展开与 shim 解析）；发现不启动任务、不自动授权。默认目录为数据根目录下 `external-agents/claude-code/profile` 与 `external-agents/claude-code/workspaces`。每个账号／会话使用独立任务目录。
 
 - `external.claude-code.status`：检查安装和配置，展示限制；不检查登录、不启动进程。
 - `external.claude-code.run`：接收明确的任务文本，返回有来源标记的执行结果。
@@ -71,7 +92,7 @@ personal:
 
 ## Codex 使用入口
 
-桌面受信宿主、本地运行账本及密钥通道均存在时，启动阶段只读查找宿主运行目录、标准安装目录和已知应用位置中的 Codex。自定义位置通过宿主配置指定。Codex 启用并完成账号连接后，会话可以使用以下工具。
+桌面受信宿主、本地运行账本及密钥通道均存在时，启动阶段按「探测策略」（见上）在 PATH、家目录约定、包管理器前缀与已知应用位置中只读查找 Codex。自定义位置通过宿主配置指定（存在+可读即计入 found，不执行）。Codex 启用并完成账号连接后，会话可以使用以下工具。
 
 - `external.codex.status`：检查安装、配置目录及支持范围。
 - `external.codex.run`：委托任务。只能传任务文本，不能传账号、外部会话 ID、程序、参数、环境变量或工作目录。

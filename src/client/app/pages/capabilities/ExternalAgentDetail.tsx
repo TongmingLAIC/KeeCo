@@ -17,7 +17,7 @@ import {
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import {
   externalAgentDisplay,
-  agentStateLabels
+  externalAgentStatusLabel
 } from '../../permissions/externalAgentPresentation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
@@ -216,7 +216,7 @@ export function ExternalAgentDetail({
           {
             label: copy('连接状态'),
             value: copy(
-              error ? '待确认' : checking ? '正在检查连接…' : agentStateLabels[agent.state]
+              error ? '待确认' : checking ? '正在检查连接…' : externalAgentStatusLabel(agent)
             )
           },
           ...(/^https:\/\//i.test(agent.installationUrl)
