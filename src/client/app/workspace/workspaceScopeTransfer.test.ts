@@ -27,7 +27,8 @@ it('preserves tabs, split ratio and local edits when the first message creates a
   );
   localStorage.setItem(editorDraftKey('tenant:other:session:new', 'office:other'), 'private');
   adoptSessionWorkspace('tenant:owner', '', 'created');
-  expect(readWorkspaceLayout(to)).toEqual({ ...layout, dismissed: [] });
+  // Layouts persist in the v2 nested shape since the storage upgrade.
+  expect(readWorkspaceLayout(to)).toEqual({ ...layout, version: 2, dismissed: [], closed: [] });
   expect(localStorage.getItem(editorDraftKey(to, 'office:word'))).toContain('手工输入');
   expect(localStorage.getItem(editorDraftKey(to, 'office:other'))).toBeNull();
   writeWorkspaceLayout(to, { ...layout, full: true });
