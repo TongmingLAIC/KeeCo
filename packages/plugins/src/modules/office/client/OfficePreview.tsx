@@ -8,6 +8,8 @@ import { Button, Popover } from '@keeco/components/basic';
 import { Check, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -33,15 +35,22 @@ import {
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { officeFailureMessage } from './officeFailureMessage';
 import { OfficeViewActive } from './officeViewState';
-import {
-  OfficeDocumentEditor,
-  officeProposalSummary,
-  type OfficeProposalReviewActions,
-  type OfficeProposalReviewState
+import type {
+  OfficeProposalReviewActions,
+  OfficeProposalReviewState
 } from './OfficeDocumentEditor';
-import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
+import {
+  OfficeProposalChanges,
+  officeProposalChanges,
+  officeProposalSummary
+} from './OfficeProposalChanges';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { OfficeReferenceSettingsProvider } from './OfficeReferenceSettings';
 import './OfficePreview.css';
+
+const OfficeDocumentEditor = lazy(() =>
+  import('./OfficeDocumentEditor').then((module) => ({ default: module.OfficeDocumentEditor }))
+);
 
 export interface PreviewFile {
   attachmentId?: string;
@@ -1385,28 +1394,30 @@ export function OfficePreviewSurface({
   void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   return (
-    <OfficeDocumentEditor
-      {...props}
-      attachmentId={props.documentId ? undefined : props.attachmentId}
-      hideVersionInfo={Boolean(workspace)}
-      onDocumentReady={workspace?.setResolvedDocumentId}
-      onSelection={workspace?.setSelection}
-      onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
-      onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}
-      focusRequest={workspace?.focusRequest}
-      collaborationId={workspace?.collaborationId}
-      annotations={workspace?.annotations}
-      submittedAnnotationIds={workspace?.submittedAnnotationIds}
-      onAddModificationAnnotation={agentEditing ? workspace?.addAnnotation : undefined}
-      onUpdateModificationAnnotation={agentEditing ? workspace?.updateAnnotation : undefined}
-      onRebindModificationAnnotation={agentEditing ? workspace?.rebindAnnotation : undefined}
-      onDeleteModificationAnnotation={agentEditing ? workspace?.deleteAnnotation : undefined}
-      onConfirmModificationAnnotations={workspace?.resolveSubmittedAnnotations}
-      onRejectModificationAnnotations={workspace?.discardSubmittedAnnotations}
-      externalProposalReview={agentEditing && Boolean(workspace)}
-      onProposalReviewStateChange={workspace?.setProposalReview}
-      registerProposalReviewActions={workspace?.registerProposalReviewActions}
-      registerCloseGuard={registerCloseGuard ?? workspace?.registerCloseGuard}
-    />
+    <Suspense fallback={<ContentState layout="fill" busy title={interfaceCopy('加载中')} />}>
+      <OfficeDocumentEditor
+        {...props}
+        attachmentId={props.documentId ? undefined : props.attachmentId}
+        hideVersionInfo={Boolean(workspace)}
+        onDocumentReady={workspace?.setResolvedDocumentId}
+        onSelection={workspace?.setSelection}
+        onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
+        onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}
+        focusRequest={workspace?.focusRequest}
+        collaborationId={workspace?.collaborationId}
+        annotations={workspace?.annotations}
+        submittedAnnotationIds={workspace?.submittedAnnotationIds}
+        onAddModificationAnnotation={agentEditing ? workspace?.addAnnotation : undefined}
+        onUpdateModificationAnnotation={agentEditing ? workspace?.updateAnnotation : undefined}
+        onRebindModificationAnnotation={agentEditing ? workspace?.rebindAnnotation : undefined}
+        onDeleteModificationAnnotation={agentEditing ? workspace?.deleteAnnotation : undefined}
+        onConfirmModificationAnnotations={workspace?.resolveSubmittedAnnotations}
+        onRejectModificationAnnotations={workspace?.discardSubmittedAnnotations}
+        externalProposalReview={agentEditing && Boolean(workspace)}
+        onProposalReviewStateChange={workspace?.setProposalReview}
+        registerProposalReviewActions={workspace?.registerProposalReviewActions}
+        registerCloseGuard={registerCloseGuard ?? workspace?.registerCloseGuard}
+      />
+    </Suspense>
   );
 }

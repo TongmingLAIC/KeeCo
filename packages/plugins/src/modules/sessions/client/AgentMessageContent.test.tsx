@@ -171,6 +171,8 @@ describe('AgentMessageContent', () => {
         : document
     );
     vi.mocked(downloadOfficeAttachment).mockRejectedValueOnce(new Error('文件下载失败，请重试。'));
+    // The preview loads its editor lazily; resolve the module before the query timeout starts.
+    await import('@keeco/plugins/documents/client/OfficeDocumentEditor');
     render(
       <OfficePreviewProvider>
         <AgentMessageContent
