@@ -11,6 +11,7 @@ import {
   documentText,
   mixedCodingObjective
 } from '../scripts/acceptance/coding-session-prelude.js';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 // Deterministic engineering checks of the verifier, explicitly NOT model quality.
 it.each([
@@ -228,7 +229,7 @@ it.each([
             emitPrelude(['project.process.run', { command: ['git', 'diff'], timeoutMs: 10000 }]);
             return;
           }
-          const receipt = JSON.parse(last.content);
+          const receipt = JSON.parse(withoutToolReceipt(last.content));
           expect(receipt.status).toBe('completed');
           expect(receipt.result.exitCode).not.toBe(0);
           expect(receipt.result.stderr.text).toBeTruthy();
@@ -249,7 +250,7 @@ it.each([
             emitPrelude(['project.git.review', { view: 'index' }]);
             return;
           }
-          const review = JSON.parse(last.content);
+          const review = JSON.parse(withoutToolReceipt(last.content));
           expect(review).toMatchObject({ reviewScope: 'metadata', patchIncluded: false });
           expect(review).not.toHaveProperty('patch');
           const next = review.nextReads.find(
@@ -259,9 +260,9 @@ it.each([
           nextPatchRead = next.arguments;
         }
         if (step >= 2 && step < 2 + paths.length)
-          versions[paths[step - 2]!] = JSON.parse(last.content).file.version;
+          versions[paths[step - 2]!] = JSON.parse(withoutToolReceipt(last.content)).file.version;
         if (step === indexStep)
-          sourceCalls = JSON.parse(last.content)
+          sourceCalls = JSON.parse(withoutToolReceipt(last.content))
             .calls.filter(
               (entry: { tool: string; goalEvidenceEligible: boolean }) =>
                 entry.goalEvidenceEligible &&
@@ -275,7 +276,7 @@ it.each([
           expect(sourceCalls).toHaveLength(1 + paths.length);
           // The index is newest first. The baseline test predates any later
           // failed Git command; do not relabel that failure as the baseline.
-          baselineCall = JSON.parse(last.content).calls.findLast(
+          baselineCall = JSON.parse(withoutToolReceipt(last.content)).calls.findLast(
             (entry: {
               tool: string;
               goalEvidenceEligible: boolean;
