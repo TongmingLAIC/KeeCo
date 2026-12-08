@@ -105,8 +105,8 @@ const HISTORY_WIDTH_KEY = 'keeco.session.history-width';
 const HISTORY_WIDTH_MIN = 200;
 const HISTORY_WIDTH_MAX = 520;
 const HISTORY_WIDTH_MAIN_RESERVE = 480;
-const HISTORY_WIDTH_FLOOR_UNIFIED = 240;
-const HISTORY_WIDTH_FLOOR_SESSION = 240;
+/** Design lower bound in every scenario: default, drag, keyboard and stored widths. */
+const HISTORY_WIDTH_FLOOR = 240;
 /** Share of the viewport used until the reader drags the column. */
 const HISTORY_WIDTH_RATIO = 0.17;
 const HISTORY_WIDTH_PREFERRED_CAP = 360;
@@ -117,7 +117,7 @@ function storedHistoryWidth() {
     if (raw == null || raw === '') return null;
     const value = Number(raw);
     if (!Number.isFinite(value)) return null;
-    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, value)));
+    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_FLOOR, value)));
   } catch {
     return null;
   }
@@ -126,7 +126,7 @@ function storedHistoryWidth() {
 function preferredHistoryWidth(floor: number, viewportWidth: number) {
   const span = Number.isFinite(viewportWidth) ? Math.max(0, viewportWidth) : 0;
   const ratioWidth = Math.min(HISTORY_WIDTH_PREFERRED_CAP, Math.round(span * HISTORY_WIDTH_RATIO));
-  return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, floor, ratioWidth));
+  return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_FLOOR, floor, ratioWidth));
 }
 export function useSharedSessionLayout() {
   useInterfaceLanguage();
@@ -209,9 +209,7 @@ function SessionLayoutHost({
   const homeRoute = Boolean(navigation) && isDesktopHome(location);
   // The startup overlay belongs to the first home opening. Later updates are local.
   const [homeStartupComplete, setHomeStartupComplete] = useState(!homeRoute);
-  const defaultHistoryWidth = navigation
-    ? HISTORY_WIDTH_FLOOR_UNIFIED
-    : HISTORY_WIDTH_FLOOR_SESSION;
+  const defaultHistoryWidth = HISTORY_WIDTH_FLOOR;
   const historyPanel = useRef<HTMLElement>(null);
   const historyDrag = useRef<{ x: number; width: number } | null>(null);
   const historyWidthCustom = useRef(storedHistoryWidth() != null);
@@ -235,7 +233,7 @@ function SessionLayoutHost({
   const applyHistoryWidth = useCallback(
     (value: number) => {
       historyWidthCustom.current = true;
-      const next = Math.round(Math.min(maxHistoryWidth(), Math.max(HISTORY_WIDTH_MIN, value)));
+      const next = Math.round(Math.min(maxHistoryWidth(), Math.max(HISTORY_WIDTH_FLOOR, value)));
       setHistoryWidth(next);
       try {
         localStorage.setItem(HISTORY_WIDTH_KEY, String(next));
@@ -890,7 +888,7 @@ function SessionLayoutHost({
                     edge="right"
                     active={historyResizing}
                     aria-label={interfaceCopy('调整会话列表宽度')}
-                    aria-valuemin={HISTORY_WIDTH_MIN}
+                    aria-valuemin={HISTORY_WIDTH_FLOOR}
                     aria-valuemax={HISTORY_WIDTH_MAX}
                     aria-valuenow={historyWidth}
                     title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
@@ -903,7 +901,7 @@ function SessionLayoutHost({
                           : event.key === 'ArrowLeft'
                             ? historyWidth - step
                             : event.key === 'Home'
-                              ? HISTORY_WIDTH_MIN
+                              ? HISTORY_WIDTH_FLOOR
                               : event.key === 'End'
                                 ? maxHistoryWidth()
                                 : undefined;
