@@ -1,4 +1,4 @@
-import { Space } from '@keeco/components/basic';
+import { DetailSection } from '@keeco/components/advanced/DetailLayout';
 import { type MemberGovernanceItem, type TeamGovernanceNode } from '@keeco/shared/api';
 import { directChildTeamIds, teamSubtreeIds } from '@keeco/shared/domain';
 import { useMembersGovernance, useTeams, useTenantUsage } from '@keeco/shared/hooks';
@@ -80,12 +80,7 @@ export function TeamUsagePanel({ teamId }: { teamId: string }) {
   const error = teamsQuery.error ?? membersQuery.error ?? usageQuery.error ?? null;
 
   return (
-    <Space
-      className="usage-quota-page team-usage-page"
-      orientation="vertical"
-      size="middle"
-      style={{ width: '100%' }}
-    >
+    <DetailSection title="团队用量" description="含下级团队成员的调用汇总。">
       <UsageInsightBoard
         subject={{
           scope: 'team',
@@ -142,7 +137,7 @@ export function TeamUsagePanel({ teamId }: { teamId: string }) {
         modelBreakdownEmptyDescription="暂无模型调用数据"
         onModelBreakdownRetry={() => void usageQuery.refetch()}
       />
-    </Space>
+    </DetailSection>
   );
 }
 

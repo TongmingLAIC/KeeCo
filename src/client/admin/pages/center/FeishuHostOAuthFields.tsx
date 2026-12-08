@@ -1,158 +1,112 @@
-import {
-  Button,
-  Col,
-  Form,
-  FieldActions,
-  Input,
-  Row,
-  Space,
-  Switch,
-  Tag,
-  Typography,
-  type FormInstance
-} from '@keeco/components/basic';
-import { Bot, CheckCircle2, Copy, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Button, Form, Input, Switch, Tag, type FormInstance } from '@keeco/components/basic';
+import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { CheckCircle2, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { HostOAuthSettings } from '@keeco/shared/api';
 import { getFeishuSetupReadiness, type HostOAuthFormValues } from './hostOAuthForm';
 import { isHostOAuthCallbackUrl } from './hostOAuth';
-
-const { Text } = Typography;
-
-interface FeishuHostOAuthFieldsProps {
-  botLink: string;
-  botLinkLoading: boolean;
-  eventCallbackUrl: string;
-  form: FormInstance<HostOAuthFormValues>;
-  onCopyBotLink: () => void;
-  onCopyEventCallback: () => void;
-  onLoadBotLink: () => void;
-  settings: HostOAuthSettings;
-}
+import { UNSUPPORTED_REASON } from './loginHostForm';
 
 export function FeishuHostOAuthFields({
-  botLink,
-  botLinkLoading,
-  eventCallbackUrl,
   form,
-  onCopyBotLink,
-  onCopyEventCallback,
-  onLoadBotLink,
   settings
-}: FeishuHostOAuthFieldsProps) {
+}: {
+  form: FormInstance<HostOAuthFormValues>;
+  settings: HostOAuthSettings;
+}) {
   const { t } = useTranslation();
   const enabled = Form.useWatch('enabled', form) ?? false;
-  const messagingEnabled = Form.useWatch('messagingEnabled', form) ?? false;
-  const webhookFallbackEnabled = Form.useWatch('webhookFallbackEnabled', form) ?? false;
   const clientId = Form.useWatch('clientId', form) ?? '';
   const clientSecret = Form.useWatch('clientSecret', form);
   const redirectUri = Form.useWatch('redirectUri', form) ?? '';
-  const eventVerificationToken = Form.useWatch('eventVerificationToken', form);
-  const eventEncryptKey = Form.useWatch('eventEncryptKey', form);
-  const values: HostOAuthFormValues = {
-    enabled,
-    messagingEnabled,
-    webhookFallbackEnabled,
-    clientId,
-    clientSecret,
-    redirectUri,
-    eventVerificationToken,
-    eventEncryptKey
-  };
-  const readiness = getFeishuSetupReadiness(values, settings);
-  const appInUse = enabled || messagingEnabled;
+  const readiness = getFeishuSetupReadiness(
+    { enabled, clientId, clientSecret, redirectUri },
+    settings
+  );
   const developerBaseUrl = clientId.trim()
     ? `https://open.feishu.cn/app/${encodeURIComponent(clientId.trim())}`
     : '';
+  const storedMessaging =
+    settings.messagingEnabled || settings.hasEventVerificationToken || settings.hasEventEncryptKey;
 
   return (
     <div className="feishu-setup-flow">
-      <SetupSection
+      <DetailSection
         title={t('loginHostDetailPage.feishuCredentialsTitle')}
+        description="飞书登录使用这一组应用凭证。"
         extra={
           readiness.credentialsReady ? (
-            <Tag color="success" icon={<CheckCircle2 size={13} />}>
+            <Tag color="success" variant="filled" icon={<CheckCircle2 size={13} aria-hidden />}>
               {t('loginHostDetailPage.feishuStepReady')}
             </Tag>
           ) : null
         }
       >
-        <Row gutter={[16, 0]}>
-          <Col xs={24} md={12}>
-            <Form.Item
-              name="clientId"
-              label={t('feishuOAuthPage.clientId')}
-              required={appInUse}
-              rules={[
-                ({ getFieldValue }) => ({
-                  validator: async (_, value) => {
-                    if (
-                      (getFieldValue('enabled') || getFieldValue('messagingEnabled')) &&
-                      !String(value ?? '').trim()
-                    ) {
-                      throw new Error(t('feishuOAuthPage.clientIdRequired'));
-                    }
+        <div className="feishu-setup-grid">
+          <Form.Item
+            name="clientId"
+            label={t('feishuOAuthPage.clientId')}
+            required={enabled}
+            rules={[
+              ({ getFieldValue }) => ({
+                validator: async (_, value) => {
+                  if (getFieldValue('enabled') && !String(value ?? '').trim()) {
+                    throw new Error(t('feishuOAuthPage.clientIdRequired'));
                   }
-                })
-              ]}
-            >
-              <Input autoComplete="off" placeholder={t('feishuOAuthPage.clientIdPlaceholder')} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={12}>
-            <Form.Item
-              name="clientSecret"
-              label={t('feishuOAuthPage.clientSecret')}
-              required={appInUse && !settings.hasClientSecret}
-              extra={
-                settings.hasClientSecret
-                  ? t('feishuOAuthPage.secretSaved', {
-                      preview: settings.clientSecretPreview || t('settings.common.configured')
-                    })
-                  : t('feishuOAuthPage.secretMissing')
-              }
-              rules={[
-                ({ getFieldValue }) => ({
-                  validator: async (_, value) => {
-                    if (
-                      (getFieldValue('enabled') || getFieldValue('messagingEnabled')) &&
-                      !settings.hasClientSecret &&
-                      !String(value ?? '').trim()
-                    ) {
-                      throw new Error(t('feishuOAuthPage.clientSecretRequired'));
-                    }
-                  }
-                })
-              ]}
-            >
-              <Input.Password
-                autoComplete="new-password"
-                placeholder={
-                  settings.hasClientSecret
-                    ? t('feishuOAuthPage.keepSecretPlaceholder')
-                    : t('feishuOAuthPage.secretPlaceholder')
                 }
-              />
-            </Form.Item>
-          </Col>
-        </Row>
-      </SetupSection>
+              })
+            ]}
+          >
+            <Input autoComplete="off" placeholder={t('feishuOAuthPage.clientIdPlaceholder')} />
+          </Form.Item>
+          <Form.Item
+            name="clientSecret"
+            label={t('feishuOAuthPage.clientSecret')}
+            required={enabled && !settings.hasClientSecret}
+            extra={
+              settings.hasClientSecret
+                ? t('feishuOAuthPage.secretSaved', {
+                    preview: settings.clientSecretPreview || t('settings.common.configured')
+                  })
+                : t('feishuOAuthPage.secretMissing')
+            }
+            rules={[
+              ({ getFieldValue }) => ({
+                validator: async (_, value) => {
+                  if (
+                    getFieldValue('enabled') &&
+                    !settings.hasClientSecret &&
+                    !String(value ?? '').trim()
+                  ) {
+                    throw new Error(t('feishuOAuthPage.clientSecretRequired'));
+                  }
+                }
+              })
+            ]}
+          >
+            <Input.Password
+              autoComplete="new-password"
+              placeholder={
+                settings.hasClientSecret
+                  ? t('feishuOAuthPage.keepSecretPlaceholder')
+                  : t('feishuOAuthPage.secretPlaceholder')
+              }
+            />
+          </Form.Item>
+        </div>
+      </DetailSection>
 
-      <SetupSection
+      <DetailSection
         title={t('loginHostDetailPage.feishuLoginTitle')}
+        description="开启后，登录页提供飞书登录；还需在「基本信息」中启用飞书登录方式。"
         extra={
           <Form.Item name="enabled" valuePropName="checked" noStyle>
-            <Switch
-              aria-label={t('loginHostDetailPage.oauthEnable')}
-              checkedChildren={t('common.enabled')}
-              unCheckedChildren={t('common.disabled')}
-            />
+            <Switch aria-label={t('loginHostDetailPage.oauthEnable')} />
           </Form.Item>
         }
       >
         {enabled ? (
-          <>
+          <div className="feishu-setup-field">
             <Form.Item
               name="redirectUri"
               label={t('feishuOAuthPage.redirectUri')}
@@ -174,251 +128,55 @@ export function FeishuHostOAuthFields({
             >
               <Input placeholder="https://your-domain/auth/callback?provider=feishu" />
             </Form.Item>
-            <ExternalSetupLink
+            <Button
+              type="link"
+              icon={<ExternalLink size={15} aria-hidden />}
               disabled={!developerBaseUrl}
-              href={developerBaseUrl ? `${developerBaseUrl}/safe` : ''}
-              label={t('loginHostDetailPage.openFeishuRedirectSettings')}
-            />
-          </>
+              href={developerBaseUrl ? `${developerBaseUrl}/safe` : undefined}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t('loginHostDetailPage.openFeishuRedirectSettings')}
+            </Button>
+          </div>
         ) : (
-          <Text type="secondary">{t('loginHostDetailPage.feishuLoginDisabledHelp')}</Text>
+          <p className="feishu-setup-muted">飞书登录已关闭，登录页不会显示飞书登录入口。</p>
         )}
-      </SetupSection>
+      </DetailSection>
 
-      <SetupSection
+      <DetailSection
         title={t('loginHostDetailPage.messageChannelTitle')}
+        description="在飞书中与智能体对话的消息接入尚未开放，此处设置不会生效。"
         extra={
-          <Form.Item name="messagingEnabled" valuePropName="checked" noStyle>
-            <Switch
-              aria-label={t('loginHostDetailPage.messageChannelEnable')}
-              checkedChildren={t('common.enabled')}
-              unCheckedChildren={t('common.disabled')}
-            />
-          </Form.Item>
+          <Tag variant="filled" color="default">
+            {UNSUPPORTED_REASON}
+          </Tag>
         }
       >
-        {messagingEnabled ? (
-          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-            <div className="feishu-connection-help">
-              <Text strong>{t('loginHostDetailPage.feishuLongConnectionTitle')}</Text>
-              <Text type="secondary">
-                {t('loginHostDetailPage.feishuLongConnectionDescription')}
-              </Text>
-            </div>
-            <div className="feishu-backend-checklist">
-              <div>
-                <Bot size={18} />
-                <span>{t('loginHostDetailPage.feishuBotChecklist')}</span>
-              </div>
-              <div>
-                <MessageCircle size={18} />
-                <span>{t('loginHostDetailPage.feishuEventChecklist')}</span>
-              </div>
-              <Space wrap>
-                <ExternalSetupLink
-                  disabled={!developerBaseUrl}
-                  href={developerBaseUrl ? `${developerBaseUrl}/auth` : ''}
-                  label={t('loginHostDetailPage.openFeishuPermissions')}
-                />
-                <ExternalSetupLink
-                  disabled={!developerBaseUrl}
-                  href={developerBaseUrl ? `${developerBaseUrl}/event` : ''}
-                  label={t('loginHostDetailPage.openFeishuEvents')}
-                />
-              </Space>
-            </div>
-
-            <div className="feishu-webhook-fallback">
-              <Form.Item
-                name="webhookFallbackEnabled"
-                label={t('loginHostDetailPage.webhookFallbackEnable')}
-                valuePropName="checked"
-                extra={t('loginHostDetailPage.webhookFallbackDescription')}
-              >
-                <Switch
-                  checkedChildren={t('common.enabled')}
-                  unCheckedChildren={t('common.disabled')}
-                />
-              </Form.Item>
-
-              {webhookFallbackEnabled ? (
-                <Row gutter={[16, 0]}>
-                  <Col span={24}>
-                    <Form.Item label={t('loginHostDetailPage.channelCallbackUrl')}>
-                      <FieldActions
-                        field={
-                          <Input
-                            aria-label={t('loginHostDetailPage.channelCallbackUrl')}
-                            value={eventCallbackUrl}
-                            readOnly
-                          />
-                        }
-                        actions={
-                          <Button
-                            icon={<Copy size={16} />}
-                            disabled={!eventCallbackUrl}
-                            onClick={onCopyEventCallback}
-                          >
-                            {t('loginHostDetailPage.copyChannelCallback')}
-                          </Button>
-                        }
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={12}>
-                    <Form.Item
-                      name="eventVerificationToken"
-                      label={t('loginHostDetailPage.eventVerificationToken')}
-                      required={!settings.hasEventVerificationToken}
-                      extra={
-                        settings.hasEventVerificationToken
-                          ? t('loginHostDetailPage.channelSecretSaved', {
-                              preview:
-                                settings.eventVerificationTokenPreview ||
-                                t('settings.common.configured')
-                            })
-                          : t('loginHostDetailPage.eventVerificationTokenMissing')
-                      }
-                      rules={[
-                        ({ getFieldValue }) => ({
-                          validator: async (_, value) => {
-                            if (
-                              getFieldValue('messagingEnabled') &&
-                              getFieldValue('webhookFallbackEnabled') &&
-                              !settings.hasEventVerificationToken &&
-                              !String(value ?? '').trim()
-                            ) {
-                              throw new Error(
-                                t('loginHostDetailPage.eventVerificationTokenRequired')
-                              );
-                            }
-                          }
-                        })
-                      ]}
-                    >
-                      <Input.Password
-                        aria-label={t('loginHostDetailPage.eventVerificationToken')}
-                        autoComplete="new-password"
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={12}>
-                    <Form.Item
-                      name="eventEncryptKey"
-                      label={t('loginHostDetailPage.eventEncryptKey')}
-                      extra={
-                        settings.hasEventEncryptKey
-                          ? t('loginHostDetailPage.channelSecretSaved', {
-                              preview:
-                                settings.eventEncryptKeyPreview || t('settings.common.configured')
-                            })
-                          : t('loginHostDetailPage.eventEncryptKeyRecommended')
-                      }
-                    >
-                      <Input.Password
-                        aria-label={t('loginHostDetailPage.eventEncryptKey')}
-                        autoComplete="new-password"
-                      />
-                    </Form.Item>
-                  </Col>
-                </Row>
-              ) : null}
-            </div>
-
-            <Form.Item
-              label={t('loginHostDetailPage.botShareLink')}
-              extra={
-                settings.messagingReady
-                  ? t('loginHostDetailPage.botShareLinkHint')
-                  : t('loginHostDetailPage.saveBeforeBotLink')
+        {storedMessaging ? (
+          <FieldGrid
+            items={[
+              {
+                key: 'messaging',
+                label: '已保存的消息接入开关',
+                value: settings.messagingEnabled ? '开启（未生效）' : '关闭'
+              },
+              {
+                key: 'token',
+                label: 'Verification Token',
+                value: settings.hasEventVerificationToken ? '已保存（未使用）' : '未保存'
+              },
+              {
+                key: 'encrypt',
+                label: 'Encrypt Key',
+                value: settings.hasEventEncryptKey ? '已保存（未使用）' : '未保存'
               }
-            >
-              <FieldActions
-                field={
-                  <Input
-                    aria-label={t('loginHostDetailPage.botShareLink')}
-                    value={botLink}
-                    readOnly
-                    placeholder={t('loginHostDetailPage.botShareLinkPlaceholder')}
-                  />
-                }
-                actions={
-                  <>
-                    <Button
-                      loading={botLinkLoading}
-                      disabled={!settings.messagingReady}
-                      onClick={onLoadBotLink}
-                    >
-                      {t('loginHostDetailPage.botShareLinkGenerate')}
-                    </Button>
-                    <Button icon={<Copy size={16} />} disabled={!botLink} onClick={onCopyBotLink}>
-                      {t('loginHostDetailPage.copyChannelCallback')}
-                    </Button>
-                  </>
-                }
-              />
-            </Form.Item>
-
-            <div className="channel-capability-summary">
-              <ShieldCheck size={17} />
-              <div>
-                <Space wrap size={[6, 6]}>
-                  <Tag>{t('loginHostDetailPage.channelCapabilityP2P')}</Tag>
-                  <Tag>{t('loginHostDetailPage.channelCapabilityGroup')}</Tag>
-                  <Tag>{t('loginHostDetailPage.channelCapabilityText')}</Tag>
-                  <Tag>{t('loginHostDetailPage.channelCapabilityReply')}</Tag>
-                  <Tag>{t('loginHostDetailPage.channelCapabilityBoundUser')}</Tag>
-                </Space>
-              </div>
-            </div>
-          </Space>
+            ]}
+          />
         ) : (
-          <Text type="secondary">{t('loginHostDetailPage.feishuMessagingDisabledHelp')}</Text>
+          <p className="feishu-setup-muted">没有已保存的消息接入设置。</p>
         )}
-      </SetupSection>
+      </DetailSection>
     </div>
-  );
-}
-
-function SetupSection({
-  title,
-  extra,
-  children
-}: {
-  title: string;
-  extra?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="feishu-setup-section" aria-label={title}>
-      <header className="feishu-setup-section-header">
-        <h3>{title}</h3>
-        {extra}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function ExternalSetupLink({
-  disabled,
-  href,
-  label
-}: {
-  disabled: boolean;
-  href: string;
-  label: string;
-}) {
-  return (
-    <Button
-      type="link"
-      icon={<ExternalLink size={15} />}
-      disabled={disabled}
-      href={disabled ? undefined : href}
-      target="_blank"
-      rel="noreferrer"
-    >
-      {label}
-    </Button>
   );
 }

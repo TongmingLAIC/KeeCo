@@ -8,9 +8,9 @@ describe('tenant agent navigation', () => {
     const agentCenter = items.find((item) => item.key === 'agent-center');
     const workflows = items.find((item) => item.key === 'workflows');
 
-    expect(agentCenter?.fallbackLabel).toBe('智能体管理');
+    expect(agentCenter?.fallbackLabel).toBe('智能体');
     expect(agentCenter?.to).toBe('/tenant/agent?tid=tenant-1');
-    expect(workflows?.fallbackLabel).toBe('工作流管理');
+    expect(workflows?.fallbackLabel).toBe('工作流');
     expect(workflows?.to).toBe('/tenant/workflows?tid=tenant-1');
     expect(items.find((item) => item.key === 'agent-executions')).toBeUndefined();
   });

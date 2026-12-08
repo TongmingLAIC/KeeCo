@@ -1,5 +1,8 @@
 import type { UpdateLoginHostRequest } from '@keeco/shared/api';
 
+/** Shown beside login settings the login flow does not read. */
+export const UNSUPPORTED_REASON = '当前版本暂不支持';
+
 export interface HostFormValues {
   hostname: string;
   displayName: string;

@@ -99,47 +99,38 @@ it('rejects malformed or duplicate hosts and retains the draft after a concurren
   });
 });
 
-it('keeps the hostname read-only and validates hidden mail fields before retrying a failed save', async () => {
-  const close = vi.fn();
-  update.mockRejectedValueOnce(new ApiError(503, 'Service offline')).mockResolvedValueOnce({
+it('keeps unsupported methods and stored mail settings read-only and sends them back unchanged', async () => {
+  const stored: LoginHost = {
     ...host,
     emailOtpEnabled: true,
     smtpHost: 'smtp.example.org',
     smtpFromAddress: 'sender@example.org',
     hasSmtpPassword: true
-  });
-  show(<LoginHostBasicDrawer host={host} onClose={close} />);
+  };
+  update.mockResolvedValueOnce({ ...stored, displayName: '主站 2' });
+  show(<LoginHostBasicDrawer host={stored} onClose={vi.fn()} />);
   expect((screen.getByRole('textbox', { name: '域名' }) as HTMLInputElement).readOnly).toBe(true);
-  expect(screen.getAllByRole('switch')).toHaveLength(6);
-  fireEvent.click(screen.getByRole('switch', { name: '邮箱验证码' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() =>
-    expect(screen.getByRole('tab', { name: '邮件服务' }).getAttribute('aria-selected')).toBe('true')
+  for (const name of ['邮箱验证码', '钉钉', '企业微信']) {
+    expect((screen.getByRole('switch', { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
+  expect(screen.getByRole('switch', { name: '邮箱验证码' }).getAttribute('aria-checked')).toBe(
+    'true'
   );
-  await screen.findByText('请输入 SMTP 服务器');
-  expect(update).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByRole('textbox', { name: 'SMTP 服务器' }), {
-    target: { value: 'smtp.example.org' }
+  expect(screen.getByText('smtp.example.org')).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'SMTP 服务器' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '显示名称' }), {
+    target: { value: '主站 2' }
   });
-  fireEvent.change(screen.getByLabelText('SMTP 密码'), { target: { value: ' spaced secret ' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '发件地址' }), {
-    target: { value: 'sender@example.org' }
-  });
-  fireEvent.click(screen.getByRole('tab', { name: '基本配置' }));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await screen.findByText('Service offline');
-  fireEvent.click(screen.getByRole('tab', { name: '邮件服务' }));
-  expect((screen.getByLabelText('SMTP 密码') as HTMLInputElement).value).toBe(' spaced secret ');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await screen.findByText('SMTP 密码 · 已保存');
-  expect(update).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
   expect(update.mock.lastCall?.[0].body).toMatchObject({
     hostname: host.hostname,
-    smtpPassword: ' spaced secret ',
-    emailOtpEnabled: true
+    displayName: '主站 2',
+    emailOtpEnabled: true,
+    smtpHost: 'smtp.example.org',
+    smtpFromAddress: 'sender@example.org'
   });
-  expect((screen.getByLabelText('SMTP 密码', { exact: false }) as HTMLInputElement).value).toBe('');
-  expect(close).not.toHaveBeenCalled();
+  expect(update.mock.lastCall?.[0].body).not.toHaveProperty('smtpPassword');
 });
 
 it('shows a localized permission error and keeps inputs when saving is forbidden', async () => {
@@ -165,9 +156,7 @@ it('blocks saving when every sign-in method would be turned off', async () => {
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   const dialog = await screen.findByRole('dialog', { name: '至少保留一种登录方式' });
   expect(
-    within(dialog).getByText(
-      '该域名的登录方式已全部关闭。请先确认另一种登录方式可用，再停用当前方式。'
-    )
+    within(dialog).getByText('当前版本可用的登录方式是密码和飞书，请至少保留其中一种。')
   ).toBeTruthy();
   expect(update).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: '返回修改' }));

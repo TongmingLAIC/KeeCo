@@ -19,6 +19,7 @@ import {
   type LanguageProtocol
 } from '@keeco/contracts/language-protocol';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import {
   ApiError,
   type CatalogView,
@@ -55,16 +56,17 @@ import {
   App,
   Button,
   Checkbox,
+  ContentState,
   Disclosure,
   Drawer,
-  Dropdown,
   Form,
   QueryState,
   Select,
-  Space,
   Grid,
   Pagination,
   InlineTabs,
+  Tag,
+  Tooltip,
   Typography,
   useHighImpactConfirm
 } from '@keeco/components/basic';
@@ -76,10 +78,13 @@ import {
   isHttpOrHttpsUrl,
   type ProviderFormValues
 } from '@keeco/components/advanced';
+import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { ChevronDown } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Boxes, KeyRound, Plus, Server } from 'lucide-react';
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import { openModelDetailInNewTab } from './modelDetailNavigation';
 import {
@@ -98,6 +103,11 @@ const PROTOCOL_DETAILS: Record<ModelProtocol, { label: string; endpoint: string;
     label: '多模态 Embedding',
     endpoint: '/multimodal-embeddings',
     note: ''
+  },
+  'ark.multimodal.embeddings': {
+    label: '方舟多模态向量',
+    endpoint: '/embeddings/multimodal',
+    note: '每次请求对单组输入生成一个向量。'
   },
   'jina.embeddings': { label: 'Jina Embeddings', endpoint: '/embeddings', note: '' },
   'gemini.embeddings': {
@@ -356,10 +366,23 @@ export default function ProvidersPage() {
   const directoryRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const directoryScroll = useRef(0);
-  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const detailHeading = useRef<HTMLSpanElement>(null);
   const [form] = Form.useForm<ProviderFormValues>();
-  const [providerSearchQuery, setProviderSearchQuery] = useState('');
-  const [providerStatusFilter, setProviderStatusFilter] = useState<string>('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const providerSearchQuery = searchParams.get('q') ?? '';
+  const providerStatusFilter = ['active', 'disabled'].includes(searchParams.get('status') ?? '')
+    ? (searchParams.get('status') as ProviderView['status'])
+    : '';
+  const setProviderFilters = (patch: { q?: string; status?: string }) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(patch)) {
+      if (value?.trim()) next.set(key, value);
+      else next.delete(key);
+    }
+    setSearchParams(next, { replace: true });
+    setCurrent(1);
+  };
+  const providerFiltersActive = Boolean(providerSearchQuery.trim() || providerStatusFilter);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveClearedSecret, setSaveClearedSecret] = useState(false);
   const [saveNotice, setSaveNotice] = useState<'saved' | null>(null);
@@ -631,7 +654,7 @@ export default function ProvidersPage() {
         <ProviderDirectory
           value={presetId}
           onChange={(id) => {
-            const preset = setupProviders.find((item) => item.id === id);
+            const preset = setupProviders().find((item) => item.id === id);
             setPresetId(id);
             form.setFieldsValue({
               providerKey: preset?.id ?? '',
@@ -661,38 +684,96 @@ export default function ProvidersPage() {
     </Form>
   );
 
+  const catalogReady = Boolean(catalogQuery.data) && !catalogQuery.error;
   const detailTitle = isEditMode ? (editingProvider?.name ?? '供应商详情') : '新增供应商';
   const scope = editingProvider?.modelOrigin?.endsWith('personal') ? '个人资源' : '企业资源';
-  const title = (
-    <h2 ref={detailHeading} tabIndex={-1} className="provider-detail-title">
-      {detailTitle}
-    </h2>
-  );
   const dismiss = () => {
     if (!saving) closeEditor();
   };
+  const editingModelCount = editingProvider
+    ? (modelCountsByProvider.get(editingProvider.id) ?? 0)
+    : 0;
   const detailBody = editor.open && (
     <>
-      <div className="provider-detail-heading">
-        {compact && (
-          <Button type="link" onClick={dismiss} disabled={saving}>
-            返回
+      <DetailSummary
+        icon={
+          editingProvider ? (
+            <ProviderMark name={editingProvider.name} address={editingProvider.baseUrl} />
+          ) : (
+            <Server size={20} aria-hidden />
+          )
+        }
+        title={
+          <span ref={detailHeading} tabIndex={-1} className="provider-detail-title">
+            {detailTitle}
+          </span>
+        }
+        meta={
+          editingProvider ? (
+            <>
+              <Tag
+                bordered={false}
+                color={editingProvider.status === 'active' ? 'success' : 'default'}
+              >
+                {editingProvider.status === 'active' ? '启用' : '停用'}
+              </Tag>
+              <Tag
+                bordered={false}
+                color={credentialStatusColor(editingProvider.credentialStatus)}
+                title={editingProvider.credentialMessage}
+              >
+                凭据{credentialStatusLabel(editingProvider.credentialStatus)}
+              </Tag>
+            </>
+          ) : undefined
+        }
+        subtitle={
+          isEditMode
+            ? [tenantName, scope].filter(Boolean).join(' · ')
+            : '选择服务商预设，填写连接地址与密钥后保存。'
+        }
+        actions={
+          <Button onClick={dismiss} disabled={saving}>
+            {compact ? '返回' : '关闭'}
           </Button>
-        )}
-        {title}
-        {!compact && (
-          <Button type="link" onClick={dismiss} disabled={saving}>
-            关闭
-          </Button>
-        )}
-      </div>
-      <p className="provider-resource-scope">{[tenantName, scope].filter(Boolean).join(' · ')}</p>
+        }
+      />
       {isEditMode && editingProvider ? (
         <InlineTabs
           activeKey={drawerTab}
           onChange={(key) => setDrawerTab(key as ProviderDrawerTab)}
           items={[
-            { key: 'config', label: '配置', forceRender: true, children: configForm },
+            {
+              key: 'config',
+              label: '配置',
+              forceRender: true,
+              children: (
+                <>
+                  <DetailSection title="概览">
+                    <FieldGrid
+                      items={[
+                        {
+                          label: '已配置模型',
+                          value: catalogReady ? (
+                            <Button
+                              type="link"
+                              inline
+                              onClick={() => manageModels(editingProvider)}
+                            >
+                              {editingModelCount.toLocaleString(interfaceLocale())} 个
+                            </Button>
+                          ) : (
+                            ''
+                          )
+                        },
+                        { label: '供应商 ID', value: editingProvider.id, copy: true }
+                      ]}
+                    />
+                  </DetailSection>
+                  <DetailSection title="连接与限额">{configForm}</DetailSection>
+                </>
+              )
+            },
             {
               key: 'protocols',
               label: '协议检测',
@@ -762,48 +843,32 @@ export default function ProvidersPage() {
     );
   const page = Math.min(current, Math.max(1, Math.ceil(filteredProviderRows.length / pageSize)));
   const visibleRows = filteredProviderRows.slice((page - 1) * pageSize, page * pageSize);
+  const activeProviders = providerRows.filter((provider) => provider.status === 'active');
+  const missingCredentials = activeProviders.filter(
+    (provider) => provider.credentialStatus === 'missing'
+  ).length;
+  const unavailableCredentials = activeProviders.filter(
+    (provider) => provider.credentialStatus === 'unavailable'
+  ).length;
+  const enabledModels = catalog.filter((model) => model.status === 'enabled').length;
+  const clearFilters = () => setProviderFilters({ q: undefined, status: undefined });
+  const createButton = (
+    <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+      新增供应商
+    </Button>
+  );
+  const openFromRow = (event: MouseEvent<HTMLTableRowElement>, provider: ProviderView) => {
+    if ((event.target as HTMLElement).closest('button, a, [role="menuitem"]')) return;
+    openEdit(provider);
+  };
   return (
     <ProPageContainer surface="admin" className="tenant-endpoints-page">
       {highImpact.node}
-      <div ref={directoryRef} hidden={compact && editor.open}>
-        <div className="provider-page-toolbar">
-          <div className="provider-filters">
-            <UnifiedSearchInput
-              className="provider-directory-search"
-              value={providerSearchQuery}
-              placeholder="搜索名称、标识或地址"
-              onChange={(query) => {
-                setProviderSearchQuery(query);
-                setCurrent(1);
-              }}
-            />
-            <Select
-              className="provider-status-filter"
-              value={providerStatusFilter || undefined}
-              aria-label="供应商状态"
-              placeholder="全部状态"
-              allowClear
-              options={[
-                { label: '启用', value: 'active' },
-                { label: '停用', value: 'disabled' }
-              ]}
-              onChange={(value) => {
-                setProviderStatusFilter(value ?? '');
-                setCurrent(1);
-              }}
-            />
-            <Button
-              type="link"
-              onClick={() => {
-                setProviderSearchQuery('');
-                setProviderStatusFilter('');
-                setCurrent(1);
-              }}
-            >
-              重置
-            </Button>
-          </div>
-          <div className="provider-toolbar-actions">
+      <div ref={directoryRef} className="provider-page" hidden={compact && editor.open}>
+        <PageHeader
+          title="供应商"
+          description="管理上游模型服务的连接地址、凭据、限额与协议检测。"
+          actions={
             <Button
               variant="outlined"
               loading={providersQuery.isFetching}
@@ -811,134 +876,228 @@ export default function ProvidersPage() {
             >
               刷新
             </Button>
-            <Button type="primary" onClick={openCreate}>
-              新增供应商
-            </Button>
-          </div>
-        </div>
-        <QueryState
-          isLoading={providersQuery.isLoading}
-          error={providersQuery.error}
-          data={filteredProviderRows}
-          isEmpty={(rows) => !rows.length}
-          onRetry={() => void providersQuery.refetch()}
-          emptyDescription={providerRows.length ? '无匹配供应商' : '暂无供应商'}
-        >
-          {() => (
-            <>
-              <table className="provider-directory" aria-label="供应商">
-                <thead>
-                  <tr>
-                    {[
-                      '供应商',
-                      '连接地址',
-                      '状态',
-                      '每日消费上限（微单位）',
-                      '凭据',
-                      '协议检测',
-                      '已配置模型',
-                      '操作'
-                    ].map((label) => (
-                      <th scope="col" key={label}>
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRows.map((provider) => {
-                    const count = modelCountsByProvider.get(provider.id) ?? 0;
-                    const catalogReady = Boolean(catalogQuery.data) && !catalogQuery.error;
-                    const deleteReason = !catalogReady
-                      ? '尚未确认关联模型'
-                      : count
-                        ? `仍关联 ${count} 个模型，请先解除模型绑定`
-                        : undefined;
-                    return (
-                      <tr key={provider.id}>
-                        <td className="provider-identity">
-                          <Button type="link" inline onClick={() => openEdit(provider)}>
-                            <ProviderMark name={provider.name} address={provider.baseUrl} />
-                            {provider.name}
-                          </Button>
-                          <span>{provider.providerKey}</span>
-                        </td>
-                        <td data-label="连接地址">
-                          <span className="provider-address" title={provider.baseUrl}>
-                            {provider.baseUrl}
-                          </span>
-                        </td>
-                        <td data-label="状态">{provider.status === 'active' ? '启用' : '停用'}</td>
-                        <td data-label="每日消费上限（微单位）">
-                          {provider.spendLimitMicros
-                            ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
-                            : '不限'}
-                        </td>
-                        <td data-label="凭据">
-                          <span
-                            className={
-                              provider.credentialStatus === 'ok' || !provider.credentialStatus
-                                ? undefined
-                                : 'provider-status-alert'
-                            }
-                          >
-                            {credentialStatusLabel(provider.credentialStatus)}
-                          </span>
-                        </td>
-                        <td data-label="协议检测">
-                          <ProviderProtocolLink
-                            provider={provider}
-                            onOpen={() => openEdit(provider, 'protocols')}
-                          />
-                        </td>
-                        <td data-label="已配置模型">
-                          {catalogReady ? count.toLocaleString(interfaceLocale()) : '—'}
-                        </td>
-                        <td className="provider-row-actions">
-                          <Button inline type="link" onClick={() => openEdit(provider, 'models')}>
-                            模型
-                          </Button>
-                          <Dropdown
-                            trigger={['click']}
-                            menu={{
-                              items: [
-                                {
-                                  key: 'delete',
-                                  label: <span title={deleteReason}>删除</span>,
-                                  disabled: Boolean(deleteReason),
-                                  danger: true,
-                                  onClick: () => confirmRemoveProvider(provider)
-                                }
-                              ]
-                            }}
-                          >
-                            <Button type="link" inline aria-haspopup="menu">
-                              更多 <ChevronDown size={12} />
-                            </Button>
-                          </Dropdown>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <div className="provider-pagination">
-                <Text type="secondary">共 {filteredProviderRows.length} 个供应商</Text>
-                <Pagination
-                  size="small"
-                  current={page}
-                  total={filteredProviderRows.length}
-                  pageSize={pageSize}
-                  showSizeChanger
-                  onChange={(next, size) => {
-                    setCurrent(next);
-                    setPageSize(size);
-                  }}
+          }
+          primaryAction={createButton}
+        />
+        <MetricGrid label="供应商概况">
+          <MetricCard
+            label="供应商"
+            icon={Server}
+            loading={providersQuery.isLoading}
+            unavailable={!providersQuery.data}
+            value={providerRows.length.toLocaleString(interfaceLocale())}
+            unit="个"
+            meta={
+              providersQuery.data
+                ? `启用 ${activeProviders.length} · 停用 ${providerRows.length - activeProviders.length}`
+                : '供应商列表暂不可用'
+            }
+          />
+          <MetricCard
+            label="凭据待处理"
+            icon={KeyRound}
+            tone={missingCredentials + unavailableCredentials > 0 ? 'warning' : 'success'}
+            loading={providersQuery.isLoading}
+            unavailable={!providersQuery.data}
+            value={(missingCredentials + unavailableCredentials).toLocaleString(interfaceLocale())}
+            unit="个"
+            meta={
+              providersQuery.data
+                ? `未配置 ${missingCredentials} · 不可用 ${unavailableCredentials}`
+                : '供应商列表暂不可用'
+            }
+          />
+          <MetricCard
+            label="已配置模型"
+            icon={Boxes}
+            loading={catalogQuery.isLoading}
+            unavailable={!catalogReady}
+            value={catalog.length.toLocaleString(interfaceLocale())}
+            unit="个"
+            meta={
+              catalogReady
+                ? `启用 ${enabledModels} · 停用 ${catalog.length - enabledModels}`
+                : '模型目录暂不可用'
+            }
+            to={rebaseAdminHref(tenantRoute(tenantId, 'models'), pathname)}
+          />
+        </MetricGrid>
+        <PagePanel title="供应商列表" flush aria-busy={providersQuery.isLoading}>
+          <ListToolbar className="provider-filters">
+            <UnifiedSearchInput
+              className="provider-directory-search"
+              value={providerSearchQuery}
+              placeholder="搜索名称、标识或地址"
+              onChange={(query) => setProviderFilters({ q: query })}
+            />
+            <Select
+              className="provider-status-filter"
+              value={providerStatusFilter || 'all'}
+              aria-label="供应商状态"
+              options={[
+                { label: '全部状态', value: 'all' },
+                { label: '启用', value: 'active' },
+                { label: '停用', value: 'disabled' }
+              ]}
+              onChange={(value: string) =>
+                setProviderFilters({ status: value === 'all' ? undefined : value })
+              }
+            />
+            {providerFiltersActive && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+          </ListToolbar>
+          <QueryState
+            isLoading={providersQuery.isLoading}
+            error={providersQuery.error}
+            data={providersQuery.data ? filteredProviderRows : undefined}
+            isEmpty={(rows) => !rows.length}
+            onRetry={() => void providersQuery.refetch()}
+            errorMessage="供应商列表加载失败"
+            empty={
+              providerRows.length ? (
+                <ContentState
+                  icon={<Server size={32} aria-hidden />}
+                  title="没有匹配的供应商"
+                  description="调整搜索词或状态后再试。"
+                  actions={<Button onClick={clearFilters}>清除筛选</Button>}
                 />
-              </div>
-            </>
-          )}
-        </QueryState>
+              ) : (
+                <ContentState
+                  icon={<Server size={32} aria-hidden />}
+                  title="还没有供应商"
+                  description="接入第一个供应商后，即可为企业配置可调用的模型。"
+                  actions={
+                    <Button type="primary" onClick={openCreate}>
+                      新增供应商
+                    </Button>
+                  }
+                />
+              )
+            }
+          >
+            {() => (
+              <>
+                <table className="provider-directory" aria-label="供应商">
+                  <thead>
+                    <tr>
+                      {[
+                        '供应商',
+                        '连接地址',
+                        '状态',
+                        '每日消费上限（微单位）',
+                        '凭据',
+                        '协议检测',
+                        '已配置模型',
+                        '操作'
+                      ].map((label) => (
+                        <th scope="col" key={label}>
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.map((provider) => {
+                      const count = modelCountsByProvider.get(provider.id) ?? 0;
+                      const deleteReason = !catalogReady
+                        ? '尚未确认关联模型'
+                        : count
+                          ? `仍关联 ${count} 个模型，请先解除模型绑定`
+                          : undefined;
+                      return (
+                        <tr key={provider.id} onClick={(event) => openFromRow(event, provider)}>
+                          <td>
+                            <div className="provider-row-identity">
+                              <ProviderMark name={provider.name} address={provider.baseUrl} />
+                              <div>
+                                <Button type="link" inline onClick={() => openEdit(provider)}>
+                                  {provider.name}
+                                </Button>
+                                <span>{provider.providerKey}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td data-label="连接地址">
+                            <span className="provider-address" title={provider.baseUrl}>
+                              {provider.baseUrl}
+                            </span>
+                          </td>
+                          <td data-label="状态">
+                            <Tag
+                              bordered={false}
+                              color={provider.status === 'active' ? 'success' : 'default'}
+                            >
+                              {provider.status === 'active' ? '启用' : '停用'}
+                            </Tag>
+                          </td>
+                          <td data-label="每日消费上限（微单位）">
+                            {provider.spendLimitMicros
+                              ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
+                              : '不限'}
+                          </td>
+                          <td data-label="凭据">
+                            <Tag
+                              bordered={false}
+                              color={credentialStatusColor(provider.credentialStatus)}
+                              title={provider.credentialMessage}
+                            >
+                              {credentialStatusLabel(provider.credentialStatus)}
+                            </Tag>
+                          </td>
+                          <td data-label="协议检测">
+                            <ProviderProtocolLink
+                              provider={provider}
+                              onOpen={() => openEdit(provider, 'protocols')}
+                            />
+                          </td>
+                          <td data-label="已配置模型">
+                            {catalogReady ? count.toLocaleString(interfaceLocale()) : '—'}
+                          </td>
+                          <td className="provider-row-actions">
+                            <Button inline type="link" onClick={() => openEdit(provider, 'models')}>
+                              模型
+                            </Button>
+                            <Tooltip title={deleteReason}>
+                              <span>
+                                <Button
+                                  inline
+                                  type="link"
+                                  danger
+                                  disabled={Boolean(deleteReason)}
+                                  aria-label={`删除 ${provider.name}`}
+                                  onClick={() => confirmRemoveProvider(provider)}
+                                >
+                                  删除
+                                </Button>
+                              </span>
+                            </Tooltip>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="provider-pagination">
+                  <Text type="secondary">共 {filteredProviderRows.length} 个供应商</Text>
+                  <Pagination
+                    size="small"
+                    current={page}
+                    total={filteredProviderRows.length}
+                    pageSize={pageSize}
+                    showSizeChanger
+                    onChange={(next, size) => {
+                      setCurrent(next);
+                      setPageSize(size);
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </QueryState>
+        </PagePanel>
       </div>
       {editor.open &&
         (compact ? (
@@ -951,7 +1110,7 @@ export default function ProvidersPage() {
             open
             headerHidden
             aria-label={detailTitle}
-            overlaySize={drawerTab === 'config' ? 'standard' : 'form'}
+            overlaySize="form"
             onClose={dismiss}
             footer={footer || undefined}
           >
@@ -1075,8 +1234,10 @@ function ProtocolCheckPanel({
   );
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <p className="provider-note">检测使用已保存的配置，结果仅确认接口，模型调用仍需单独验证。</p>
+    <DetailSection
+      title="协议接口"
+      description="检测使用已保存的配置，结果仅确认接口存在，模型调用仍需单独验证。"
+    >
       {provider.status !== 'active' ? (
         <Alert showIcon type="warning" title="供应商已停用，无法执行新检测" />
       ) : null}
@@ -1107,7 +1268,7 @@ function ProtocolCheckPanel({
           />
         )}
       </QueryState>
-    </Space>
+    </DetailSection>
   );
 }
 
@@ -1124,13 +1285,18 @@ function ProtocolCheckConclusion({
   );
   return (
     <div className="provider-protocol-evidence">
-      <StatusNotice
-        as="span"
-        tone="info"
-        className={presentation.tone === 'error' ? 'provider-status-alert' : undefined}
+      <Tag
+        bordered={false}
+        color={
+          presentation.tone === 'error'
+            ? 'error'
+            : presentation.http && presentation.conclusion === '接口存在'
+              ? 'success'
+              : 'default'
+        }
       >
         {presentation.conclusion}
-      </StatusNotice>
+      </Tag>
       {presentation.http ? (
         <span className="provider-protocol-meta">{presentation.http}</span>
       ) : null}
@@ -1143,6 +1309,13 @@ function credentialStatusLabel(status?: ProviderView['credentialStatus']) {
   if (status === 'missing') return '未配置';
   if (status === 'unavailable') return '不可用';
   return '未知';
+}
+
+function credentialStatusColor(status?: ProviderView['credentialStatus']) {
+  if (status === 'ok') return 'success';
+  if (status === 'missing') return 'warning';
+  if (status === 'unavailable') return 'error';
+  return 'default';
 }
 
 export function ProviderModelsTab({
@@ -1188,10 +1361,11 @@ export function ProviderModelsTab({
       matchSetupProvider(provider.baseUrl)?.protocol ??
       (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat')
   );
+  const manualRegistration = requiresManualModelRegistration(provider.baseUrl, protocol);
   const result = useQuery({
     queryKey: ['provider-model-discovery', provider.id, provider.updatedAt, protocol],
     queryFn: () => providersApi.discoverModels({ providerId: provider.id, protocol }),
-    enabled: provider.status === 'active' && active,
+    enabled: !manualRegistration && provider.status === 'active' && active,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false
@@ -1256,226 +1430,240 @@ export function ProviderModelsTab({
     setSelected((current) => toggleAllVisibleModels(current, ids, checked));
   }
   return (
-    <section className="provider-models">
-      {addingModel && showBatch && (
-        <ProviderModelDialog
-          scope="enterprise"
-          initialProtocol={protocol}
-          provider={provider}
-          models={configuredModels}
-          create={create}
-          update={update}
-          onClose={() => setAddingModel(false)}
-        />
-      )}
-      <div className="provider-model-tools">
-        <UnifiedSearchInput
-          className="provider-model-search"
-          value={search}
-          onChange={setSearch}
-          placeholder="搜索上游模型"
-        />
-        {showBatch && (
-          <Button disabled={!catalogReady || batch.isPending} onClick={() => setAddingModel(true)}>
-            手动新增模型
-          </Button>
+    <DetailSection
+      title="上游模型"
+      description="读取供应商当前可调用的模型，选择后启用到企业模型目录。"
+    >
+      <div className="provider-models">
+        {addingModel && showBatch && (
+          <ProviderModelDialog
+            scope="enterprise"
+            initialProtocol={protocol}
+            provider={provider}
+            models={configuredModels}
+            create={create}
+            update={update}
+            onClose={() => setAddingModel(false)}
+          />
         )}
-        <Button
-          variant="outlined"
-          loading={result.isFetching}
-          disabled={batch.isPending || provider.status !== 'active'}
-          onClick={() => void result.refetch()}
-        >
-          {result.data || result.isError ? '重新读取' : '读取模型'}
-        </Button>
-      </div>
-      {result.data && (
-        <Text type="secondary">
-          已读取 {models.length} 个 ·{' '}
-          {formatProviderReadAt(new Date(result.dataUpdatedAt).toISOString())}
-        </Text>
-      )}
-      {showBatch && (
-        <div className="provider-model-batch">
-          <label>
-            新模型的对话协议
-            <Select
-              aria-label="新模型的对话协议"
-              value={protocol}
-              disabled={batch.isPending}
-              options={LANGUAGE_PROTOCOLS.map((value) => ({
-                value,
-                label: PROTOCOL_DETAILS[value].label
-              }))}
-              onChange={(value) => {
-                setProtocol(value);
-                setSelected([]);
-                batch.reset();
-              }}
-            />
-          </label>
-          {canGrant && teams.error?.status !== 404 && (
+        <div className="provider-model-tools">
+          <UnifiedSearchInput
+            className="provider-model-search"
+            value={search}
+            onChange={setSearch}
+            placeholder="搜索上游模型"
+          />
+          {showBatch && (
+            <Button
+              disabled={!catalogReady || batch.isPending}
+              onClick={() => setAddingModel(true)}
+            >
+              手动新增模型
+            </Button>
+          )}
+          {!manualRegistration && (
+            <Button
+              variant="outlined"
+              loading={result.isFetching}
+              disabled={batch.isPending || provider.status !== 'active'}
+              onClick={() => void result.refetch()}
+            >
+              {result.data || result.isError ? '重新读取' : '读取模型'}
+            </Button>
+          )}
+        </div>
+        {result.data && (
+          <Text type="secondary">
+            已读取 {models.length} 个 ·{' '}
+            {formatProviderReadAt(new Date(result.dataUpdatedAt).toISOString())}
+          </Text>
+        )}
+        {showBatch && !manualRegistration && (
+          <div className="provider-model-batch">
             <label>
-              授权团队
+              新模型的对话协议
               <Select
-                aria-label="授权团队"
-                placeholder="暂不授权"
-                allowClear
-                value={team?.id}
-                showSearch={{ optionFilterProp: 'label' }}
-                loading={teams.isLoading}
+                aria-label="新模型的对话协议"
+                value={protocol}
                 disabled={batch.isPending}
-                notFoundContent="没有可选的启用团队"
-                options={activeTeams.map((item) => ({ value: item.id, label: item.name }))}
-                onChange={(id) => {
-                  setTeamId(id);
+                options={LANGUAGE_PROTOCOLS.map((value) => ({
+                  value,
+                  label: PROTOCOL_DETAILS[value].label
+                }))}
+                onChange={(value) => {
+                  setProtocol(value);
+                  setSelected([]);
                   batch.reset();
                 }}
               />
             </label>
-          )}
-          <div className="provider-model-batch-actions">
-            <Checkbox
-              disabled={selectionDisabled || !visibleIds.length}
-              checked={visibleIds.length > 0 && selectedVisible === visibleIds.length}
-              indeterminate={selectedVisible > 0 && selectedVisible < visibleIds.length}
-              onChange={(event) => select(visibleIds, event.target.checked)}
-            >
-              {search.trim() ? '全选搜索结果' : '全选模型'}
-            </Checkbox>
-            <Button
-              type="primary"
-              loading={batch.isPending}
-              disabled={selectionDisabled || (Boolean(teamId) && !team) || !selectedIds.length}
-              onClick={() => {
-                if (managedTenant)
-                  batch.mutate({
-                    enterpriseId: managedTenant,
-                    ...(team ? { teamId: team.id } : {}),
-                    upstreamModelIds: selectedIds
-                  });
-              }}
-            >
-              {team ? '启用并授权' : '启用模型'}
-              {selectedIds.length ? `（${selectedIds.length}）` : ''}
-            </Button>
-          </div>
-          {team && selectedIds.length > 0 && (
-            <Text type="secondary" className="provider-batch-note">
-              首次直接授权后，该团队将使用自己的模型池。成员单独获得的模型授权仍然有效。
-            </Text>
-          )}
-          {selectedIds.some((id) => disabledModelIDs.has(id)) && (
-            <Text type="secondary" className="provider-batch-note">
-              所选模型包含已停用项，启用后原有授权也会恢复生效。
-            </Text>
-          )}
-          {teams.isError && teams.error.status !== 404 && (
-            <Alert
-              className="provider-batch-note"
-              showIcon
-              type="error"
-              title="团队列表读取失败"
-              action={<Button onClick={() => void teams.refetch()}>重试</Button>}
-            />
-          )}
-          {batch.isError && (
-            <Alert
-              className="provider-batch-note"
-              showIcon
-              type="error"
-              title="批量启用未完成"
-              description={errorMessage(batch.error, '请重试已选模型。')}
-            />
-          )}
-          {batch.data && (
-            <Alert
-              className="provider-batch-note"
-              showIcon
-              type={failed.length ? 'warning' : 'success'}
-              title={`${team ? '已为' + team.name + '启用' : '已启用'} ${batch.data.results.length - failed.length} 个模型${failed.length ? `，${failed.length} 个未完成` : ''}`}
-              description={
-                <>
-                  {failed.length > 0 && (
-                    <ul>
-                      {failed.map((row) => (
-                        <li key={row.upstreamModelId}>
-                          {row.upstreamModelId} · {row.error}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {unpriced.length > 0 && (
-                    <Disclosure>
-                      <Disclosure.Summary>{unpriced.length} 个模型待配置价格</Disclosure.Summary>
-                      使用金额预算时，请在模型配置中补充价格。
+            {canGrant && teams.error?.status !== 404 && (
+              <label>
+                授权团队
+                <Select
+                  aria-label="授权团队"
+                  placeholder="暂不授权"
+                  allowClear
+                  value={team?.id}
+                  showSearch={{ optionFilterProp: 'label' }}
+                  loading={teams.isLoading}
+                  disabled={batch.isPending}
+                  notFoundContent="没有可选的启用团队"
+                  options={activeTeams.map((item) => ({ value: item.id, label: item.name }))}
+                  onChange={(id) => {
+                    setTeamId(id);
+                    batch.reset();
+                  }}
+                />
+              </label>
+            )}
+            <div className="provider-model-batch-actions">
+              <Checkbox
+                disabled={selectionDisabled || !visibleIds.length}
+                checked={visibleIds.length > 0 && selectedVisible === visibleIds.length}
+                indeterminate={selectedVisible > 0 && selectedVisible < visibleIds.length}
+                onChange={(event) => select(visibleIds, event.target.checked)}
+              >
+                {search.trim() ? '全选搜索结果' : '全选模型'}
+              </Checkbox>
+              <Button
+                type="primary"
+                loading={batch.isPending}
+                disabled={selectionDisabled || (Boolean(teamId) && !team) || !selectedIds.length}
+                onClick={() => {
+                  if (managedTenant)
+                    batch.mutate({
+                      enterpriseId: managedTenant,
+                      ...(team ? { teamId: team.id } : {}),
+                      upstreamModelIds: selectedIds
+                    });
+                }}
+              >
+                {team ? '启用并授权' : '启用模型'}
+                {selectedIds.length ? `（${selectedIds.length}）` : ''}
+              </Button>
+            </div>
+            {team && selectedIds.length > 0 && (
+              <Text type="secondary" className="provider-batch-note">
+                首次直接授权后，该团队将使用自己的模型池。成员单独获得的模型授权仍然有效。
+              </Text>
+            )}
+            {selectedIds.some((id) => disabledModelIDs.has(id)) && (
+              <Text type="secondary" className="provider-batch-note">
+                所选模型包含已停用项，启用后原有授权也会恢复生效。
+              </Text>
+            )}
+            {teams.isError && teams.error.status !== 404 && (
+              <Alert
+                className="provider-batch-note"
+                showIcon
+                type="error"
+                title="团队列表读取失败"
+                action={<Button onClick={() => void teams.refetch()}>重试</Button>}
+              />
+            )}
+            {batch.isError && (
+              <Alert
+                className="provider-batch-note"
+                showIcon
+                type="error"
+                title="批量启用未完成"
+                description={errorMessage(batch.error, '请重试已选模型。')}
+              />
+            )}
+            {batch.data && (
+              <Alert
+                className="provider-batch-note"
+                showIcon
+                type={failed.length ? 'warning' : 'success'}
+                title={`${team ? '已为' + team.name + '启用' : '已启用'} ${batch.data.results.length - failed.length} 个模型${failed.length ? `，${failed.length} 个未完成` : ''}`}
+                description={
+                  <>
+                    {failed.length > 0 && (
                       <ul>
-                        {unpriced.map((row) => (
-                          <li key={row.upstreamModelId}>{row.upstreamModelId}</li>
+                        {failed.map((row) => (
+                          <li key={row.upstreamModelId}>
+                            {row.upstreamModelId} · {row.error}
+                          </li>
                         ))}
                       </ul>
-                    </Disclosure>
-                  )}
-                </>
-              }
-            />
-          )}
-        </div>
-      )}
+                    )}
+                    {unpriced.length > 0 && (
+                      <Disclosure>
+                        <Disclosure.Summary>{unpriced.length} 个模型待配置价格</Disclosure.Summary>
+                        使用金额预算时，请在模型配置中补充价格。
+                        <ul>
+                          {unpriced.map((row) => (
+                            <li key={row.upstreamModelId}>{row.upstreamModelId}</li>
+                          ))}
+                        </ul>
+                      </Disclosure>
+                    )}
+                  </>
+                }
+              />
+            )}
+          </div>
+        )}
 
-      {result.isError ? (
-        <Alert showIcon type="error" title={errorMessage(result.error, '读取模型失败')} />
-      ) : result.isLoading ? (
-        <Text type="secondary">正在读取模型</Text>
-      ) : !result.data ? (
-        <Text type="secondary">尚未读取上游模型</Text>
-      ) : (
-        <ProviderModelRows
-          models={filtered}
-          selection={
-            showBatch
-              ? { selected: selectedSet, disabled: selectionDisabled, eligible, select }
-              : undefined
-          }
-          configuredModelIDs={configuredModelIDs}
-          catalogReady={catalogReady}
-          search={search}
-          onAddModel={onAddModel}
-          onViewModel={onViewModel}
-        />
-      )}
-      {catalogReady && !result.isLoading && savedOutsideList.length > 0 && (
-        <section>
-          <h3>{result.isSuccess ? '供应商列表外的已配置模型' : '已配置模型'}</h3>
-          <ul className="provider-model-list">
-            {savedOutsideList.map((model) => (
-              <li key={model.id}>
-                <div>
-                  <strong>{model.displayName || model.upstreamModelId}</strong>
-                  {model.displayName && model.displayName !== model.upstreamModelId && (
-                    <span>{model.upstreamModelId}</span>
-                  )}
-                </div>
-                <Text type="secondary">{model.status === 'disabled' ? '已停用' : '已启用'}</Text>
-                <Button type="link" onClick={() => onOpenCatalogModel(model.id)}>
-                  查看配置
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <div className="provider-model-footer">
-        <Text type="secondary">
-          {catalogReady
-            ? `当前供应商已配置 ${configuredModels.length} 个模型`
-            : '尚未确认已配置模型'}
-        </Text>
-        <Button type="link" onClick={onManage}>
-          管理全部模型
-        </Button>
+        {manualRegistration ? (
+          <Text type="secondary">填写模型 ID 或推理接入点 ID。</Text>
+        ) : result.isError ? (
+          <Alert showIcon type="error" title={errorMessage(result.error, '读取模型失败')} />
+        ) : result.isLoading ? (
+          <Text type="secondary">正在读取模型</Text>
+        ) : !result.data ? (
+          <Text type="secondary">尚未读取上游模型</Text>
+        ) : (
+          <ProviderModelRows
+            models={filtered}
+            selection={
+              showBatch
+                ? { selected: selectedSet, disabled: selectionDisabled, eligible, select }
+                : undefined
+            }
+            configuredModelIDs={configuredModelIDs}
+            catalogReady={catalogReady}
+            search={search}
+            onAddModel={onAddModel}
+            onViewModel={onViewModel}
+          />
+        )}
+        {catalogReady && !result.isLoading && savedOutsideList.length > 0 && (
+          <section className="provider-model-saved">
+            <h3>{result.isSuccess ? '供应商列表外的已配置模型' : '已配置模型'}</h3>
+            <ul className="provider-model-list">
+              {savedOutsideList.map((model) => (
+                <li key={model.id}>
+                  <div>
+                    <strong>{model.displayName || model.upstreamModelId}</strong>
+                    {model.displayName && model.displayName !== model.upstreamModelId && (
+                      <span>{model.upstreamModelId}</span>
+                    )}
+                  </div>
+                  <Tag bordered={false} color={model.status === 'disabled' ? 'default' : 'success'}>
+                    {model.status === 'disabled' ? '已停用' : '已启用'}
+                  </Tag>
+                  <Button type="link" onClick={() => onOpenCatalogModel(model.id)}>
+                    查看配置
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <div className="provider-model-footer">
+          <Text type="secondary">
+            {catalogReady
+              ? `当前供应商已配置 ${configuredModels.length} 个模型`
+              : '尚未确认已配置模型'}
+          </Text>
+          <Button type="link" onClick={onManage}>
+            管理全部模型
+          </Button>
+        </div>
       </div>
-    </section>
+    </DetailSection>
   );
 }
 
@@ -1524,7 +1712,18 @@ export function ProviderModelRows({
               <strong>{title}</strong>
               {title !== model.id && <span>{model.id}</span>}
             </div>
-            <Text type="secondary">
+            <Tag
+              bordered={false}
+              color={
+                !catalogReady
+                  ? 'default'
+                  : configured
+                    ? 'success'
+                    : selection && !selection.eligible(model.id)
+                      ? 'warning'
+                      : 'default'
+              }
+            >
               {catalogReady
                 ? configured
                   ? '已配置'
@@ -1532,7 +1731,7 @@ export function ProviderModelRows({
                     ? '需单独配置'
                     : '未配置'
                 : '配置状态未知'}
-            </Text>
+            </Tag>
             <Button
               type="link"
               disabled={!catalogReady}

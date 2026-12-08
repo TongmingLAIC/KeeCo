@@ -3,12 +3,18 @@ import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  ContentState,
   ListItemButton,
   Button,
   UnifiedSearchInput,
   Modal,
-  Select
+  Select,
+  Skeleton,
+  Tag
 } from '@keeco/components/basic';
+import { PageActionsSlot, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { KeyRound, Plus } from 'lucide-react';
 import {
   useCatalog,
   useCreateGrant,
@@ -19,6 +25,8 @@ import {
 } from '@keeco/shared/hooks';
 import { ApiError, type GrantView } from '@keeco/shared/api';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { Link, useLocation } from 'react-router-dom';
+import { rebaseAdminHref, tenantRoute } from '../../routing';
 import { IntegrationView, useIntegrationNavigation } from './EnterpriseIntegrationLayout';
 
 const scopes = { user: '指定成员', team: '团队', tenant: '全企业' };
@@ -41,13 +49,13 @@ export default function EnterpriseAccessSettings({
   const create = useCreateGrant();
   const remove = useDeleteGrant();
   const { params, navigate } = useIntegrationNavigation();
+  const { pathname } = useLocation();
   const [scope, setScope] = useState<GrantView['scope']>('user');
   const [subjectId, setSubjectId] = useState<string>();
   const [modelId, setModelId] = useState<string>();
   const [revoking, setRevoking] = useState(false);
   const [receipt, setReceipt] = useState<{ grant: GrantView; revoked: boolean }>();
   const search = params.get('q') || '';
-  const [draft, setDraft] = useState(search);
   const [error, setError] = useState('');
   const queries = [catalog, grants, users, teams];
   const busy = create.isPending || remove.isPending;
@@ -55,8 +63,6 @@ export default function EnterpriseAccessSettings({
   const failed = queries.some((query) => query.isError);
   const refresh = (
     <Button
-      color="primary"
-      variant="text"
       loading={queries.some((query) => query.isFetching)}
       disabled={busy}
       onClick={() => void Promise.all(queries.map((query) => query.refetch()))}
@@ -78,6 +84,17 @@ export default function EnterpriseAccessSettings({
     const member = members.find((item) => item.id === grant.subjectId);
     return member?.displayName || member?.email || '成员已不可用';
   };
+  const subjectHref = (grant: GrantView) => {
+    if (grant.scope === 'team' && teams.data?.some((item) => item.id === grant.subjectId))
+      return rebaseAdminHref(tenantRoute(tenantId, 'teams', { team: grant.subjectId }), pathname);
+    const member = grant.scope === 'user' && members.find((item) => item.id === grant.subjectId);
+    return member
+      ? rebaseAdminHref(
+          tenantRoute(tenantId, 'users', { users_member: member.id, users_q: member.email }),
+          pathname
+        )
+      : undefined;
+  };
   const selectedSubject = scope === 'tenant' ? tenantId : subjectId;
   const duplicate = rows.some(
     (item) =>
@@ -93,7 +110,7 @@ export default function EnterpriseAccessSettings({
   );
   const grantId = params.get('grant');
   const lastOpened = useRef<string | undefined>(undefined);
-  const listTable = useRef<HTMLTableElement>(null);
+  const listTable = useRef<HTMLDivElement>(null);
   const assignButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
     if (grantId || editing) {
@@ -168,25 +185,28 @@ export default function EnterpriseAccessSettings({
       setError(cause instanceof Error ? cause.message : '撤销失败，请重试。');
     }
   };
+  const retryAll = () => void Promise.all(queries.map((query) => query.refetch()));
   const loadState = failed ? (
-    <Alert
-      type="error"
-      title="权限信息读取失败"
-      action={
-        <Button onClick={() => void Promise.all(queries.map((query) => query.refetch()))}>
-          重新读取
-        </Button>
-      }
-    />
+    <PagePanel>
+      <ContentState
+        tone="error"
+        title="权限信息读取失败"
+        actions={<Button onClick={retryAll}>重新读取</Button>}
+      />
+    </PagePanel>
   ) : pending ? (
-    <StatusNotice as="p" tone="warning" role="status">
-      正在读取成员与权限…
-    </StatusNotice>
+    <PagePanel>
+      <div role="status" aria-label="正在读取成员与权限">
+        <Skeleton active title={false} paragraph={{ rows: 4 }} />
+      </div>
+    </PagePanel>
   ) : null;
   if (!canManage)
     return (
       <IntegrationView title="企业集成" tab="access">
-        <Alert type="info" title="需要模型授权管理权限才能查看和分配企业资源。" />
+        <PagePanel>
+          <ContentState tone="warning" title="需要模型授权管理权限才能查看和分配企业资源。" />
+        </PagePanel>
       </IntegrationView>
     );
 
@@ -194,107 +214,123 @@ export default function EnterpriseAccessSettings({
     return (
       <IntegrationView
         title="分配权限"
+        back={{ onBack: list, label: '返回授权列表' }}
         actions={
           <>
             {refresh}
             <Button disabled={busy} onClick={list}>
               取消
             </Button>
-            <Button
-              type="primary"
-              loading={create.isPending}
-              disabled={!modelId || !selectedSubject || duplicate || failed || pending}
-              onClick={() => void submit()}
-            >
-              保存授权
-            </Button>
           </>
+        }
+        primaryAction={
+          <Button
+            type="primary"
+            loading={create.isPending}
+            disabled={!modelId || !selectedSubject || duplicate || failed || pending}
+            onClick={() => void submit()}
+          >
+            保存授权
+          </Button>
         }
       >
         {loadState || (
-          <div className="enterprise-integration-editor">
-            {error && <Alert type="error" title={error} />}
-            <label className="enterprise-integration-field">
-              <span>授权范围</span>
-              <Select
-                aria-label="授权范围"
-                value={scope}
-                disabled={busy}
-                onChange={(value) => {
-                  setScope(value);
-                  setSubjectId(undefined);
-                }}
-                options={[
-                  { value: 'user', label: '指定成员' },
-                  { value: 'team', label: '指定团队' },
-                  { value: 'tenant', label: '全体有效成员' }
-                ]}
-              />
-            </label>
-            {scope !== 'tenant' && (
+          <PagePanel title="授权内容" description="只授予所选企业模型的使用权限，不包含管理权限。">
+            <div className="enterprise-integration-editor">
+              {error && (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {error}
+                </StatusNotice>
+              )}
               <label className="enterprise-integration-field">
-                <span>{scope === 'user' ? '成员' : '团队'}</span>
+                <span>授权范围</span>
                 <Select
-                  aria-label="授权对象"
-                  placeholder="请选择"
-                  showSearch
-                  optionFilterProp="label"
-                  value={subjectId}
+                  aria-label="授权范围"
+                  value={scope}
                   disabled={busy}
-                  onChange={setSubjectId}
-                  options={
-                    scope === 'user'
-                      ? members
-                          .filter((item) => item.status === 'active')
-                          .map((item) => ({
-                            value: item.id,
-                            label: [item.displayName, item.email].filter(Boolean).join(' · ')
-                          }))
-                      : (teams.data ?? [])
-                          .filter((item) => item.status === 'active')
-                          .map((item) => ({ value: item.id, label: item.name }))
-                  }
+                  onChange={(value) => {
+                    setScope(value);
+                    setSubjectId(undefined);
+                  }}
+                  options={[
+                    { value: 'user', label: '指定成员' },
+                    { value: 'team', label: '指定团队' },
+                    { value: 'tenant', label: '全体有效成员' }
+                  ]}
                 />
               </label>
-            )}
-            <label className="enterprise-integration-field">
-              <span>企业模型</span>
-              <Select
-                aria-label="企业模型"
-                placeholder="选择要授予的模型"
-                showSearch
-                optionFilterProp="label"
-                value={modelId}
-                disabled={busy}
-                onChange={setModelId}
-                options={models
-                  .filter((item) => item.status === 'enabled')
-                  .map((item) => ({ value: item.id, label: modelName(item.id) }))}
+              {scope !== 'tenant' && (
+                <label className="enterprise-integration-field">
+                  <span>{scope === 'user' ? '成员' : '团队'}</span>
+                  <Select
+                    aria-label="授权对象"
+                    placeholder={scope === 'user' ? '选择成员' : '选择团队'}
+                    showSearch
+                    optionFilterProp="label"
+                    value={subjectId}
+                    disabled={busy}
+                    onChange={setSubjectId}
+                    options={
+                      scope === 'user'
+                        ? members
+                            .filter((item) => item.status === 'active')
+                            .map((item) => ({
+                              value: item.id,
+                              label: [item.displayName, item.email].filter(Boolean).join(' · ')
+                            }))
+                        : (teams.data ?? [])
+                            .filter((item) => item.status === 'active')
+                            .map((item) => ({ value: item.id, label: item.name }))
+                    }
+                  />
+                </label>
+              )}
+              <label className="enterprise-integration-field">
+                <span>企业模型</span>
+                <Select
+                  aria-label="企业模型"
+                  placeholder="选择要授予的模型"
+                  showSearch
+                  optionFilterProp="label"
+                  value={modelId}
+                  disabled={busy}
+                  onChange={setModelId}
+                  options={models
+                    .filter((item) => item.status === 'enabled')
+                    .map((item) => ({ value: item.id, label: modelName(item.id) }))}
+                />
+              </label>
+              {duplicate && (
+                <StatusNotice as="p" tone="info" role="status">
+                  已存在相同授权，无需重复分配。
+                </StatusNotice>
+              )}
+              {scope === 'team' && <p>团队沿用最近配置层的模型池；子团队未单独配置时继承此池。</p>}
+              {scope === 'tenant' && (
+                <p>授权适用于当前有效成员；已配置团队模型池的成员以团队模型池为准。</p>
+              )}
+              <FieldGrid
+                items={[
+                  { key: 'tenant', label: '适用企业', value: tenantName },
+                  { key: 'entry', label: '适用入口', value: entryScope }
+                ]}
               />
-            </label>
-            {duplicate && <Alert type="info" title="已存在相同授权，无需重复分配。" />}
-            <p>只授予所选企业模型的使用权限，不包含管理权限。</p>
-            {scope === 'team' && <p>团队沿用最近配置层的模型池；子团队未单独配置时继承此池。</p>}
-            {scope === 'tenant' && (
-              <p>授权适用于当前有效成员；已配置团队模型池的成员以团队模型池为准。</p>
-            )}
-            <dl className="enterprise-integration-details">
-              <dt>适用企业</dt>
-              <dd>{tenantName}</dd>
-              <dt>适用入口</dt>
-              <dd>{entryScope}</dd>
-            </dl>
-          </div>
+            </div>
+          </PagePanel>
         )}
       </IntegrationView>
     );
-  if (grantId)
+  if (grantId) {
+    const revoked = Boolean(
+      selected && (selectedReceipt?.revoked || !grantActive(selected.status))
+    );
     return (
       <IntegrationView
         title="模型授权"
+        back={{ onBack: list, label: '返回授权列表' }}
+        meta={selected && <GrantStatusTag active={!revoked} />}
         actions={
           <>
-            {refresh}
             {selectedReceipt && (
               <StatusNotice
                 as="span"
@@ -305,12 +341,10 @@ export default function EnterpriseAccessSettings({
                 {selectedReceipt.revoked ? '此项授权已撤销' : '已保存'}
               </StatusNotice>
             )}
-            <Button color="primary" variant="text" disabled={busy} onClick={list}>
-              返回授权列表
-            </Button>
+            {refresh}
             {selected && grantActive(selected.status) && !selectedReceipt?.revoked && !failed && (
               <Button
-                color="danger"
+                danger
                 variant="outlined"
                 onClick={() => {
                   setError('');
@@ -325,37 +359,46 @@ export default function EnterpriseAccessSettings({
       >
         {loadState ||
           (selected ? (
-            <>
-              <dl className="enterprise-integration-details">
-                <dt>授权对象</dt>
-                <dd>
-                  {subjectName(selected)} · {scopes[selected.scope]}
-                </dd>
-                <dt>企业模型</dt>
-                <dd>{modelName(selected.modelCatalogId)}</dd>
-                <dt>适用企业</dt>
-                <dd>{tenantName}</dd>
-                <dt>状态</dt>
-                <dd>
-                  {selectedReceipt?.revoked || !grantActive(selected.status) ? '已撤销' : '有效'}
-                </dd>
-                <dt>范围</dt>
-                <dd>{entryScope}</dd>
-              </dl>
-              {selectedReceipt?.revoked && remaining.some((item) => item.scope === 'tenant') && (
-                <StatusNotice as="p" tone="info" role="status">
-                  仍有全企业授权
-                </StatusNotice>
-              )}
-              <p className="enterprise-integration-footnote">
-                {selectedReceipt?.revoked
+            <PagePanel
+              title={`${subjectName(selected)} · ${modelName(selected.modelCatalogId)}`}
+              description={
+                selectedReceipt?.revoked
                   ? remaining.length
                     ? `此项授权已撤销，${modelName(selected.modelCatalogId)}仍可能通过其他授权可用。`
                     : '此项授权已撤销。'
                   : selected.scope === 'user'
                     ? '此项是成员直接授权；有效访问仍需综合其他授权及当前资源策略判断。'
-                    : '有效访问仍需综合其他授权及当前资源策略判断。'}
-              </p>
+                    : '有效访问仍需综合其他授权及当前资源策略判断。'
+              }
+            >
+              <FieldGrid
+                items={[
+                  {
+                    key: 'subject',
+                    label: '授权对象',
+                    value: (
+                      <>
+                        {subjectHref(selected) ? (
+                          <Link to={subjectHref(selected)!}>{subjectName(selected)}</Link>
+                        ) : (
+                          subjectName(selected)
+                        )}{' '}
+                        · {scopes[selected.scope]}
+                      </>
+                    )
+                  },
+                  { key: 'model', label: '企业模型', value: modelName(selected.modelCatalogId) },
+                  { key: 'tenant', label: '适用企业', value: tenantName },
+                  { key: 'status', label: '状态', value: <GrantStatusTag active={!revoked} /> },
+                  { key: 'scope', label: '范围', value: entryScope },
+                  { key: 'id', label: '授权 ID', value: selected.id, copy: true }
+                ]}
+              />
+              {selectedReceipt?.revoked && remaining.some((item) => item.scope === 'tenant') && (
+                <StatusNotice as="p" tone="info" role="status">
+                  仍有全企业授权
+                </StatusNotice>
+              )}
               <Modal
                 title="撤销这项模型权限？"
                 open={revoking}
@@ -378,12 +421,19 @@ export default function EnterpriseAccessSettings({
                 </p>
                 {error && <Alert type="error" title={error} />}
               </Modal>
-            </>
+            </PagePanel>
           ) : (
-            <Alert type="info" title="此授权已不可用" />
+            <PagePanel>
+              <ContentState
+                title="此授权已不可用"
+                description="授权可能已被撤销或删除。"
+                actions={<Button onClick={list}>返回授权列表</Button>}
+              />
+            </PagePanel>
           ))}
       </IntegrationView>
     );
+  }
   const filtered = rows.filter((item) =>
     (subjectName(item) + ' ' + modelName(item.modelCatalogId))
       .toLowerCase()
@@ -393,95 +443,109 @@ export default function EnterpriseAccessSettings({
     setReceipt(undefined);
     navigate({ grant: id });
   };
-  return (
-    <IntegrationView
-      title="企业集成"
-      tab="access"
-      actions={
-        <>
-          {refresh}
-          <Button ref={assignButton} type="primary" disabled={pending || failed} onClick={start}>
-            分配权限
-          </Button>
-        </>
-      }
+  const assign = (
+    <Button
+      ref={assignButton}
+      type="primary"
+      icon={<Plus size={16} aria-hidden />}
+      disabled={pending || failed}
+      onClick={start}
     >
+      分配权限
+    </Button>
+  );
+  return (
+    <IntegrationView title="企业集成" tab="access" actions={refresh} primaryAction={assign}>
       {loadState || (
-        <div className="enterprise-integration-stack">
-          <form
-            className="enterprise-integration-filter"
-            onSubmit={(event) => {
-              event.preventDefault();
-              navigate({ q: draft.trim() || null }, true);
-            }}
-          >
-            <label className="enterprise-integration-field">
-              <span>授权对象或模型</span>
-              <UnifiedSearchInput
-                aria-label="授权对象或模型"
-                placeholder="搜索成员、团队、模型"
-                value={draft}
-                allowClear
-                onChange={(value) => {
-                  setDraft(value);
-                  if (!value) navigate({ q: null }, true);
-                }}
-              />
-            </label>
-            <Button color="primary" variant="outlined" htmlType="submit">
-              查询
-            </Button>
-          </form>
-          <div
-            className="enterprise-permissions-table-wrap"
-            role="region"
-            aria-label="模型授权表格"
-            tabIndex={0}
-          >
-            <table ref={listTable} className="enterprise-permissions-table">
-              <thead>
-                <tr>
-                  {['授权对象', '企业模型', '范围', '状态', '授权类型'].map((title) => (
-                    <th key={title} scope="col">
-                      {title}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((grant) => (
-                  <tr key={grant.id} onClick={() => open(grant.id)}>
-                    <td>
-                      <ListItemButton
-                        variant="cell"
-                        data-grant-id={grant.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          open(grant.id);
-                        }}
-                      >
-                        {subjectName(grant)}
-                      </ListItemButton>
-                    </td>
-                    <td>{modelName(grant.modelCatalogId)}</td>
-                    <td>{entryScope}</td>
-                    <td>{grantActive(grant.status) ? '有效' : '已撤销'}</td>
-                    <td>{scopes[grant.scope]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <PagePanel
+          title="模型授权"
+          description="使用企业模型时仍校验成员状态、团队模型池与额度；连接设备不增加权限。"
+          flush
+        >
+          <div className="org-list-filters">
+            <UnifiedSearchInput
+              className="org-list-search"
+              aria-label="授权对象或模型"
+              placeholder="搜索成员、团队或模型"
+              value={search}
+              allowClear
+              onChange={(value) => navigate({ q: value || null }, true)}
+            />
+            {search && (
+              <Button type="text" onClick={() => navigate({ q: null }, true)}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
           </div>
-          {!filtered.length && (
-            <StatusNotice as="p" tone={search ? 'neutral' : 'warning'} role="status">
-              {search ? '没有匹配的授权' : '还未分配模型权限'}
-            </StatusNotice>
+          {filtered.length ? (
+            <div ref={listTable} className="org-list enterprise-grants" aria-label="模型授权">
+              <div className="org-list-row org-list-head" aria-hidden>
+                <span>授权对象</span>
+                <span>状态</span>
+                <span>企业模型</span>
+                <span>授权类型</span>
+                <span>范围</span>
+              </div>
+              {filtered.map((grant) => (
+                <div key={grant.id} className="org-list-row" onClick={() => open(grant.id)}>
+                  <ListItemButton
+                    variant="cell"
+                    className="org-list-name"
+                    data-grant-id={grant.id}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      open(grant.id);
+                    }}
+                  >
+                    <strong>{subjectName(grant)}</strong>
+                  </ListItemButton>
+                  <span>
+                    <GrantStatusTag active={grantActive(grant.status)} />
+                  </span>
+                  <span data-wide>
+                    <span className="org-list-label">企业模型：</span>
+                    {modelName(grant.modelCatalogId)}
+                  </span>
+                  <span data-wide>
+                    <span className="org-list-label">授权类型：</span>
+                    {scopes[grant.scope]}
+                  </span>
+                  <span data-wide>
+                    <span className="org-list-label">范围：</span>
+                    {entryScope}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : search ? (
+            <ContentState
+              title="没有匹配的授权"
+              description="换个成员、团队或模型名称再试。"
+              actions={<Button onClick={() => navigate({ q: null }, true)}>清除筛选</Button>}
+            />
+          ) : (
+            <ContentState
+              icon={<KeyRound size={32} aria-hidden />}
+              title="还未分配模型权限"
+              description="为成员、团队或全企业授予企业模型的使用权限后，成员即可在应用中使用这些模型。"
+              actions={
+                <Button type="primary" disabled={pending || failed} onClick={start}>
+                  分配权限
+                </Button>
+              }
+            />
           )}
-          <p className="enterprise-integration-footnote">
-            使用企业模型时仍校验成员状态、团队模型池与额度；连接设备不增加权限。
-          </p>
-        </div>
+        </PagePanel>
       )}
     </IntegrationView>
+  );
+}
+
+function GrantStatusTag({ active }: { active: boolean }) {
+  return (
+    <Tag bordered={false} color={active ? 'success' : 'default'}>
+      {active ? '有效' : '已撤销'}
+    </Tag>
   );
 }

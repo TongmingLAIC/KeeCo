@@ -1,38 +1,11 @@
-.keeco-plugin-page {
-  min-width: 0;
-  padding-bottom: var(--keeco-space-8);
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
-}
-.keeco-plugin-page .keeco-page-header {
-  margin-bottom: var(--keeco-space-4);
-}
-.keeco-plugin-page [hidden] {
-  display: none;
-}
-.keeco-plugin-filters,
-.keeco-plugin-edit {
-  display: flex;
-  align-items: end;
-  gap: var(--keeco-space-4);
-  margin-bottom: var(--keeco-space-4);
-  flex-wrap: wrap;
-}
-.keeco-plugin-page label {
-  display: grid;
-  gap: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-.keeco-plugin-filters label {
-  width: min(20%, var(--keeco-width-side));
-}
-.keeco-plugin-filters label:first-child {
-  width: 38%;
+.keeco-plugin-observed {
+  align-self: center;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
 .keeco-plugin-records {
   min-width: 0;
+  padding-bottom: var(--keeco-space-2);
 }
 .keeco-plugin-columns,
 .keeco-plugin-page .keeco-plugin-record {
@@ -40,106 +13,85 @@
   grid-template-columns:
     minmax(0, 26fr) minmax(0, 14fr) minmax(0, 11fr) minmax(0, 14fr) minmax(0, 22fr)
     minmax(0, 13fr);
-  gap: 0;
-  align-items: start;
-  padding-inline: 0;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  padding: var(--keeco-space-3) var(--keeco-space-5);
 }
 .keeco-plugin-columns {
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  padding-block: var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-split);
+  border-bottom: 1px solid var(--keeco-color-split);
   background: var(--keeco-color-bg-fill);
-  min-height: calc(var(--keeco-space-8) + var(--keeco-space-3));
+  color: var(--keeco-color-text-tertiary);
   font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
 }
-.keeco-plugin-columns > span,
 .keeco-plugin-record > span {
-  padding-inline: var(--keeco-space-3);
+  min-width: 0;
   overflow-wrap: anywhere;
-}
-.keeco-plugin-page .keeco-plugin-record {
-  min-height: calc(var(--keeco-space-12) + var(--keeco-space-5));
-}
-.keeco-plugin-record small,
-.keeco-plugin-page footer,
-.keeco-plugin-meta,
-.keeco-plugin-stamp {
-  font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.keeco-plugin-record .keeco-plugin-name strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
 .keeco-plugin-record small {
   display: block;
   margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
-.keeco-plugin-page footer,
-.keeco-plugin-page details {
-  padding-block: var(--keeco-space-4);
+.keeco-plugin-page .keeco-plugin-record:last-child {
+  border-bottom: 0;
 }
-.keeco-plugin-page .keeco-plugin-filter-toggle {
+.keeco-plugin-compact-line {
   display: none;
 }
-.keeco-plugin-detail header,
-.keeco-plugin-config-row {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  flex-wrap: wrap;
-}
-.keeco-plugin-detail header h1 {
-  margin: 0 auto 0 0;
-  font-size: var(--keeco-font-title);
-  line-height: var(--keeco-leading-title);
-}
-.keeco-plugin-detail h2 {
+
+.keeco-plugin-compare h3 {
   margin: 0 0 var(--keeco-space-3);
-  font-size: var(--keeco-font-section);
-}
-.keeco-plugin-detail h3 {
-  margin: 0;
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
-.keeco-plugin-detail p,
-.keeco-plugin-detail dl {
+.keeco-plugin-detail p {
   margin: 0;
 }
-.keeco-plugin-detail .keeco-plugin-meta {
+.keeco-plugin-muted {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-plugin-form h3 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-plugin-form {
+  display: grid;
+  gap: var(--keeco-space-4);
+  max-width: var(--keeco-width-form);
+}
+.keeco-plugin-edit {
   display: flex;
-  gap: var(--keeco-space-6);
+  align-items: end;
   flex-wrap: wrap;
-  margin: var(--keeco-space-4) 0;
+  gap: var(--keeco-space-4);
 }
-.keeco-plugin-detail > section,
-.keeco-plugin-detail > form {
-  padding-block: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
-}
-.keeco-plugin-detail dl {
+.keeco-plugin-edit label {
   display: grid;
-  gap: var(--keeco-space-3);
-  padding-block: var(--keeco-space-3);
-}
-.keeco-plugin-fact {
-  display: grid;
-  grid-template-columns: minmax(0, calc(var(--keeco-space-12) * 3)) minmax(0, 1fr);
-  gap: var(--keeco-space-6);
-}
-.keeco-plugin-fact dt {
+  gap: var(--keeco-space-2);
+  min-width: min(100%, var(--keeco-width-side));
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
-.keeco-plugin-fact dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.keeco-plugin-config-row dl,
-.keeco-plugin-config-row p {
-  flex: 1;
-}
-.keeco-plugin-notice,
-.keeco-plugin-compare > section {
-  padding: var(--keeco-space-4);
-  background: var(--keeco-color-bg-fill);
+.keeco-plugin-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
 }
 .keeco-plugin-notice {
-  border-inline-start: 2px solid var(--keeco-color-warning);
   margin-bottom: var(--keeco-space-4);
 }
 .keeco-plugin-notice p {
@@ -148,56 +100,24 @@
 .keeco-plugin-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--keeco-space-6);
+  gap: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-4);
 }
-.keeco-plugin-edit label {
-  min-width: min(100%, var(--keeco-width-side));
+.keeco-plugin-compare > section {
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
 }
-.keeco-plugin-compact-line {
-  display: none;
-}
+
 @container admin-content (max-width: 768px) {
-  .keeco-plugin-columns,
-  .keeco-plugin-filters {
+  .keeco-plugin-columns {
     display: none;
-  }
-  .keeco-plugin-page .keeco-plugin-filter-toggle {
-    display: inline-flex;
-  }
-  .keeco-plugin-filters[data-expanded='true'] {
-    display: flex;
-  }
-  .keeco-plugin-filters label,
-  .keeco-plugin-filters label:first-child {
-    width: 100%;
-  }
-  .keeco-plugin-page .keeco-page-actions {
-    display: contents;
-  }
-  .keeco-plugin-page .keeco-page-header h1 {
-    margin-inline-end: auto;
-  }
-  .keeco-plugin-page .keeco-plugin-stamp {
-    flex-basis: 100%;
   }
   .keeco-plugin-page .keeco-plugin-record {
     display: block;
-    height: auto;
-    max-height: none;
-    overflow: visible;
-    padding: var(--keeco-space-4) 0;
-    line-height: var(--keeco-leading-body);
-    scroll-margin-bottom: var(--keeco-space-6);
+    padding: var(--keeco-space-3) var(--keeco-space-4);
   }
-  .keeco-plugin-record > span {
-    padding: 0;
-  }
-  .keeco-plugin-record .keeco-plugin-name {
-    font-weight: var(--keeco-weight-medium);
-  }
-  .keeco-plugin-record .keeco-plugin-name small {
-    display: none;
-  }
+  .keeco-plugin-record .keeco-plugin-name small,
   .keeco-plugin-record .keeco-plugin-source,
   .keeco-plugin-record .keeco-plugin-status,
   .keeco-plugin-record .keeco-plugin-situation,
@@ -210,18 +130,11 @@
   .keeco-plugin-record .keeco-plugin-compact-line {
     display: block;
     margin-top: var(--keeco-space-2);
-    overflow: visible;
-    white-space: normal;
   }
   .keeco-plugin-record .keeco-plugin-compact-line:last-child {
     font-size: var(--keeco-font-caption);
-    color: var(--keeco-color-text-secondary);
   }
   .keeco-plugin-compare {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .keeco-plugin-fact {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: var(--keeco-space-2);
   }
 }

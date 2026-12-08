@@ -1,278 +1,208 @@
-/* 服务监控页 —— 左栏：节点工具行 + 服务清单；右栏：服务详情与指标曲线 */
-
-/* ---------- 左右布局 ---------- */
-.ops-services-layout {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: var(--keeco-space-3, 12px);
-  align-items: start;
-  min-height: calc(100vh - 190px);
+.ops-services-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
   min-width: 0;
 }
+.ops-services-page > .keeco-page-header {
+  margin-bottom: 0;
+}
+.ops-services-page .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+.ops-services-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  margin: 0;
+}
 
+.ops-services-layout {
+  display: grid;
+  grid-template-columns: calc(var(--keeco-space-12) * 6) minmax(0, 1fr);
+  gap: var(--keeco-space-5);
+  align-items: start;
+  min-width: 0;
+}
 .ops-services-layout > *,
 .ops-services-detail > * {
   min-width: 0;
   max-width: 100%;
 }
-
-/* 页面级提示横贯两栏 */
-.ops-services-banner {
-  grid-column: 1 / -1;
-}
-
-/* ---------- 左栏：工具行 + 服务清单 ---------- */
 .ops-services-left {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-3, 12px);
-  max-height: calc(100vh - 190px);
-}
-
-.ops-services-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-2, 8px);
-}
-
-.ops-services-toolbar strong {
-  overflow-wrap: anywhere;
-}
-
-.ops-services-toolbar-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3, 12px);
-  flex-wrap: wrap;
-}
-
-.ops-services-list {
-  background: var(--keeco-color-bg-container, #fff);
-  border-radius: 8px;
-  border: 1px solid var(--ant-color-border-secondary);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.ops-services-list-title {
-  padding: 10px 12px;
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ant-color-text);
-  border-bottom: 1px solid var(--ant-color-border-secondary);
+  position: sticky;
+  top: 0;
 }
 
 .ops-services-list-body {
-  overflow-y: auto;
-  flex: 1;
-  padding: 6px;
+  display: grid;
+  gap: var(--keeco-space-1);
+  padding: 0 var(--keeco-space-2) var(--keeco-space-2);
 }
-
 .ops-services-list-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 2px;
+  gap: var(--keeco-space-2);
 }
-
 .ops-services-list-item-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 6px;
   flex: none;
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  margin-top: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-text-tertiary);
 }
-
+.ops-services-list-item-dot[data-status='ok'] {
+  background: var(--keeco-color-success);
+}
+.ops-services-list-item-dot[data-status='error'] {
+  background: var(--keeco-color-error);
+}
 .ops-services-list-item-body {
-  min-width: 0;
   flex: 1;
+  min-width: 0;
 }
-
 .ops-services-list-item-id {
   display: block;
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ant-color-text);
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
   text-overflow: ellipsis;
-  max-width: 140px;
+  white-space: nowrap;
 }
-
 .ops-services-list-item-meta {
-  font-size: 12px;
-  color: var(--ant-color-text-tertiary);
-  margin-top: 3px;
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
 
-/* ---------- 右栏：服务详情与指标 ---------- */
-.ops-services-detail {
-  display: grid;
-  gap: var(--keeco-space-3, 12px);
-  min-width: 0;
-}
-
-.ops-services-detail-empty {
-  background: var(--keeco-color-bg-container, #fff);
-  border-radius: 8px;
-  border: 1px solid var(--ant-color-border-secondary);
-  min-height: 320px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* ---------- 指标分区 ---------- */
+.ops-services-detail,
 .ops-services-metrics {
   display: grid;
-  gap: var(--keeco-space-3, 12px);
+  gap: var(--keeco-space-4);
+  min-width: 0;
 }
-
-.ops-services-metrics-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
+.ops-services-detail {
+  gap: var(--keeco-space-5);
 }
-
 .ops-services-metrics-title {
-  font-weight: 600;
+  margin: 0;
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
-  color: var(--ant-color-text);
+  font-weight: var(--keeco-weight-strong);
 }
 
-/* ---------- 指标卡 ---------- */
 .services-monitor-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--keeco-space-3);
 }
-
-@media (max-width: 1200px) {
-  .services-monitor-grid {
-    grid-template-columns: 1fr;
-  }
+.services-monitor-card {
+  min-width: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
 }
-
+.services-monitor-card:hover,
+.services-monitor-card:focus-within {
+  border-color: var(--keeco-color-border);
+}
+.services-monitor-action {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
 .services-monitor-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-
 .services-monitor-card-title {
-  font-size: 13px;
-  color: var(--ant-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
 }
-
 .services-monitor-zoom {
-  color: var(--ant-color-text-quaternary);
+  color: var(--keeco-color-text-tertiary);
 }
-
 .services-monitor-value {
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--ant-color-text);
-  margin: 4px 0 2px;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+  font-variant-numeric: tabular-nums;
 }
-
 .services-monitor-chart {
-  height: 96px;
+  height: calc(var(--keeco-space-12) * 2);
 }
-
-/* 指标卡均值说明 / 弹窗最新采样 */
 .services-monitor-sub {
+  color: var(--keeco-color-text-tertiary);
   font-size: var(--keeco-font-caption);
-  color: var(--ant-color-text-tertiary);
-  margin-bottom: 4px;
 }
 
 .services-monitor-modal-toolbar {
   display: flex;
   justify-content: flex-end;
+  gap: var(--keeco-space-2);
 }
-
 .services-monitor-modal-value {
+  margin-top: var(--keeco-space-3);
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-display);
-  font-weight: 600;
-  color: var(--ant-color-text);
-  margin-top: 12px;
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-display);
+}
+.services-monitor-modal-chart {
+  height: calc(var(--keeco-space-12) * 6 + var(--keeco-space-8));
+  margin-top: var(--keeco-space-3);
+}
+.services-modal-time {
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
 
-/* ---------- 时间范围条 ---------- */
 .services-timerange {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--keeco-space-2);
   width: 100%;
-  justify-content: space-between;
 }
-
 .services-timerange-presets {
   max-width: 100%;
   overflow-x: auto;
 }
-
-/* 时间范围时区标注 */
 .services-timerange-tz {
   font-size: var(--keeco-font-caption);
   white-space: nowrap;
 }
 
-/* ---------- 元数据卡（随选中服务动态变化） ---------- */
-.services-meta-title {
-  font-weight: 600;
-}
-
 .services-meta-muted {
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
 }
-
 .services-meta-cmd {
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
+  font-family: var(--keeco-font-mono);
+  font-size: var(--keeco-font-caption);
   word-break: break-all;
 }
-
-.services-meta-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--keeco-font-caption);
-  color: var(--ant-color-text-secondary);
-}
-
-/* 本机部署服务 Tag 列表（host 元数据卡） */
 .services-meta-deployed {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--keeco-space-1);
 }
 
-/* ---------- 放大弹窗时间说明 ---------- */
-.services-modal-time {
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
-}
-
-.services-modal-time-custom {
-  margin-left: 8px;
-}
-
-/* ---------- 窄屏 ---------- */
-@media (max-width: 900px) {
-  .ops-services-layout {
-    grid-template-columns: 1fr;
+@container admin-content (max-width: 980px) {
+  .services-monitor-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-
+}
+@container admin-content (max-width: 720px) {
+  .ops-services-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .ops-services-left {
-    max-height: none;
+    position: static;
   }
 }

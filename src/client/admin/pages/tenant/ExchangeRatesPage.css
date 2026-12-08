@@ -1,48 +1,69 @@
 .keeco-exchange-rates {
-  display: grid;
-  gap: var(--keeco-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
   min-width: 0;
 }
-.keeco-exchange-rates .keeco-page-header,
-.keeco-exchange-rates p,
-.keeco-exchange-records,
-.keeco-exchange-records dl,
-.keeco-exchange-records dd {
+.keeco-exchange-rates > .keeco-page-header {
+  margin-bottom: 0;
+}
+.keeco-exchange-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
   margin: 0;
 }
-.keeco-exchange-rates p,
-.keeco-exchange-records dt {
-  color: var(--keeco-color-text-secondary);
+.keeco-exchange-loading {
+  padding: var(--keeco-space-4) var(--keeco-space-5);
 }
 .keeco-exchange-table th,
 .keeco-exchange-table td {
   overflow-wrap: anywhere;
 }
-.keeco-exchange-rates .keeco-exchange-table thead > tr > th,
-.keeco-exchange-rates .keeco-exchange-table tbody > tr > td {
-  padding-inline: var(--keeco-space-3);
-}
-.keeco-exchange-rates .keeco-exchange-table tbody > tr > td {
-  height: calc(var(--keeco-space-12) + var(--keeco-space-5));
+.keeco-exchange-table td {
+  font-variant-numeric: tabular-nums;
 }
 .keeco-exchange-records {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 .keeco-exchange-records li {
-  padding-block: var(--keeco-space-3);
-  border-bottom: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
 }
 .keeco-exchange-records dl {
   display: grid;
   gap: var(--keeco-space-1);
+  margin: 0;
 }
 .keeco-exchange-records dl > div {
   display: grid;
-  gap: var(--keeco-space-3);
   grid-template-columns: 1fr 2fr;
+  gap: var(--keeco-space-3);
+}
+.keeco-exchange-records dt {
+  color: var(--keeco-color-text-secondary);
 }
 .keeco-exchange-records dd {
   min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
+}
+.keeco-exchange-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  border-top: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.keeco-exchange-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
 }

@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { checkSavedChatModel } from '../../../shared/modelReadiness';
 import { isGenerativeProtocolRouteProtocol } from '../../../shared/domain/protocolRouteGraph';
 import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
@@ -8,6 +7,7 @@ import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   App,
   Button,
+  ContentState,
   Descriptions,
   Drawer,
   Form,
@@ -24,6 +24,7 @@ import {
 } from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { Plus } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildModelPriceTiersPayload,
@@ -37,6 +38,7 @@ import {
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
 } from '@keeco/components/advanced';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import {
@@ -252,6 +254,7 @@ function ModelsCatalogPage() {
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
+  const [keywordDraft, setKeywordDraft] = useState(tableState.search ?? '');
   const modelFilters = {
     status: ['enabled', 'disabled'].includes(searchParams.get('status') ?? '')
       ? (searchParams.get('status') as CatalogView['status'])
@@ -338,6 +341,7 @@ function ModelsCatalogPage() {
           />
         ),
         value: p.id,
+        baseUrl: p.baseUrl,
         searchLabel: `${p.providerKey} ${p.name} ${p.baseUrl}`
       }))
     ],
@@ -372,7 +376,6 @@ function ModelsCatalogPage() {
     message.success(`已选择平台标准模型 ${spec.baseModelName}`);
   };
 
-  // 筛选直接写入 URL（无独立查询按钮）：下拉即时生效，搜索框回车生效。
   const applyModelQuery = (
     patch: Partial<Record<'q' | 'provider' | 'status' | 'modelSource', string | undefined>>
   ) => {
@@ -393,6 +396,15 @@ function ModelsCatalogPage() {
       next.delete(key);
     setSearchParams(next, { replace: true });
   };
+
+  useEffect(() => {
+    setKeywordDraft(tableState.search ?? '');
+  }, [tableState.search]);
+  useEffect(() => {
+    if (keywordDraft.trim() === (tableState.search ?? '')) return;
+    const timer = window.setTimeout(() => applyModelQuery({ q: keywordDraft }), 300);
+    return () => window.clearTimeout(timer);
+  }, [keywordDraft]);
 
   const filtersActive =
     Boolean(tableState.search) ||
@@ -771,7 +783,9 @@ function ModelsCatalogPage() {
           <Text strong ellipsis={{ tooltip: record.displayName }}>
             {record.displayName}
           </Text>
-          {catalogDefault.data?.modelCatalogId === record.id && <Tag color="blue">默认模型</Tag>}
+          {catalogDefault.data?.modelCatalogId === record.id && (
+            <Tag bordered={false}>默认模型</Tag>
+          )}
           <Text
             type="secondary"
             copyable={{ text: record.modelId }}
@@ -839,7 +853,7 @@ function ModelsCatalogPage() {
       sorter: true,
       responsive: ['md'],
       render: (_dom, record) => (
-        <Text>
+        <Text className="model-nowrap">
           {formatModelContextWindow(record.contextLength)
             ? `${formatModelContextWindow(record.contextLength)} Token`
             : '—'}
@@ -865,13 +879,14 @@ function ModelsCatalogPage() {
       render: (_dom, record) => {
         const enabled = record.status === 'enabled';
         return (
-          <span
-            className={enabled ? 'model-status-text is-enabled' : 'model-status-text'}
+          <Tag
+            bordered={false}
+            color={enabled ? 'success' : 'default'}
             aria-label={`${record.displayName} 状态`}
             aria-busy={statusToggleModelId === record.id}
           >
             {enabled ? '启用' : '停用'}
-          </span>
+          </Tag>
         );
       }
     },
@@ -881,13 +896,14 @@ function ModelsCatalogPage() {
       search: false,
       responsive: ['md'],
       render: (_dom, record) => (
-        <StatusNotice
-          as="span"
-          tone="error"
-          className={
+        <Tag
+          bordered={false}
+          color={
             grantsQuery.error && grantsQuery.error.status !== 403
-              ? 'model-grant-text is-failed'
-              : 'model-grant-text'
+              ? 'error'
+              : !grantsQuery.error && tenantGrantsByCatalogId.has(record.id)
+                ? 'success'
+                : 'default'
           }
           aria-busy={grantToggleModelId === record.id}
         >
@@ -897,7 +913,7 @@ function ModelsCatalogPage() {
             data: grantsQuery.data,
             open: tenantGrantsByCatalogId.has(record.id)
           })}
-        </StatusNotice>
+        </Tag>
       )
     },
     {
@@ -906,7 +922,7 @@ function ModelsCatalogPage() {
       valueType: 'option',
       search: false,
       fixed: isWide ? 'right' : undefined,
-      ...(isNarrow ? {} : { width: '18%' }),
+      ...(isNarrow ? {} : { width: '10%' }),
       render: (_dom, record) => (
         <span onClick={stopRowNavigate}>
           <TableActionGroup
@@ -984,6 +1000,18 @@ function ModelsCatalogPage() {
     }
   ];
 
+  const priceUnit = (
+    <span className="model-price-unit-toggle">
+      <Text type="secondary">价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}</Text>
+      <Button
+        type="text"
+        onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
+      >
+        {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
+      </Button>
+    </span>
+  );
+
   return (
     <ProPageContainer
       surface="admin"
@@ -991,146 +1019,158 @@ function ModelsCatalogPage() {
       style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}
     >
       {highImpact.node}
-      <div className="tenant-models-toolbar">
-        <ListToolbar
-          className="tenant-models-toolbar-row"
+      <div className="tenant-models-body">
+        <PageHeader
+          title="模型"
+          description="管理企业可调用的渠道模型、价格、协议路由与全员可用范围。"
           actions={
-            <>
-              <Button variant="outlined" onClick={() => void catalogTableQuery.refetch()}>
-                刷新
-              </Button>
-              <Button type="primary" onClick={openCreateCatalogModal}>
-                新增模型
-              </Button>
-            </>
+            <Button
+              variant="outlined"
+              loading={catalogTableQuery.isFetching}
+              onClick={() => void catalogTableQuery.refetch()}
+            >
+              刷新
+            </Button>
           }
-        >
-          <UnifiedSearchInput
-            className="tenant-models-search"
-            placeholder="搜索名称、调用标识或供应商"
-            value={tableState.search ?? ''}
-            onSearch={(keyword) => applyModelQuery({ q: keyword })}
-            onChange={(keyword) => {
-              // 搜索框清空即回到全部；输入过程中的草稿不触发请求。
-              if (!keyword && tableState.search) applyModelQuery({ q: undefined });
+          primaryAction={
+            <Button
+              type="primary"
+              icon={<Plus size={16} aria-hidden />}
+              onClick={openCreateCatalogModal}
+            >
+              新增模型
+            </Button>
+          }
+        />
+        <PagePanel title="模型列表" flush extra={priceUnit}>
+          <ListToolbar className="tenant-models-filters">
+            <UnifiedSearchInput
+              className="tenant-models-search"
+              placeholder="搜索名称、调用标识或供应商"
+              value={keywordDraft}
+              onChange={setKeywordDraft}
+            />
+            <Select
+              className="tenant-models-filter tenant-models-filter-provider"
+              aria-label="供应商"
+              value={selectedProviderFilter}
+              options={providerFilterOptions}
+              showSearch
+              optionFilterProp="searchLabel"
+              onChange={(value) =>
+                applyModelQuery({ provider: value === 'all' ? undefined : value })
+              }
+            />
+            <Select
+              className="tenant-models-filter tenant-models-filter-status"
+              aria-label="状态"
+              value={modelFilters.status}
+              options={[
+                { value: 'all', label: '全部状态' },
+                { value: 'enabled', label: '启用' },
+                { value: 'disabled', label: '停用' }
+              ]}
+              onChange={(value) => applyModelQuery({ status: value === 'all' ? undefined : value })}
+            />
+            <Select
+              className="tenant-models-filter tenant-models-filter-source"
+              aria-label="来源"
+              value={modelFilters.modelSource}
+              options={[
+                { value: 'all', label: '全部来源' },
+                { value: 'open', label: '开源' },
+                { value: 'closed', label: '闭源' },
+                { value: 'unknown', label: '未知' }
+              ]}
+              onChange={(value) =>
+                applyModelQuery({ modelSource: value === 'all' ? undefined : value })
+              }
+            />
+            {filtersActive && (
+              <Button type="text" onClick={resetModelFilters}>
+                清除筛选
+              </Button>
+            )}
+          </ListToolbar>
+          <DataProTable<CatalogView, ModelQueryForm>
+            rowKey="id"
+            className="tenant-models-table"
+            columns={modelColumns}
+            dataSource={catalogTableQuery.error ? [] : scopedCatalog}
+            loading={catalogTableQuery.isLoading}
+            columnsStateKey="tenant-model-catalog-protable-v2"
+            loadError={
+              catalogTableQuery.error
+                ? {
+                    message: '模型列表加载失败',
+                    onRetry: () => {
+                      void catalogTableQuery.refetch();
+                    }
+                  }
+                : null
+            }
+            onRow={(record) => ({
+              onClick: () => setDetailDrawerModelId(record.id),
+              style: { cursor: 'pointer' }
+            })}
+            search={false}
+            options={false}
+            toolBarRender={false}
+            pagination={{
+              current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
+              pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,
+              total: catalogTotal
+            }}
+            onChange={(pagination, _filters, sorter) => {
+              const activeSorter = Array.isArray(sorter)
+                ? sorter.find((item) => item.order)
+                : sorter;
+              const field = activeSorter?.field;
+              const sort =
+                typeof activeSorter?.columnKey === 'string'
+                  ? activeSorter.columnKey
+                  : typeof field === 'string'
+                    ? field
+                    : undefined;
+              const order =
+                activeSorter?.order === 'ascend'
+                  ? 'asc'
+                  : activeSorter?.order === 'descend'
+                    ? 'desc'
+                    : undefined;
+              setTableState({
+                page: pagination.current ?? tableState.page,
+                pageSize: pagination.pageSize ?? tableState.pageSize,
+                sort,
+                order
+              });
+            }}
+            locale={{
+              emptyText: crossTenantScope ? (
+                '当前管理范围暂无模型'
+              ) : filtersActive ? (
+                <ContentState
+                  title="没有匹配的模型"
+                  description={
+                    activeProvider ? `${activeProvider.name} 下没有符合条件的模型。` : undefined
+                  }
+                  actions={<Button onClick={resetModelFilters}>清除筛选</Button>}
+                />
+              ) : (
+                <ContentState
+                  title="还没有模型"
+                  description="从已接入的供应商添加模型后，即可授权给成员使用。"
+                  actions={
+                    <Button type="primary" onClick={openCreateCatalogModal}>
+                      新增模型
+                    </Button>
+                  }
+                />
+              )
             }}
           />
-          <Select
-            className="tenant-models-filter tenant-models-filter-provider"
-            aria-label="供应商"
-            value={selectedProviderFilter}
-            options={providerFilterOptions}
-            showSearch
-            optionFilterProp="searchLabel"
-            onChange={(value) => applyModelQuery({ provider: value === 'all' ? undefined : value })}
-          />
-          <Select
-            className="tenant-models-filter tenant-models-filter-status"
-            aria-label="状态"
-            value={modelFilters.status}
-            options={[
-              { value: 'all', label: '全部状态' },
-              { value: 'enabled', label: '启用' },
-              { value: 'disabled', label: '停用' }
-            ]}
-            onChange={(value) => applyModelQuery({ status: value === 'all' ? undefined : value })}
-          />
-          <Select
-            className="tenant-models-filter tenant-models-filter-source"
-            aria-label="来源"
-            value={modelFilters.modelSource}
-            options={[
-              { value: 'all', label: '全部来源' },
-              { value: 'open', label: '开源' },
-              { value: 'closed', label: '闭源' },
-              { value: 'unknown', label: '未知' }
-            ]}
-            onChange={(value) =>
-              applyModelQuery({ modelSource: value === 'all' ? undefined : value })
-            }
-          />
-        </ListToolbar>
-        <ListToolbar
-          className="tenant-models-toolbar-row"
-          actions={
-            <span className="model-price-unit-toggle">
-              <Text type="secondary">
-                价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}
-              </Text>
-              <Button
-                type="link"
-                aria-label="价格单位"
-                onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
-              >
-                {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
-              </Button>
-            </span>
-          }
-        >
-          <Button type="link" disabled={!filtersActive} onClick={resetModelFilters}>
-            重置筛选
-          </Button>
-        </ListToolbar>
+        </PagePanel>
       </div>
-      <DataProTable<CatalogView, ModelQueryForm>
-        rowKey="id"
-        className="tenant-models-table"
-        columns={modelColumns}
-        dataSource={catalogTableQuery.error ? [] : scopedCatalog}
-        loading={catalogTableQuery.isLoading}
-        columnsStateKey="tenant-model-catalog-protable-v2"
-        loadError={
-          catalogTableQuery.error
-            ? {
-                message: '模型列表加载失败',
-                onRetry: () => {
-                  void catalogTableQuery.refetch();
-                }
-              }
-            : null
-        }
-        onRow={(record) => ({
-          onClick: () => setDetailDrawerModelId(record.id),
-          style: { cursor: 'pointer' }
-        })}
-        search={false}
-        options={false}
-        toolBarRender={false}
-        pagination={{
-          current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
-          pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,
-          total: catalogTotal
-        }}
-        onChange={(pagination, _filters, sorter) => {
-          const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
-          const field = activeSorter?.field;
-          const sort =
-            typeof activeSorter?.columnKey === 'string'
-              ? activeSorter.columnKey
-              : typeof field === 'string'
-                ? field
-                : undefined;
-          const order =
-            activeSorter?.order === 'ascend'
-              ? 'asc'
-              : activeSorter?.order === 'descend'
-                ? 'desc'
-                : undefined;
-          setTableState({
-            page: pagination.current ?? tableState.page,
-            pageSize: pagination.pageSize ?? tableState.pageSize,
-            sort,
-            order
-          });
-        }}
-        locale={{
-          emptyText: crossTenantScope
-            ? '当前管理范围暂无模型'
-            : activeProvider
-              ? `${activeProvider.name} 暂无模型，可从供应商配置中添加`
-              : '暂无模型，请添加模型'
-        }}
-      />
 
       <Modal
         title="编辑渠道模型"
@@ -1150,7 +1190,7 @@ function ModelsCatalogPage() {
           pricingSource={catalogModal.record}
           providerOptions={catalogProviderOptions}
           modelSpecsQuery={modelSpecsQuery}
-          providerPlaceholder="先在「API 与供应商」接入"
+          providerPlaceholder="先在「供应商」中接入"
           configSubtitle="选择供应商，并填写该渠道实际接受的模型 ID 与名称。"
           checkingModel={checkingUpstreamModel}
           onCheckModel={handleCheckUpstreamModel}

@@ -4,10 +4,11 @@ import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { PageErrorBoundary } from '@keeco/components/basic';
+import { PageActionsHost } from '@keeco/components/advanced/PageSkeletons';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import { buildAdminDocsHref, resolveAdminDocsHref } from '../docsNavigation';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { buildAdminDocsHref } from '../docsNavigation';
 import { rebaseAdminHref } from '../routing';
 import type { AdminNavigationGroupKey, AdminNavigationItemDefinition } from '../navigation';
 import type { AdminBreadcrumbItem } from './AdminConsoleHeader';
@@ -72,7 +73,7 @@ function ScopedAdminConsoleLayout({
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -84,7 +85,7 @@ function ScopedAdminConsoleLayout({
   const focusCollapse = useRef(false);
   const [focusRequest, setFocusRequest] = useState(0);
   const visible = items.filter((item) => !excludedGroups.includes(item.group));
-  const layout = getAdminMenuLayout(surface === 'platform' ? 'center' : 'tenant');
+  const layout = getAdminMenuLayout(visible, t);
   const labels = new Map(
     visible.map((item) => {
       const text = t(item.i18nKey);
@@ -114,13 +115,11 @@ function ScopedAdminConsoleLayout({
       ? { ...item, to: saved }
       : item;
   });
-  const docsHref =
-    resolveAdminDocsHref(location.pathname, active) ??
-    (active
-      ? buildAdminDocsHref(active)
-      : surface === 'platform'
-        ? '/docs/platform/'
-        : '/docs/admin/');
+  const docsHref = active
+    ? buildAdminDocsHref(active)
+    : surface === 'platform'
+      ? '/docs/platform/'
+      : '/docs/admin/';
   const title = localView?.label ?? detailTitle ?? labels.get(activeKey) ?? pageLabel;
   useEffect(() => {
     const focusNavigation = (e: KeyboardEvent) => {
@@ -261,6 +260,9 @@ function ScopedAdminConsoleLayout({
     >
       <AdminConsoleHeader
         rootLabel={rootLabel}
+        surface={surface}
+        docsHref={docsHref}
+        user={account.user}
         compact={compact}
         navigationRef={navigationRef}
         navigationOpen={compactNavOpen}
@@ -331,7 +333,17 @@ function ScopedAdminConsoleLayout({
         >
           <div className="admin-pro-layout-content">
             <PageErrorBoundary pageLabel={title}>
-              <ManagementTabContext.Provider value={tab}>{children}</ManagementTabContext.Provider>
+              {compact ? (
+                <ManagementTabContext.Provider value={tab}>
+                  {children}
+                </ManagementTabContext.Provider>
+              ) : (
+                <PageActionsHost>
+                  <ManagementTabContext.Provider value={tab}>
+                    {children}
+                  </ManagementTabContext.Provider>
+                </PageActionsHost>
+              )}
             </PageErrorBoundary>
           </div>
         </main>

@@ -1,39 +1,38 @@
+.keeco-cost-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.keeco-cost-page > .keeco-page-header {
+  margin-bottom: 0;
+}
+.keeco-cost-page .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
 .keeco-cost-stack {
   display: grid;
   gap: var(--keeco-space-4);
   min-width: 0;
 }
-.keeco-cost-header,
-.keeco-cost-chart-heading,
-.keeco-cost-notice {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-3);
-}
-.keeco-cost-header > div,
-.keeco-cost-actions {
-  display: flex;
-  gap: var(--keeco-space-3);
-}
-.keeco-cost-stack h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-  line-height: var(--keeco-leading-section);
-  font-weight: var(--keeco-weight-strong);
-}
-.keeco-cost-caption {
-  margin: 0;
+.keeco-cost-stack small {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
-.keeco-cost-header h1 {
-  margin: 0;
-  font-size: var(--keeco-font-title);
-  line-height: var(--keeco-leading-title);
-  font-weight: var(--keeco-weight-strong);
+
+.keeco-cost-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.keeco-cost-range .keeco-cost-period {
+  width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-4));
+}
+.keeco-cost-range .keeco-cost-dates {
+  width: calc(var(--keeco-space-12) * 5 + var(--keeco-space-4));
 }
 .keeco-cost-filters {
   display: flex;
@@ -41,8 +40,7 @@
   gap: var(--keeco-space-4);
 }
 .keeco-cost-filters label,
-.keeco-cost-field,
-.keeco-cost-summary > div {
+.keeco-cost-field {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
@@ -55,41 +53,67 @@
   width: min(100%, calc(var(--keeco-space-12) * 8));
 }
 .keeco-cost-filters label > span,
-.keeco-cost-field > span,
-.keeco-cost-summary > div > span {
+.keeco-cost-field > span {
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
+}
+
+.keeco-cost-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  margin: 0;
+}
+.keeco-cost-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-1);
   color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
 }
-.keeco-cost-summary {
+.keeco-cost-link:hover,
+.keeco-cost-link:focus-visible {
+  color: var(--keeco-color-primary);
+}
+.keeco-cost-trend .keeco-panel-body {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--keeco-space-6);
+  gap: var(--keeco-space-3);
 }
-.keeco-cost-summary strong {
-  font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-strong);
-  color: var(--keeco-color-text-body);
-  line-height: var(--keeco-leading-title);
-  overflow-wrap: anywhere;
-}
-.keeco-cost-value {
-  align-self: flex-start;
-}
-.keeco-cost-stack small {
+.keeco-cost-caption {
+  margin: 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
-.keeco-cost-notice {
-  align-items: flex-start;
-  padding: var(--keeco-space-4);
-  background: var(--keeco-color-bg-fill);
-  border-inline-start: 2px solid var(--keeco-color-warning);
+.keeco-cost-tabs {
+  padding: 0 var(--keeco-space-5);
 }
-.keeco-cost-notice p,
-.keeco-cost-stack > p {
-  margin: 0;
+.keeco-cost-muted {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-cost-object-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  color: var(--keeco-color-text-heading);
+}
+.keeco-cost-object-link:hover,
+.keeco-cost-object-link:focus-visible {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}
+
+.keeco-cost-chart-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .keeco-cost-chart-scroll {
   overflow-x: auto;
@@ -115,7 +139,13 @@
 }
 .keeco-cost-column-bar {
   width: min(60%, calc(var(--keeco-space-8) * 2));
+  border-radius: var(--keeco-radius-sm) var(--keeco-radius-sm) 0 0;
   background: var(--keeco-color-primary);
+  opacity: 0.65;
+}
+.keeco-cost-column:hover .keeco-cost-column-bar,
+.keeco-cost-column:focus-visible .keeco-cost-column-bar {
+  opacity: 1;
 }
 .keeco-cost-column-label,
 .keeco-cost-column-value {
@@ -130,6 +160,7 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--keeco-space-3) var(--keeco-space-6);
+  margin: 0;
 }
 .keeco-cost-facts dt {
   color: var(--keeco-color-text-secondary);
@@ -137,6 +168,12 @@
 .keeco-cost-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.keeco-cost-detail .keeco-field-grid {
+  max-width: var(--keeco-width-form);
+}
+.keeco-cost-inline-link {
+  margin-inline-start: var(--keeco-space-2);
 }
 .keeco-cost-export-host {
   position: fixed;
@@ -171,30 +208,12 @@
   padding: var(--keeco-space-3) 0;
   border-bottom: 1px solid var(--keeco-color-split);
 }
-@container admin-content (max-width: 640px) {
-  .keeco-cost-summary {
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, calc(var(--keeco-space-12) * 3)), 1fr)
-    );
-    gap: var(--keeco-space-4);
-  }
+@container admin-content (max-width: 767px) {
+  .keeco-cost-range,
+  .keeco-cost-range .keeco-cost-period,
+  .keeco-cost-range .keeco-cost-dates,
   .keeco-cost-filters label:first-child,
   .keeco-cost-filters label:last-child {
     width: 100%;
   }
-}
-.keeco-cost-table thead > tr > th:first-child,
-.keeco-cost-table tbody > tr > td:first-child {
-  padding-inline-start: var(--keeco-space-3);
-}
-.keeco-cost-object-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--keeco-space-8);
-  color: var(--keeco-color-text-body);
-}
-.keeco-cost-object-link:hover {
-  color: var(--keeco-color-primary);
-  text-decoration: underline;
 }

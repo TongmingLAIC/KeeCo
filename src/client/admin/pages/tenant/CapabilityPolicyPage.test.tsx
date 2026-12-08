@@ -1,4 +1,5 @@
 import { ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, fireEvent, render as renderBase, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
@@ -7,13 +8,20 @@ import CapabilityPolicyPage from './CapabilityPolicyPage';
 const render = (ui: React.ReactNode) =>
   renderBase(ui, {
     wrapper: ({ children }) => (
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <ManagementToolbarContext.Provider
-          value={{ name: '星河科技', busy: false, error: '', leave: vi.fn(async () => undefined) }}
-        >
-          {children}
-        </ManagementToolbarContext.Provider>
-      </ConfigProvider>
+      <MemoryRouter>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ManagementToolbarContext.Provider
+            value={{
+              name: '星河科技',
+              busy: false,
+              error: '',
+              leave: vi.fn(async () => undefined)
+            }}
+          >
+            {children}
+          </ManagementToolbarContext.Provider>
+        </ConfigProvider>
+      </MemoryRouter>
     )
   });
 const { get, command, scope } = vi.hoisted(() => ({

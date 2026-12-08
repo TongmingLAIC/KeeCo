@@ -2,7 +2,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UsageSummary, UsageTotals } from '@keeco/shared/api';
-import { ConsoleHomeAnalysis } from './ConsoleHomeAnalysis';
+import {
+  ConsoleHomeAnalysis,
+  HomeRequestsMetric,
+  HomeTrendPanel,
+  homeUsageFigures
+} from './ConsoleHomeAnalysis';
 import { getRecentDays } from './analysisTimeRange';
 
 const access = vi.hoisted(() => ({ roles: [] as string[] }));
@@ -27,11 +32,20 @@ const totals: UsageTotals = {
   costCents: 0,
   cost: 0
 };
+function metricCard(label: string) {
+  return within(screen.getByRole('region', { name: '用量概况' }))
+    .getByText(label)
+    .closest('.keeco-metric-card') as HTMLElement;
+}
+function metric(label: string) {
+  return metricCard(label).querySelector('strong')?.textContent;
+}
 function renderHome(
   usage?: UsageSummary,
   extra?: Partial<{
     loading: boolean;
     failed: boolean;
+    memberCount: number;
     modelStatus: { loading: boolean; error: boolean; retry: () => void };
   }>
 ) {
@@ -42,7 +56,7 @@ function renderHome(
         usage={usage}
         loading={extra?.loading ?? false}
         failed={extra?.failed}
-        memberCount={200}
+        memberCount={extra?.memberCount ?? 200}
         modelStatus={extra?.modelStatus}
       />
     </MemoryRouter>
@@ -52,10 +66,9 @@ function renderHome(
 describe('console home usage projection', () => {
   it('distinguishes unavailable usage from a successful empty result', () => {
     const view = renderHome();
-    expect(
-      screen.getByText('本期调用').closest('section')?.querySelector('strong')?.textContent
-    ).toBe('—');
-    expect(screen.getAllByText('数据暂不可用')).toHaveLength(4);
+    expect(metricCard('调用次数').textContent).toContain('—');
+    expect(metricCard('调用次数').textContent).toContain('用量暂不可用');
+    expect(screen.getByRole('heading', { name: '用量暂不可用' })).toBeTruthy();
     view.unmount();
     renderHome({
       from: '',
@@ -67,11 +80,9 @@ describe('console home usage projection', () => {
       byAgent: [],
       activeUserCount: 0
     });
-    expect(
-      screen.getByText('本期调用').closest('section')?.querySelector('strong')?.textContent
-    ).toBe('0');
-    expect(screen.getByText('暂无模型用量')).toBeTruthy();
-    expect(screen.queryByText('数据暂不可用')).toBeNull();
+    expect(metric('调用次数')).toBe('0');
+    expect(screen.getByText('所选日期内暂无模型调用')).toBeTruthy();
+    expect(screen.queryByText('暂不可用')).toBeNull();
   });
   it('does not pass a known subtotal off as the entire period cost or fill missing metering with zero', () => {
     renderHome({
@@ -86,11 +97,10 @@ describe('console home usage projection', () => {
         missingUsageRequestCount: 1
       }
     });
-    const metric = (label: string) =>
-      screen.getByText(label).closest('section')?.querySelector('strong')?.textContent;
-    expect(metric('本期成本')).toBe('—');
-    expect(metric('本期 Token')).toBe('—');
-    expect(metric('本期调用')).toBe('2');
+    expect(metricCard('成本').textContent).toContain('部分请求未计价');
+    expect(metric('成本')).toBeUndefined();
+    expect(metric('Token')).toBeUndefined();
+    expect(metric('调用次数')).toBe('2');
     expect(
       screen
         .getByText(/部分请求缺少价格/)
@@ -110,20 +120,18 @@ describe('console home usage projection', () => {
       byModel: [{ ...totals, id: 'model', label: '模型甲', requestCount: 70 }],
       byAgent: [{ ...totals, id: 'agent', label: '智能体甲', requestCount: 50 }]
     });
-    expect(screen.getByText('占成员 60%')).toBeTruthy();
+    expect(screen.getByText('占 200 名成员的 60%')).toBeTruthy();
     expect(screen.getByText('18.42 M')).toBeTruthy();
-    const modelSection = screen.getByText('模型用量').closest('section')!;
+    const modelSection = screen.getByRole('region', { name: '模型排行' });
     expect(within(modelSection).getByText('模型甲')).toBeTruthy();
     expect(within(modelSection).queryByText('智能体甲')).toBeNull();
     expect(screen.getByText('智能体甲')).toBeTruthy();
   });
   it('shows dashes while the first read is in progress and does not repeat the status', () => {
     renderHome(undefined, { loading: true });
-    expect(
-      screen.getByText('本期成本').closest('section')?.querySelector('strong')?.textContent
-    ).toBe('—');
+    expect(metric('成本')).toBeUndefined();
     expect(screen.getAllByText('正在加载用量')).toHaveLength(1);
-    expect(screen.queryByText('数据暂不可用')).toBeNull();
+    expect(screen.queryByText(/暂不可用/)).toBeNull();
     expect(screen.queryByText('0')).toBeNull();
   });
   it('keeps the last model ranking when its refresh fails and retries only that read', () => {
@@ -142,23 +150,61 @@ describe('console home usage projection', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试排行' }));
     expect(retry).toHaveBeenCalledOnce();
     view.unmount();
-    renderHome(undefined, { failed: true, modelStatus: { loading: false, error: true, retry } });
+    renderHome(
+      { from: '', to: '', totals },
+      { modelStatus: { loading: false, error: true, retry } }
+    );
     expect(screen.getByRole('alert').textContent).toContain('模型排行加载失败');
-    expect(screen.queryByText('按调用次数排序')).toBeNull();
   });
   it('shows ranking entries only for permissions granted in this enterprise', () => {
     renderHome({ from: '', to: '', totals: { ...totals, requestCount: 1 }, trend: [] });
-    expect(screen.queryByRole('link', { name: '用量明细' })).toBeNull();
-    expect(screen.queryByRole('link', { name: '成员' })).toBeNull();
-    expect(screen.getByRole('link', { name: '模型' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '用量分析' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '全部成员' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /调用次数/ })).toBeNull();
     access.roles = ['usage.viewAll', 'user.create'];
     cleanup();
     renderHome({ from: '', to: '', totals: { ...totals, requestCount: 1 }, trend: [] });
-    expect(screen.getByRole('link', { name: '用量明细' }).getAttribute('href')).toContain(
-      '/tenant/usage'
+    const usageLink = new URL(
+      screen.getByRole('link', { name: '用量分析' }).getAttribute('href')!,
+      'http://host'
     );
-    expect(screen.getByRole('link', { name: '成员' }).getAttribute('href')).toContain(
+    expect(usageLink.pathname).toBe('/tenant/usage');
+    expect(usageLink.searchParams.get('tid')).toBe('enterprise');
+    expect(usageLink.searchParams.get('period')).toBe('week');
+    expect(usageLink.searchParams.get('metric')).toBe('requests');
+    expect(screen.getByRole('link', { name: '全部成员' }).getAttribute('href')).toContain(
       '/tenant/users'
     );
+    expect(
+      screen.getByRole('region', { name: '模型排行' }).querySelector('a')?.getAttribute('href')
+    ).toContain('distribution=model');
+  });
+  it('keeps denied usage inside its own panels and offers a retry', () => {
+    const retry = vi.fn();
+    const figures = homeUsageFigures({
+      range: getRecentDays(7),
+      loading: false,
+      denied: true,
+      onRetry: retry
+    });
+    render(
+      <MemoryRouter>
+        <HomeRequestsMetric figures={figures} />
+        <HomeTrendPanel figures={figures} link={() => undefined} emptyDescription="" />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('无权查看用量', { selector: '.keeco-metric-card *' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '无权查看用量' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+  it('does not report an active-user share above the member total', () => {
+    renderHome(
+      { from: '', to: '', totals: { ...totals, requestCount: 9 }, activeUserCount: 46 },
+      { memberCount: 8 }
+    );
+    expect(metric('活跃用户')).toBe('46');
+    expect(screen.getByText('所选日期内有调用的成员')).toBeTruthy();
+    expect(screen.queryByText(/%/)).toBeNull();
   });
 });

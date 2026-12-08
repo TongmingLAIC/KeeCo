@@ -7,6 +7,7 @@ import { buildCenterNavigation, buildTenantNavigation, resolveAdminActiveKey } f
 import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 vi.mock('@keeco/shared/branding', () => ({
   useBranding: () => ({
@@ -103,7 +104,7 @@ describe('AdminConsoleLayout', () => {
     const original = window.matchMedia;
     const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original(query),
-      matches: query === '(max-width: 767px)'
+      matches: query === MOBILE_FORM_QUERY
     }));
     try {
       render(
@@ -133,7 +134,7 @@ describe('AdminConsoleLayout', () => {
       expect(screen.getByRole('button', { name: '应用菜单' })).toBeTruthy();
       expect(document.activeElement).toBe(search);
       expect(screen.queryByRole('main')).toBeNull();
-      fireEvent.click(screen.getByRole('menuitem', { name: 'AI 资源供给' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: '运行与运维' }));
       fireEvent.change(search, { target: { value: '企业' } });
       fireEvent.keyDown(search, { key: 'Escape' });
       expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBe(search);
@@ -142,7 +143,7 @@ describe('AdminConsoleLayout', () => {
       expect(document.activeElement).toBe(trigger);
       fireEvent.click(trigger);
       expect(
-        screen.getByRole('menuitem', { name: 'AI 资源供给' }).getAttribute('aria-expanded')
+        screen.getByRole('menuitem', { name: '运行与运维' }).getAttribute('aria-expanded')
       ).toBe('true');
     } finally {
       compact.mockRestore();
@@ -243,12 +244,13 @@ describe('AdminConsoleLayout', () => {
       </ConfigProvider>
     );
 
-    const menuItem = screen.getByRole('link', { name: '工作流管理' }).closest('.ant-menu-item');
+    const menuItem = screen.getByRole('link', { name: '工作流' }).closest('.ant-menu-item');
     expect(menuItem?.className).toContain('ant-menu-item-selected');
   });
 
   it('returns to the enterprise home from a menu page and keeps the page draft', () => {
     renderConsole('/console?tid=tenant-1');
+    fireEvent.click(screen.getByRole('menuitem', { name: '企业设置' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '标签' }));
     expect(screen.getByTestId('console-path').textContent).toBe('/console/tags?tid=tenant-1');
     expect(screen.getByRole('menuitem', { name: '标签' }).className).toContain(
@@ -282,13 +284,14 @@ describe('AdminConsoleLayout', () => {
     const original = window.matchMedia;
     const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original(query),
-      matches: query === '(max-width: 767px)'
+      matches: query === MOBILE_FORM_QUERY
     }));
     try {
       renderConsole('/console?tid=tenant-1');
       const trigger = screen.getByRole('button', { name: '管理导航' });
       fireEvent.click(trigger);
       expect(screen.getAllByRole('button', { name: '关闭导航' })).toHaveLength(2);
+      fireEvent.click(screen.getByRole('menuitem', { name: '企业设置' }));
       fireEvent.click(screen.getByRole('menuitem', { name: '标签' }));
       expect(screen.queryByRole('navigation', { name: '控制台导航' })).toBeNull();
       expect(screen.getByTestId('console-path').textContent).toBe('/console/tags?tid=tenant-1');
@@ -364,6 +367,9 @@ function TabJourney() {
       <Link to="/center/models/?search=latest">通过别名打开模型</Link>
       <Link to="/center">通过别名打开首页</Link>
       <Link to="/center/unlisted">打开没有菜单项的页面</Link>
+      <Link to="/platform/users" replace>
+        重定向到成员
+      </Link>
       <output data-testid="current-path">
         {useLocation().pathname}
         {useLocation().search}
@@ -389,6 +395,17 @@ describe('management page close operations', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(2);
     fireEvent.click(screen.getByRole('tab', { name: '模型' }));
     expect(screen.getByTestId('current-path').textContent).toBe('/center/models/?search=latest');
+  });
+  it('lets a redirect take over the tab of the page it replaces', () => {
+    render(
+      <MemoryRouter initialEntries={['/platform']}>
+        <TabJourney />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '打开模型' }));
+    fireEvent.click(screen.getByRole('link', { name: '重定向到成员' }));
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['首页', '成员']);
+    expect(screen.getByRole('tab', { name: '成员' }).getAttribute('aria-selected')).toBe('true');
   });
   it('closes a range, restores the stored query, and keeps home after closing all', async () => {
     render(

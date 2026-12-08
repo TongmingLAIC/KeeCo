@@ -5,14 +5,15 @@ import { MemoryRouter, Route, Routes, matchRoutes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCenterNavigation, buildTenantNavigation } from './navigation';
 import { getAdminMenuLayout } from './shells/AdminConsoleMenu';
-import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
 import { adminRouteChildren } from './routes';
+import { menuApplicationsForScope } from '../shared/menu/registry';
+import zhCN from '../shared/locales/zh-CN.json';
 import CenterLandingPage from './pages/center/CenterLandingPage';
-import { enterpriseCapabilities } from './pages/EnterpriseCapabilityPendingPage';
 
 const auth = vi.hoisted(() => ({ permissions: [] as string[], loadingTenants: false }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { roles: auth.permissions } }),
+  useCan: (permission: string) => auth.permissions.includes(permission),
   hasPermission: (roles: string[], permission: string) => roles.includes(permission)
 }));
 vi.mock('@keeco/components/advanced/auth/ExternalRedirect', async (importOriginal) => {
@@ -24,12 +25,17 @@ vi.mock('@keeco/components/advanced/auth/ExternalRedirect', async (importOrigina
 vi.mock('@keeco/shared/hooks', () => ({
   usePlatformUsage: () => ({ error: new Error('暂时无法读取统计'), refetch: vi.fn() }),
   usePlatformServiceMonitor: () => ({ error: new Error('暂时无法读取服务'), refetch: vi.fn() }),
+  useSandboxFleet: () => ({ error: new Error('暂时无法读取隔离环境'), refetch: vi.fn() }),
   useTenants: () => ({
     data: auth.loadingTenants ? undefined : [],
     isLoading: auth.loadingTenants,
     error: null,
     refetch: vi.fn()
   }),
+  useTenantQuota: () => ({ error: new Error('暂时无法读取预算'), refetch: vi.fn() }),
+  useTenantUsage: () => ({ error: null, refetch: vi.fn() }),
+  useQuotaRisks: () => ({ error: null, refetch: vi.fn() }),
+  useUpdateTenantQuota: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateTenant: () => ({
     mutateAsync: vi.fn(),
     isPending: false
@@ -62,94 +68,85 @@ describe('management menu availability', () => {
     auth.loadingTenants = false;
   });
 
-  it('keeps backed pages and required enterprise capabilities and gives every menu exactly one visible parent', () => {
-    const center = buildCenterNavigation();
-    const tenant = buildTenantNavigation('tenant-a');
-    expect(center).toHaveLength(13);
-    expect(new Set(tenant.map((item) => item.key)).size).toBe(tenant.length);
-    expect(tenant.find((item) => item.key === 'session-monitor')?.to).toBe(
-      '/tenant/session-monitor?tid=tenant-a'
-    );
-    const hiddenTenantKeys = new Set(['gateway-security', 'speech-recognition']);
-    for (const [view, items] of [
-      ['center', center],
-      ['tenant', tenant]
-    ] as const) {
-      const layoutKeys = getAdminMenuLayout(view).flatMap((node) =>
-        'itemKey' in node ? [node.itemKey] : node.children.map((child) => child.itemKey)
+  it('shows every navigation entry once, grouping only groups with several entries', () => {
+    const t = (key: string) => key;
+    const center = getAdminMenuLayout(buildCenterNavigation(), t);
+    const tenant = getAdminMenuLayout(buildTenantNavigation('tenant-a'), t);
+    const shape = (layout: typeof center) =>
+      layout.map((node) =>
+        'itemKey' in node
+          ? node.label
+          : `${node.label}: ${node.children.map((c) => c.label).join(', ')}`
       );
-      if (view === 'tenant') {
-        for (const hiddenKey of hiddenTenantKeys) expect(layoutKeys).not.toContain(hiddenKey);
-      }
-      const expectedKeys =
-        view === 'tenant'
-          ? items.map((item) => item.key).filter((key) => !hiddenTenantKeys.has(key))
-          : items.map((item) => item.key);
-      expect(layoutKeys.sort()).toEqual(expectedKeys.sort());
-      if (view === 'tenant')
-        for (const key of hiddenTenantKeys)
-          expect(items.find((item) => item.key === key)?.to).toBeTruthy();
-    }
-    expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();
-    expect(tenant.find((item) => item.key === 'usage')?.to).toBe('/tenant/usage?tid=tenant-a');
-    // WP12 步骤 5 运维页: present, and gated on the sandbox.read ops permission.
-    expect(tenant.find((item) => item.key === 'interaction-ops')?.requiredAnyPermissions).toEqual([
-      'sandbox.read'
+    expect(shape(center)).toEqual([
+      '首页',
+      '企业',
+      '模型规格',
+      '运行与运维: 服务实例, 隔离环境',
+      '用量分析',
+      '审计日志',
+      '平台设置: 域名与登录, 网站外观'
     ]);
-    // Computer Use 引导页（slice ①）: same ops permission family.
-    expect(
-      tenant.find((item) => item.key === 'computer-use-guide')?.requiredAnyPermissions
-    ).toEqual(['sandbox.read']);
-    // 企业 overlay 配置页（slice ②）: member discovery view — writes are
-    // server-gated tenant_admin acts, so no client permission gate.
-    expect(tenant.find((item) => item.key === 'interaction-endpoints')).toBeDefined();
-    expect(tenant.find((item) => item.key === 'interaction-devices')).toBeDefined();
-    expect(
-      tenant.find((item) => item.key === 'interaction-endpoints')?.requiredAnyPermissions
-    ).toBeUndefined();
-    expect(
-      tenant.find((item) => item.key === 'interaction-devices')?.requiredAnyPermissions
-    ).toBeUndefined();
-    // 节点配对引导（slice ③）: account-owner scoped, no tenant permission gate.
-    expect(
-      tenant.find((item) => item.key === 'node-pairing')?.requiredAnyPermissions
-    ).toBeUndefined();
+    expect(shape(tenant)).toEqual([
+      '首页',
+      '模型与供应商: 供应商, 模型, 模型服务, 模型请求, 网关安全, 语音识别',
+      '智能体与应用: 智能体, 工作流, 运行监控, 会话监控, 插件, 技能',
+      '组织与访问: 成员, 团队, 登录记录',
+      '设备与终端: 浏览器与桌面, 浏览器端点, 共享设备, 节点配对, 电脑操作',
+      '用量与成本: 用量分析, 预算与配额, 汇率',
+      '安全与审计: 能力策略, 审计日志',
+      '企业设置: 企业集成, 标签'
+    ]);
+    const visible = buildTenantNavigation('tenant-a').filter((item) =>
+      ['overview', 'usage', 'audit'].includes(item.key)
+    );
+    expect(shape(getAdminMenuLayout(visible, t))).toEqual(['首页', '用量分析', '审计日志']);
   });
 
-  const dedicatedRoutes = ['platform/instances', 'platform/usage', 'tenant/quotas', 'tenant/risks'];
-  it.each(
-    restoredManagementCapabilities.filter(
-      (item) =>
-        item.path &&
-        !dedicatedRoutes.includes(`${item.scope}/${item.path}`) &&
-        !(item.scope === 'tenant' && item.path === 'sandboxes')
-    )
-  )(
-    'restores $scope/$path with its unavailable state and access control',
-    async ({ scope, path, name, status, permissions }) => {
-      auth.permissions = permissions ?? ['workspace.access'];
-      const pathname = `/${scope === 'platform' ? 'center' : 'tenant'}${path ? `/${path}` : ''}`;
-      const route = matchRoutes(adminRouteChildren, pathname)?.at(-1)?.route;
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      render(
-        <MemoryRouter initialEntries={[pathname]}>
-          <Suspense fallback={null}>{route?.element}</Suspense>
-        </MemoryRouter>
+  it('names every management page the same in the menu, its translation and the desktop registry', () => {
+    const translation = (key: string) =>
+      key
+        .split('.')
+        .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], zhCN);
+    for (const [scope, items] of [
+      ['platform', buildCenterNavigation()],
+      ['tenant', buildTenantNavigation('tenant-a')]
+    ] as const) {
+      const menu = items.map((item) => {
+        expect(translation(item.i18nKey)).toBe(item.fallbackLabel);
+        const path = item.to.split('?')[0].replace(/^\/(center|tenant)\/?/, '');
+        return `${path}=${item.fallbackLabel}`;
+      });
+      const registry = menuApplicationsForScope(scope).flatMap((application) =>
+        application.pages.map((page) => `${page.path}=${page.label}`)
       );
-      const platformOps =
-        scope === 'platform' &&
-        ['sandboxes', 'capacity', 'observability', 'runtime-events'].includes(path);
-      expect(await screen.findByText(platformOps ? '暂不可用' : `${name}暂不可用`)).toBeTruthy();
-      expect(screen.getByText(status)).toBeTruthy();
-      expect(fetchSpy).not.toHaveBeenCalled();
-      fetchSpy.mockRestore();
+      expect(registry.sort()).toEqual(menu.sort());
     }
-  );
+  });
+
+  it.each([
+    '/center/risks',
+    '/center/capacity',
+    '/center/observability',
+    '/center/runtime-events',
+    '/tenant/risks',
+    '/tenant/instances',
+    '/tenant/sandboxes',
+    '/tenant/capacity',
+    '/tenant/observability',
+    '/tenant/runtime-events',
+    '/tenant/default-password',
+    '/tenant/runtime-policy',
+    '/tenant/websearch'
+  ])('does not route the removed page %s', (path) => {
+    expect(matchRoutes(adminRouteChildren, path)).toBeNull();
+  });
 
   it.each([
     ['/center/instances', 'tenant.manage', '服务清单加载失败'],
     ['/center/usage', 'tenant.manage', '平台用量读取失败'],
-    ['/tenant/quotas', 'quota.manage', '预算与配额暂不可用']
+    ['/center/sandboxes', 'tenant.manage', '隔离环境加载失败'],
+    ['/tenant/quotas?tid=tenant-a', 'quota.manage', '预算读取失败']
   ])('opens the dedicated page for %s', async (path, permission, expected) => {
     auth.permissions = [permission];
     const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
@@ -174,41 +171,15 @@ describe('management menu availability', () => {
     '/center/instances',
     '/center/usage',
     '/platform/sandboxes',
-    '/platform/capacity',
-    '/platform/runtime-events',
-    '/platform/observability',
     '/tenant/quotas',
-    '/tenant/sandboxes'
-  ])('guards restored direct URL %s', (path) => {
+    '/center/audit',
+    '/tenant/audit',
+    '/tenant/exchange-rates'
+  ])('guards direct access to %s', (path) => {
     const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
     render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
     expect(screen.getByText('无权访问')).toBeTruthy();
   });
-
-  it.each([['/tenant/default-password', 'default-password', 'user.create']] as const)(
-    'preserves %s with an honest unavailable state',
-    (path, capability, permission) => {
-      auth.permissions = [permission];
-      const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
-      const content = enterpriseCapabilities[capability];
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
-      expect(screen.getByText(`${content.name}暂不可用`)).toBeTruthy();
-      expect(screen.getByText(content.status)).toBeTruthy();
-      expect(screen.queryByRole('button')).toBeNull();
-      expect(fetchSpy).not.toHaveBeenCalled();
-      fetchSpy.mockRestore();
-    }
-  );
-
-  it.each(['/center/audit', '/tenant/audit', '/tenant/default-password', '/tenant/exchange-rates'])(
-    'guards direct access to %s',
-    (path) => {
-      const route = matchRoutes(adminRouteChildren, path)?.at(-1)?.route;
-      render(<MemoryRouter initialEntries={[path]}>{route?.element}</MemoryRouter>);
-      expect(screen.getByText('无权访问')).toBeTruthy();
-    }
-  );
 
   it.each([
     [['platform.catalog.manage'], '/center/model-specs'],
@@ -250,7 +221,7 @@ describe('management menu availability', () => {
     sessionStorage.removeItem(key);
   });
 
-  it('keeps the platform operator on the restored overview instead of redirecting to tenants', () => {
+  it('keeps the platform operator on the overview instead of redirecting to tenants', () => {
     auth.permissions = ['tenant.manage'];
     render(
       <MemoryRouter initialEntries={['/center']}>
@@ -261,12 +232,9 @@ describe('management menu availability', () => {
     expect(screen.getByRole('link', { name: '全部企业' }).getAttribute('href')).toBe(
       '/center/workspaces'
     );
-    expect(screen.getByRole('link', { name: '域名与准入' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '网站外观设置' })).toBeTruthy();
-    expect(screen.getByText('平台统计暂不可用')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '用量读取失败' })).toBeTruthy();
     expect(screen.getByText('节点运行状态暂不可用')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: '标准模型资产' })).toBeNull();
-    expect(screen.queryByRole('link', { name: '平台审计' })).toBeNull();
+    expect(screen.getByRole('heading', { name: '还没有企业' })).toBeTruthy();
   });
 
   it('does not redirect an operator with no permissions into a forbidden page', () => {
@@ -276,6 +244,6 @@ describe('management menu availability', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('当前身份暂无可用的平台管理功能')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '返回桌面' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '返回应用' })).toBeTruthy();
   });
 });
