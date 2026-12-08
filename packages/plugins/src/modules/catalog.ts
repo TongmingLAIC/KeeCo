@@ -210,7 +210,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/project-files',
-    operationCount: 35,
+    operationCount: 32,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/project-files',
     capabilities: [
@@ -226,9 +226,6 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.files.move',
       'project.files.copy',
       'project.files.remove_node',
-      'project.shell.run',
-      'project.shell.wait',
-      'project.shell.stop',
       'project.process.run',
       'project.process.review',
       'project.environment.review',
@@ -251,6 +248,15 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'device.handoff.abort'
     ],
     load: lazy(() => import('./project-files/index.js'))
+  },
+  {
+    module: 'shell',
+    entrypoint: '@keeco/plugins/shell',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/shell',
+    capabilities: ['shell.run', 'shell.wait', 'shell.stop'],
+    load: lazy(() => import('./shell/index.js'))
   },
   {
     module: 'workflows',

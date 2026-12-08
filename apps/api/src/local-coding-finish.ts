@@ -20,19 +20,19 @@ export async function verifyLocalCodingFinish(
     [runId]
   );
   const shellTable = await db.query(
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_shell_executions'"
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='shell_executions'"
   );
   const shells = shellTable.rows.length
     ? (
         await db.query(
-          "SELECT status, json_extract(result,'$.sourceChanged') AS changed FROM project_shell_executions WHERE run_id=?",
+          "SELECT status, json_extract(result,'$.sourceChanged') AS changed FROM shell_executions WHERE run_id=?",
           [runId]
         )
       ).rows
     : [];
   if (shells.some(({ status }) => status === 'running'))
     throw new HarnessError(
-      'Wait for the running project shell before reporting completion.',
+      'Wait for the running shell command before reporting completion.',
       'DISPATCH_REFUSED'
     );
   const requiresTest =

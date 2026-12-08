@@ -284,7 +284,7 @@ it.each(['tool failures', 'identical retries', 'scheduler fault'] as const)(
 
 it.each([
   ['project.files.delete', 'idempotent', 'allow'],
-  ['project.shell.run', 'external-unknown', 'ask']
+  ['shell.run', 'external-unknown', 'ask']
 ] as const)(
   'uses the actual review for %s instead of its operation label',
   async (capabilityId, sideEffect, choice) => {

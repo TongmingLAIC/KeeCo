@@ -2,7 +2,7 @@ import { Ajv } from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { shellRunSchema } from '../packages/plugins/src/modules/project-files/shell-tools.js';
+import { shellRunSchema } from '../packages/plugins/src/modules/shell/tools.js';
 import { projectFileReadSchema } from '../packages/plugins/src/modules/project-files/tools.js';
 
 // Use the exported contract, not just the runtime parser: refinements alone
@@ -13,21 +13,15 @@ function exportedValidator(schema: z.ZodObject) {
 }
 
 describe('project tool parameter contracts', () => {
-  const projectId = newEntityId(),
-    fileRootId = newEntityId();
-  const shell = { folderRevision: 1, script: 'printf done' };
+  const shell = { script: 'printf done' };
   const validateShell = exportedValidator(shellRunSchema);
   it.each([
-    ['project', { ...shell, projectId }, true],
-    ['session folder', { ...shell, fileRootId }, true],
-    ['neither root', shell, false],
-    ['both roots', { ...shell, projectId, fileRootId }, false],
-    ['null root', { ...shell, projectId: null }, false],
-    ['missing revision', { projectId, script: shell.script }, false],
-    ['blank script', { ...shell, projectId, script: ' \n\t' }, false],
-    ['NUL in script', { ...shell, projectId, script: 'echo\0test' }, false],
-    ['multiline script', { ...shell, projectId, script: '\nprintf done\n' }, true],
-    ['unknown argument', { ...shell, projectId, tenantId: 'forged' }, false]
+    ['script', shell, true],
+    ['relative cwd', { ...shell, cwd: 'packages/app' }, true],
+    ['blank script', { script: ' \n\t' }, false],
+    ['NUL in script', { script: 'echo\0test' }, false],
+    ['multiline script', { script: '\nprintf done\n' }, true],
+    ['root named by the caller', { ...shell, projectId: newEntityId() }, false]
   ])('keeps shell %s identical in JSON Schema and runtime validation', (_name, input, valid) => {
     expect(shellRunSchema.safeParse(input).success).toBe(valid);
     expect(validateShell(input)).toBe(valid);

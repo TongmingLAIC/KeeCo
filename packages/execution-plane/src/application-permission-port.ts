@@ -50,14 +50,13 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
     manage: ['update', 'archive', 'restore', 'materials.add', 'materials.remove'],
     'files.read': [
       'process.review',
-      'shell.wait',
       'environment.review',
       'git.status',
       'git.diff',
       'git.log',
       'git.review'
     ],
-    execute: ['process.run', 'environment.prepare', 'shell.run', 'shell.stop'],
+    execute: ['process.run', 'environment.prepare'],
     git: [
       'git.commit',
       'git.index_update',

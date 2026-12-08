@@ -81,12 +81,9 @@ const copy: Record<string, readonly [string, string]> = {
     '移动或重命名当前项目文件和目录，遵守源版本和目标冲突检查。'
   ],
   'project.files.copy': ['复制项目文件与目录', '复制已保存内容及空目录，保留原文件，不覆盖目标。'],
-  'project.shell.run': [
-    '执行本机项目脚本',
-    '在绑定的项目目录执行脚本并保存改动，可申请 HTTPS 访问。'
-  ],
-  'project.shell.wait': ['读取项目命令输出', '读取当前项目命令的输出和退出状态。'],
-  'project.shell.stop': ['停止项目命令', '停止项目会话中正在运行的脚本。'],
+  'shell.run': ['执行本机脚本', '在当前会话的工作范围内执行脚本并保存改动，可申请 HTTPS 访问。'],
+  'shell.wait': ['读取命令输出', '读取当前会话命令的输出和退出状态。'],
+  'shell.stop': ['停止命令', '停止当前会话中正在运行的脚本。'],
   'project.process.review': [
     '查看项目执行记录',
     '读取命令结果、源码依据和同步状态，不启动或重放命令。'
@@ -315,15 +312,12 @@ Object.assign(english, {
     'Organize the conversation title',
     'Generate a concise title without replacing an explicitly chosen title.'
   ],
-  'project.shell.run': [
-    'Run a project script',
-    'Run a shell script in the local project folder and persist its changes.'
+  'shell.run': [
+    'Run a local script',
+    'Run a shell script in the scope of the session and persist its changes.'
   ],
-  'project.shell.wait': [
-    'Read project command output',
-    'Check the current output and exit status.'
-  ],
-  'project.shell.stop': ['Stop project command', 'Stop a running project script.'],
+  'shell.wait': ['Read command output', 'Check the current output and exit status.'],
+  'shell.stop': ['Stop command', 'Stop a running script in this session.'],
   'project.process.review': [
     'Read project execution records',
     'Read command results, source evidence and synchronization state without replaying commands.'
@@ -748,6 +742,7 @@ export function capabilityDisplay(
     会话管理: 'Sessions',
     项目文件: 'Project files',
     项目管理: 'Projects',
+    命令执行: 'Command execution',
     计算机: 'Computer',
     浏览器: 'Browser',
     办公文档: 'Office documents',

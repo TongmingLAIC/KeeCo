@@ -727,6 +727,7 @@ export class NativeAgentTools implements ExecutionTarget {
     description: string;
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    effects?: NonNullable<Tool['effects']>;
   }[] {
     return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
   }
@@ -739,7 +740,8 @@ export class NativeAgentTools implements ExecutionTarget {
       ...(display ? { display } : {}),
       description: tool.description,
       schema: this.schemaFor(tool),
-      sideEffect: tool.sideEffect ?? 'none'
+      sideEffect: tool.sideEffect ?? 'none',
+      ...(tool.effects ? { effects: tool.effects } : {})
     };
   }
 

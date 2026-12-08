@@ -36,7 +36,10 @@ export {
 export { createNpmDependencyRuntime } from './project-npm-download.js';
 export * from './project-process-tools.js';
 export { ProjectSandboxError } from './project-sandbox.js';
-export * from './project-shell.js';
+export * from './shell.js';
+export * from './session-workspaces.js';
+export * from './execution-grants.js';
+export * from './toolchains.js';
 export * from './project-tools.js';
 export * from './project-workspace.js';
 
@@ -46,6 +49,7 @@ export * from './worker.js';
 // Phase 5d: the Node-free device-authorization flow core shared by the
 // desktop Fastify registrar and the mobile trusted host (one owner).
 export * from './device-authorization.js';
+export * from './account-connection-routes.js';
 export * from './personal-local-execution.js';
 // A04 二十二轮: personal-local session lane — submission resolver over the
 // host's own facts + the scheduler-driven loop behind the same pump.
@@ -59,7 +63,7 @@ export * from './candidate-resolution.js';
 export * from './document-attachments.js';
 export * from './execution-plugin-scope.js';
 export * from './harness/approval.js';
-export { PgHistoricalRunContexts } from './historical-run-contexts.js';
+export { HistoricalRunContexts } from './historical-run-contexts.js';
 export * from './model-media.js';
 export * from './model-operation-governance.js';
 export * from './model-routing.js';
@@ -74,9 +78,7 @@ export * from './budget-plugin.js';
 // existing ledgers — no new authority.
 export * from './session-advance.js';
 export * from './session-decisions.js';
-// A04 T11: SQLite RunFactsPort (personal-local profile); SkillMetadataPort /
-// PgPoolLike / createPgSkillMetadataSource flow through session-advance above.
-export * from './session-run-facts-sqlite.js';
+export * from './session-run-facts.js';
 // A04 exit facts (CloudExitService composition, §10): live/declared run counts
 // over RunStore.countActiveRunsBySession — read-only facts, never an authority.
 export type { OfficeCatalogHistoryReader } from '@keeco/plugins/office/host/preference-history';
@@ -97,7 +99,6 @@ export * from './session-capability-gate.js';
 export * from './session-evidence.js';
 export * from './session-exit-facts.js';
 export * from './session-maintenance-evidence.js';
-export * from './session-messages-sqlite.js';
 export * from './session-messages.js';
 export * from './session-resource-authority.js';
 export * from './session-resource-context.js';
@@ -150,6 +151,8 @@ export {
 
 export * from './capability-permissions-sqlite.js';
 export * from './session-steer.js';
+export * from './run-approval-routes.js';
+export * from './permission-activity-route.js';
 
 export * from './coding-current-run-context.js';
 
@@ -168,16 +171,15 @@ export * from './authoring-interaction.js';
 
 export * from './authoring-plugins.js';
 export * from './memory-call-records.js';
+export * from './memory-call-route.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
 
-export * from './harness/workflow-execution-pg.js';
-export * from './harness/workflow-execution-sqlite.js';
+export * from './harness/workflow-execution-sql.js';
 export * from './harness/workflow-execution-store.js';
 
 export * from './harness/workflow-graph-artifacts.js';
 export * from './harness/workflow-interaction-store.js';
-export * from './harness/workflow-interactions-pg.js';
-export * from './harness/workflow-interactions-sqlite.js';
+export * from './harness/workflow-interactions-sql.js';
 export { StoredWorkflowInteractions } from './harness/workflow-interactions.js';
 
 export * from './agent-creation-provenance.js';
@@ -207,3 +209,5 @@ export {
 
 export { createGovernedVideoGateway } from './model-video-governance.js';
 export { webTodoRuntime } from './web-todos.js';
+
+export * from './automation-signals.js';

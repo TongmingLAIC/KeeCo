@@ -8,7 +8,7 @@ export function operationRisk(input: {
 }): OperationRisk {
   if (input.sideEffect === 'none') return 'read';
   if (input.sideEffect === 'external-unknown')
-    return /^(web\.|browser\.|project\.(?:process|shell)\.|external\.)/.test(input.id)
+    return /^(web\.|browser\.|project\.process\.|shell\.|external\.)/.test(input.id)
       ? 'external'
       : 'unknown';
   const operation = input.operation ?? input.id.split('.').at(-1);

@@ -17,7 +17,7 @@ describe('four approval levels', () => {
     ['permissions.update', 'idempotent', [true, true, true, false]],
     ['external.records.update', 'idempotent', [true, true, true, false]],
     ['mail.send', 'idempotent', [true, true, true, false]],
-    ['project.shell.run', 'external-unknown', [true, true, true, false]],
+    ['shell.run', 'external-unknown', [true, true, true, false]],
     ['plugin.unknown', 'idempotent', [true, true, true, false]],
     ['files.write', 'external-unknown', [true, true, true, false]]
   ] as const)('applies all levels to %s (%s)', (capabilityId, sideEffect, expected) => {

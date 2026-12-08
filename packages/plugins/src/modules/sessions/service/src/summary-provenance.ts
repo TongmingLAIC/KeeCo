@@ -4,7 +4,7 @@ import {
   type SessionSummaryProvenance,
   type SessionSummarySource
 } from '@keeco/agent-protocol';
-import type { SessionItemView } from '@keeco/contracts';
+import { currentCapabilityId, type SessionItemView } from '@keeco/contracts';
 import type { ContextSection, ContextSnapshot } from './context.js';
 import { SessionError } from './domain.js';
 import { sessionItemEvidence } from './item-evidence.js';
@@ -34,9 +34,9 @@ const codingTools = new Set([
   'project.git.diff',
   'project.git.log',
   'project.git.commit',
-  'project.shell.run',
-  'project.shell.wait',
-  'project.shell.stop'
+  'shell.run',
+  'shell.wait',
+  'shell.stop'
 ]);
 
 /** A compactor needs to know which operations took place, without receiving historical
@@ -56,7 +56,7 @@ export function codingReceiptForCompaction(section: ContextSection): ContextSect
     !record(trace) ||
     trace.runId !== section.runId ||
     typeof trace.tool !== 'string' ||
-    !codingTools.has(trace.tool)
+    !codingTools.has(currentCapabilityId(trace.tool))
   )
     return section;
   return {

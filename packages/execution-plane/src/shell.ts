@@ -1,5 +1,4 @@
 import type { Context, Plugin } from '@keeco/cordis';
-import { HarnessError } from '@keeco/harness/runtime/types';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { executionValueDigest } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
@@ -9,14 +8,14 @@ import {
   shellWaitSchema,
   shellStopSchema,
   type ShellCapability,
-  type ProjectShellRequest,
-  type ProjectShellScope,
+  type ShellRequest,
+  type ShellScope,
   type ShellOutputCursor
-} from '@keeco/plugins/project-files';
-import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './project-shell-output.js';
-import { runProjectShell, type ShellExit } from './project-shell-sandbox.js';
-import type { ShellNetworkOptions } from './project-shell-network.js';
-export { hasProjectShellSandbox } from './project-shell-sandbox.js';
+} from '@keeco/plugins/shell';
+import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './shell-output.js';
+import { runShell, type ShellExit } from './shell-sandbox.js';
+import type { ShellNetworkOptions } from './shell-network.js';
+export { hasShellSandbox } from './shell-sandbox.js';
 
 interface LiveShell {
   controller: AbortController;
@@ -25,7 +24,7 @@ interface LiveShell {
   done: Promise<void>;
 }
 
-export class LocalProjectShell {
+export class LocalShell {
   private readonly jobs = new Map<string, LiveShell>();
   private closed = false;
   constructor(
@@ -33,39 +32,48 @@ export class LocalProjectShell {
     private readonly network: ShellNetworkOptions = {}
   ) {}
   async initialize() {
-    await this.db.migrate('project-shell', 1, [
-      {
-        sql: `CREATE TABLE project_shell_executions(
+    const version = Number(
+      (
+        await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'project-shell'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    if (version < 2)
+      await this.db.migrate('project-shell', 1, [
+        {
+          sql: `CREATE TABLE project_shell_executions(
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, run_id TEXT NOT NULL, call_id TEXT NOT NULL,
         digest TEXT NOT NULL, status TEXT NOT NULL, result TEXT, UNIQUE(run_id,call_id))`
-      }
+        }
+      ]);
+    await this.db.migrate('project-shell', 2, [
+      { sql: 'ALTER TABLE project_shell_executions RENAME TO shell_executions' }
     ]);
     // The independent supervisor stops its group on IPC loss. Never replay
     // a command whose write effects could have preceded the host crash.
-    await this.db.query(
-      "UPDATE project_shell_executions SET status='interrupted' WHERE status='running'"
-    );
+    await this.db.query("UPDATE shell_executions SET status='interrupted' WHERE status='running'");
   }
-  private scopeKey(scope: ProjectShellScope) {
+  private scopeKey(scope: ShellScope) {
     return executionValueDigest([
       scope.actor.tenantId,
       scope.actor.userId,
-      scope.projectId,
+      scope.id,
       scope.sessionId,
       scope.root,
-      scope.folderRevision
+      scope.revision
     ]);
   }
-  async run(scope: ProjectShellScope, request: ProjectShellRequest, signal?: AbortSignal) {
+  async run(scope: ShellScope, request: ShellRequest, signal?: AbortSignal) {
     const digest = executionValueDigest(request);
     const scopeKey = this.scopeKey(scope);
-    const id = await this.db.coordinate('project-shell-admission', async () => {
+    const id = await this.db.coordinate('shell-admission', async () => {
       await scope.validate();
       signal?.throwIfAborted();
-      if (this.closed) throw Error('项目 shell 已关闭。');
+      if (this.closed) throw Error('shell 已关闭。');
       const previous = (
         await this.db.query(
-          'SELECT id, scope, digest FROM project_shell_executions WHERE run_id=? AND call_id=?',
+          'SELECT id, scope, digest FROM shell_executions WHERE run_id=? AND call_id=?',
           [scope.runId, scope.callId]
         )
       ).rows[0];
@@ -76,7 +84,7 @@ export class LocalProjectShell {
       }
       if (this.jobs.size >= 8) throw Error('已有 8 项命令运行中，请等待或停止已有命令。');
       const id = newEntityId();
-      await this.db.query("INSERT INTO project_shell_executions VALUES(?,?,?,?,?,'running',NULL)", [
+      await this.db.query("INSERT INTO shell_executions VALUES(?,?,?,?,?,'running',NULL)", [
         id,
         scopeKey,
         scope.runId,
@@ -100,8 +108,8 @@ export class LocalProjectShell {
   }
   private async execute(
     id: string,
-    scope: ProjectShellScope,
-    input: ProjectShellRequest,
+    scope: ShellScope,
+    input: ShellRequest,
     job: LiveShell,
     caller?: AbortSignal
   ) {
@@ -125,8 +133,9 @@ export class LocalProjectShell {
     let error: string | undefined;
     try {
       before = await scope.sourceDigest?.().catch(() => undefined);
-      exit = await runProjectShell(
-        scope.root,
+      if (!scope.grant) throw Error('shell_grant_missing');
+      exit = await runShell(
+        scope.grant,
         input,
         signal,
         scope.validate,
@@ -135,7 +144,13 @@ export class LocalProjectShell {
       );
       await scope.validate();
       signal.throwIfAborted();
-      status = exit.timedOut ? 'timed_out' : exit.exitCode === 0 ? 'completed' : 'failed';
+      status = exit.exceeded
+        ? 'limit_exceeded'
+        : exit.timedOut
+          ? 'timed_out'
+          : exit.exitCode === 0
+            ? 'completed'
+            : 'failed';
     } catch (cause) {
       status = signal.aborted ? 'interrupted' : 'failed';
       error = cause instanceof Error ? cause.message : '命令未完成。';
@@ -144,7 +159,7 @@ export class LocalProjectShell {
     }
     const after = before && (await scope.sourceDigest?.().catch(() => undefined));
     const sourceChanged = before && after ? before !== after : null;
-    await this.db.query('UPDATE project_shell_executions SET status=?, result=? WHERE id=?', [
+    await this.db.query('UPDATE shell_executions SET status=?, result=? WHERE id=?', [
       status,
       JSON.stringify({
         ...exit,
@@ -156,19 +171,19 @@ export class LocalProjectShell {
       id
     ]);
   }
-  private async lookup(scope: ProjectShellScope, id: string) {
+  private async lookup(scope: ShellScope, id: string) {
     await scope.validate();
     const row = (
-      await this.db.query(
-        'SELECT status,result FROM project_shell_executions WHERE id=? AND scope=?',
-        [id, this.scopeKey(scope)]
-      )
+      await this.db.query('SELECT status,result FROM shell_executions WHERE id=? AND scope=?', [
+        id,
+        this.scopeKey(scope)
+      ])
     ).rows[0];
-    if (!row) throw Error('当前项目会话中没有这项命令。');
+    if (!row) throw Error('当前会话中没有这项命令。');
     return row;
   }
   async wait(
-    scope: ProjectShellScope,
+    scope: ShellScope,
     id: string,
     waitMs = 1000,
     after: ShellOutputCursor = { stdout: 0, stderr: 0 }
@@ -201,7 +216,11 @@ export class LocalProjectShell {
         ? { stdout: running.stdout.snapshot(), stderr: running.stderr.snapshot() }
         : null;
     if (!result)
-      return { executionId: id, status: 'interrupted', error: '命令结果未知，请核验项目文件。' };
+      return {
+        executionId: id,
+        status: 'interrupted',
+        error: '命令结果未知，请核验目录中的文件。'
+      };
     return {
       ...result,
       executionId: id,
@@ -211,7 +230,7 @@ export class LocalProjectShell {
       stderr: shellOutputAfter(result.stderr, after.stderr)
     };
   }
-  async stop(scope: ProjectShellScope, id: string) {
+  async stop(scope: ShellScope, id: string) {
     await this.lookup(scope, id);
     const job = this.jobs.get(id);
     if (job) {
@@ -222,54 +241,53 @@ export class LocalProjectShell {
   }
   async close() {
     this.closed = true;
-    await this.db.coordinate('project-shell-admission', async () => {
-      for (const job of this.jobs.values()) job.controller.abort(new Error('项目 shell 已关闭。'));
+    await this.db.coordinate('shell-admission', async () => {
+      for (const job of this.jobs.values()) job.controller.abort(new Error('shell 已关闭。'));
       await Promise.allSettled([...this.jobs.values()].map((job) => job.done));
     });
   }
 }
-export function createProjectShellPlugin(
+export function createShellPlugin(
   db: SqliteDatabase,
   network: ShellNetworkOptions,
   resolve: (
     capability: ShellCapability,
     native: NativeToolDispatchReference
   ) => Promise<{
-    scope: ProjectShellScope;
+    scope: ShellScope;
     args: Record<string, unknown>;
   }>
 ): Plugin.Object {
   return {
-    name: 'keeco-project-shell',
+    name: 'keeco-shell',
     provide: ['shell'],
     async apply(ctx: Context) {
-      const shell = new LocalProjectShell(db, network);
+      const shell = new LocalShell(db, network);
       await shell.initialize();
       ctx.effect(() => () => shell.close());
       ctx.provide('shell', {
         async invoke(capability, native, signal) {
           const { scope, args } = await resolve(capability, native);
           switch (capability) {
-            case 'project.shell.run': {
-              const request = shellRunSchema.parse(args);
-              if (
-                (request.fileRootId ?? request.projectId) !== scope.projectId ||
-                request.folderRevision !== scope.folderRevision
-              )
-                throw new HarnessError(
-                  '项目或绑定目录已变化，命令尚未执行。请读取当前项目上下文后重新确认命令。',
-                  'DISPATCH_REFUSED'
-                );
-              return shell.run(scope, request, signal);
-            }
-            case 'project.shell.wait': {
+            case 'shell.run':
+              return {
+                ...(await shell.run(scope, shellRunSchema.parse(args), signal)),
+                scope: {
+                  kind: scope.kind,
+                  id: scope.id,
+                  revision: scope.revision,
+                  // KeeCo chose this directory, so the user learns where the files are from here.
+                  ...(scope.kind === 'session-workspace' ? { path: scope.root } : {})
+                }
+              };
+            case 'shell.wait': {
               const request = shellWaitSchema.parse(args);
               return shell.wait(scope, request.executionId, request.waitMs, request.after);
             }
-            case 'project.shell.stop':
+            case 'shell.stop':
               return shell.stop(scope, shellStopSchema.parse(args).executionId);
             default:
-              throw Error('project_shell_dispatch_invalid');
+              throw Error('shell_dispatch_invalid');
           }
         }
       });
