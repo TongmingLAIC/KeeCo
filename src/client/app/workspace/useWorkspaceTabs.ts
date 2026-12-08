@@ -2,7 +2,22 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import type { RepositoryComparisonReference } from '@keeco/contracts';
 import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
-import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
+import {
+  browserNewTabKey,
+  containerSubTabs,
+  emptyEditorContainer,
+  normalizeWorkspaceView,
+  projectWorkspaceView,
+  readWorkspaceLayout,
+  workspaceSubRoute,
+  writeWorkspaceLayout,
+  type BrowserSubTab,
+  type ClosedEntry,
+  type EditorSubTab,
+  type TerminalSubTab,
+  type WorkspaceContainerKey,
+  type WorkspaceContainers
+} from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import type { FileEntry } from './FileEntries';
@@ -14,6 +29,18 @@ import {
 import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 import { canCloseWorkspaceTab } from './workspaceTabActions';
+export type {
+  BrowserContainerLayout,
+  BrowserSubTab,
+  ClosedEntry,
+  EditorContainerLayout,
+  EditorSubTab,
+  TerminalSubTab,
+  WorkspaceContainers,
+  WorkspaceContainerKey,
+  WorkspaceLayout,
+  WorkspaceLayoutDraft
+} from './workspaceTabStorage';
 
 /** A mounted tab occurrence, not just a reusable resource key. */
 export interface WorkspaceTabTarget {
@@ -80,7 +107,10 @@ export type SessionTab =
       projectId: string;
     }
   | { key: string; kind: 'project-reference'; title: string; projectId: string; materialId: string }
-  | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string };
+  | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
+  // Container placeholders occupy the top-level list; nested tabs live in `containers`.
+  | { key: string; kind: 'editor-container'; title: string }
+  | { key: string; kind: 'browser-container'; title: string };
 export const sessionToolNames: Record<SessionTool, string> = {
   get changes() {
     return interfaceCopy('产物与变更');
@@ -116,6 +146,23 @@ function sameDocumentTab(left: SessionTab, right: SessionTab): boolean {
     return left.file.documentId === right.file.documentId;
   return Boolean(left.file.attachmentId && left.file.attachmentId === right.file.attachmentId);
 }
+function closedAttribution(tab: SessionTab): { container?: WorkspaceContainerKey; panel?: 'terminal' } {
+  const route = workspaceSubRoute(tab);
+  if (!route) return {};
+  return { container: route.container, ...(route.panel ? { panel: route.panel } : {}) };
+}
+/** Resolves a key to its nested list; undefined for top-level keys and placeholders. */
+function subRouteOfKey(containers: WorkspaceContainers, key: string) {
+  const editor = containers.editor;
+  if (editor) {
+    if (editor.subTabs.some((tab) => tab.key === key)) return { container: 'editor' as const };
+    if (editor.terminalPanel.subTabs.some((tab) => tab.key === key))
+      return { container: 'editor' as const, panel: 'terminal' as const };
+  }
+  if (containers.browser?.subTabs.some((tab) => tab.key === key))
+    return { container: 'browser' as const };
+  return undefined;
+}
 
 /** Keys identify local UI tabs only. All resource identities come from the server. */
 export function useWorkspaceTabs(
@@ -147,14 +194,20 @@ export function useWorkspaceTabs(
       ratio: undefined as number | undefined,
       dismissed: [] as string[],
       ...layout,
-      instances: Object.fromEntries((layout?.tabs ?? []).map((tab) => [tab.key, {}])),
+      containers: (layout?.containers ?? {}) as WorkspaceContainers,
+      instances: Object.fromEntries(
+        [...(layout?.tabs ?? []), ...containerSubTabs(layout?.containers)].map((tab) => [
+          tab.key,
+          {}
+        ])
+      ),
       // Session visits retain their resources without expanding the right pane.
       // First-message admission continues an already visible workspace.
       ...(!restoreActive && continuation?.to !== scope
         ? { active: null, full: false, lastActive: layout?.active ?? layout?.lastActive }
         : {}),
       restored: Boolean(layout),
-      closed: [] as { tab: SessionTab; index: number; order: string[] }[],
+      closed: (layout?.closed ?? []) as ClosedEntry[],
       adopted: continuation ? [continuation.key] : ([] as string[])
     };
   }, [scope, scopeToken, persist, continuation?.key, restoreActive]);
@@ -203,21 +256,40 @@ export function useWorkspaceTabs(
         lastActive: state.lastActive,
         full: state.full,
         ratio: state.ratio,
-        dismissed: state.dismissed
+        dismissed: state.dismissed,
+        containers: state.containers,
+        closed: state.closed
       });
   }, [persist, scope, state]);
   // Async opens/close guards belong to the mounted visit, including when returning
   // to the same session. A completed operation from an earlier visit is obsolete.
+  // Operations run against the flat projected view and are routed back into the
+  // nested containers afterwards, so pre-PR2 callers keep their v1 semantics.
   const update = useCallback(
     (updater: (previous: typeof state) => typeof state) =>
       setState((previous) => {
         if (previous.scopeToken !== scopeToken) return previous;
-        const next = updater(previous);
-        if (next.tabs === previous.tabs) return next;
+        const view = projectWorkspaceView(
+          previous.tabs,
+          previous.active,
+          previous.lastActive,
+          previous.containers
+        );
+        const base = { ...previous, tabs: view.tabs, active: view.active, lastActive: view.lastActive };
+        const draft = updater(base);
+        if (draft === base) return previous;
+        const next = normalizeWorkspaceView(draft.tabs, draft.active, draft.lastActive, draft.containers);
         return {
-          ...next,
+          ...draft,
+          tabs: next.tabs,
+          active: next.active,
+          lastActive: next.lastActive,
+          containers: next.containers,
           instances: Object.fromEntries(
-            next.tabs.map((tab) => [tab.key, previous.instances[tab.key] ?? {}])
+            [...next.tabs, ...containerSubTabs(next.containers)].map((tab) => [
+              tab.key,
+              previous.instances[tab.key] ?? {}
+            ])
           )
         };
       }),
@@ -278,7 +350,7 @@ export function useWorkspaceTabs(
             ? base.tabs.slice(0, position).filter((item) => !remove(item)).length
             : tabs.length;
         tabs.splice(insertAt, 0, selected);
-        return {
+        const result = {
           ...base,
           tabs,
           closed: base.closed.filter((item) => !matches(item.tab)),
@@ -287,6 +359,18 @@ export function useWorkspaceTabs(
           lastActive: selected.key,
           full: full ?? base.full
         };
+        // A terminal resource always reveals the docked terminal panel.
+        if (tab.kind === 'resource' && tab.provider === 'terminal') {
+          const editor = result.containers.editor ?? emptyEditorContainer();
+          return {
+            ...result,
+            containers: {
+              ...result.containers,
+              editor: { ...editor, terminalPanel: { ...editor.terminalPanel, open: true } }
+            }
+          };
+        }
+        return result;
       });
     },
     [update]
@@ -343,13 +427,12 @@ export function useWorkspaceTabs(
   );
   const openTool = useCallback(
     (kind: SessionTool, options?: WorkspaceTabOpenOptions) => {
-      let key: string = kind;
+      // The browser container owns a single reusable launch page; reopening focuses it.
       if (kind === 'browser') {
-        do {
-          key = `browser:${++sequence.current}`;
-        } while (liveState.current.tabs.some((tab) => tab.key === key));
+        open({ key: browserNewTabKey, kind, title: sessionToolNames[kind] }, options);
+        return;
       }
-      open({ key, kind, title: sessionToolNames[kind] }, options);
+      open({ key: kind, kind, title: sessionToolNames[kind] }, options);
     },
     [open]
   );
@@ -483,9 +566,10 @@ export function useWorkspaceTabs(
           previous.tabs.slice(index + 1).find((tab) => !closing.has(tab.key)) ?? tabs.at(-1);
         const active =
           previous.active && closing.has(previous.active) ? (next?.key ?? null) : previous.active;
-        const removed = previous.tabs.flatMap((tab, index) =>
+        const order = previous.tabs.map((item) => item.key);
+        const removed = previous.tabs.flatMap((tab, tabIndex) =>
           closing.has(tab.key) && tab.kind !== 'start'
-            ? [{ tab, index, order: previous.tabs.map((item) => item.key) }]
+            ? [{ tab, index: tabIndex, order, ...closedAttribution(tab) }]
             : []
         );
         if (tabs.length === previous.tabs.length) return previous;
@@ -527,7 +611,7 @@ export function useWorkspaceTabs(
   );
   const lastClosed = current.closed.at(-1);
   const restoreClosed = useCallback(
-    (entry: { tab: SessionTab; index: number; order: string[] }, replacement?: SessionTab) => {
+    (entry: ClosedEntry, replacement?: SessionTab) => {
       update((previous) => {
         if (previous.scope !== scope) return previous;
         const nextTab = replacement ?? entry.tab;
@@ -571,6 +655,101 @@ export function useWorkspaceTabs(
     () => update((previous) => ({ ...previous, full: !previous.full })),
     [update]
   );
+  // Nested-tab operation family: the write path for PR2 UIs. These route through the
+  // same projected update, so they stay consistent with the read-only projection above.
+  const openSub = useCallback(
+    (tab: EditorSubTab | TerminalSubTab | BrowserSubTab, options: WorkspaceTabOpenOptions = {}) => {
+      if (!workspaceSubRoute(tab)) return;
+      open(tab, options);
+    },
+    [open]
+  );
+  const attachSub = useCallback(
+    (
+      tab: EditorSubTab | TerminalSubTab | BrowserSubTab,
+      presentation?: 'foreground' | 'background',
+      replacesKey?: string
+    ) => {
+      if (!workspaceSubRoute(tab)) return;
+      attach(tab, presentation, replacesKey);
+    },
+    [attach]
+  );
+  const closeSub = useCallback((key: string) => close(key), [close]);
+  const closeManySub = useCallback((keys: string[]) => closeMany(keys), [closeMany]);
+  const selectSub = useCallback((key: string) => select(key), [select]);
+  /** Reordering stays inside one container list; cross-container moves are rejected. */
+  const reorderSub = useCallback(
+    (key: string, target: string, after = false) => {
+      const from = subRouteOfKey(liveState.current.containers, key);
+      const to = subRouteOfKey(liveState.current.containers, target);
+      if (!from || !to || from.container !== to.container || from.panel !== to.panel) return;
+      reorder(key, target, after);
+    },
+    [reorder]
+  );
+  const restoreClosedSub = useCallback(
+    (entry: ClosedEntry, replacement?: SessionTab) => {
+      if (!entry.container) return;
+      restoreClosed(entry, replacement);
+    },
+    [restoreClosed]
+  );
+  const updateSubLocation = useCallback(
+    (key: string, url: string) => {
+      if (url !== '' && !/^https?:\/\//i.test(url)) return;
+      if (subRouteOfKey(liveState.current.containers, key)?.container !== 'browser') return;
+      update((previous) => ({
+        ...previous,
+        tabs: previous.tabs.map((tab) =>
+          tab.key === key && tab.kind === 'interaction-resource' && tab.resourceKind === 'browser'
+            ? { ...tab, url }
+            : tab
+        )
+      }));
+    },
+    [update]
+  );
+  const ensureContainer = useCallback(
+    (kind: WorkspaceContainerKey) =>
+      update((previous) =>
+        previous.containers[kind]
+          ? previous
+          : {
+              ...previous,
+              containers: {
+                ...previous.containers,
+                ...(kind === 'editor'
+                  ? { editor: emptyEditorContainer() }
+                  : { browser: { subTabs: [], activeSub: null } })
+              }
+            }
+      ),
+    [update]
+  );
+  /** Query for the PR2 confirm dialog: the nested tabs a container close would dismiss. */
+  const closeContainer = useCallback(
+    (key: string): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
+      const containers = liveState.current.containers;
+      if (key === 'editor-container') {
+        const editor = containers.editor;
+        if (!editor) return undefined;
+        const subTabs = [...editor.subTabs, ...editor.terminalPanel.subTabs];
+        return { container: 'editor', subTabs, keys: subTabs.map((tab) => tab.key) };
+      }
+      if (key === 'browser-container') {
+        const browser = containers.browser;
+        if (!browser) return undefined;
+        return {
+          container: 'browser',
+          subTabs: [...browser.subTabs],
+          keys: browser.subTabs.map((tab) => tab.key)
+        };
+      }
+      return undefined;
+    },
+    []
+  );
   const onKeyDown = useCallback(
     (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'preventDefault'>) => {
       if (
@@ -584,8 +763,20 @@ export function useWorkspaceTabs(
     },
     [newTab]
   );
+  // Compatibility projection: pre-PR2 callers see exactly the flat v1 tab list.
+  // Memoized so effect dependencies like [tabs, active] stay referentially stable
+  // across renders that do not change the underlying layout state.
+  const view = useMemo(
+    () =>
+      projectWorkspaceView(current.tabs, current.active, current.lastActive, current.containers),
+    [current.tabs, current.active, current.lastActive, current.containers]
+  );
   return {
     ...current,
+    tabs: view.tabs,
+    active: view.active,
+    lastActive: view.lastActive,
+    containers: current.containers,
     isCurrent,
     captureTarget,
     isTargetCurrent,
@@ -594,7 +785,17 @@ export function useWorkspaceTabs(
     pin,
     openTool,
     updateBrowserLocation,
-    resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,
+    openSub,
+    attachSub,
+    closeSub,
+    closeManySub,
+    selectSub,
+    reorderSub,
+    restoreClosedSub,
+    updateSubLocation,
+    ensureContainer,
+    closeContainer,
+    resumeKey: view.active ?? view.lastActive ?? view.tabs.at(-1)?.key,
     newTab,
     hide,
     hideIfActive,

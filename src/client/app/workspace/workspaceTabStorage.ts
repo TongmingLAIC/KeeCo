@@ -1,30 +1,317 @@
 import { repositoryComparisonReferenceSchema } from '@keeco/contracts';
 import { repositoryComparisonTab } from './repositoryComparisonTab';
 import type { SessionTab } from './useWorkspaceTabs';
-import { readResourceTab } from './workspaceResourceRegistry';
+import { readResourceTab, type WorkspaceResourceTab } from './workspaceResourceRegistry';
 import { repositoryReviewReferenceSchema } from '@keeco/contracts';
 import { repositoryReviewTab } from './repositoryReviewTab';
 import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 
+/** Container placeholders sit in the top-level tab list; their content lives in containers. */
+export const editorContainerKey = 'editor-container';
+export const browserContainerKey = 'browser-container';
+/** The browser container keeps one reusable launch page instead of stacked blank browsers. */
+export const browserNewTabKey = 'browser';
+export type WorkspaceContainerKey = 'editor' | 'browser';
+/** Where a nested tab belongs: container bucket plus, for terminals, the docked panel list. */
+export type SubRoute = { container: WorkspaceContainerKey; panel?: 'terminal' };
+export type EditorSubTab = Extract<SessionTab, { kind: 'project-file' | 'project-reference' }>;
+export type TerminalSubTab = WorkspaceResourceTab;
+export type BrowserSubTab =
+  | { key: string; kind: 'browser'; title: string }
+  | {
+      key: string;
+      kind: 'interaction-resource';
+      title: string;
+      resourceId: string;
+      resourceKind: 'browser';
+      url?: string;
+    };
+export type EditorContainerLayout = {
+  subTabs: EditorSubTab[];
+  activeSub: string | null;
+  tree: { width?: number; collapsed?: boolean };
+  terminalPanel: {
+    open: boolean;
+    height?: number;
+    subTabs: TerminalSubTab[];
+    activeSub: string | null;
+  };
+};
+export type BrowserContainerLayout = { subTabs: BrowserSubTab[]; activeSub: string | null };
+export type WorkspaceContainers = {
+  editor?: EditorContainerLayout;
+  browser?: BrowserContainerLayout;
+};
+export type ClosedEntry = {
+  tab: SessionTab;
+  index: number;
+  order: string[];
+  /** Container attribution recorded for closed nested tabs; absent for top-level tabs. */
+  container?: WorkspaceContainerKey;
+  panel?: 'terminal';
+};
 export type WorkspaceLayout = {
+  version: 2;
   tabs: SessionTab[];
   active: string | null;
+  containers?: WorkspaceContainers;
   full: boolean;
   lastActive?: string;
   ratio?: number;
   /** Explicitly closed resource views must not return through background discovery. */
   dismissed?: string[];
+  closed?: ClosedEntry[];
 };
+export type WorkspaceLayoutDraft = Omit<WorkspaceLayout, 'version'>;
 export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
+const CONTAINER_SUB_CAP = 100;
+const EDITOR_PLACEHOLDER: SessionTab = {
+  key: editorContainerKey,
+  kind: 'editor-container',
+  title: '编辑器'
+};
+const BROWSER_PLACEHOLDER: SessionTab = {
+  key: browserContainerKey,
+  kind: 'browser-container',
+  title: '浏览器'
+};
 const text = (value: unknown, max = 2048): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= max;
 const object = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isIndex = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/** Which container owns a tab kind; undefined for tabs that stay top-level. */
+export function workspaceSubRoute(
+  tab: Pick<SessionTab, 'kind'> & { provider?: string; resourceKind?: string }
+): SubRoute | undefined {
+  if (tab.kind === 'project-file' || tab.kind === 'project-reference') return { container: 'editor' };
+  if (tab.kind === 'resource' && tab.provider === 'terminal')
+    return { container: 'editor', panel: 'terminal' };
+  if (tab.kind === 'interaction-resource' && tab.resourceKind === 'browser')
+    return { container: 'browser' };
+  if (tab.kind === 'browser') return { container: 'browser' };
+  return undefined;
+}
+export function workspaceContainerPlaceholder(container: WorkspaceContainerKey): SessionTab {
+  return container === 'editor' ? EDITOR_PLACEHOLDER : BROWSER_PLACEHOLDER;
+}
+export function emptyEditorContainer(): EditorContainerLayout {
+  return {
+    subTabs: [],
+    activeSub: null,
+    tree: {},
+    terminalPanel: { open: false, subTabs: [], activeSub: null }
+  };
+}
+export function emptyBrowserContainer(): BrowserContainerLayout {
+  return { subTabs: [], activeSub: null };
+}
+/** Every nested tab descriptor of the given containers, editor files and panel first. */
+export function containerSubTabs(containers: WorkspaceContainers | undefined): SessionTab[] {
+  const editor = containers?.editor;
+  const browser = containers?.browser;
+  return [
+    ...(editor ? [...editor.subTabs, ...editor.terminalPanel.subTabs] : []),
+    ...(browser ? [...browser.subTabs] : [])
+  ];
+}
+
+/**
+ * Read-only upgrade view: container content appears inline exactly like the flat v1 list,
+ * so UIs that have not adopted the nested layout keep rendering unchanged.
+ */
+export function projectWorkspaceView(
+  tabs: SessionTab[],
+  active: string | null,
+  lastActive: string | undefined,
+  containers: WorkspaceContainers | undefined
+): { tabs: SessionTab[]; active: string | null; lastActive: string | undefined } {
+  const view: SessionTab[] = [];
+  for (const tab of tabs) {
+    if (tab.kind === editorContainerKey) {
+      const editor = containers?.editor;
+      if (editor) view.push(...editor.subTabs, ...editor.terminalPanel.subTabs);
+    } else if (tab.kind === browserContainerKey) {
+      const browser = containers?.browser;
+      if (browser) view.push(...browser.subTabs);
+    } else view.push(tab);
+  }
+  const map = (key: string | null): string | null =>
+    key === editorContainerKey
+      ? (containers?.editor?.activeSub ?? null)
+      : key === browserContainerKey
+        ? (containers?.browser?.activeSub ?? null)
+        : key;
+  return {
+    tabs: view,
+    active: map(active),
+    lastActive: lastActive === undefined ? undefined : (map(lastActive) ?? undefined)
+  };
+}
+
+/**
+ * Inverse of the projection: routes each view tab into its container by kind, rebuilds
+ * container placeholders at the first owned tab and maps the selection onto the containers.
+ */
+export function normalizeWorkspaceView(
+  tabs: SessionTab[],
+  active: string | null,
+  lastActive: string | undefined,
+  containers: WorkspaceContainers | undefined
+): {
+  tabs: SessionTab[];
+  containers: WorkspaceContainers;
+  active: string | null;
+  lastActive: string | undefined;
+} {
+  const files: EditorSubTab[] = [];
+  const terminals: TerminalSubTab[] = [];
+  const browserSubs: BrowserSubTab[] = [];
+  const topTabs: SessionTab[] = [];
+  const seenFiles = new Set<string>();
+  const seenTerminals = new Set<string>();
+  const seenBrowser = new Set<string>();
+  const seenTop = new Set<string>();
+  const browserKeyMap = new Map<string, string>();
+  let editorPlaced = false;
+  let browserPlaced = false;
+  for (const tab of tabs) {
+    const route = workspaceSubRoute(tab);
+    if (!route) {
+      // Placeholders are rebuilt from the routed content below, never copied over.
+      if (tab.kind === editorContainerKey || tab.kind === browserContainerKey) continue;
+      if (!seenTop.has(tab.key)) {
+        seenTop.add(tab.key);
+        topTabs.push(tab);
+      }
+      continue;
+    }
+    if (route.container === 'editor') {
+      if (!editorPlaced) {
+        editorPlaced = true;
+        topTabs.push(workspaceContainerPlaceholder('editor'));
+      }
+      if (route.panel === 'terminal') {
+        if (!seenTerminals.has(tab.key)) {
+          seenTerminals.add(tab.key);
+          terminals.push(tab);
+        }
+      } else if (!seenFiles.has(tab.key)) {
+        seenFiles.add(tab.key);
+        files.push(tab as EditorSubTab);
+      }
+      continue;
+    }
+    if (!browserPlaced) {
+      browserPlaced = true;
+      topTabs.push(workspaceContainerPlaceholder('browser'));
+    }
+    if (tab.kind === 'browser') {
+      // Multiple v1 launch pages collapse into the single container new-tab page.
+      browserKeyMap.set(tab.key, browserNewTabKey);
+      if (!seenBrowser.has(browserNewTabKey)) {
+        seenBrowser.add(browserNewTabKey);
+        browserSubs.push({ key: browserNewTabKey, kind: 'browser', title: tab.title });
+      }
+    } else if (!seenBrowser.has(tab.key)) {
+      seenBrowser.add(tab.key);
+      browserSubs.push(tab as BrowserSubTab);
+    }
+  }
+  const editorKeys = new Set<string>([
+    ...files.map((tab) => tab.key),
+    ...terminals.map((tab) => tab.key)
+  ]);
+  const browserKeys = new Set(browserSubs.map((tab) => tab.key));
+  const nextContainers: WorkspaceContainers = {};
+  if (files.length || terminals.length || containers?.editor) {
+    const previous = containers?.editor;
+    nextContainers.editor = {
+      subTabs: files.slice(0, CONTAINER_SUB_CAP),
+      activeSub:
+        previous?.activeSub && editorKeys.has(previous.activeSub) ? previous.activeSub : null,
+      tree: previous?.tree ?? {},
+      terminalPanel: {
+        open: previous?.terminalPanel.open ?? terminals.length > 0,
+        ...(previous?.terminalPanel.height !== undefined
+          ? { height: previous.terminalPanel.height }
+          : {}),
+        subTabs: terminals.slice(0, CONTAINER_SUB_CAP),
+        activeSub:
+          previous?.terminalPanel.activeSub &&
+          terminals.some((tab) => tab.key === previous.terminalPanel.activeSub)
+            ? previous.terminalPanel.activeSub
+            : null
+      }
+    };
+  }
+  if (browserSubs.length || containers?.browser) {
+    const previous = containers?.browser;
+    nextContainers.browser = {
+      subTabs: browserSubs.slice(0, CONTAINER_SUB_CAP),
+      activeSub:
+        previous?.activeSub && browserKeys.has(previous.activeSub) ? previous.activeSub : null
+    };
+  }
+  const resolveInputKey = (key: string | null): string | null => {
+    if (key === null) return null;
+    const remapped = browserKeyMap.get(key);
+    const resolved = remapped ?? key;
+    if (resolved === editorContainerKey)
+      return containers?.editor?.activeSub && editorKeys.has(containers.editor.activeSub)
+        ? containers.editor.activeSub
+        : null;
+    if (resolved === browserContainerKey)
+      return containers?.browser?.activeSub && browserKeys.has(containers.browser.activeSub)
+        ? containers.browser.activeSub
+        : null;
+    return resolved;
+  };
+  const projectedActive = resolveInputKey(active);
+  const projectedLastActive =
+    lastActive === undefined ? undefined : (resolveInputKey(lastActive) ?? undefined);
+  let topActive = projectedActive;
+  if (projectedActive) {
+    const editor = nextContainers.editor;
+    const inEditor =
+      editor !== undefined &&
+      (editor.subTabs.some((tab) => tab.key === projectedActive) ||
+        editor.terminalPanel.subTabs.some((tab) => tab.key === projectedActive));
+    const inBrowser = nextContainers.browser?.subTabs.some(
+      (tab) => tab.key === projectedActive
+    );
+    if (inEditor && editor) {
+      topActive = editorContainerKey;
+      editor.activeSub = projectedActive;
+      if (editor.terminalPanel.subTabs.some((tab) => tab.key === projectedActive))
+        editor.terminalPanel.activeSub = projectedActive;
+    } else if (inBrowser && nextContainers.browser) {
+      topActive = browserContainerKey;
+      nextContainers.browser.activeSub = projectedActive;
+    } else if (!topTabs.some((tab) => tab.key === projectedActive)) {
+      // The selected tab no longer exists (dropped duplicate or retired kind).
+      topActive = topTabs[0]?.key ?? null;
+    }
+  }
+  return {
+    tabs: topTabs,
+    containers: nextContainers,
+    active: topActive,
+    lastActive: projectedLastActive
+  };
+}
+
 /** Persist resource descriptors only. Never serialize draft text, HTML or signed download URLs. */
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if ((kind === 'editor-container' || kind === 'browser-container') && key === kind)
+    return { key, title, kind } as SessionTab;
   if (
     kind === 'session-agent' &&
     value.memberKey !== 'coordinator' &&
@@ -153,59 +440,310 @@ function descriptor(value: unknown): SessionTab | undefined {
       };
   }
 }
+function editorSubDescriptor(value: unknown): EditorSubTab | undefined {
+  const tab = descriptor(value);
+  return tab && (tab.kind === 'project-file' || tab.kind === 'project-reference')
+    ? (tab as EditorSubTab)
+    : undefined;
+}
+function terminalSubDescriptor(value: unknown): TerminalSubTab | undefined {
+  const tab = descriptor(value);
+  return tab && tab.kind === 'resource' && tab.provider === 'terminal' ? tab : undefined;
+}
+function browserSubDescriptor(value: unknown): BrowserSubTab | undefined {
+  if (
+    object(value) &&
+    value.kind === 'browser' &&
+    value.key === browserNewTabKey &&
+    text(value.title, 1024)
+  )
+    return { key: browserNewTabKey, kind: 'browser', title: value.title };
+  const tab = descriptor(value);
+  return tab && tab.kind === 'interaction-resource' && tab.resourceKind === 'browser'
+    ? (tab as BrowserSubTab)
+    : undefined;
+}
+function dedupedSubs<T extends { key: string }>(
+  value: unknown,
+  read: (item: unknown) => T | undefined
+): T[] | undefined {
+  if (!Array.isArray(value)) return;
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of value.slice(0, CONTAINER_SUB_CAP)) {
+    const tab = read(item);
+    if (!tab || seen.has(tab.key)) continue;
+    seen.add(tab.key);
+    out.push(tab);
+  }
+  return out;
+}
+function readEditorContainer(value: unknown): EditorContainerLayout | undefined {
+  if (!object(value)) return;
+  const subTabs = dedupedSubs(value.subTabs, editorSubDescriptor);
+  if (!subTabs) return;
+  const panel = object(value.terminalPanel) ? value.terminalPanel : undefined;
+  const panelSubs = dedupedSubs(panel ? panel.subTabs : [], terminalSubDescriptor);
+  if (!panelSubs) return;
+  const treeSource = object(value.tree) ? value.tree : undefined;
+  const keys = new Set([...subTabs, ...panelSubs].map((tab) => tab.key));
+  const panelKeys = new Set(panelSubs.map((tab) => tab.key));
+  return {
+    subTabs,
+    activeSub: text(value.activeSub) && keys.has(value.activeSub) ? value.activeSub : null,
+    tree: {
+      ...(treeSource && positive(treeSource.width) ? { width: treeSource.width } : {}),
+      ...(typeof treeSource?.collapsed === 'boolean' ? { collapsed: treeSource.collapsed } : {})
+    },
+    terminalPanel: {
+      open: panel?.open === true,
+      ...(panel && positive(panel.height) ? { height: panel.height } : {}),
+      subTabs: panelSubs,
+      activeSub:
+        panel && text(panel.activeSub) && panelKeys.has(panel.activeSub)
+          ? panel.activeSub
+          : null
+    }
+  };
+}
+function readBrowserContainer(value: unknown): BrowserContainerLayout | undefined {
+  if (!object(value)) return;
+  const subTabs = dedupedSubs(value.subTabs, browserSubDescriptor);
+  if (!subTabs) return;
+  const keys = new Set(subTabs.map((tab) => tab.key));
+  return {
+    subTabs,
+    activeSub: text(value.activeSub) && keys.has(value.activeSub) ? value.activeSub : null
+  };
+}
+function closedEntryDescriptor(entry: unknown): ClosedEntry | undefined {
+  if (!object(entry) || !object(entry.tab) || !isIndex(entry.index) || !Array.isArray(entry.order))
+    return;
+  const tab = descriptor(entry.tab);
+  if (!tab) return;
+  const order = entry.order.slice(0, 512).filter((key): key is string => text(key, 512));
+  const container =
+    entry.container === 'editor' || entry.container === 'browser' ? entry.container : undefined;
+  const panel = entry.panel === 'terminal' && container === 'editor' ? 'terminal' : undefined;
+  if (container) {
+    const route = workspaceSubRoute(tab);
+    if (!route || route.container !== container || route.panel !== panel) return;
+  }
+  return {
+    tab,
+    index: entry.index,
+    order,
+    ...(container ? { container } : {}),
+    ...(panel ? { panel } : {})
+  };
+}
+function readClosed(value: unknown): ClosedEntry[] {
+  return Array.isArray(value)
+    ? value.slice(-30).flatMap((entry) => closedEntryDescriptor(entry) ?? [])
+    : [];
+}
+/** Validates the strict v2 shape; nested tabs found outside containers fail the read. */
+function validateV2Layout(value: unknown): WorkspaceLayout | undefined {
+  if (!object(value) || value.version !== 2 || !Array.isArray(value.tabs)) return;
+  const seen = new Set<string>();
+  const decoded = value.tabs.slice(0, 200).flatMap((item) => {
+    const tab = descriptor(item);
+    if (!tab || seen.has(tab.key)) return [];
+    seen.add(tab.key);
+    return [tab];
+  });
+  if (decoded.some((tab) => workspaceSubRoute(tab))) return;
+  // The guide is a real tab: switching away must not erase it on reload.
+  const guide = decoded.find((tab) => tab.kind === 'start');
+  const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
+  const containers: WorkspaceContainers = {};
+  let hasContainers = false;
+  if (value.containers !== undefined) {
+    if (!object(value.containers)) return;
+    if (value.containers.editor !== undefined) {
+      const editor = readEditorContainer(value.containers.editor);
+      if (!editor) return;
+      containers.editor = editor;
+      hasContainers = true;
+    }
+    if (value.containers.browser !== undefined) {
+      const browser = readBrowserContainer(value.containers.browser);
+      if (!browser) return;
+      containers.browser = browser;
+      hasContainers = true;
+    }
+  }
+  const subKeys = new Set(containerSubTabs(hasContainers ? containers : undefined).map((tab) => tab.key));
+  const knownKey = (key: unknown): key is string =>
+    text(key) &&
+    (tabs.some((tab) => tab.key === key) ||
+      subKeys.has(key) ||
+      key === editorContainerKey ||
+      key === browserContainerKey);
+  const active =
+    value.active === null || value.active === 'session-agent:coordinator'
+      ? null
+      : knownKey(value.active)
+        ? (value.active as string)
+        : (tabs[0]?.key ?? null);
+  const lastActive = knownKey(value.lastActive) ? (value.lastActive as string) : undefined;
+  return {
+    version: 2,
+    tabs,
+    active,
+    ...(hasContainers ? { containers } : {}),
+    ...(lastActive !== undefined ? { lastActive } : {}),
+    full: Boolean(
+      tabs.length && value.active !== 'session-agent:coordinator' && value.full === true
+    ),
+    ...(typeof value.ratio === 'number' &&
+    Number.isFinite(value.ratio) &&
+    value.ratio > 0 &&
+    value.ratio < 1
+      ? { ratio: value.ratio }
+      : {}),
+    dismissed: Array.isArray(value.dismissed)
+      ? [...new Set(value.dismissed.filter((key): key is string => text(key)))].slice(-200)
+      : [],
+    closed: readClosed(value.closed)
+  };
+}
+type V1Layout = {
+  tabs: SessionTab[];
+  active: string | null;
+  lastActive?: string;
+  full: boolean;
+  ratio: number | undefined;
+  dismissed: string[];
+};
+/** The flat v1 reader, kept verbatim so legacy layouts migrate instead of vanishing. */
+function readV1Layout(value: unknown): V1Layout | undefined {
+  if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
+  const seen = new Set<string>();
+  const decoded = value.tabs.slice(0, 200).flatMap((item) => {
+    const tab = descriptor(item);
+    if (!tab || seen.has(tab.key)) return [];
+    seen.add(tab.key);
+    return [tab];
+  });
+  const guide = decoded.find((tab) => tab.kind === 'start');
+  const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
+  const active =
+    value.active === null || value.active === 'session-agent:coordinator'
+      ? null
+      : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
+  return {
+    tabs,
+    active,
+    dismissed: Array.isArray(value.dismissed)
+      ? [...new Set(value.dismissed.filter((key): key is string => text(key)))].slice(-200)
+      : [],
+    ...(tabs.some((tab) => tab.key === value.lastActive)
+      ? { lastActive: value.lastActive as string }
+      : {}),
+    full: Boolean(
+      tabs.length && value.active !== 'session-agent:coordinator' && value.full === true
+    ),
+    ratio:
+      typeof value.ratio === 'number' &&
+      Number.isFinite(value.ratio) &&
+      value.ratio > 0 &&
+      value.ratio < 1
+        ? value.ratio
+        : undefined
+  };
+}
+/** v1 → v2: adopt file, browser and terminal tabs into containers; retire the tree tab. */
+function migrateV1Layout(old: V1Layout): WorkspaceLayout | undefined {
+  const tabs = old.tabs.filter((tab) => tab.kind !== 'project-files');
+  const view = normalizeWorkspaceView(tabs, old.active, old.lastActive, undefined);
+  const subKeys = new Set(containerSubTabs(view.containers).map((tab) => tab.key));
+  const lastActive =
+    view.lastActive !== undefined &&
+    (view.tabs.some((tab) => tab.key === view.lastActive) || subKeys.has(view.lastActive))
+      ? view.lastActive
+      : undefined;
+  return {
+    version: 2,
+    tabs: view.tabs,
+    active: view.active,
+    ...(Object.keys(view.containers).length ? { containers: view.containers } : {}),
+    ...(lastActive !== undefined ? { lastActive } : {}),
+    full: old.full,
+    ...(old.ratio !== undefined ? { ratio: old.ratio } : {}),
+    dismissed: old.dismissed,
+    closed: []
+  };
+}
+function serializeLayout(layout: WorkspaceLayout): string {
+  return JSON.stringify({
+    version: 2,
+    tabs: layout.tabs.flatMap((tab) => descriptor(tab) ?? []),
+    active: layout.active,
+    ...(layout.containers && Object.keys(layout.containers).length
+      ? { containers: layout.containers }
+      : {}),
+    ...(layout.lastActive !== undefined ? { lastActive: layout.lastActive } : {}),
+    full: layout.full,
+    ...(layout.ratio !== undefined ? { ratio: layout.ratio } : {}),
+    dismissed: layout.dismissed?.slice(-200),
+    ...(layout.closed?.length
+      ? { closed: layout.closed.flatMap((entry) => closedEntryDescriptor(entry) ?? []) }
+      : {})
+  });
+}
 export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined {
   try {
     const raw = localStorage.getItem(workspaceLayoutKey(scope));
     if (!raw || raw.length > 512_000) return;
     const value: unknown = JSON.parse(raw);
-    if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
-    const seen = new Set<string>();
-    const decoded = value.tabs.slice(0, 200).flatMap((item) => {
-      const tab = descriptor(item);
-      if (!tab || seen.has(tab.key)) return [];
-      seen.add(tab.key);
-      return [tab];
-    });
-    // The guide is a real tab: switching away must not erase it on reload.
-    const guide = decoded.find((tab) => tab.kind === 'start');
-    const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
-    const active =
-      value.active === null || value.active === 'session-agent:coordinator'
-        ? null
-        : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
-    return {
-      tabs,
-      active,
-      dismissed: Array.isArray(value.dismissed)
-        ? [...new Set(value.dismissed.filter((key): key is string => text(key)))].slice(-200)
-        : [],
-      ...(tabs.some((tab) => tab.key === value.lastActive)
-        ? { lastActive: value.lastActive as string }
-        : {}),
-      full: Boolean(
-        tabs.length && value.active !== 'session-agent:coordinator' && value.full === true
-      ),
-      ratio:
-        typeof value.ratio === 'number' &&
-        Number.isFinite(value.ratio) &&
-        value.ratio > 0 &&
-        value.ratio < 1
-          ? value.ratio
-          : undefined
-    };
+    const v2 = validateV2Layout(value);
+    if (v2) return v2;
+    // Corruption fallback chain: re-read as v1, migrate again, else the layout is lost.
+    const v1 = readV1Layout(value);
+    if (!v1) return;
+    const migrated = migrateV1Layout(v1);
+    if (!migrated || !validateV2Layout(migrated)) return;
+    try {
+      localStorage.setItem(workspaceLayoutKey(scope), serializeLayout(migrated));
+    } catch {
+      /* Persistence of the migrated layout is best-effort; the read still succeeds. */
+    }
+    return migrated;
   } catch {
     return;
   }
 }
-export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayout) {
+export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayoutDraft) {
   try {
+    // Accept both the raw nested form (placeholders + containers) and the flat projected
+    // form: expand first, then route every tab back into its canonical container.
+    const view = projectWorkspaceView(
+      layout.tabs,
+      layout.active,
+      layout.lastActive,
+      layout.containers
+    );
+    const normalized = normalizeWorkspaceView(
+      view.tabs,
+      view.active,
+      view.lastActive,
+      layout.containers
+    );
     localStorage.setItem(
       workspaceLayoutKey(scope),
-      JSON.stringify({
-        version: 1,
-        ...layout,
+      serializeLayout({
+        version: 2,
+        tabs: normalized.tabs,
+        active: normalized.active,
+        ...(Object.keys(normalized.containers).length
+          ? { containers: normalized.containers }
+          : {}),
+        ...(normalized.lastActive !== undefined ? { lastActive: normalized.lastActive } : {}),
+        full: layout.full === true,
+        ...(layout.ratio !== undefined ? { ratio: layout.ratio } : {}),
         dismissed: layout.dismissed?.slice(-200),
-        tabs: layout.tabs.flatMap((tab) => descriptor(tab) ?? [])
+        closed: layout.closed
       })
     );
   } catch {
