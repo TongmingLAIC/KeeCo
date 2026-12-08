@@ -7,7 +7,7 @@ import {
   type SessionMaintenanceEvidenceScope,
   type SessionMaintenanceSourceRequest
 } from '@keeco/execution-plane';
-import type { SqliteLocalOwnerStore } from '@keeco/identity';
+import type { LocalOwnerStore } from '@keeco/identity';
 import {
   selectDataDirectoryCompletion,
   selectDataDirectoryObservation,
@@ -40,7 +40,7 @@ export async function selectAppStoreDataDirectoryDependencies(
   ) & {
     db: SqliteDatabase;
     runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
-    owners: Pick<SqliteLocalOwnerStore, 'current'>;
+    owners: Pick<LocalOwnerStore, 'current'>;
     owner: { ownerId: string; userId: string; tenantId: string };
     application: DataPluginPort;
     binding: DataPluginBinding;

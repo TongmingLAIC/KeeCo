@@ -12,7 +12,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
-  SqliteModelPublicationRevisionStore,
+  openSqliteModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy,
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier
@@ -31,8 +31,7 @@ import {
 } from '@keeco/optimization-runtime';
 import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
-import { SqliteOptimizationStore } from './local-optimization-store.js';
-import { SqliteAkoStore } from './local-ako-store.js';
+import { openSqliteOptimizationStore } from './local-optimization-store.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import {
   createAgentCreatorPlugin,
@@ -59,8 +58,12 @@ import {
 } from '@keeco/execution-plane';
 import type { openLocalAgents } from './local-agents.js';
 import type { openLocalSkills } from './local-skills.js';
-import { SqliteSkillPublicationStore } from '@keeco/plugins/skills';
-import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
+import {
+  openSqliteSkillPublicationStore,
+  type AkoService,
+  type SqlAkoStore
+} from '@keeco/plugins/skills';
+import { openSqliteCreatorStore } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import type {
@@ -115,6 +118,7 @@ export async function openLocalAuthoring(options: {
   creationProofActive?: Parameters<typeof createPersonalCreatorServices>[0]['creationProofActive'];
   creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  ako: { store: SqlAkoStore; service: AkoService };
   creationWorkspace?: {
     workspaceId: string;
     connectedModels: Pick<LocalConnectedModels, 'completeText'>;
@@ -539,10 +543,9 @@ export async function openLocalAuthoring(options: {
   }, 2000);
   warmup.unref();
   app.addHook('onClose', () => clearInterval(warmup));
-  const jobs = await SqliteCreatorStore.open(db);
-  const models = new SqliteModelPublicationRevisionStore(db);
-  await models.initialize();
-  const publications = await SqliteSkillPublicationStore.open(db);
+  const { jobs, tests } = await openSqliteCreatorStore(db);
+  const models = await openSqliteModelPublicationRevisionStore(db);
+  const publications = await openSqliteSkillPublicationStore(db);
   const authorizeExecution: AuthoringExecutionPort['validate'] = async (actor) => {
     if (!(await canAuthor(actor))) throw new CreatorError('creator_unauthorized');
     const session = await options.sessions.getSession(actor, actor.sessionId);
@@ -650,7 +653,7 @@ export async function openLocalAuthoring(options: {
       models,
       skills: publications,
       jobs,
-      tests: new SqliteCreatorTestLedger(db),
+      tests,
       canAuthor,
       selectedModel: async (tenantId, runId) => {
         const row = (
@@ -687,7 +690,7 @@ export async function openLocalAuthoring(options: {
       return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
     })
   );
-  const ako = await SqliteAkoStore.open(db);
+  const ako = options.ako.store;
   const optimization = createPersonalOptimizationServices({
     execution,
     ...(options.sandbox
@@ -711,12 +714,13 @@ export async function openLocalAuthoring(options: {
     modelPolicy: new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelCall: options.modelCall,
     skills: options.skills.service,
+    ako: options.ako.service,
     storage: {
       sessions: options.sessions,
       agents: options.agents.store,
       models,
       skills: publications,
-      jobs: await SqliteOptimizationStore.open(db),
+      jobs: await openSqliteOptimizationStore(db),
       ako,
       canAuthor,
       selectedModel: async (tenantId, runId) => {

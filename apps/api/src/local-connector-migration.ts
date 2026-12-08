@@ -2,13 +2,16 @@ import {
   credentialKey,
   credentialKeyId,
   credentialKeyScope,
-  type SqliteCredentialStore
+  migrateSqliteCredentialOwner,
+  type SqlCredentialStore
 } from '@keeco/credentials';
+import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 /** Only the owning domains' declared identity fields are rewritten. Provider
  * account identifiers, tokens, labels and OAuth exchanges remain untouched. */
 export async function migrateLocalConnectorCredentials(
-  store: SqliteCredentialStore,
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>,
+  store: SqlCredentialStore,
   ownerId: string,
   aliases: ReadonlyMap<string, string>
 ): Promise<void> {
@@ -22,7 +25,7 @@ export async function migrateLocalConnectorCredentials(
       throw new Error('connector_legacy_record_invalid');
     return payload as Record<string, unknown>;
   };
-  await store.migrateOwnerRecords(ownerId, ({ key, payload }) => {
+  await migrateSqliteCredentialOwner(db, store, ownerId, ({ key, payload }) => {
     const scope = credentialKeyScope(key),
       id = credentialKeyId(key);
     const record = object(payload);

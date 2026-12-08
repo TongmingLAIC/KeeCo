@@ -7,7 +7,7 @@ import {
   newSessionToken,
   hashSessionToken,
   type AccountIdentityStorePort,
-  type PgDeviceAccess
+  type DeviceAccess
 } from '@keeco/identity';
 import { sameOrigin } from './management-credentials.js';
 
@@ -30,7 +30,7 @@ export function registerWebDeviceAuthorization(
   deps: {
     pool: Pool;
     accounts: Pick<AccountIdentityStorePort, 'resolve'>;
-    access: PgDeviceAccess;
+    access: DeviceAccess;
     admitDevicePlugin?(
       proof: import('@keeco/identity').AccountAuthentication
     ): Promise<(client: import('pg').PoolClient) => Promise<void>>;

@@ -1,6 +1,5 @@
-import type { Pool } from 'pg';
 import type { FastifyRequest } from 'fastify';
-import { readResourceIdentity } from '@keeco/identity';
+import type { ResourceIdentity, ResourceIdentitySource } from '@keeco/identity';
 import {
   AgentPlatformError,
   WorkflowInstallationService,
@@ -11,14 +10,14 @@ import {
 /** Account proof owns the installation. The existing resource-actor adapter
  * selects a live member for the target; neither a member ID nor a client field
  * can establish an independent account identity. */
-export function createPgWorkflowInstallationHost(options: {
-  pool: Pool;
+export function createWorkflowInstallationHost(options: {
+  readIdentity(source: ResourceIdentitySource): Promise<ResourceIdentity | null>;
   platform: AgentPlatformStore;
   authorize(actor: { tenantId: string; userId: string }, permission: string): Promise<boolean>;
 }) {
   const service = new WorkflowInstallationService(options.platform, {
     async authorize(actor, target) {
-      const identity = await readResourceIdentity(options.pool, {
+      const identity = await options.readIdentity({
         user: { id: actor.subjectId, tenantId: actor.tenantId }
       });
       if (
@@ -48,8 +47,7 @@ export function createPgWorkflowInstallationHost(options: {
   ): Promise<WorkflowInstallationActor | null> => {
     const principal = request.sessionPrincipal;
     if (!principal) return null;
-    const identity = await readResourceIdentity(
-      options.pool,
+    const identity = await options.readIdentity(
       principal.accountAuthentication
         ? { account: principal.accountAuthentication }
         : { user: { id: principal.user.id, tenantId: principal.user.tenantId } }

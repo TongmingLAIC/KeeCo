@@ -6,10 +6,12 @@ import {
   registerWorkflowExecutionRoutes,
   type WorkflowExecutionRouteOptions
 } from './workflow-executions.js';
-import { PgWorkflowExecutionStore } from '@keeco/execution-plane';
-import { PgAgentPlatformStore } from '@keeco/plugins/agents';
+import { SqlWorkflowExecutionStore } from '@keeco/execution-plane';
+import { postgresEngine } from '@keeco/storage';
+import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import type { FastifyInstance } from 'fastify';
-import { createPgWorkflowInstallationHost } from './pg-workflow-installations.js';
+import { readResourceIdentity } from '@keeco/identity';
+import { createWorkflowInstallationHost } from './workflow-installation-host.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
 
 export interface RuntimeExecRouteOptions extends AgentExecutionRoutesOptions {
@@ -25,16 +27,18 @@ export function registerRuntimeExecRoutes(
   options: RuntimeExecRouteOptions
 ): void {
   registerAgentExecutionRoutes(app, options);
-  const platform = new PgAgentPlatformStore(options.pool);
-  const installations = createPgWorkflowInstallationHost({
-    pool: options.pool,
+  const platform = new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
+  const installations = createWorkflowInstallationHost({
+    readIdentity: (source) => readResourceIdentity(options.pool, source),
     platform,
     authorize: options.authorize
   });
   registerWorkflowInstallationRoutes(app, installations);
   registerWorkflowExecutionRoutes(app, {
     ...options,
-    executions: new PgWorkflowExecutionStore(options.pool),
+    executions: new SqlWorkflowExecutionStore(postgresEngine(options.pool, { detached: true })),
     platform,
     resolveInstallation: installations.resolveInstallation,
     async pendingAttestations(actor, ids) {

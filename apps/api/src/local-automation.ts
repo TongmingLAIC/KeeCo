@@ -1,4 +1,10 @@
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
+import { openSqliteBudgetReservations } from '@keeco/quota';
+import {
+  ownerReviewAutomation,
+  sqliteAutomationSignalReader,
+  type automationSignals
+} from '@keeco/execution-plane';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -9,7 +15,7 @@ import type {
   RunStore
 } from '@keeco/agent-runtime';
 import {
-  SqliteAutomationStore,
+  openSqliteAutomationStore,
   createAutomationPlugin,
   automationProjection,
   createAutomationAccess,
@@ -24,7 +30,7 @@ import {
 import {
   BoundSessionEntry,
   NativeAutomationExecution,
-  SqliteAutomationExecutionRecords
+  openSqliteAutomationExecutionRecords
 } from '@keeco/execution-plane';
 import type {
   SessionService,
@@ -33,7 +39,12 @@ import type {
   SessionDelegationStore
 } from '@keeco/plugins/sessions';
 import type { openLocalAgents } from './local-agents.js';
-import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
+import {
+  automationCreationSessions,
+  automationProjectGuard,
+  registerAutomationRoutes
+} from './automations.js';
+import type { SessionApplicationGuard } from './session-application-policy.js';
 
 export async function openLocalAutomation(options: {
   controls?: RuntimePluginControls;
@@ -48,6 +59,7 @@ export async function openLocalAutomation(options: {
   resolver(): ExecutionBindingAuthority | undefined;
   sessions: SessionService;
   store: SessionStore;
+  sessionApplication: SessionApplicationGuard;
   admission: SessionAdmissionStore;
   questions: SessionDelegationStore;
   projects: Pick<
@@ -55,6 +67,7 @@ export async function openLocalAutomation(options: {
     'sessionProjects' | 'withActiveProject'
   >;
   workspaceId: string;
+  signals?: ReturnType<typeof automationSignals>;
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
   notify?: AutomationNotifySink;
@@ -66,24 +79,43 @@ export async function openLocalAutomation(options: {
     ledger: options.ledger,
     questions: options.questions
   });
-  const records = await SqliteAutomationExecutionRecords.open(options.db);
-  const store = await SqliteAutomationStore.open(options.db, {
+  const records = await openSqliteAutomationExecutionRecords(options.db);
+  const store = await openSqliteAutomationStore(options.db, {
     project: async (run) => {
       const alias = await options.store.resolveAlias(run.tenantId, 'agent-execution', run.id);
-      if (!alias) return {};
+      let sessionId = alias?.sessionId;
+      if (!sessionId) {
+        const record = await records.get(run.tenantId, run.id);
+        if (record?.ownerUserId !== run.ownerUserId) return {};
+        const execution = await options.ledger.getRun(record.nativeRunId);
+        sessionId =
+          execution?.tenantId === run.tenantId
+            ? execution.input.sessionContext?.sessionId
+            : undefined;
+        if (
+          !sessionId ||
+          !(await options.store.listMemberships(run, sessionId)).some(
+            (member) =>
+              member.principalType === 'human' &&
+              member.principalId === run.ownerUserId &&
+              member.status === 'active'
+          )
+        )
+          return {};
+      }
       const questions = await options.questions.listQuestions(
         { tenantId: run.tenantId },
-        alias.sessionId
+        sessionId
       );
       const pending =
         (
           await options.db.query(
             `SELECT 1 FROM agent_run_tool_approvals p JOIN agent_runs r ON r.id=p.run_id WHERE r.tenant_id=? AND r.session_id=? AND p.status='pending' AND p.expires_at>? LIMIT 1`,
-            [run.tenantId, alias.sessionId, new Date().toISOString()]
+            [run.tenantId, sessionId, new Date().toISOString()]
           )
         ).rows.length > 0;
       return {
-        sessionId: alias.sessionId,
+        sessionId: sessionId,
         pendingInteraction:
           ['pending', 'running'].includes(run.status) &&
           (questions.some((q) => q.status === 'asked') || pending)
@@ -124,10 +156,16 @@ export async function openLocalAutomation(options: {
       );
     return result.binding;
   };
+  const budgets = options.signals ? await openSqliteBudgetReservations(options.db) : null;
+  const review =
+    options.signals && budgets
+      ? ownerReviewAutomation(sqliteAutomationSignalReader(options.db), options.signals, budgets)
+      : null;
   const engine = async () => {
     const runs = await options.agent();
     if (!runs) throw new Error('automation_execution_unavailable');
     return new NativeAutomationExecution({
+      ...review,
       records,
       sessionEntry: () => entry,
       ledger: options.ledger,
@@ -155,11 +193,18 @@ export async function openLocalAutomation(options: {
     resolveResources,
     workspaceId: options.workspaceId
   });
+  const notify = options.notify ? automationRunNotifier(options.notify) : null;
   const plugin = createAutomationPlugin({
     authorize: access.checkExecution,
     store,
     execution,
-    ...(options.notify ? { onRunSettled: automationRunNotifier(options.notify) } : {}),
+    ...(notify
+      ? {
+          onRunSettled: async (settled) => {
+            if (!review || (await review.allowNotification(settled))) await notify(settled);
+          }
+        }
+      : {}),
     onError: (error) =>
       options.app.log.warn(
         { err: error },
@@ -175,6 +220,23 @@ export async function openLocalAutomation(options: {
   options.app.addHook('onClose', () => fiber.dispose());
   registerAutomationRoutes(options.app, {
     withActiveProject: automationProjectGuard(options.projects),
+    creationSessions: automationCreationSessions({
+      sessions: options.store,
+      runs: options.ledger,
+      application: options.sessionApplication,
+      async readKeys(actor, taskIds) {
+        const { rows } = await options.db.query(
+          `SELECT task_id, idempotency_key FROM automation_write_receipts
+           WHERE tenant_id=? AND owner_user_id=? AND task_id IN (SELECT value FROM json_each(?))
+             AND idempotency_key LIKE '%:%'`,
+          [actor.tenantId, actor.userId, JSON.stringify(taskIds)]
+        );
+        return rows.map((row) => ({
+          taskId: String(row.task_id),
+          writeKey: String(row.idempotency_key)
+        }));
+      }
+    }),
     currentService: () => options.context.get('automation') ?? null,
     resolveActor: (request) =>
       request.localActor

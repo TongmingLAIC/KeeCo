@@ -7,15 +7,15 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
 import {
-  SqliteStandardPluginStore,
+  openSqliteStandardPluginStore,
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
 import {
   InstalledMcpOwner,
-  SqliteInstalledMcpStore,
-  SqliteMcpInputDecisionStore,
-  SqliteMcpIntentStore,
+  openSqliteInstalledMcpStore,
+  openSqliteMcpInputDecisionStore,
+  openSqliteMcpIntentStore,
   createMcpPluginExecutorResolver,
   createStandardStdioHost,
   mcpRuntimeCapabilityStatement
@@ -58,11 +58,11 @@ export async function openLocalStandardPlugins(options: {
 }) {
   const { app, database, config } = options;
   if (!config.personal) throw new Error('Personal plugin data root required');
-  const store = await SqliteInstalledMcpStore.open(database);
-  const intents = await SqliteMcpIntentStore.open(database);
+  const store = await openSqliteInstalledMcpStore(database);
+  const intents = await openSqliteMcpIntentStore(database);
   const decisions = new McpInputDecisionRegistry(
     64,
-    await SqliteMcpInputDecisionStore.open(database)
+    await openSqliteMcpInputDecisionStore(database)
   );
   let box = await options.secrets();
   let service: StandardPluginService | undefined;
@@ -133,7 +133,7 @@ export async function openLocalStandardPlugins(options: {
   });
   const target = createPluginTarget([], 'standard-mcp', [createMcpPluginExecutorResolver(owner)]);
   const catalog = new StandardMcpPluginCatalog({
-    standard: await SqliteStandardPluginStore.open(database, (tenantId) =>
+    standard: await openSqliteStandardPluginStore(database, (tenantId) =>
       localPluginOwner(database, tenantId)
     ),
     installed: store,

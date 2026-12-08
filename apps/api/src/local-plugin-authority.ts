@@ -4,7 +4,7 @@ import {
   StandardPluginError,
   type StandardActor,
   type StandardPluginService,
-  type SqliteStandardPluginStore
+  type SqlStandardPluginStore
 } from '@keeco/plugin-platform';
 import type { SqliteDatabase } from '@keeco/storage';
 import { pluginComponentBindingSchema, type PluginComponentBinding } from '@keeco/contracts';
@@ -33,7 +33,7 @@ export class LocalPluginAuthority {
     protected readonly options: {
       packageKey: string;
       service(): StandardPluginService;
-      store(): SqliteStandardPluginStore;
+      store(): SqlStandardPluginStore;
       host(): HostBundleOwner;
       database: SqliteDatabase;
       currentOwner(): Promise<LocalOwner | null>;
