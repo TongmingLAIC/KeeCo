@@ -34,16 +34,7 @@ export function createWebSearchPlugin(options: WebSearchOptions): PluginObject {
     },
     apply(ctx) {
       const host = new WebSearchHost(ctx, options);
-      ctx.effect(() => {
-        const timer = setInterval(() => {
-          void host.service.flushNotifications().catch(() => undefined);
-        }, 10000);
-        timer.unref();
-        return () => {
-          clearInterval(timer);
-          return host.service.close();
-        };
-      });
+      ctx.effect(() => () => host.service.close());
     }
   };
 }
