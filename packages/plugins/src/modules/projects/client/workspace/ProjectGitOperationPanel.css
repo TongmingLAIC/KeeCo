@@ -24,7 +24,7 @@
   max-height: 160px;
   overflow: auto;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .project-git-operation {
     flex-wrap: wrap;
   }

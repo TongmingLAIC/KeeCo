@@ -192,6 +192,7 @@ import {
   planStructuredNodeInsertion
 } from './model/workflowGraphEditing';
 import { presentWorkflowIssue } from './model/workflowIssuePresentation';
+import { resolveAgentWorkbenchKind, resolveAgentWorkbenchMode } from './workbenchKind';
 import {
   isStructuredJoinSourceKind,
   supportsSubcanvas,
@@ -412,7 +413,6 @@ async function uploadAvatarToAttachmentPlane(file: File): Promise<string | null>
   return `attachment:${attachment.id}`;
 }
 
-type WorkbenchMode = 'create' | 'author';
 type AuthoringSurface = 'conversation' | 'canvas';
 export type WorkbenchKind = 'studio' | 'workflow';
 type RuntimeAction = 'debug' | 'release';
@@ -522,13 +522,7 @@ interface WorkbenchCanvasMenuAction {
   onClick: () => void;
 }
 
-export function resolveAgentWorkbenchMode(agentId?: string | null): WorkbenchMode {
-  return agentId ? 'author' : 'create';
-}
-
-export function resolveAgentWorkbenchKind(pathname: string): WorkbenchKind {
-  return /\/workflow\/?$/.test(pathname) ? 'workflow' : 'studio';
-}
+export { resolveAgentWorkbenchKind, resolveAgentWorkbenchMode };
 
 /**
  * Surface controls where the workbench renders. "admin" is the tenant console

@@ -1,13 +1,14 @@
 import './TabControls.css';
 import './optionControls.css';
 
-// The explicit QRCode export below overrides the wildcard with the product component.
+// The explicit QRCode and Dropdown exports below override the wildcard with the product components.
 // eslint-disable-next-line no-restricted-imports
 export * from 'antd';
 export { Alert } from './Alert';
 export { StatusNotice, StateIcon, type NoticeTone } from './StatusNotice';
 export { QRCode, type QRCodeProps } from './QRCode';
 export { Card, type CardProps } from './Card';
+export { Dropdown } from './Dropdown';
 export { ListItemButton } from './ListItemButton';
 export {
   HighImpactActionButton,

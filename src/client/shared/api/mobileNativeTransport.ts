@@ -5,11 +5,11 @@ import {
   accountLinkViewSchema,
   accountResourceActionSchema,
   accountResourceRequestSchema,
-  accountResourceResultSchema,
   type AccountLinkView
 } from '@keeco/contracts';
 import { createClientCorrelationToken } from './idempotency';
 import { mobileNativeControlResponse } from './mobileNativeControl';
+import { mobileNativeReply } from './mobileNativeReply';
 import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
 /**
  * Mobile trusted-host API transport (phase 5a, 2026-10-23).
@@ -71,6 +71,7 @@ import {
   createMobileNativeBridge,
   readNativeBridgeCarrier,
   mobileFilesPayloads,
+  mobileNavigationPayloads,
   mobileSessionCreateSchema,
   type MobileNativeBridge,
   type MobileNativeBridgeCarrier
@@ -769,7 +770,7 @@ function notFoundSessionResponse(): Response {
  *    resolves no agentId submission, so the row's status stays disabled;
  *    external agents stay desktop-only)
  *  - GET  /api/v1/account/connection → trusted `account.connection.list`
- *    (the SAME SqliteAccountConnections/device-trust owners and flow core the
+ *    (the SAME AccountConnections/device-trust owners and flow core the
  *    desktop route delegates to; the shared ProfileUnifiedConnection view)
  *  - POST /api/v1/account/connection/authorization/{start,status,cancel} →
  *    trusted `account.connection.authorization.*` (LocalDeviceAuthorization)
@@ -863,25 +864,33 @@ async function dispatchMobileNativeRequest(
   if (route === 'GET /api/v1/session-folders') return jsonResponse(200, { available: false });
   if (barePath.startsWith('/api/v1/standard-plugins/')) {
     try {
-      if (route === 'GET /api/v1/standard-plugins/cordis')
-        return jsonResponse(
-          200,
-          await bridge.request('plugin.packages.list', { inventory: 'cordis' }, options)
-        );
-      if (route === 'GET /api/v1/standard-plugins/capabilities')
-        return jsonResponse(200, { import: false, catalog: true });
-      if (
-        route === 'GET /api/v1/standard-plugins/packages' ||
-        route === 'GET /api/v1/standard-plugins/installations'
-      )
-        return jsonResponse(
-          200,
+      const answered = async (
+        operation:
+          | 'plugin.packages.list'
+          | 'plugin.installations.list'
+          | 'plugin.installations.control'
+          | 'plugin.packages.code-approval'
+          | 'plugin.installations.inspect',
+        payload: Record<string, unknown> | null,
+        timeoutMs = MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
+      ) => {
+        const reply = mobileNativeReply(
           await bridge.request(
-            route.endsWith('/packages') ? 'plugin.packages.list' : 'plugin.installations.list',
-            null,
-            { ...options, timeoutMs: PREPARATION_DEADLINE_MS }
+            operation,
+            payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
+            { ...options, timeoutMs }
           )
         );
+        return jsonResponse(reply.status, reply.body);
+      };
+      if (route === 'GET /api/v1/standard-plugins/cordis')
+        return await answered('plugin.packages.list', { inventory: 'cordis' });
+      if (route === 'GET /api/v1/standard-plugins/capabilities')
+        return jsonResponse(200, { import: false, catalog: true });
+      if (route === 'GET /api/v1/standard-plugins/packages')
+        return await answered('plugin.packages.list', null, PREPARATION_DEADLINE_MS);
+      if (route === 'GET /api/v1/standard-plugins/installations')
+        return await answered('plugin.installations.list', null, PREPARATION_DEADLINE_MS);
       const control =
         /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke)$/u.exec(
           barePath
@@ -891,28 +900,18 @@ async function dispatchMobileNativeRequest(
         barePath
       );
       if (method === 'POST' && control)
-        return jsonResponse(
-          200,
-          await bridge.request(
-            'plugin.installations.control',
-            { ...(isObject(body) ? body : {}), id: control[1], action: control[2] },
-            options
-          )
-        );
+        return await answered('plugin.installations.control', {
+          ...(isObject(body) ? body : {}),
+          id: control[1],
+          action: control[2]
+        });
       if (method === 'POST' && trust)
-        return jsonResponse(
-          200,
-          await bridge.request(
-            'plugin.packages.code-approval',
-            { ...(isObject(body) ? body : {}), id: trust[1] },
-            options
-          )
-        );
+        return await answered('plugin.packages.code-approval', {
+          ...(isObject(body) ? body : {}),
+          id: trust[1]
+        });
       if (method === 'GET' && inspect)
-        return jsonResponse(
-          200,
-          await bridge.request('plugin.installations.inspect', { id: inspect[1] }, options)
-        );
+        return await answered('plugin.installations.inspect', { id: inspect[1] });
       return jsonResponse(501, {
         error: { code: 'plugin_operation_unavailable', message: '当前设备尚不支持此插件操作。' }
       });
@@ -922,7 +921,8 @@ async function dispatchMobileNativeRequest(
   }
   if (route === 'GET /api/v1/ui-plugins') {
     try {
-      return jsonResponse(200, await bridge.request('runtime.ui.snapshot', null, options));
+      const state = mobileNativeReply(await bridge.request('runtime.ui.snapshot', null, options));
+      return jsonResponse(state.status, state.body);
     } catch (error) {
       return bridgeFailureResponse(error, path);
     }
@@ -1028,11 +1028,12 @@ async function dispatchMobileNativeRequest(
       );
       if (!parsed.success)
         return jsonResponse(400, {
-          error: { code: 'invalid_file_request', message: '文件请求无效。' }
+          error: { code: 'file_operation_failed', message: '目录或文件参数无效' }
         });
       const result = await bridge.request(operation, parsed.data, options);
       if (!isObject(result)) return transportFailureResponse(path);
-      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+      const reply = mobileNativeReply(result);
+      return jsonResponse(reply.status, reply.body);
     }
     const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
     const navigationOperation =
@@ -1061,16 +1062,21 @@ async function dispatchMobileNativeRequest(
             : navigationOperation === 'session.search' && isObject(body)
               ? { query: body['query'], offset: body['offset'] ?? 0 }
               : { projectId: decodeURIComponent(projectRoute![1]!) };
+      if (
+        navigationOperation !== 'session.search' &&
+        !mobileNavigationPayloads[navigationOperation].safeParse(payload).success
+      )
+        return jsonResponse(400, {
+          error: { code: 'project_invalid', message: '请检查请求内容。' }
+        });
       const result = await bridge.request(
         navigationOperation,
         payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
         options
       );
       if (!isObject(result)) return transportFailureResponse(path);
-      return (
-        entryRefusalResponse(result) ??
-        jsonResponse(navigationOperation === 'project.create' ? 201 : 200, result)
-      );
+      const reply = mobileNativeReply(result);
+      return jsonResponse(reply.status, reply.body);
     }
     if (route === 'GET /api/public/v1/auth-mode') {
       // The trusted host owns the installation identity.
@@ -1235,9 +1241,7 @@ async function dispatchMobileNativeRequest(
           sessionId: segments[3]!,
           ...(query.has('afterSource') ? { afterSource: query.get('afterSource') } : {}),
           ...(query.has('meetingId') ? { meetingId: query.get('meetingId') } : {}),
-          ...(method === 'GET'
-            ? { history: ['1', 'true'].includes(query.get('history') ?? '') }
-            : { command: body })
+          ...(method === 'GET' ? { history: query.get('history') === '1' } : { command: body })
         },
         options
       );
@@ -1367,21 +1371,15 @@ async function dispatchMobileNativeRequest(
           error: { code: 'invalid_request', message: '缺少控制指令。' }
         });
       }
-      const control = await bridge.request(
-        'session.control',
-        { sessionId: segments[3]!, ...body },
-        options
+      const control = mobileNativeReply(
+        await bridge.request('session.control', { sessionId: segments[3]!, ...body }, options)
       );
-      if (!isObject(control)) return transportFailureResponse(path);
-      const refusal = entryRefusalResponse(control);
-      if (refusal !== null) return refusal;
-      wakeSessionStreams(segments[3]!);
-      return jsonResponse(200, control);
+      if (control.status < 400) wakeSessionStreams(segments[3]!);
+      return jsonResponse(control.status, control.body);
     }
     if (route === 'POST /api/v1/session-drafts') {
-      const draft = await bridge.request('session.draft.create', null, options);
-      if (!isObject(draft)) return transportFailureResponse(path);
-      return jsonResponse(201, draft);
+      const draft = mobileNativeReply(await bridge.request('session.draft.create', null, options));
+      return jsonResponse(draft.status, draft.body);
     }
     if (route === 'POST /api/v1/session-inputs') {
       if (!isObject(body)) {
@@ -1428,26 +1426,23 @@ async function dispatchMobileNativeRequest(
           error: { code: 'invalid_request', message: '提交凭据无效。' }
         });
       }
-      const status = await bridge.request('session.submission.status', { token }, options);
-      if (!isObject(status)) return transportFailureResponse(path);
-      if (status['status'] === 'not_found') {
-        return jsonResponse(404, {
-          error: { code: 'submission_not_found', message: '该提交凭据不存在。' }
-        });
-      }
-      return jsonResponse(200, status);
+      const status = mobileNativeReply(
+        await bridge.request('session.submission.status', { token }, options)
+      );
+      return jsonResponse(status.status, status.body);
     }
     if (route === 'GET /api/runtime/v1/runtime-modes' || route === 'GET /api/v1/runtime-modes') {
       // The composer's catalog, verbatim from the trusted composition's own
       // projection — availability is computed from live facts there.
       const catalog = await bridge.request('runtime.modes', null, options);
       if (!isObject(catalog)) return transportFailureResponse(path);
-      return jsonResponse(200, catalog);
+      const reply = mobileNativeReply(catalog);
+      return jsonResponse(reply.status, reply.body);
     }
     // -- account connection / device authorization (phase 5d enterprise) ----
     // The SAME wire the desktop account-connection routes answer, driven by
     // the trusted account.connection.* entries (the shared device-
-    // authorization flow core over SqliteAccountConnections/
+    // authorization flow core over AccountConnections/
     // SqliteDeviceTrustStore). The entry's OWN typed refusal verdicts cross
     // with the desktop status codes; successes cross verbatim.
     if (route === 'GET /api/v1/account/connection') {
@@ -1472,11 +1467,9 @@ async function dispatchMobileNativeRequest(
           { action: action.data, ...resource.data },
           { ...options, timeoutMs: action.data === 'model' ? 130_000 : 40_000 }
         );
-        const refusal = isObject(result) ? entryRefusalResponse(result) : null;
-        if (refusal) return refusal;
-        const outcome = accountResourceResultSchema.safeParse(result);
-        if (!outcome.success) return transportFailureResponse(path);
-        const response = jsonResponse(outcome.data.status, outcome.data.body);
+        if (!isObject(result)) return transportFailureResponse(path);
+        const reply = mobileNativeReply(result);
+        const response = jsonResponse(reply.status, reply.body);
         response.headers.set('cache-control', 'private, no-store');
         return response;
       }
@@ -1496,8 +1489,11 @@ async function dispatchMobileNativeRequest(
       if (action === 'start') {
         const origin = isObject(body) ? body['origin'] : undefined;
         if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) {
-          return jsonResponse(400, {
-            error: { code: 'invalid_request', message: '授权地址无效。' }
+          return jsonResponse(409, {
+            error: {
+              code: 'device_authorization_not_completed',
+              message: '授权响应无效，请重新发起。'
+            }
           });
         }
         payload = { origin };
@@ -1566,12 +1562,8 @@ async function dispatchMobileNativeRequest(
         if (refusal !== null) return refusal;
       }
       if (!isObject(outcome)) return transportFailureResponse(path);
-      // Desktop route parity: a cloud still confirming the revocation answers
-      // 202 revocation_pending; a confirmed revoke answers 200 revoked.
-      if (outcome['state'] === 'revocation_pending') {
-        return jsonResponse(202, { state: 'revocation_pending' });
-      }
-      return jsonResponse(200, outcome);
+      const reply = mobileNativeReply(outcome);
+      return jsonResponse(reply.status, reply.body);
     }
     if (route === 'GET /api/self/v1/models' || route === 'GET /api/v1/models/available') {
       // Desktop `onGETModelsAvailable` semantics over the trusted
@@ -1591,23 +1583,19 @@ async function dispatchMobileNativeRequest(
       if (operationParam === 'embedding' || operationParam === 'all') {
         catalogPayload['operation'] = operationParam;
       }
-      const outcome = await bridge.request(
-        'model.catalog',
-        Object.keys(catalogPayload).length > 0 ? catalogPayload : null,
-        options
+      const reply = mobileNativeReply(
+        await bridge.request(
+          'model.catalog',
+          Object.keys(catalogPayload).length > 0 ? catalogPayload : null,
+          options
+        )
       );
-      if (isObject(outcome)) {
-        const refusal = entryRefusalResponse(outcome);
-        if (refusal !== null) return refusal;
-      }
-      if (!isObject(outcome) || !Array.isArray(outcome['models'])) {
+      if (reply.status !== 200) return jsonResponse(reply.status, reply.body);
+      const rows = isObject(reply.body) ? reply.body['data'] : undefined;
+      if (!Array.isArray(rows) || rows.some((row) => !isObject(row)))
         return transportFailureResponse(path);
-      }
-      const rows = outcome['models'];
-      // Same rule as the other list mappings: one malformed row fails the
-      // whole response typed instead of shrinking the catalog behind the
-      // user's back.
-      if (rows.some((row) => !isObject(row))) return transportFailureResponse(path);
+      // Page parameters have no place in the bridge payload; the route's own
+      // envelope rule is applied to its unpaged answer.
       const currentParam = query.get('current');
       const pageSizeParam = query.get('pageSize');
       if (currentParam !== null || pageSizeParam !== null) {
@@ -1642,126 +1630,83 @@ async function dispatchMobileNativeRequest(
               !body['modelId'].trim() ||
               body['modelId'].length > 256)))
       ) {
-        return jsonResponse(400, { error: { code: 'model_id_invalid', message: '模型 ID 无效' } });
+        return jsonResponse(400, {
+          error: { code: 'modelhub_invalid_request', message: 'Request body failed validation' }
+        });
       }
       const modelId =
         isObject(body) && typeof body['modelId'] === 'string' ? body['modelId'] : undefined;
-      const view = await bridge.request('model.check', modelId ? { modelId } : {}, {
-        ...options,
-        timeoutMs: PREPARATION_DEADLINE_MS
-      });
-      if (isObject(view)) {
-        const refusal = entryRefusalResponse(view);
-        if (refusal !== null) return refusal;
-      }
-      if (
-        !isObject(view) ||
-        !['empty', 'available', 'unavailable'].includes(String(view['status']))
-      ) {
-        return transportFailureResponse(path);
-      }
-      return jsonResponse(200, view);
-    }
-    if (route === 'GET /api/self/v1/models/default') {
-      // The chat composition's OWN default-model view — the SAME
-      // defaultPreferenceView / LocalConnectedModels.defaultView answer the
-      // desktop route serves. Availability is the authority's live verdict
-      // (preference resolvable, connection usable), computed there and
-      // crossed verbatim — never asserted here.
-      const view = await bridge.request('model.default.get', null, options);
-      if (isObject(view)) {
-        const refusal = entryRefusalResponse(view);
-        if (refusal !== null) return refusal;
-      }
-      if (!isObject(view)) return transportFailureResponse(path);
-      return jsonResponse(200, view);
-    }
-    if (route === 'POST /api/self/v1/models/default') {
-      const requested =
-        isObject(body) && typeof body['defaultModelId'] === 'string'
-          ? body['defaultModelId']
-          : null;
-      if (requested === null || requested.length === 0 || requested.length > 256) {
-        return jsonResponse(400, {
-          error: { code: 'model_default_invalid', message: '缺少 defaultModelId' }
-        });
-      }
-      // The desktop route's split, owned by the trusted entry: a connected/
-      // identifier routes to the connected-models registrar (which
-      // re-resolves the LIVE connection and credential), anything else to the
-      // personal preference (the service's own no-dead-defaults policy). The
-      // entry then RELOADS the same view the composer's next read serves, so
-      // the returned identifier is exactly what real dispatch consumes; the
-      // entry's typed refusal verdicts cross with the desktop status codes.
-      const view = await bridge.request(
-        'model.default.save',
-        { defaultModelId: requested },
-        options
+      const reply = mobileNativeReply(
+        await bridge.request('model.check', modelId ? { modelId } : {}, {
+          ...options,
+          timeoutMs: PREPARATION_DEADLINE_MS
+        })
       );
-      if (isObject(view)) {
-        const refusal = entryRefusalResponse(view);
-        if (refusal !== null) return refusal;
-      }
-      if (!isObject(view)) return transportFailureResponse(path);
-      return jsonResponse(200, view);
+      if (
+        reply.status === 200 &&
+        (!isObject(reply.body) ||
+          !['empty', 'available', 'unavailable'].includes(String(reply.body['status'])))
+      )
+        return transportFailureResponse(path);
+      return jsonResponse(reply.status, reply.body);
+    }
+    const invalidModelRequest = (message = 'Request body failed validation') =>
+      jsonResponse(400, { error: { code: 'modelhub_invalid_request', message } });
+    const routed = async (
+      operation:
+        | 'model.default.get'
+        | 'model.default.save'
+        | 'model.provider.save'
+        | 'model.model.save'
+        | 'model.provider.discover',
+      payload: import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
+      timeoutMs = MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
+    ) => {
+      const result = await bridge.request(operation, payload, { ...options, timeoutMs });
+      if (!isObject(result)) return transportFailureResponse(path);
+      const reply = mobileNativeReply(result);
+      return jsonResponse(reply.status, reply.body);
+    };
+    if (route === 'GET /api/self/v1/models/default') return routed('model.default.get', null);
+    if (route === 'POST /api/self/v1/models/default') {
+      const requested = isObject(body) ? body['defaultModelId'] : undefined;
+      if (typeof requested !== 'string' || requested.length === 0 || requested.length > 256)
+        return invalidModelRequest();
+      return routed('model.default.save', { defaultModelId: requested });
     }
     if (route === 'GET /api/self/v1/maas/providers' || route === 'GET /api/self/v1/maas/models') {
-      // The SAME service views the desktop catalog routes return, from the
-      // one trusted `model.settings.get` read; wrapped in the shared list
-      // envelope. Nothing is synthesized per-row.
+      // One trusted read carries both list routes' answers.
       const settings = await bridge.request('model.settings.get', null, options);
-      if (!isObject(settings)) return transportFailureResponse(path);
-      const listKey = route.endsWith('/providers') ? 'providers' : 'models';
-      const rows = settings[listKey];
-      if (!Array.isArray(rows) || rows.some((row) => !isObject(row))) {
-        return transportFailureResponse(path);
-      }
-      return jsonResponse(200, { data: rows });
+      const answer = isObject(settings)
+        ? settings[route.endsWith('/providers') ? 'providers' : 'models']
+        : undefined;
+      if (!isObject(answer)) return transportFailureResponse(path);
+      const reply = mobileNativeReply(answer);
+      return jsonResponse(reply.status, reply.body);
     }
-    if (route === 'POST /api/self/v1/maas/providers') {
-      if (!isObject(body)) {
-        return jsonResponse(400, {
-          error: { code: 'provider_invalid', message: '缺少服务商配置' }
-        });
-      }
-      // Frozen bridge vocabulary: forward only the provider fields the
-      // native protocol defines (the desktop create schema's extra knobs
-      // have no trusted-op equivalent and must not be silently dropped).
+    // The bridge payloads are frozen to the device setup fields; a field outside
+    // them is not forwarded.
+    const fields = (names: readonly string[]) => {
       const payload: Record<string, unknown> = {};
-      for (const field of ['providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status']) {
-        const value = body[field];
-        if (value !== undefined && value !== null) payload[field] = value;
-      }
-      const created = await bridge.request('model.provider.save', payload, options);
-      if (!isObject(created) || !isObject(created['provider'])) {
-        return transportFailureResponse(path);
-      }
-      return jsonResponse(201, { data: created['provider'] });
+      if (isObject(body))
+        for (const name of names) if (body[name] != null) payload[name] = body[name];
+      return payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload;
+    };
+    if (route === 'POST /api/self/v1/maas/providers') {
+      if (!isObject(body)) return invalidModelRequest();
+      return routed(
+        'model.provider.save',
+        fields(['providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status'])
+      );
     }
     if (route === 'POST /api/self/v1/maas/providers/update') {
       const id = query.get('id');
-      if (id === null) {
-        return jsonResponse(400, {
-          error: { code: 'provider_id_required', message: '缺少服务商 id' }
-        });
-      }
-      if (!isObject(body)) {
-        return jsonResponse(400, {
-          error: { code: 'provider_invalid', message: '缺少服务商配置' }
-        });
-      }
-      // The update is addressed by the query id, not the body; forward only
-      // the frozen bridge vocabulary (same rule as create).
-      const payload: Record<string, unknown> = { providerId: id };
-      for (const field of ['name', 'alias', 'baseUrl', 'apiKey', 'status']) {
-        const value = body[field];
-        if (value !== undefined && value !== null) payload[field] = value;
-      }
-      const updated = await bridge.request('model.provider.save', payload, options);
-      if (!isObject(updated) || !isObject(updated['provider'])) {
-        return transportFailureResponse(path);
-      }
-      return jsonResponse(200, { data: updated['provider'] });
+      if (!id) return invalidModelRequest('Missing required query parameter: id');
+      if (!isObject(body)) return invalidModelRequest();
+      return routed('model.provider.save', {
+        providerId: id,
+        ...fields(['name', 'alias', 'baseUrl', 'apiKey', 'status'])
+      });
     }
     if (route === 'POST /api/self/v1/maas/providers/discover-models') {
       if (
@@ -1769,66 +1714,35 @@ async function dispatchMobileNativeRequest(
         typeof body['providerId'] !== 'string' ||
         !body['providerId'] ||
         (body['protocol'] !== undefined && !isSetupLanguageProtocol(body['protocol']))
-      ) {
-        return jsonResponse(400, {
-          error: { code: 'provider_invalid', message: '模型连接参数无效' }
-        });
-      }
-      const result = await bridge.request(
+      )
+        return invalidModelRequest();
+      return routed(
         'model.provider.discover',
-        {
-          providerId: body['providerId'],
-          ...(typeof body['protocol'] === 'string' ? { protocol: body['protocol'] } : {})
-        },
-        { ...options, timeoutMs: PREPARATION_DEADLINE_MS }
+        fields(['providerId', 'protocol']),
+        PREPARATION_DEADLINE_MS
       );
-      if (isObject(result)) {
-        const refusal = entryRefusalResponse(result);
-        if (refusal !== null) return refusal;
-      }
-      if (!isObject(result) || !Array.isArray(result['data']))
-        return transportFailureResponse(path);
-      return jsonResponse(200, result);
     }
     if (
       route === 'POST /api/self/v1/maas/models' ||
       route === 'POST /api/self/v1/maas/models/update'
     ) {
-      if (!isObject(body)) {
-        return jsonResponse(400, {
-          error: { code: 'model_invalid', message: '缺少模型配置' }
-        });
-      }
-      // Frozen bridge vocabulary again (providerId/modelId/displayName/
-      // contextLength/maxOutputTokens); the desktop create schema's extra
-      // fields have no trusted-op equivalent in this slice.
-      const payload: Record<string, unknown> = {};
-      for (const field of [
-        'providerId',
-        'modelId',
-        'upstreamModelId',
-        'protocol',
-        'displayName',
-        'contextLength',
-        'maxOutputTokens'
-      ]) {
-        const value = body[field];
-        if (value !== undefined && value !== null) payload[field] = value;
-      }
-      if (body['name'] !== undefined) payload['displayName'] = body['name'];
+      if (!isObject(body)) return invalidModelRequest();
       const updating = route.endsWith('/update');
-      if (updating) {
-        if (!query.get('id'))
-          return jsonResponse(400, {
-            error: { code: 'model_id_required', message: '缺少模型 id' }
-          });
-        payload['id'] = query.get('id');
-      }
-      const created = await bridge.request('model.model.save', payload, options);
-      if (!isObject(created) || !isObject(created['model'])) {
-        return transportFailureResponse(path);
-      }
-      return jsonResponse(updating ? 200 : 201, { data: created['model'] });
+      const id = query.get('id');
+      if (updating && !id) return invalidModelRequest('Missing required query parameter: id');
+      return routed('model.model.save', {
+        ...fields([
+          'providerId',
+          'modelId',
+          'upstreamModelId',
+          'protocol',
+          'displayName',
+          'contextLength',
+          'maxOutputTokens'
+        ]),
+        ...(body['name'] !== undefined ? { displayName: body['name'] } : {}),
+        ...(updating ? { id } : {})
+      } as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload);
     }
     if (route === 'GET /api/self/v1/agent-center/agents') {
       const catalog = await bridge.request('agent.catalog', null, options);

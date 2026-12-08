@@ -18,6 +18,8 @@ export interface ProviderView {
   /** @deprecated Use providerKey. */
   kind?: ProviderKind;
   baseUrl: string;
+  modelService?:
+    import('@keeco/contracts/omniroute/model-service-setup').ModelServiceBinding | null;
   rpmLimit: number;
   tpmLimit: number;
   /** Daily spend ceiling in micro-units of the pricing currency; null means unlimited. */
@@ -288,28 +290,9 @@ export type PriceCurrency = 'CNY' | 'USD';
 
 export type ModelSource = 'open' | 'closed' | 'unknown';
 
-export type ModelProtocol =
-  | 'openai.chat'
-  | 'openai.embeddings'
-  | 'multimodal.embeddings'
-  | 'jina.embeddings'
-  | 'gemini.embeddings'
-  | 'llamacpp.embeddings'
-  | 'video.generations'
-  | 'omniroute.video-job'
-  | 'runway.video'
-  | 'openai.responses'
-  | 'anthropic.messages'
-  | 'gemini.generate_content'
-  | 'cohere.rerank'
-  | 'openai.images.generations'
-  | 'openai.images.edits'
-  | 'openai.images.variations'
-  | 'openai.audio.speech'
-  | 'openai.audio.transcriptions'
-  | 'dashscope.asr.realtime'
-  | 'openai.audio.translations'
-  | 'ark.chat';
+import type { ModelProtocol } from '@keeco/contracts/model-protocol';
+
+export type { ModelProtocol };
 
 export interface InferencePrice {
   reserveTokens?: number;

@@ -107,11 +107,6 @@
 .local-peer-form {
   min-width: 0;
 }
-@media (max-width: 480px) {
-  .local-peer-code {
-    font-size: 18px;
-  }
-}
 
 .local-peer-confirm-identity {
   display: flex;
@@ -144,7 +139,7 @@
   align-items: center;
   font-weight: var(--keeco-weight-medium);
 }
-@media (max-width: 600px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .local-peer-connect-form > .keeco-button {
     justify-self: stretch;
     min-height: 44px;

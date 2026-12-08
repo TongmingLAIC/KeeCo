@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { Files } from 'lucide-react';
 import { ProjectIcon } from './ProjectIcon';
 import './NavigationIcon.css';
 
@@ -18,6 +19,7 @@ export type NavigationIconName =
   | 'device'
   | 'download'
   | 'favorites'
+  | 'files'
   | 'help'
   | 'home'
   | 'knowledge'
@@ -46,7 +48,7 @@ export type NavigationIconName =
 const assets = import.meta.glob<string>('./navigation/*.svg', {
   eager: true,
   import: 'default',
-  query: '?url&no-inline'
+  query: '?url&inline'
 });
 
 export function NavigationIcon({
@@ -58,11 +60,11 @@ export function NavigationIcon({
   active?: boolean;
   size?: number;
 }) {
-  const project = name === 'projects';
+  const inline = name === 'projects' || name === 'files';
   const style = {
     '--navigation-icon-size': `${size}px`,
-    '--navigation-icon-default': project ? 'none' : `url("${assets[`./navigation/${name}.svg`]}")`,
-    '--navigation-icon-active': project
+    '--navigation-icon-default': inline ? 'none' : `url("${assets[`./navigation/${name}.svg`]}")`,
+    '--navigation-icon-active': inline
       ? 'none'
       : `url("${assets[`./navigation/${name}-active.svg`]}")`
   } as CSSProperties;
@@ -74,7 +76,8 @@ export function NavigationIcon({
       data-active={active || undefined}
       style={style}
     >
-      {project && <ProjectIcon size={size} />}
+      {name === 'projects' && <ProjectIcon size={size} />}
+      {name === 'files' && <Files size={size} />}
     </span>
   );
 }

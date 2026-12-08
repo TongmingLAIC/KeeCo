@@ -1,6 +1,7 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
 import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
 setPermissionSlotViews(registerPermissionViews);
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -412,7 +413,7 @@ describe('AgentInputComposer', () => {
   it.each(['iPhone', 'Android'])('portals mobile menus outside clipping cards on %s', (device) => {
     const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-      matches: query === '(max-width: 767px)',
+      matches: query === MOBILE_FORM_QUERY,
       media: query,
       onchange: null,
       addListener: vi.fn(),

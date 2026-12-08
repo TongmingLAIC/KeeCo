@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { hasMobileNativeCarrier } from '../api/mobileNativeTransport';
-import { useCompactViewport } from './useCompactViewport';
+import { useMobileForm } from './useMobileForm';
+import { hostCapability } from '../host/hostCapabilities';
 
 const query = '(pointer: coarse)';
 function subscribe(listener: () => void) {
@@ -11,11 +11,11 @@ function subscribe(listener: () => void) {
 
 /** Phone reading policy, not a resource grant. Narrow desktop windows retain editing. */
 export function useFileReadOnlyPresentation() {
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const touch = useSyncExternalStore(
     subscribe,
     () => window.matchMedia?.(query).matches ?? false,
     () => false
   );
-  return hasMobileNativeCarrier() || (compact && touch);
+  return !hostCapability('fileEditing') || (compact && touch);
 }

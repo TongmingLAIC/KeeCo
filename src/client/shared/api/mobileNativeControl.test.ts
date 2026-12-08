@@ -70,18 +70,27 @@ describe('native permission and decision transport', () => {
       {}
     );
   });
-  it('round-trips the global preference revision through its shared endpoint', async () => {
-    const prefs = { completion: 'human', recovery: 'automatic', revision: 2 };
-    const { owner, request } = bridge(prefs);
-    expect(
-      await (await mobileNativeControlResponse(
-        owner,
-        'POST',
-        '/api/v1/account/decision-preferences',
-        prefs
-      ))!.json()
-    ).toEqual(prefs);
-    expect(request).toHaveBeenCalledWith('decision.account.preferences.set', prefs, {});
+  it('answers no retired decision preference path', async () => {
+    const { owner, request } = bridge({});
+    for (const path of [
+      '/api/v1/account/decision-preferences',
+      `/api/v1/sessions/${id}/human-decisions/preferences`
+    ])
+      for (const method of ['GET', 'POST'])
+        expect(await mobileNativeControlResponse(owner, method, path, {})).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('answers an invalid command with the code every host uses', async () => {
+    const { owner, request } = bridge({});
+    const response = await mobileNativeControlResponse(
+      owner,
+      'POST',
+      `/api/v1/runs/${id}/approvals/call-1`,
+      { decision: 'approved' }
+    );
+    expect(response!.status).toBe(400);
+    expect((await response!.json()).error.code).toBe('INVALID_APPROVAL');
+    expect(request).not.toHaveBeenCalled();
   });
   it('uses the shared memory scope and event identity without renderer allocation', async () => {
     const { owner, request } = bridge({ memory: { text: '真实偏好' }, revision: 1 });

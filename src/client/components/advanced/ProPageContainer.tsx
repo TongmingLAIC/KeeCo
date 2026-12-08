@@ -3,6 +3,7 @@ import { WindowToolbar } from './WindowToolbar';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { PageContainer, type PageContainerProps } from '@ant-design/pro-components';
 import type { ReactNode } from 'react';
+import { MobileChromeScope, useMobilePageChrome } from '../mobile/MobileShell';
 import './ProPageContainer.css';
 
 export type ProPageSurface = 'app' | 'admin';
@@ -40,14 +41,25 @@ export function ProPageContainer({
   breadcrumbRender,
   extra,
   subTitle,
+  onBack,
   ...rest
 }: ProPageContainerProps) {
   const embedded = useDesktopWindow()?.embedded;
-  const shellOwnsHeader = surface === 'admin' || embedded;
+  // In the mobile shell an application page hands its title, way back and actions to the top bar.
+  const { hoisted, chrome } = useMobilePageChrome(
+    {
+      title,
+      actions: extra,
+      back: onBack ? { onBack: () => onBack() } : undefined
+    },
+    surface === 'app'
+  );
+  const shellOwnsHeader = surface === 'admin' || embedded || hoisted;
 
   return (
     <>
-      {embedded && (extra || (surface !== 'admin' && title)) ? (
+      {chrome}
+      {!hoisted && embedded && (extra || (surface !== 'admin' && title)) ? (
         <WindowToolbar className="pro-window-toolbar">
           {surface !== 'admin' && title && <strong>{title}</strong>}
           <div className="window-toolbar-actions">{extra}</div>
@@ -68,12 +80,19 @@ export function ProPageContainer({
           .join(' ')}
         {...rest}
         subTitle={surface === 'admin' ? subTitle : undefined}
-        extra={embedded ? undefined : extra}
+        extra={embedded || hoisted ? undefined : extra}
+        {...(onBack && !hoisted ? { onBack } : {})}
         title={shellOwnsHeader ? false : title}
         breadcrumb={shellOwnsHeader ? undefined : breadcrumb}
         breadcrumbRender={shellOwnsHeader ? false : breadcrumbRender}
       >
-        {workspace ? <LoadFailureScope placement="overlay">{children}</LoadFailureScope> : children}
+        <MobileChromeScope>
+          {workspace ? (
+            <LoadFailureScope placement="overlay">{children}</LoadFailureScope>
+          ) : (
+            children
+          )}
+        </MobileChromeScope>
       </PageContainer>
     </>
   );

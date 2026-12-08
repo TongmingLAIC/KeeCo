@@ -164,7 +164,7 @@
     gap: 0;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .memory-actions > button {
     min-height: 44px;
   }

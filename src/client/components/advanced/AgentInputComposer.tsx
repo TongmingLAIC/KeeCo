@@ -83,7 +83,7 @@ import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { composerModelMarks } from '../../shared/composerModelCapabilities';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
 import './AgentInputComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
@@ -680,7 +680,7 @@ export function AgentInputComposer({
   const inset = useContext(InsetComposerContext);
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const [mobileEditing, setMobileEditing] = useState(false);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
@@ -728,7 +728,10 @@ export function AgentInputComposer({
           ? (taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode])
           : interfaceCopy('当前输入不支持切换任务方式');
         selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
-        execute = () => taskMode?.onChange(action.mode);
+        execute = () => {
+          taskMode?.onChange(action.mode);
+          composerInputRef.current?.focus({ preventScroll: true });
+        };
       } else if (action.type === 'goal') {
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
@@ -2124,14 +2127,18 @@ export function AgentInputComposer({
     }
   }
 
+  const activeTaskModeLabel = taskMode?.goal?.active
+    ? interfaceCopy('目标')
+    : taskMode?.value === 'plan'
+      ? interfaceCopy('计划')
+      : undefined;
   const hasMobileOptions =
     (enabled.permission && permissionStatus !== 'remote') ||
     enabled.model ||
     Boolean(
       pluginControl ||
       selectedCommand ||
-      taskMode?.goal?.active ||
-      taskMode?.value === 'plan' ||
+      activeTaskModeLabel ||
       (execution?.busy &&
         actionLayout !== 'single' &&
         (execution.pause?.visible ||
@@ -2179,33 +2186,31 @@ export function AgentInputComposer({
     </button>
   ) : null;
 
+  const taskModeSelection =
+    taskMode && activeTaskModeLabel ? (
+      <button
+        type="button"
+        className="agent-home-command-selection agent-home-task-mode-selection"
+        aria-label={interfaceCopy('移除指令 {{v0}}', { v0: activeTaskModeLabel })}
+        disabled={inputDisabled || Boolean(taskMode.disabledReason)}
+        onClick={() => {
+          taskMode.onChange('execute');
+          composerInputRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        {taskMode.goal?.active ? (
+          <Target size={16} aria-hidden />
+        ) : (
+          <ListTodo size={16} aria-hidden />
+        )}
+        <span>{activeTaskModeLabel}</span>
+        <X size={12} aria-hidden />
+      </button>
+    ) : null;
+
   const composerStartControls = (
     <>
       {!mobile ? plusControl : null}
-      {mobile && taskMode && (taskMode.goal?.active || taskMode.value === 'plan') ? (
-        <button
-          type="button"
-          className="agent-home-command-selection"
-          aria-label={
-            taskMode.goal?.active ? interfaceCopy('取消设定目标') : interfaceCopy('取消方案模式')
-          }
-          disabled={inputDisabled || Boolean(taskMode.disabledReason)}
-          onClick={() => {
-            taskMode.onChange('execute');
-            composerInputRef.current?.focus({ preventScroll: true });
-          }}
-        >
-          {taskMode.goal?.active ? (
-            <Target size={16} aria-hidden />
-          ) : (
-            <ListTodo size={16} aria-hidden />
-          )}
-          <span>
-            {taskMode.goal?.active ? interfaceCopy('设定目标') : interfaceCopy('方案模式')}
-          </span>
-          <X size={12} aria-hidden />
-        </button>
-      ) : null}
       {enabled.permission ? (
         <SlotOutlet
           name="session.composer.permission-level"
@@ -2224,6 +2229,7 @@ export function AgentInputComposer({
           }}
         />
       ) : null}
+      {!mobile ? taskModeSelection : null}
       {selectedCommand ? (
         <button
           type="button"
@@ -3949,6 +3955,7 @@ export function AgentInputComposer({
                 role="group"
                 aria-label={interfaceCopy('输入选项')}
               >
+                {taskModeSelection}
                 {composerSettingsControls}
                 {composerStartControls}
                 {mobileExecutionControls}
@@ -4560,6 +4567,6 @@ function composerAttachmentIcon(kind: ComposerAttachmentKind): LucideIcon {
 
 /** Escape glass cards and application windows that clip or contain overlays. */
 function ComposerPalettePortal({ children }: { children: ReactNode }) {
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   return mobile ? createPortal(children, document.body) : children;
 }

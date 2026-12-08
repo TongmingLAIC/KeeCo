@@ -5,6 +5,23 @@ import {
   type MobileNativeBridge
 } from '@keeco/contracts/mobile-native-bridge';
 
+import { mobileNativeReply } from './mobileNativeReply';
+
+/** What every host answers when a command body does not satisfy the route. */
+const invalidInput: Partial<Record<string, { code: string; message: string }>> = {
+  'run.approval.decide': {
+    code: 'INVALID_APPROVAL',
+    message: 'A decision and exact request digest are required'
+  },
+  'run.approval.mode.set': { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' },
+  'decision.answer': { code: 'decision_invalid_request', message: '请选择当前决策提供的选项。' },
+  ...Object.fromEntries(
+    Object.keys(mobileMemoryPayloads)
+      .filter((operation) => operation !== 'memory.call')
+      .map((operation) => [operation, { code: 'memory_invalid', message: '请检查记忆内容。' }])
+  )
+};
+
 const payloadSchemas = {
   ...mobileControlPayloads,
   ...mobileCapabilityPayloads,
@@ -27,11 +44,9 @@ export async function mobileNativeControlResponse(
     body && typeof body === 'object' && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : {};
-  const account = path === '/api/v1/account/decision-preferences';
-  const session =
-    /^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/(preferences)|\/([^/]+)\/answer)?$/u.exec(
-      path
-    );
+  const session = /^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/([^/]+)\/answer)?$/u.exec(
+    path
+  );
   const mode = /^\/api\/v1\/runs\/([^/]+)\/approval-mode$/u.exec(path);
   const approval = /^\/api\/v1\/runs\/([^/]+)\/approvals(?:\/([^/]+))?$/u.exec(path);
   const permission = /^\/api\/v1\/genui\/runs\/([^/]+)\/permissions\/([^/]+)$/u.exec(path);
@@ -102,18 +117,12 @@ export async function mobileNativeControlResponse(
     const executorKey = query?.get('executorKey');
     const scope = query?.get('scope');
     payload = { ...(executorKey ? { executorKey } : {}), ...(scope ? { scope } : {}) };
-  } else if (account && (method === 'GET' || method === 'POST')) {
-    operation =
-      method === 'GET' ? 'decision.account.preferences.get' : 'decision.account.preferences.set';
-    payload = method === 'GET' ? {} : object;
   } else if (session) {
     payload = { ...(method === 'POST' ? object : {}), sessionId: decodeURIComponent(session[1]!) };
-    if (session[3] && method === 'POST') {
+    if (session[2] && method === 'POST') {
       operation = 'decision.answer';
-      payload.decisionId = decodeURIComponent(session[3]);
-    } else if (session[2] && (method === 'GET' || method === 'POST'))
-      operation = method === 'GET' ? 'decision.preferences.get' : 'decision.preferences.set';
-    else if (!session[2] && !session[3] && method === 'GET') operation = 'decision.list';
+      payload.decisionId = decodeURIComponent(session[2]);
+    } else if (!session[2] && method === 'GET') operation = 'decision.list';
   } else if (mode && (method === 'GET' || method === 'POST')) {
     operation = method === 'GET' ? 'run.approval.mode.get' : 'run.approval.mode.set';
     payload = { ...(method === 'POST' ? object : {}), runId: decodeURIComponent(mode[1]!) };
@@ -139,21 +148,20 @@ export async function mobileNativeControlResponse(
   const valid = payloadSchemas[operation].safeParse(payload);
   if (!valid.success)
     return json(400, {
-      error: { code: 'invalid_request', message: '请求内容无效，请刷新后重试。' }
+      error: invalidInput[operation] ?? {
+        code: 'invalid_request',
+        message: '请求内容无效，请刷新后重试。'
+      }
     });
   try {
     const result = await bridge.request(operation, valid.data, signal ? { signal } : {});
     if (!result || typeof result !== 'object') throw new Error('control_invalid_response');
-    const value = result as Record<string, unknown>;
-    if (value.ok === false)
-      return json(typeof value.status === 'number' ? value.status : 409, {
-        error: { code: value.code, message: value.message }
-      });
-    if (projectMemory && method === 'GET') {
-      const { private: _private, ...document } = value;
+    const reply = mobileNativeReply(result);
+    if (reply.status === 200 && projectMemory && method === 'GET') {
+      const { private: _private, ...document } = reply.body as Record<string, unknown>;
       return json(200, document);
     }
-    return json(200, value);
+    return json(reply.status, reply.body);
   } catch (error) {
     if (signal?.aborted) throw error;
     return json(503, {

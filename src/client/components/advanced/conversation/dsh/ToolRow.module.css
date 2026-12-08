@@ -152,6 +152,12 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.ioSource {
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-detail);
+}
+
 .imageBody {
   margin: 4px 0 4px 4px;
 }

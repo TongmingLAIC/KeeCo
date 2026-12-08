@@ -104,7 +104,7 @@
   flex-basis: 100%;
   margin-inline-start: calc(18px + var(--keeco-space-2));
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .status-notice:has(> .status-notice-actions) {
     flex-wrap: wrap;
   }

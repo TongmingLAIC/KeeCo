@@ -440,7 +440,7 @@
   border-top: 1px solid var(--app-border-soft, #e0e5e9);
   font-size: 11px;
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .office-visual-standards-picker {
     grid-template-rows: auto auto auto;
     width: min(620px, calc(100vw - 24px));
@@ -1751,6 +1751,7 @@
 
 /* Theme authoring popover: deck-wide brand colors, fonts and master background. */
 .office-theme-authoring {
+  container: office-theme-authoring / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1810,7 +1811,7 @@
 .office-theme-authoring .office-theme-authoring-apply {
   align-self: flex-end;
 }
-@media (max-width: 620px) {
+@container office-theme-authoring (max-width: 559px) {
   .office-theme-authoring-controls {
     grid-template-columns: minmax(0, 1fr);
   }

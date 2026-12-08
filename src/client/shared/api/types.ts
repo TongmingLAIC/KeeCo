@@ -9,7 +9,6 @@ export type * from './types/usage';
 export type * from './types/quota';
 export type * from './types/observability';
 export type * from './types/audit';
-export type * from './types/websearch';
 export type * from './types/sandbox';
 export type * from './types/execution';
 export type * from './types/matters';

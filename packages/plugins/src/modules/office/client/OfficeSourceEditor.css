@@ -99,7 +99,7 @@
   margin-right: min(400px, 45%);
 }
 
-@media (max-width: 800px) {
+@media (max-width: 767px) {
   .office-source-proposal {
     position: static;
     width: auto;

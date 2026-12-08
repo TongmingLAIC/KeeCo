@@ -184,7 +184,7 @@
 .matter-standalone-page .matter-details-heading h2 {
   font-size: 26px;
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .matters-page-heading {
     align-items: flex-start;
   }

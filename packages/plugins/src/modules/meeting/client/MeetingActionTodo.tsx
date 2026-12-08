@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
 import { apiCommand } from '@keeco/shared/api';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { todoDate } from '@keeco/contracts';
 import type { PersonalTodo, SessionMeeting } from '@keeco/contracts';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 /** One authorized backlink read per visible meeting, shared by all its action rows. */
 export function useMeetingTodos(sessionId?: string) {
@@ -105,7 +105,7 @@ export function MeetingActionTodo({
       </div>
     );
   // The current native todo.create bridge only accepts a personalTodoCreateSchema payload.
-  if (hasMobileNativeCarrier()) return null;
+  if (!hostCapability('meetingTodos')) return null;
   if (origins.length > 1) return <span>已合并多项承诺，请核对原待办</span>;
   async function create() {
     if (pending.current) return;

@@ -36,6 +36,7 @@ export function NativeAgentLibrary({
     <section className="native-agent-library">
       <PageHeader
         title={copy('{{name}} 的项目与会话', { name })}
+        back={{ onBack, label: copy('返回') }}
         leading={
           <Button
             ref={back}

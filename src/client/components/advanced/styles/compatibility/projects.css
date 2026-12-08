@@ -21,7 +21,7 @@
 .sess-project-picker .sess-project-search:focus-within {
   border-bottom-color: var(--ant-color-primary);
 }
-@media (max-width: 720px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-project-tree-row,
   .sess-project-tree-name {
     min-height: 44px;

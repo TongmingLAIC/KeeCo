@@ -1,4 +1,4 @@
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { type AssetText } from '@keeco/contracts';
@@ -23,11 +23,7 @@ export function useUserDefaultModel(options?: {
   const { user, status } = useAuth();
   const { i18n } = useTranslation();
   const subjectId = authSubjectId(user);
-  const key = [
-    user?.kind === 'local-owner' ? 'local-owner' : 'account',
-    subjectId,
-    'default-model'
-  ] as const;
+  const key = [authSubjectKind(user), subjectId, 'default-model'] as const;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key,

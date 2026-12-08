@@ -56,18 +56,18 @@
 .keeco-overlay-header-hidden .ant-drawer-header {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .ant-modal-root .keeco-overlay-modal.ant-modal {
     --keeco-overlay-gutter: max(
       1.5rem,
-      calc(env(safe-area-inset-left) + env(safe-area-inset-right) + 1.5rem)
+      calc(var(--keeco-safe-left) + var(--keeco-safe-right) + 1.5rem)
     );
-    top: max(12px, env(safe-area-inset-top));
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    top: max(12px, var(--keeco-safe-top));
+    padding-bottom: max(12px, var(--keeco-safe-bottom));
   }
   .keeco-overlay-modal.ant-modal .ant-modal-container {
     max-height: calc(
-      100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom))
+      100dvh - max(12px, var(--keeco-safe-top)) - max(12px, var(--keeco-safe-bottom))
     );
     padding: 16px;
   }
@@ -78,7 +78,7 @@
     padding: 16px;
   }
   .keeco-overlay-drawer .ant-drawer-footer {
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-bottom: max(12px, var(--keeco-safe-bottom));
   }
   .keeco-overlay-canvas .ant-drawer-body {
     padding: 0;
@@ -103,8 +103,8 @@
   height: 100dvh;
   max-height: 100dvh;
   border-radius: 0;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: max(12px, var(--keeco-safe-top)) max(12px, var(--keeco-safe-right))
+    max(12px, var(--keeco-safe-bottom)) max(12px, var(--keeco-safe-left));
 }
 .keeco-overlay-screen.ant-modal .ant-modal-body {
   flex: 1;
@@ -136,11 +136,11 @@
 .keeco-overlay-fixed.ant-modal .ant-modal-body {
   flex: 1;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .keeco-overlay-fixed.ant-modal .ant-modal-container {
     height: min(
       42rem,
-      calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)))
+      calc(100dvh - max(12px, var(--keeco-safe-top)) - max(12px, var(--keeco-safe-bottom)))
     );
   }
 }
@@ -160,7 +160,7 @@
 }
 
 /* Long form capacity shares the mobile full-page shell and a fixed action footer. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .ant-modal-root .keeco-overlay-form.ant-modal {
     --keeco-overlay-gutter: 0px;
     top: 0;
@@ -172,8 +172,8 @@
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0;
-    padding: max(var(--keeco-space-4), env(safe-area-inset-top)) var(--keeco-space-4)
-      max(var(--keeco-space-4), env(safe-area-inset-bottom));
+    padding: max(var(--keeco-space-4), var(--keeco-safe-top)) var(--keeco-space-4)
+      max(var(--keeco-space-4), var(--keeco-safe-bottom));
   }
   .keeco-overlay-form .ant-modal-body {
     flex: 1;
@@ -238,7 +238,7 @@
   outline-offset: -2px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .keeco-sectioned-overlay {
     --keeco-sectioned-overlay-inset: var(--keeco-space-4);
   }
@@ -286,10 +286,10 @@
   padding: var(--keeco-space-4);
 }
 .keeco-overlay-bottom-sheet .ant-drawer-body {
-  padding-bottom: max(var(--keeco-space-4), env(safe-area-inset-bottom));
+  padding-bottom: max(var(--keeco-space-4), var(--keeco-safe-bottom));
 }
 .keeco-overlay-bottom-sheet.keeco-overlay-canvas .ant-drawer-body {
-  padding: 0 0 env(safe-area-inset-bottom);
+  padding: 0 0 var(--keeco-safe-bottom);
 }
 .keeco-overlay-bottom-sheet .ant-drawer-close {
   min-width: 2.75rem;
@@ -300,4 +300,71 @@
 .keeco-overlay-bottom-sheet .ant-drawer-close svg {
   width: 24px;
   height: 24px;
+}
+
+/* Below the mobile breakpoint a dialog opens from the bottom, as tall as its
+   content up to the top bar, and stays above the on-screen keyboard. */
+.ant-modal-root .ant-modal-wrap:has(> .keeco-overlay-sheet) {
+  bottom: var(--keeco-keyboard-inset);
+}
+.ant-modal-root .ant-modal-centered .keeco-overlay-modal.keeco-overlay-sheet.ant-modal {
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.keeco-overlay-modal.keeco-overlay-sheet.ant-modal .ant-modal-container {
+  max-height: calc(
+    var(--keeco-viewport-height) - var(--keeco-safe-top) - var(--keeco-mobile-bar-height)
+  );
+  padding: var(--keeco-space-5) max(var(--keeco-space-4), var(--keeco-safe-right))
+    calc(var(--keeco-space-4) + var(--keeco-safe-bottom))
+    max(var(--keeco-space-4), var(--keeco-safe-left));
+  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) 0 0;
+}
+.keeco-overlay-sheet-grabber {
+  position: absolute;
+  top: var(--keeco-space-2);
+  left: 50%;
+  z-index: 1;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-border);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.keeco-overlay-sheet .ant-modal-footer .keeco-button,
+.keeco-overlay-form .ant-modal-footer .keeco-button {
+  min-height: var(--keeco-touch-target);
+}
+
+/* The full-page form: closing sits at the leading edge of its top bar and the
+   actions form the bottom action area. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .keeco-overlay-form.ant-modal .ant-modal-header {
+    display: flex;
+    align-items: center;
+    min-height: var(--keeco-mobile-bar-height);
+    margin: 0;
+    padding-inline-start: calc(var(--keeco-touch-target) + var(--keeco-space-2));
+  }
+  .keeco-overlay-form.ant-modal .ant-modal-close {
+    top: calc(max(var(--keeco-space-4), var(--keeco-safe-top)) + var(--keeco-space-2));
+    inset-inline: var(--keeco-space-2) auto;
+    width: var(--keeco-touch-target);
+    height: var(--keeco-touch-target);
+  }
+  .keeco-overlay-form.ant-modal .ant-modal-footer {
+    min-height: var(--keeco-mobile-bar-height);
+    margin-top: 0;
+    padding-top: var(--keeco-space-2);
+    border-top: 1px solid var(--keeco-color-split);
+    align-items: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keeco-overlay-sheet.ant-modal,
+  .ant-modal-wrap:has(> .keeco-overlay-sheet) {
+    animation: none;
+    transition: none;
+  }
 }

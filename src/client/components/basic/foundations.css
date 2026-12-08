@@ -50,6 +50,15 @@
   --keeco-radius-round: 50%;
   --keeco-radius-pill: 999px;
 
+  /* Motion: fast for hover and press feedback, base for content and panels, slow for
+     overlays. Durations collapse to zero when the user asks for reduced motion. */
+  --keeco-motion-fast: 120ms;
+  --keeco-motion-base: 200ms;
+  --keeco-motion-slow: 280ms;
+  --keeco-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --keeco-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --keeco-motion-rise: 6px;
+
   --keeco-width-reading: 880px;
   --keeco-width-form: 720px;
   --keeco-width-page: 1280px;
@@ -61,6 +70,15 @@
   --keeco-workspace-inset: var(--keeco-workspace-gutter);
   --keeco-width-side: 320px;
   --keeco-page-padding: 24px;
+  --keeco-safe-top: env(safe-area-inset-top, 0px);
+  --keeco-safe-right: env(safe-area-inset-right, 0px);
+  --keeco-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --keeco-safe-left: env(safe-area-inset-left, 0px);
+  --keeco-touch-target: 40px;
+  --keeco-mobile-bar-height: 56px;
+  /* Published by useMobileViewport while a soft keyboard or browser chrome covers the page. */
+  --keeco-keyboard-inset: var(--mobile-keyboard-inset, 0px);
+  --keeco-viewport-height: var(--mobile-viewport-height, 100dvh);
 
   --keeco-conversation-width: var(--keeco-width-reading);
   --keeco-conversation-gutter: 24px;
@@ -86,15 +104,19 @@
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   :root {
     --keeco-workspace-sidebar-width: 0px;
-  }
-}
-
-@media (max-width: 767px) {
-  :root {
     --keeco-page-padding: 16px;
     --keeco-section-gap: 16px;
 
     --keeco-conversation-gutter: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --keeco-motion-fast: 0ms;
+    --keeco-motion-base: 0ms;
+    --keeco-motion-slow: 0ms;
+    --keeco-motion-rise: 0px;
   }
 }
 

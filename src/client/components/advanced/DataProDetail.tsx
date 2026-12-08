@@ -6,6 +6,10 @@ import type { ReactNode } from 'react';
 import type { ApiError } from '@keeco/shared/api';
 import { QueryState } from '@keeco/components/basic';
 import { PageHeader } from './PageSkeletons';
+import { MobileActionBar } from '../mobile/MobileActionBar';
+import { useMobilePageChrome } from '../mobile/MobileShell';
+import type { MobileBack } from '../mobile/MobileTopBar';
+import { useMobileForm } from '../mobile/useMobileForm';
 import './DataProDetail.css';
 
 export type DataProDetailProps<T> = {
@@ -61,18 +65,49 @@ export type DataProDetailHeaderProps = {
   title: ReactNode;
   meta?: ReactNode;
   extra?: ReactNode;
+  /** A compact "more" control. In the mobile shell it moves to the top bar. */
+  more?: ReactNode;
+  /** The object's single primary action. On mobile it is fixed in the bottom action area. */
+  primaryAction?: ReactNode;
+  /** The way back to the list: a leading button on desktop, the top bar's back on mobile. */
+  back?: MobileBack | undefined;
   className?: string;
 };
 
-export function DataProDetailHeader({ title, meta, extra, className }: DataProDetailHeaderProps) {
+export function DataProDetailHeader({
+  title,
+  meta,
+  extra,
+  more,
+  primaryAction,
+  back,
+  className
+}: DataProDetailHeaderProps) {
+  const mobile = useMobileForm();
+  const { hoisted, chrome } = useMobilePageChrome({ actions: more, back });
+  const docked = primaryAction && (mobile || hoisted);
+  const actions =
+    extra || (more && !hoisted) || (primaryAction && !docked) ? (
+      <>
+        {extra}
+        {!hoisted && more}
+        {!docked && primaryAction}
+      </>
+    ) : undefined;
   return (
-    <PageHeader
-      className={['data-pro-detail-header', className].filter(Boolean).join(' ')}
-      title={title}
-      actions={extra}
-    >
-      {meta && <div className="data-pro-detail-meta">{meta}</div>}
-    </PageHeader>
+    <>
+      {chrome}
+      <PageHeader
+        className={['data-pro-detail-header', className].filter(Boolean).join(' ')}
+        title={title}
+        mobileTitle="content"
+        back={hoisted ? undefined : back}
+        actions={actions}
+      >
+        {meta && <div className="data-pro-detail-meta">{meta}</div>}
+      </PageHeader>
+      {docked && <MobileActionBar primary={primaryAction} />}
+    </>
   );
 }
 
@@ -110,7 +145,7 @@ type DataProDescriptionsComponent = ((props: DataProDescriptionsProps) => ReactN
   Item: typeof DataProDescriptionsItem;
 };
 
-/** Responsive ProDescriptions (2 columns on lg+, 1 below). */
+/** Responsive ProDescriptions (2 columns on lg+, 1 below; stacked name and value on mobile). */
 export const DataProDescriptions: DataProDescriptionsComponent = Object.assign(
   function DataProDescriptionsInner({
     column,
@@ -121,9 +156,10 @@ export const DataProDescriptions: DataProDescriptionsComponent = Object.assign(
     ...rest
   }: DataProDescriptionsProps) {
     const screens = Grid.useBreakpoint();
+    const mobile = useMobileForm();
     return (
       <ProDescriptions
-        column={column ?? (screens.lg ? 2 : 1)}
+        column={mobile ? 1 : (column ?? (screens.lg ? 2 : 1))}
         columns={columns ?? descriptionColumnsFromChildren(children)}
         size={size}
         className={['data-pro-descriptions', className].filter(Boolean).join(' ')}

@@ -51,7 +51,7 @@
 
 .ant-dropdown .sess-actions-menu-mobile {
   width: min(280px, calc(100vw - 24px));
-  max-height: calc(var(--mobile-viewport-height, 100dvh) - 100px - env(safe-area-inset-top));
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - 100px - var(--keeco-safe-top));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px;

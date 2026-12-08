@@ -49,7 +49,7 @@ export function reportedModelCapabilityLabels(model: {
 
 function composerModelFacts(model: AgentInputComposerModelSource) {
   const provider = model.catalogProviderId
-    ? setupProviders.find((item) => item.id === model.catalogProviderId)
+    ? setupProviders().find((item) => item.id === model.catalogProviderId)
     : matchSetupProvider(model.baseUrl);
   const protocols = model.nativeProtocols ?? [];
   const declarations = model.protocolCapabilities ?? {};

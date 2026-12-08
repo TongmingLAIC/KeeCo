@@ -54,7 +54,10 @@
   gap: 4px;
   min-width: 0;
 }
-@media (max-width: 560px) {
+.resource-explorer:not(.is-compact) .resource-sidebar {
+  container: resource-sidebar / inline-size;
+}
+@container resource-sidebar (max-width: 100px) {
   .resource-explorer:not(.is-compact) .resource-sidebar-title,
   .resource-explorer:not(.is-compact) .resource-sidebar button :is(span, small) {
     display: none;
