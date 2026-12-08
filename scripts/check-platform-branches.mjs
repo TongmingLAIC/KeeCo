@@ -1,0 +1,134 @@
+// Operating-system branches stay in the files that already own them.
+//
+// A host source file may read the process platform only if
+// scripts/platform-branches.json records it, and no more often than recorded.
+// A new reader, or one more read in a recorded file, belongs behind a helper
+// that already decides it (syncDirectory, gitNullDevice, currentHostPlatform,
+// hostOperatingSystem, supportsHostPlatform, probePlatformIsolation) or behind
+// a platform passed in by the host.
+//
+//   node scripts/check-platform-branches.mjs            check
+//   node scripts/check-platform-branches.mjs --update   rewrite the record after
+//                                                       removing a read or adding
+//                                                       a reviewed OS adapter
+import ts from 'typescript';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isSourceFileName, parseSource, relPath, walkFiles } from './lib/ast-imports.mjs';
+
+const RECORD = 'scripts/platform-branches.json';
+const HOST_ROOTS = ['apps/api/src', 'apps/desktop/src', 'apps/cli/src'];
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
+const OS_MODULES = new Set(['node:os', 'os']);
+
+export function countPlatformReads(path, text) {
+  if (!text.includes('platform')) return 0;
+  const source = parseSource(path, text);
+  const namespaces = new Set();
+  const functions = new Set();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !OS_MODULES.has(statement.moduleSpecifier.text))
+      continue;
+    const clause = statement.importClause;
+    if (clause?.name) namespaces.add(clause.name.text);
+    const bindings = clause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        if ((element.propertyName ?? element.name).text === 'platform')
+          functions.add(element.name.text);
+  }
+  let reads = 0;
+  const visit = (node) => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === 'platform' &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'process'
+    )
+      reads += 1;
+    else if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      if (ts.isIdentifier(callee) && functions.has(callee.text)) reads += 1;
+      else if (
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === 'platform' &&
+        ts.isIdentifier(callee.expression) &&
+        namespaces.has(callee.expression.text)
+      )
+        reads += 1;
+    }
+    node.forEachChild(visit);
+  };
+  visit(source);
+  return reads;
+}
+
+async function sourceRoots(rootDir) {
+  const roots = [...HOST_ROOTS];
+  for (const entry of await readdir(join(rootDir, 'packages'), { withFileTypes: true }).catch(
+    () => []
+  ))
+    if (entry.isDirectory()) roots.push(`packages/${entry.name}/src`);
+  return roots;
+}
+
+export async function collectPlatformReads(rootDir) {
+  const counts = {};
+  for (const root of await sourceRoots(rootDir)) {
+    const files = await walkFiles(join(rootDir, root)).catch(() => []);
+    for (const file of files) {
+      if (!isSourceFileName(file) || TEST_FILE.test(file)) continue;
+      const reads = countPlatformReads(file, await readFile(file, 'utf8'));
+      if (reads > 0) counts[relPath(rootDir, file)] = reads;
+    }
+  }
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export async function runPlatformBranchCheck(rootDir, recorded) {
+  const counts = await collectPlatformReads(rootDir);
+  const failures = [];
+  for (const [file, reads] of Object.entries(counts)) {
+    const limit = recorded[file];
+    if (limit === undefined)
+      failures.push(
+        `${file} reads the process platform (${reads}) and is not recorded; use a helper that already decides it or take the platform as an option`
+      );
+    else if (reads > limit)
+      failures.push(
+        `${file} reads the process platform ${reads} times, recorded ${limit}; move the new branch behind a helper that already decides it`
+      );
+  }
+  for (const [file, limit] of Object.entries(recorded)) {
+    const reads = counts[file] ?? 0;
+    if (reads < limit)
+      failures.push(
+        `${file} is recorded with ${limit} platform reads and has ${reads}; lower the record with --update`
+      );
+  }
+  return { counts, failures };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
+  const recordPath = join(rootDir, RECORD);
+  if (process.argv.includes('--update')) {
+    const files = await collectPlatformReads(rootDir);
+    const body = { note: 'Generated by scripts/check-platform-branches.mjs --update', files };
+    await writeFile(recordPath, `${JSON.stringify(body, null, 2)}\n`);
+    console.log(`platform branches: record written (${Object.keys(files).length} files)`);
+  } else {
+    const recorded = JSON.parse(await readFile(recordPath, 'utf8')).files;
+    const { counts, failures } = await runPlatformBranchCheck(rootDir, recorded);
+    if (failures.length > 0) {
+      console.error('platform branches: the record and the sources disagree:');
+      for (const failure of failures) console.error(`  ${failure}`);
+      process.exitCode = 1;
+    } else
+      console.log(
+        `platform branches: ok; ${Object.values(counts).reduce((sum, value) => sum + value, 0)} reads in ${Object.keys(counts).length} recorded files`
+      );
+  }
+}

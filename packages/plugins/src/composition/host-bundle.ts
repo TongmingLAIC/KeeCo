@@ -17,10 +17,15 @@ export interface HostBundle {
   readonly platforms: readonly string[];
 }
 
+/** The manifest name of a host platform; Node names its two desktop systems differently. */
+export function hostOperatingSystem(platform: string): string {
+  return platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+}
+
 /** The runtime family a host platform selects. Desktop operating systems share one entry,
  * mobile systems another; any other identity names its family directly. */
 export function runtimeHostFamily(platform: string): string {
-  const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+  const target = hostOperatingSystem(platform);
   return ['ios', 'android', 'mobile'].includes(target)
     ? 'mobile'
     : ['windows', 'macos', 'linux'].includes(target)
@@ -31,7 +36,7 @@ export function runtimeHostFamily(platform: string): string {
 /** Runtime families select an entry; the manifest separately admits each OS.
  * Older mobile hosts without an OS identity may use only declarations shared by both OSes. */
 export function supportsHostPlatform(bundle: HostBundle, platform: string): boolean {
-  const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+  const target = hostOperatingSystem(platform);
   const mobile = ['ios', 'android', 'mobile'].includes(target);
   if (bundle.platforms.length && !bundle.platforms.includes(runtimeHostFamily(platform)))
     return false;
