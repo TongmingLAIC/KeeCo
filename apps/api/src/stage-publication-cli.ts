@@ -1,12 +1,12 @@
 import {
   ArtifactService,
   FsBlobStore,
-  PgArtifactMetaStore,
-  S3ArtifactBlobStore
+  S3ArtifactBlobStore,
+  SqlArtifactMetaStore
 } from '@keeco/artifacts';
 import { configPath, loadConfig } from '@keeco/config';
-import { PgCompositionPublicationStore } from '@keeco/plugins';
-import { createPool } from '@keeco/storage';
+import { SqlCompositionPublicationStore } from '@keeco/plugins';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { stageFirstPartyApiPublication } from './stage-publication.js';
 
 async function main(): Promise<void> {
@@ -20,8 +20,11 @@ async function main(): Promise<void> {
       : new FsBlobStore(config.artifacts.directory!);
     const release = await stageFirstPartyApiPublication({
       config,
-      artifacts: new ArtifactService(new PgArtifactMetaStore(pool), blobStore),
-      publications: new PgCompositionPublicationStore(pool),
+      artifacts: new ArtifactService(
+        new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+        blobStore
+      ),
+      publications: new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true })),
       createdBy: 'local-deployment'
     });
     process.stdout.write(

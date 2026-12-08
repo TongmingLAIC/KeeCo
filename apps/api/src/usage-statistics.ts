@@ -8,7 +8,6 @@ import type {
   UsageStatisticsFilter,
   UsageGroup
 } from './storage/usage-statistics-store.js';
-export { ORIGINAL_COST, CNY_COST, USAGE_FROM } from './storage/usage-statistics-sql.js';
 const SECTIONS = new Set([
   'totals',
   'trend_basic',

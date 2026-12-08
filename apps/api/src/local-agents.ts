@@ -10,7 +10,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   ModelPublicationRevisionService,
-  SqliteModelPublicationRevisionStore,
+  openSqliteModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import {
@@ -19,14 +19,14 @@ import {
   WorkflowLifecycleService,
   WorkflowInstallationService,
   AgentLifecycleService,
-  SqliteAgentPlatformStore,
   NativeAgentBuildService,
   AgentAdmissionService,
   CandidateConfigurationService,
   InstallationConfigurationService,
   AgentPlatformError,
   CandidatePluginResolutionService,
-  type AgentAuthoringAuthorization
+  type AgentAuthoringAuthorization,
+  openSqliteAgentPlatformStore
 } from '@keeco/plugins/agents';
 import {
   agentPinAuthorityOf,
@@ -48,6 +48,7 @@ import { assertLocalGraphPlan } from './local-graph.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
 import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
+import { mountLocalAgentDirectory } from './local-agent-directory.js';
 
 /** Host adapters for the same authoring, server admission, publication and installed-release authority. */
 export async function openLocalAgents(options: {
@@ -56,6 +57,7 @@ export async function openLocalAgents(options: {
   pluginResources?: PluginResourceServices;
   pluginResourcesCurrent?: () => PluginResourceServices | undefined;
   db: SqliteDatabase;
+  directory?: string;
   catalog: ModelCatalogStore;
   sessions: SessionStore;
   workspaceId: string;
@@ -63,17 +65,17 @@ export async function openLocalAgents(options: {
   workflowUsage?: WorkflowRouteOptions['usage'];
   pluginCatalog?: StandardMcpPluginCatalog;
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
+  isManagedAgent?: (tenantId: string, agentId: string) => Promise<boolean>;
   actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
 }) {
   const checkGraph = (plan: import('@keeco/agent-runtime/graph').GraphPlan) =>
     assertLocalGraphPlan(plan, options.sandbox);
-  const store = await SqliteAgentPlatformStore.open(options.db);
+  const store = await openSqliteAgentPlatformStore(options.db);
   const authoring = new AgentAuthoringService(store);
   const workflows = new WorkflowAuthoringService(store);
   const workflowLifecycle = new WorkflowLifecycleService(store);
   const lifecycle = new AgentLifecycleService(store);
-  const modelStore = new SqliteModelPublicationRevisionStore(options.db);
-  await modelStore.initialize();
+  const modelStore = await openSqliteModelPublicationRevisionStore(options.db);
   const models = new ModelPublicationRevisionService(
     options.catalog,
     new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
@@ -215,9 +217,20 @@ export async function openLocalAgents(options: {
     ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {}),
     ...(options.workflowUsage ? { usage: options.workflowUsage } : {})
   });
+  const localFiles = options.directory
+    ? await mountLocalAgentDirectory({
+        app: options.app,
+        db: options.db,
+        root: options.directory,
+        service: authoring,
+        owner: options.actor,
+        isManagedAgent: options.isManagedAgent
+      })
+    : undefined;
   registerAgentPlatformRoutes(options.app, {
     modelPins: modelStore,
     service: authoring,
+    ...(localFiles ? { localFiles } : {}),
     resolveActor,
     creationPrincipalOf: (request) =>
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null
@@ -252,6 +265,7 @@ export async function openLocalAgents(options: {
   registerAgentLifecycleRoutes(options.app, {
     lifecycle,
     admission,
+    ...(options.isManagedAgent ? { isManagedAgent: options.isManagedAgent } : {}),
     resolveActor,
     ...(agentSource
       ? {

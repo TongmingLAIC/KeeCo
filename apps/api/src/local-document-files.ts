@@ -1,6 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import type { SqliteDatabase } from '@keeco/storage';
-import type { SqliteDocumentStore, DocumentAttachments } from '@keeco/document';
+import { FsObjectStore, type SqliteDatabase } from '@keeco/storage';
+import {
+  DocumentError,
+  type DocumentActor,
+  type SqliteDocumentStore,
+  type DocumentAttachments
+} from '@keeco/document';
 import type { Context } from '@keeco/cordis';
 import type { Composition } from '@keeco/plugins';
 import type { InstructionSkillArtifacts, SkillService } from '@keeco/skills';
@@ -18,22 +23,32 @@ import {
   createSqliteOfficeUseTool,
   officeBuiltinTools,
   type OfficeNativeAuthorizer,
-  type createOfficeUseTarget,
-  type OfficeHost
+  type createOfficeUseTarget
 } from '@keeco/plugins/documents';
 import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
+import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
 import { registerPluginToolRoutes } from './plugin-tools.js';
 import { registerFileRoutes, FileError } from './files.js';
 import {
   registerDocumentCollaborationRoutes,
-  SqliteDocumentCollaboration
+  openSqliteDocumentCollaboration
 } from './document-collaboration.js';
 import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/files';
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { ApplicationInvocation } from '@keeco/files';
+import type { OpenDesktopManagedFile } from '@keeco/contracts';
+import type { DocumentHostAttachments } from './document-attachments.js';
+import { LocalManagedDocuments } from './local-managed-documents.js';
+import { watchArtifactDirectory } from './local-artifact-directory.js';
+import { mountLocalTemplateDirectory } from './local-template-directory.js';
+import { join } from 'node:path';
+import { lstat, mkdir } from 'node:fs/promises';
+import type { LocalActor } from './app-core.js';
+
+type OfficeHost = Context['office'];
 
 /** User document import/create and project-picker discovery use the existing
  * Office plugin and File routes. This is persistence/attachment adaptation. */
@@ -43,7 +58,13 @@ export async function mountLocalDocumentFiles(input: {
   composition: Composition;
   db: SqliteDatabase;
   documents: SqliteDocumentStore;
-  attachments: DocumentAttachments;
+  nativeFiles?: {
+    root: string;
+    templates: string;
+    owner: () => Promise<LocalActor | null>;
+    open?: OpenDesktopManagedFile;
+  };
+  attachments: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>;
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
   reviewPublication?: import('@keeco/plugins/documents').OfficeServiceOptions['reviewPublication'];
@@ -87,9 +108,19 @@ export async function mountLocalDocumentFiles(input: {
   const writes = officeUse
     ? await openOfficeUseWrites(db, documents, officeUse.readRun)
     : undefined;
+  const templateHistory = input.nativeFiles && join(input.nativeFiles.templates, '.revisions');
+  if (templateHistory) {
+    await mkdir(templateHistory, { recursive: true, mode: 0o700 });
+    if (!(await lstat(templateHistory)).isDirectory())
+      throw new Error('local_template_history_invalid');
+  }
+  const templateBlobs = sqliteTemplateBlobs(
+    db,
+    templateHistory ? new FsObjectStore(templateHistory) : undefined
+  );
   const templates = await sqliteOfficeTemplateCatalog(
     db,
-    sqliteTemplateBlobs(db),
+    templateBlobs,
     membershipVisibleTenants(
       async (sql, params) =>
         (await db.query(sql, params as never[])).rows as Record<string, unknown>[],
@@ -97,6 +128,15 @@ export async function mountLocalDocumentFiles(input: {
     ),
     builtinTemplateManifest
   );
+  if (input.nativeFiles)
+    await mountLocalTemplateDirectory({
+      app,
+      db,
+      root: input.nativeFiles.templates,
+      catalog: templates,
+      blobs: templateBlobs,
+      owner: input.nativeFiles.owner
+    });
   const officeOptions = {
     ...(writes ? { writeActivity: writes.activity } : {}),
     ...(input.reviewPublication ? { reviewPublication: input.reviewPublication } : {}),
@@ -131,24 +171,14 @@ export async function mountLocalDocumentFiles(input: {
     })
   });
   registerOfficeTemplateRoutes(app, { office: () => officeLive() });
-  if (officeUse && writes) {
-    app.get<{ Params: { sessionId: string } }>(
-      '/api/v1/office/writes/:sessionId',
-      async (request, reply) => {
-        const actor = request.localActor;
-        if (!actor) return reply.code(401).send({ code: 'unauthorized' });
-        const { sessionId } = request.params;
-        if (!(await officeUse.canReadSession(actor, sessionId)))
-          return reply.code(404).send({ code: 'not_found' });
-        if (!officeLive()) return reply.code(503).send({ code: 'office_unavailable' });
-        return reply
-          .header('Cache-Control', 'no-store')
-          .send({ writes: await writes.list(actor, sessionId) });
-      }
-    );
-  }
-  const reviewState = new SqliteDocumentCollaboration(db, documents);
-  await reviewState.initialize();
+  if (officeUse && writes)
+    registerOfficeUseWriteRoutes(app, {
+      writes,
+      resolveActor: (request) => request.localActor,
+      canReadSession: officeUse.canReadSession,
+      available: () => officeLive() !== undefined
+    });
+  const reviewState = await openSqliteDocumentCollaboration(db, documents);
   registerDocumentCollaborationRoutes(app, {
     store: reviewState,
     resolveActor: (request) => {
@@ -166,11 +196,50 @@ export async function mountLocalDocumentFiles(input: {
       )
   });
   const catalog = await SqliteFileCatalog.open(db, documents);
+  const nativeFiles = input.nativeFiles;
+  const working = nativeFiles && (await LocalManagedDocuments.open(db, catalog, nativeFiles.root));
+  const synchronizeAttachment = (actor: import('@keeco/document').DocumentActor, id: string) =>
+    working?.synchronizeAttachment(
+      actor,
+      id,
+      async () => (await input.attachments.read(actor, id)).content
+    );
+  if (working) {
+    documents.bindWorkingFiles(working);
+    await catalog.observeDirectory({
+      commitMove: (from, to, commit) => working.moveDirectory(from, to, commit),
+      scan: (actor, force, reconcile) => working.scan(actor, force, reconcile),
+      migrate: async (actor, sources) => {
+        for (const source of sources) {
+          if (source.kind === 'folder' || (await working.hasWorkingFile(actor, source))) continue;
+          try {
+            if (source.kind === 'document') await documents.readDocument(actor, source.id, 0);
+            else await synchronizeAttachment(actor, source.id);
+          } catch (error) {
+            app.log.warn({ err: error, source: source.id }, 'Legacy artifact could not be placed');
+          }
+        }
+      },
+      apply: async (actor, change) => {
+        if (change.moveDirectory)
+          await working.moveDirectory(change.moveDirectory.from, change.moveDirectory.to);
+        for (const path of change.createDirectories) await working.createDirectory(path);
+        for (const file of change.diskFiles ?? []) await working.applyDiskFileChange(file);
+        for (const id of change.documents) await documents.readDocument(actor, id, 0);
+        for (const id of change.attachments ?? []) await synchronizeAttachment(actor, id);
+        for (const id of change.removedDocuments) await working.remove(actor, id);
+        for (const id of change.removedAttachments ?? [])
+          await working.remove(actor, id, 'attachment');
+        for (const path of change.removeDirectories.sort((a, b) => b.length - a.length))
+          await working.removeDirectory(path);
+      }
+    });
+  }
   const files = new PersonalFilesService(
     catalog,
     input.fileAuthority.admission,
     async () => {
-      await db.query('SELECT state FROM file_catalog_state LIMIT 0');
+      await db.query('SELECT id FROM file_directories LIMIT 0');
       await db.query('SELECT document_id FROM local_document_states LIMIT 0');
     },
     input.fileCanManage,
@@ -179,13 +248,92 @@ export async function mountLocalDocumentFiles(input: {
   // The host owns the catalog for its full lifetime, independent of installable packages.
   const fileService = context.plugin(createCoreFileService(files, input.fileAuthority.evaluator));
   await fileService;
+  if (working && nativeFiles) {
+    const watcher = watchArtifactDirectory(
+      nativeFiles.root,
+      async () => {
+        const actor = await nativeFiles.owner();
+        if (actor) await catalog.refreshDirectory(actor, true);
+      },
+      (error) => app.log.warn({ err: error }, 'Local artifact index refresh failed')
+    );
+    app.addHook('onClose', watcher.close);
+  }
   const fileInvocation = (request: import('fastify').FastifyRequest) => {
     const principal = (request as { keecoPrincipal?: import('@keeco/contracts').Principal | null })
       .keecoPrincipal;
     if (principal?.kind !== 'local-owner') throw new FileError(403, '文件调用缺少本机所有者。');
     return files.forInvocation({ kind: 'human', principal });
   };
+  const openNative = nativeFiles?.open;
   registerFileRoutes(app, {
+    ...(working
+      ? {
+          localContent: async (request, actor, id, reply) => {
+            const source = { kind: 'attachment' as const, id };
+            const entry = await fileInvocation(request).get(actor, source);
+            const disk = await catalog.diskEntry(actor, source);
+            if (!disk) throw new FileError(404, '本机文件不存在。');
+            if (!entry.localOnly) await input.attachments.metadata(actor, id);
+            const opened = await working.openContent(disk);
+            try {
+              if (!entry.localOnly) await input.attachments.metadata(actor, id);
+              return reply
+                .header('Cache-Control', 'no-store')
+                .header('X-Content-Type-Options', 'nosniff')
+                .header('Content-Disposition', 'attachment')
+                .header('Content-Length', opened.size)
+                .type('application/octet-stream')
+                .send(opened.handle.createReadStream({ highWaterMark: 64 * 1024 }));
+            } catch (error) {
+              await opened.handle.close();
+              throw error;
+            }
+          }
+        }
+      : {}),
+    ...(working && openNative
+      ? {
+          nativeOpen: async (request, actor, entry, reveal) => {
+            const { id } = entry;
+            try {
+              const invocation = fileInvocation(request);
+              if (entry.kind === 'folder') {
+                if (!reveal) throw new FileError(400, '请在系统文件管理器中打开文件夹。');
+                await invocation.list(actor, { parentId: id, query: '', type: 'all', offset: 0 });
+                const parts = await working.directory(actor, id);
+                if (!parts) throw new FileError(404, '文件夹不存在或不可访问。');
+                return openNative(parts, true);
+              }
+              const indexed = await invocation.get(actor, { kind: entry.kind, id });
+              if (entry.kind === 'attachment') {
+                const disk = await catalog.diskEntry(actor, entry);
+                if (!disk) throw new FileError(404, '产物没有可打开的本地文件。');
+                if (!indexed.localOnly) await input.attachments.metadata(actor, id);
+                const { handle } = await working.openContent(disk);
+                await handle.close();
+                return openNative(disk.path.split('/'), reveal);
+              }
+              return await input.documentsAuthority.input(
+                actor,
+                'read',
+                async () => {
+                  await catalog.get(actor, { kind: 'document', id }, false);
+                },
+                async () => {
+                  await documents.readDocument(actor, id, 0);
+                  const parts = await working.file(actor, id);
+                  if (!parts) throw new FileError(404, '文档没有可打开的本地文件。');
+                  return openNative(parts, reveal);
+                }
+              );
+            } catch (error) {
+              if (error instanceof DocumentError) throw new FileError(409, error.message);
+              throw error;
+            }
+          }
+        }
+      : {}),
     commandsForRequest: fileInvocation,
     catalog: null,
     forRequest: fileInvocation,
@@ -272,6 +420,7 @@ export async function mountLocalDocumentFiles(input: {
   return {
     readCatalogHistory,
     files,
+    synchronizePublishedAttachment: working?.synchronizeAttachment.bind(working),
     probe: async () => {
       const host = requireOffice();
       await db.query('SELECT document_id FROM local_document_states LIMIT 0');

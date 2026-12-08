@@ -77,7 +77,7 @@ export function localMeetingAudio(options: {
     const aliases = new Set([id, record.id]);
     const key = await options.meta.readPublicationKey(actor.tenantId, record.id);
     guards?.push({
-      sql: "SELECT 1 FROM artifacts WHERE tenant_id=? AND id=? AND idempotency_key IS ? AND json_extract(record,'$.createdBy') IS ?",
+      sql: 'SELECT 1 FROM artifacts WHERE tenant_id=? AND id=? AND idempotency_key IS ? AND created_by IS ?',
       repeatableRead: true,
       params: [actor.tenantId, record.id, key, record.createdBy ?? null],
       expectRows: 1

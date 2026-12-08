@@ -64,7 +64,7 @@ export class SqliteWorkspaceSearch {
       title: String(row.title),
       excerpt: String(row.excerpt ?? ''),
       location: String(row.location),
-      updated_at: new Date(Number(row.updated_at)),
+      updated_at: new Date(String(row.updated_at)),
       matched_field: row.matched_field as 'title' | 'content'
     }));
   }

@@ -36,8 +36,8 @@ import {
   DataPublications,
   DataSemanticIndex,
   DataSettingsStore,
-  SqliteDataModelBudget,
   UnifiedDataStore,
+  openSqliteDataModelBudget,
   consumeDataDirectoryCompletion,
   createDataModels,
   dataChatCapabilities,
@@ -250,7 +250,7 @@ export async function mountLocalDataChat(options: {
       throw new Error('session_authorization_revoked');
     return run;
   };
-  const budget = await SqliteDataModelBudget.open(db);
+  const budget = await openSqliteDataModelBudget(db);
   const settings = await DataSettingsStore.open(db);
   const answerLedger = await DataAnswerLedger.open(db);
   const preparedData = await UnifiedDataStore.open(

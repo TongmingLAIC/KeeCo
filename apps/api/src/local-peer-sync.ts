@@ -18,7 +18,7 @@ import {
 import {
   SyncError,
   SyncService,
-  type SqliteSyncReplicas,
+  type SqlSyncReplicas,
   type SyncScope,
   type SyncSnapshotResult,
   type SyncReplicaStream
@@ -75,7 +75,7 @@ export class LocalPeerSync implements PeerSyncPort {
     private readonly deps: {
       peer: PeerConnectionsService;
       content: LocalPeerSyncContent;
-      replicas: SqliteSyncReplicas;
+      replicas: SqlSyncReplicas;
       actor(): Promise<Actor | null>;
       prepareSelection?(actor: Actor, scope: NonNullable<PeerGrant['sync']>): Promise<void>;
       /** Original sync engine, state and domain adapters; only the grant's selection changes. */
@@ -532,7 +532,7 @@ export class LocalPeerSync implements PeerSyncPort {
     const { pairingId, grantId } = parsed;
     const pair = await this.deps.peer.trust.ownedByOwner(ownerId, pairingId);
     if (pair.state !== 'paired') throw new PeerTrustError('peer_not_authorized');
-    return this.deps.replicas.database.coordinate(
+    return this.deps.replicas.engine.coordinate(
       `peer-sync:${ownerId}:${pair.peerDeviceId}:${grantId}`,
       async () => {
         const proof = await this.remoteGrant(pair, grantId);

@@ -11,7 +11,7 @@ import type { SessionStore, SessionAdmissionStore } from '@keeco/plugins/session
 import {
   WorkflowRuntime,
   WorkflowAgentPinAuthority,
-  SqliteWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   SessionWorkflowProjection,
   graphRuntimeRequirements,
   type SandboxLaneResolver
@@ -40,8 +40,7 @@ export async function openLocalWorkflowExecution(options: {
   service(): Promise<AgentRunService | null>;
   wake(): void;
 }) {
-  const executions = new SqliteWorkflowExecutionStore(options.db);
-  await executions.initialize();
+  const executions = await openSqliteWorkflowExecutionStore(options.db);
   const graph = createLocalGraphPort({
     ...options.graph,
     db: options.db,

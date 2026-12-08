@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { localizedText, type AssetText, type SessionItemView } from '@keeco/contracts';
 import type { SessionTenantScope } from '@keeco/plugins/sessions';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
+import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
 export { hydrateSessionItems } from '@keeco/execution-plane';
@@ -15,7 +15,7 @@ type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls'
 /** Resolve the public name of the revision that executed, including after a later rename. */
 export async function localSessionAgentProfile(
   run: RunRecord,
-  store?: Pick<SqliteAgentPlatformStore, 'getRevision'>
+  store?: Pick<SqlAgentPlatformStore, 'getRevision'>
 ) {
   const agent = run.binding?.agent;
   if (!agent) return null;

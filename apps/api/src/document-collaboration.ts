@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
-import type { SqliteDatabase } from '@keeco/storage';
+import { defineTable, sqliteEngine, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -21,20 +20,45 @@ const empty: DocumentCollaborationState = { annotations: [], submitted: [] };
 
 export class DocumentCollaborationConflict extends Error {}
 
-/** Review state has one contract; database adapters only own persistence/CAS. */
-abstract class DocumentCollaboration {
-  constructor(private readonly documents: Pick<DocumentStore, 'readDocument'>) {}
+/** Review notes of every host; the host supplies the engine. */
+export class DocumentCollaboration {
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly documents: Pick<DocumentStore, 'readDocument'>
+  ) {}
 
-  protected abstract readState(
-    actor: DocumentActor,
-    documentId: string
-  ): Promise<{ revision: number; state: unknown } | undefined>;
-  protected abstract saveState(
+  private async readState(actor: DocumentActor, documentId: string) {
+    const row = (
+      await this.engine.query(
+        'SELECT revision, state FROM document_collaboration_states WHERE tenant_id=? AND owner_user_id=? AND document_id=?',
+        [actor.tenantId, actor.userId, documentId]
+      )
+    ).rows[0];
+    return row
+      ? { revision: Number(row['revision']), state: JSON.parse(String(row['state'])) as unknown }
+      : undefined;
+  }
+
+  /** The owner's row changes only from the revision the caller read. */
+  private async saveState(
     actor: DocumentActor,
     documentId: string,
     expectedRevision: number,
     state: DocumentCollaborationState
-  ): Promise<number | undefined>;
+  ) {
+    const now = new Date().toISOString();
+    const result = await this.engine.query(
+      expectedRevision === 0
+        ? `INSERT INTO document_collaboration_states (tenant_id, owner_user_id, document_id, revision, state, updated_at)
+           VALUES (?,?,?,1,?,?) ON CONFLICT DO NOTHING RETURNING revision`
+        : `UPDATE document_collaboration_states SET revision=revision+1, state=?, updated_at=?
+           WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND revision=? RETURNING revision`,
+      expectedRevision === 0
+        ? [actor.tenantId, actor.userId, documentId, JSON.stringify(state), now]
+        : [JSON.stringify(state), now, actor.tenantId, actor.userId, documentId, expectedRevision]
+    );
+    return result.rows[0] ? Number(result.rows[0]['revision']) : undefined;
+  }
 
   async read(actor: DocumentActor, documentId: string) {
     await this.documents.readDocument(actor, documentId, 0);
@@ -93,90 +117,59 @@ abstract class DocumentCollaboration {
   }
 }
 
-export class PgDocumentCollaboration extends DocumentCollaboration {
-  constructor(
-    private readonly pool: Pick<Pool, 'query'>,
-    documents: Pick<DocumentStore, 'readDocument'>
-  ) {
-    super(documents);
-  }
+export const documentCollaborationStatesTable = defineTable({
+  name: 'document_collaboration_states',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    document_id: { type: 'text' },
+    revision: { type: 'integer' },
+    state: { type: 'json' },
+    updated_at: { type: 'timestamp' }
+  },
+  unique: [['tenant_id', 'owner_user_id', 'document_id']]
+});
 
-  protected async readState(actor: DocumentActor, documentId: string) {
-    const result = await this.pool.query<{ revision: string; state: unknown }>(
-      `SELECT revision, state FROM document_collaboration_states
-       WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3`,
-      [actor.tenantId, actor.userId, documentId]
-    );
-    const row = result.rows[0];
-    return row ? { revision: Number(row.revision), state: row.state } : undefined;
-  }
-
-  protected async saveState(
-    actor: DocumentActor,
-    documentId: string,
-    expectedRevision: number,
-    state: DocumentCollaborationState
-  ) {
-    const result = await this.pool.query<{ revision: string }>(
-      expectedRevision === 0
-        ? `INSERT INTO document_collaboration_states (tenant_id, owner_user_id, document_id, revision, state)
-           SELECT $1,$2,$3,1,$5::jsonb WHERE $4::bigint=0 ON CONFLICT DO NOTHING RETURNING revision`
-        : `UPDATE document_collaboration_states SET revision=revision+1, state=$5::jsonb, updated_at=now()
-           WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND revision=$4 RETURNING revision`,
-      [actor.tenantId, actor.userId, documentId, expectedRevision, JSON.stringify(state)]
-    );
-    return result.rows[0] ? Number(result.rows[0].revision) : undefined;
-  }
-}
-
-export class SqliteDocumentCollaboration extends DocumentCollaboration {
-  constructor(
-    private readonly db: SqliteDatabase,
-    documents: Pick<DocumentStore, 'readDocument'>
-  ) {
-    super(documents);
-  }
-
-  async initialize() {
-    await this.db.migrate('document-collaboration', 1, [
-      {
-        sql: `CREATE TABLE document_collaboration_states (
+/** A SQLite host creates the review-note schema when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteDocumentCollaboration(
+  db: SqliteDatabase,
+  documents: Pick<DocumentStore, 'readDocument'>
+): Promise<DocumentCollaboration> {
+  await db.migrate('document-collaboration', 1, [
+    {
+      sql: `CREATE TABLE document_collaboration_states (
         tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, document_id TEXT NOT NULL,
         revision INTEGER NOT NULL CHECK(revision>0), state TEXT NOT NULL CHECK(json_valid(state)),
         PRIMARY KEY(tenant_id,owner_user_id,document_id))`
+    }
+  ]);
+  await db.migrate('document-collaboration-updated-at', 1, [
+    { sql: 'ALTER TABLE document_collaboration_states ADD COLUMN updated_at TEXT' }
+  ]);
+  await db.migrate(
+    'document-collaboration-updated-at-required',
+    1,
+    [
+      {
+        sql: `CREATE TABLE document_collaboration_states_next (
+        tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK(revision>0), state TEXT NOT NULL CHECK(json_valid(state)),
+        updated_at TEXT NOT NULL, PRIMARY KEY(tenant_id,owner_user_id,document_id))`
+      },
+      {
+        sql: `INSERT INTO document_collaboration_states_next
+        SELECT tenant_id, owner_user_id, document_id, revision, state,
+          COALESCE(updated_at, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        FROM document_collaboration_states`
+      },
+      { sql: 'DROP TABLE document_collaboration_states' },
+      {
+        sql: 'ALTER TABLE document_collaboration_states_next RENAME TO document_collaboration_states'
       }
-    ]);
-  }
-
-  protected async readState(actor: DocumentActor, documentId: string) {
-    const result = await this.db.query(
-      'SELECT revision,state FROM document_collaboration_states WHERE tenant_id=? AND owner_user_id=? AND document_id=?',
-      [actor.tenantId, actor.userId, documentId]
-    );
-    const row = result.rows[0];
-    return row
-      ? { revision: Number(row.revision), state: JSON.parse(String(row.state)) as unknown }
-      : undefined;
-  }
-
-  protected async saveState(
-    actor: DocumentActor,
-    documentId: string,
-    expectedRevision: number,
-    state: DocumentCollaborationState
-  ) {
-    const result = await this.db.query(
-      expectedRevision === 0
-        ? `INSERT INTO document_collaboration_states(tenant_id,owner_user_id,document_id,revision,state)
-           VALUES(?,?,?,1,?) ON CONFLICT DO NOTHING RETURNING revision`
-        : `UPDATE document_collaboration_states SET revision=revision+1,state=?
-           WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND revision=? RETURNING revision`,
-      expectedRevision === 0
-        ? [actor.tenantId, actor.userId, documentId, JSON.stringify(state)]
-        : [JSON.stringify(state), actor.tenantId, actor.userId, documentId, expectedRevision]
-    );
-    return result.rows[0] ? Number(result.rows[0].revision) : undefined;
-  }
+    ],
+    { rebuild: true }
+  );
+  return new DocumentCollaboration(sqliteEngine(db), documents);
 }
 
 export function registerDocumentCollaborationRoutes(
