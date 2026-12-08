@@ -1,8 +1,22 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
+import {
+  App,
+  Button,
+  Checkbox,
+  Drawer,
+  Empty,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { assetLocalization, assetSearchText, type AssetLocalization } from '@keeco/contracts';
+import {
+  assetLocalization,
+  assetSearchText,
+  type AgentAuthoringAssistToolSuggestion,
+  type AssetLocalization
+} from '@keeco/contracts';
 import type {
   AgentSpec,
   DependencyRequirement,
@@ -18,7 +32,7 @@ import {
   useWorkflows
 } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Code2, Compass, GitBranch, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Code2, Compass, GitBranch, Sparkles, X } from 'lucide-react';
 import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useMemo, useState } from 'react';
 import { PluginIdentity, PluginStatus } from '@keeco/components/advanced/PluginVisual';
@@ -61,6 +75,8 @@ export interface PluginConfigSectionProps {
   layout?: 'rows' | 'tiles' | 'compact' | 'declaration';
   /** Limit the embedded section to specific source types. */
   sources?: PluginSource[];
+  /** ✦ AI 建议工具: rendered as chips; joining goes through applyPluginSelection only. */
+  aiToolSuggestions?: readonly AgentAuthoringAssistToolSuggestion[];
   onPluginCatalogRequest: (source: PluginSource) => void;
   onChange: (spec: AgentSpec) => void;
 }
@@ -324,6 +340,35 @@ export function applyPluginSelection(
   );
 }
 
+/**
+ * Operation-narrowing write path: replaces one binding's operations with the
+ * user-narrowed set (a strict subset of the catalog operations the binding
+ * started from) and re-syncs the AgentStep tools. Narrowing only — callers
+ * gate widening; version refreshes never widen (applyPluginSelection keeps
+ * existing operations).
+ */
+export function applyBindingOperations(
+  spec: AgentSpec,
+  kind: BindingSource,
+  selectionId: string,
+  operations: string[],
+  projects: PluginCatalogResource[]
+): AgentSpec {
+  const project = projectByDependencyId(projects, selectionId);
+  const targetId = project?.dependencyId ?? selectionId;
+  const pluginBindings = spec.pluginBindings.map((binding) =>
+    binding.pluginDependencyId === targetId ? { ...binding, operations: [...operations] } : binding
+  );
+  return applyConversationalPluginBindings(
+    { ...spec, pluginBindings },
+    projects.map((project) => ({
+      bindingId: bindingIdFor(kind, project.dependencyId),
+      name: project.name,
+      description: project.description
+    }))
+  );
+}
+
 export function PluginConfigSection({
   spec,
   tenantId,
@@ -343,14 +388,19 @@ export function PluginConfigSection({
   simple = false,
   layout = 'rows',
   sources = ['skill', 'plugin'],
+  aiToolSuggestions,
   onPluginCatalogRequest,
   onChange
 }: PluginConfigSectionProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
 
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
+  /** Per-project operation-narrowing editor state inside the picker. */
+  const [narrowing, setNarrowing] = useState<Record<string, { open: boolean; checked?: string[] }>>(
+    {}
+  );
   const [mcpTools, setMcpTools] = useState<AgentPluginView[]>([]);
   const [mcpLoading, setMcpLoading] = useState(false);
   const [mcpError, setMcpError] = useState(false);
@@ -554,6 +604,22 @@ export function PluginConfigSection({
         [...pluginProjects, ...mcpProjects]
       )
     );
+  }
+
+  /** ✦ AI 建议工具: joining writes ONLY through applyPluginSelection. */
+  function joinAiSuggestion(suggestion: AgentAuthoringAssistToolSuggestion) {
+    const projects = [...pluginProjects, ...mcpProjects];
+    const project = projectByDependencyId(projects, suggestion.id);
+    if (!project?.available || !project.revisionDigest) {
+      void message.warning('该能力当前不可用');
+      return;
+    }
+    const kind: BindingSource = suggestion.kind === 'mcp' ? 'mcp' : 'plugin';
+    const current = (kind === 'mcp' ? selectedMcpIds : selectedPackagePluginIds).map(
+      (id) => projectByDependencyId(projects, id)?.projectId ?? id
+    );
+    if (current.includes(project.projectId)) return;
+    onChange(applyPluginSelection(spec, kind, [...current, project.projectId], projects));
   }
 
   function renderSelected(
@@ -873,6 +939,63 @@ export function PluginConfigSection({
             </Button>
           </div>
           <ConnectorConfigRow spec={spec} onChange={onChange} disabled={disabled} />
+          {aiToolSuggestions?.length ? (
+            <div className="agent-plugin-row agent-ai-suggestions">
+              <span className="agent-plugin-row-icon" aria-hidden>
+                <Sparkles size={16} />
+              </span>
+              <div className="agent-plugin-row-copy">
+                <strong>{interfaceCopy('AI 建议')}</strong>
+                <Text type="secondary">
+                  {interfaceCopy('AI 根据描述建议的能力，点击「加入」后才写入配置。')}
+                </Text>
+                <Space wrap size={[6, 6]} className="agent-plugin-selected">
+                  {aiToolSuggestions.map((suggestion, index) => {
+                    const projects = [...pluginProjects, ...mcpProjects];
+                    const project = projectByDependencyId(projects, suggestion.id);
+                    const kindPrefix = suggestion.kind === 'mcp' ? 'mcp-' : 'plugin-';
+                    const dependencyId = project?.dependencyId ?? suggestion.id;
+                    const accepted = spec.pluginBindings.some(
+                      (binding) =>
+                        binding.pluginDependencyId === dependencyId &&
+                        binding.id.startsWith(kindPrefix)
+                    );
+                    const joinable = Boolean(project?.available && project.revisionDigest);
+                    return (
+                      <span
+                        key={`${suggestion.kind}:${suggestion.id}:${index}`}
+                        className={
+                          accepted ? 'agent-ai-suggest-chip is-accepted' : 'agent-ai-suggest-chip'
+                        }
+                      >
+                        <span className="agent-ai-suggest-label">{suggestion.label}</span>
+                        <span className="agent-ai-suggest-source">{suggestion.sourceBadge}</span>
+                        {suggestion.caution ? (
+                          <span className="agent-ai-suggest-caution">
+                            {interfaceCopy('需注意')}
+                          </span>
+                        ) : null}
+                        {accepted ? (
+                          <span className="agent-ai-badge" aria-label="此字段由 AI 生成">
+                            AI 生成
+                          </span>
+                        ) : (
+                          <Button
+                            type="text"
+                            size="small"
+                            disabled={disabled || !joinable}
+                            onClick={() => joinAiSuggestion(suggestion)}
+                          >
+                            {joinable ? interfaceCopy('加入') : interfaceCopy('未安装')}
+                          </Button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </Space>
+              </div>
+            </div>
+          ) : null}
         </>
       ) : null}
       {hideWorkflow ? null : (
@@ -970,6 +1093,15 @@ export function PluginConfigSection({
                   project.projectId
               );
               const unavailable = !project.revisionDigest || !project.available;
+              // Entry source badge (内置/插件/MCP/技能) via PluginStatus.
+              const sourceBadge =
+                picker?.kind === 'plugin'
+                  ? pluginProtocol === 'mcp'
+                    ? 'MCP'
+                    : project.plugin?.protocol === 'builtin'
+                      ? '内置'
+                      : '插件'
+                  : '技能';
               return (
                 <li key={project.projectId}>
                   <ControlButton
@@ -987,11 +1119,14 @@ export function PluginConfigSection({
                       }}
                       summary={project.description || '暂无说明'}
                       badges={
-                        selected ? (
-                          <PluginStatus tone="selected">{interfaceCopy('已添加')}</PluginStatus>
-                        ) : unavailable ? (
-                          <PluginStatus tone="warning">{interfaceCopy('暂不可用')}</PluginStatus>
-                        ) : null
+                        <>
+                          <PluginStatus>{sourceBadge}</PluginStatus>
+                          {selected ? (
+                            <PluginStatus tone="selected">{interfaceCopy('已添加')}</PluginStatus>
+                          ) : unavailable ? (
+                            <PluginStatus tone="warning">{interfaceCopy('暂不可用')}</PluginStatus>
+                          ) : null}
+                        </>
                       }
                       metadata={
                         project.plugin &&
@@ -1008,6 +1143,42 @@ export function PluginConfigSection({
                     />
                     {selected ? <X size={14} aria-hidden /> : null}
                   </ControlButton>
+                  {selected && picker.kind === 'plugin' && project.operations.length ? (
+                    <OperationsNarrower
+                      project={project}
+                      currentOperations={
+                        spec.pluginBindings.find(
+                          (binding) => binding.pluginDependencyId === project.dependencyId
+                        )?.operations ?? project.operations
+                      }
+                      disabled={disabled}
+                      state={narrowing[project.projectId]}
+                      onToggle={(open) =>
+                        setNarrowing((current) => ({
+                          ...current,
+                          [project.projectId]: {
+                            open,
+                            checked: current[project.projectId]?.checked
+                          }
+                        }))
+                      }
+                      onConfirm={(operations) => {
+                        onChange(
+                          applyBindingOperations(
+                            spec,
+                            pluginProtocol === 'mcp' ? 'mcp' : 'plugin',
+                            project.projectId,
+                            operations,
+                            [...pluginProjects, ...mcpProjects]
+                          )
+                        );
+                        setNarrowing((current) => ({
+                          ...current,
+                          [project.projectId]: { open: current[project.projectId]?.open ?? false }
+                        }));
+                      }}
+                    />
+                  ) : null}
                 </li>
               );
             })}
@@ -1015,5 +1186,80 @@ export function PluginConfigSection({
         )}
       </Drawer>
     </section>
+  );
+}
+
+/** Narrowing editor for an already-selected plugin/MCP entry. Narrowing only:
+ * operations outside the binding's current set are locked (no widening), and
+ * every narrowing commits behind the explicit double confirmation. */
+function OperationsNarrower(props: {
+  project: PluginCatalogResource;
+  currentOperations: string[];
+  disabled?: boolean;
+  state?: { open: boolean; checked?: string[] };
+  onToggle: (open: boolean) => void;
+  onConfirm: (operations: string[]) => void;
+}) {
+  const { interfaceLanguage } = useInterfaceLanguage();
+  void interfaceLanguage;
+  const { message, modal } = App.useApp();
+  const open = props.state?.open ?? false;
+  const effective = props.state?.checked ?? props.currentOperations;
+  const narrowed = !props.currentOperations.every((operation) => effective.includes(operation));
+
+  function confirmNarrow(operation: string) {
+    const next = effective.filter((item) => item !== operation);
+    if (next.length === 0) {
+      void message.warning('至少保留一个操作');
+      return;
+    }
+    modal.confirm({
+      title: '收窄操作权限',
+      content: '已装实例将按收窄后操作执行，收窄立即生效。',
+      okText: '确认收窄',
+      cancelText: '取消',
+      onOk: () => props.onConfirm(next)
+    });
+  }
+
+  return (
+    <div className="agent-plugin-operations">
+      <button
+        type="button"
+        className="agent-plugin-operations-toggle"
+        aria-expanded={open}
+        onClick={() => props.onToggle(!open)}
+      >
+        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        {interfaceCopy('操作权限')}（{effective.length}/{props.project.operations.length}）
+        {narrowed ? (
+          <span className="agent-ai-suggest-caution">{interfaceCopy('已收窄')}</span>
+        ) : null}
+      </button>
+      {open ? (
+        <div
+          className="agent-plugin-operations-list"
+          role="group"
+          aria-label={interfaceCopy('操作权限')}
+        >
+          {props.project.operations.map((operation) => {
+            const locked = !props.currentOperations.includes(operation);
+            return (
+              <Checkbox
+                key={operation}
+                checked={effective.includes(operation)}
+                disabled={props.disabled || locked}
+                onChange={(event) => {
+                  if (event.target.checked) return;
+                  confirmNarrow(operation);
+                }}
+              >
+                {operation}
+              </Checkbox>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
