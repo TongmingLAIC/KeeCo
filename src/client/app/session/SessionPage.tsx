@@ -850,7 +850,7 @@ function SessionPageContent() {
       setContainerClose({
         containerKeys,
         subTabs: containerKeys.flatMap((key) => tabs.closeContainer(key)?.subTabs ?? []),
-        others: keys.filter((key) => !containerKeys.includes(key))
+        others: keys.filter((key) => key !== editorContainerKey && key !== browserContainerKey)
       });
       return false;
     }

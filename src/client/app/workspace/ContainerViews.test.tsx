@@ -8,7 +8,6 @@ import type {
   TerminalContainerLayout,
   TerminalSubTab
 } from './workspaceTabStorage';
-import type { SessionTab } from './useWorkspaceTabs';
 import './terminal/terminalResource';
 vi.mock('./WorkspaceResourceContributions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./WorkspaceResourceContributions')>();
