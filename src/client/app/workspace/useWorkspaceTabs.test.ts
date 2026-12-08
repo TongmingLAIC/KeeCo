@@ -20,7 +20,10 @@ it('keeps a guide when opening elsewhere, switching tabs and restoring a closed 
   act(() => result.current.open(file('b')));
   act(() => result.current.close('b'));
   act(() => result.current.restoreClosed(result.current.lastClosed!));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', guide, 'b']);
+  // Nested files render grouped at the editor container position; the restore still
+  // reinserts the closed file right after its former container neighbor.
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b', guide]);
+  expect(result.current.containers?.editor?.subTabs.map((tab) => tab.key)).toEqual(['a', 'b']);
   act(() => result.current.select(guide));
   act(() => result.current.open(file('a'), { replaceTab: result.current.captureTarget(guide) }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
@@ -79,16 +82,20 @@ it('keeps the sole guide, collapses after closing the last content page, then op
   expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['start']);
   expect(result.current.active).not.toBe(guide);
 });
-it('opens independent blank browsers and replaces only their own guide', () => {
+it('focuses the shared browser launch page instead of stacking blank browsers', () => {
   const { result } = renderHook(() => useWorkspaceTabs('multiple-browsers'));
   act(() => result.current.openTool('browser'));
   const first = result.current.active!;
+  expect(first).toBe('browser');
   act(() => result.current.newTab());
   const guide = result.current.captureTarget(result.current.active!);
   act(() => result.current.openTool('browser', { replaceTab: guide }));
-  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser', 'browser']);
-  expect(result.current.active).not.toBe(first);
-  expect(result.current.tabs[0]!.key).toBe(first);
+  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser']);
+  expect(result.current.active).toBe(first);
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual(['browser']);
+  act(() => result.current.openTool('browser'));
+  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser']);
+  expect(result.current.active).toBe(first);
 });
 it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
   const { result } = renderHook(() => useWorkspaceTabs('business-attach'));
@@ -494,4 +501,176 @@ it('restores a browser in place and preserves subsequent tab and dismissal choic
   act(() => result.current.close('interaction:next'));
   act(() => result.current.attach(browser('last'), 'foreground', 'interaction:next'));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['analysis']);
+});
+
+const terminalTab = (id: string): SessionTab => ({
+  key: `resource:terminal:${id}`,
+  kind: 'resource',
+  provider: 'terminal',
+  resourceId: id,
+  version: 1,
+  title: 'zsh'
+});
+const browserPage = (id: string, url?: string): SessionTab => ({
+  key: `interaction:${id}`,
+  kind: 'interaction-resource',
+  title: '新闻',
+  resourceId: id,
+  resourceKind: 'browser',
+  ...(url ? { url } : {})
+});
+
+it('projects container sub tabs as the flat tab list and routes legacy writes onto them', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('nested-projection'));
+  act(() => {
+    result.current.openSub(file('a'));
+    result.current.attachSub(browserPage('web'), 'background');
+  });
+  // The projection shows both nested tabs exactly like flat v1 tabs.
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'interaction:web']);
+  expect(result.current.containers?.editor?.subTabs.map((tab) => tab.key)).toEqual(['a']);
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([
+    'interaction:web'
+  ]);
+  expect(result.current.active).toBe('a');
+  // A data-layer sub close removes the tab from the projected strip.
+  act(() => result.current.closeSub('a'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web']);
+  expect(result.current.containers?.editor?.subTabs).toEqual([]);
+  // The legacy UI close of a projected tab lands on the matching sub tab.
+  act(() => result.current.selectSub('interaction:web'));
+  expect(result.current.active).toBe('interaction:web');
+  act(() => result.current.close('interaction:web'));
+  expect(result.current.tabs).toEqual([]);
+  expect(result.current.containers?.browser?.subTabs).toEqual([]);
+  // A deliberately closed browser sub page stays dismissed against background discovery.
+  act(() => result.current.attachSub(browserPage('web')));
+  expect(result.current.tabs).toEqual([]);
+  act(() => result.current.openSub(browserPage('web')));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web']);
+  act(() => result.current.updateSubLocation('interaction:web', 'https://example.test/'));
+  expect(result.current.containers?.browser?.subTabs[0]).toMatchObject({
+    url: 'https://example.test/'
+  });
+  act(() => result.current.closeManySub(['interaction:web']));
+  expect(result.current.tabs).toEqual([]);
+});
+
+it('creates each container lazily exactly once without showing placeholder tabs', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('lazy-containers'));
+  act(() => result.current.ensureContainer('browser'));
+  expect(result.current.containers?.browser).toEqual({ subTabs: [], activeSub: null });
+  expect(result.current.tabs).toEqual([]);
+  act(() => {
+    result.current.ensureContainer('browser');
+    result.current.ensureContainer('editor');
+  });
+  expect(result.current.containers?.editor).toEqual({
+    subTabs: [],
+    activeSub: null,
+    tree: {},
+    terminalPanel: { open: false, subTabs: [], activeSub: null }
+  });
+  act(() => result.current.openTool('browser'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['browser']);
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual(['browser']);
+  expect(result.current.containers?.browser?.activeSub).toBe('browser');
+  // Selecting a top-level tab keeps the per-container selection for the return trip.
+  act(() => result.current.open(file('a')));
+  act(() => result.current.select('a'));
+  act(() => result.current.selectSub('browser'));
+  expect(result.current.active).toBe('browser');
+});
+
+it('lists the nested tabs a container close would dismiss without closing anything', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('container-close'));
+  expect(result.current.closeContainer('editor-container')).toBeUndefined();
+  act(() => {
+    result.current.openSub(file('a'));
+    result.current.openSub(terminalTab('t1'));
+    result.current.openSub(browserPage('web'));
+  });
+  const editorPending = result.current.closeContainer('editor-container');
+  expect(editorPending?.container).toBe('editor');
+  expect(editorPending?.keys).toEqual(['a', 'resource:terminal:t1']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'a',
+    'resource:terminal:t1',
+    'interaction:web'
+  ]);
+  const browserPending = result.current.closeContainer('browser-container');
+  expect(browserPending?.keys).toEqual(['interaction:web']);
+  expect(result.current.closeContainer('missing')).toBeUndefined();
+});
+
+it('opens terminal resources inside the editor container and reveals the panel', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('terminal-panel'));
+  act(() => result.current.open(file('a')));
+  act(() => result.current.open(terminalTab('t1')));
+  expect(result.current.containers?.editor?.terminalPanel?.open).toBe(true);
+  expect(result.current.containers?.editor?.terminalPanel?.subTabs.map((tab) => tab.key)).toEqual([
+    'resource:terminal:t1'
+  ]);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'resource:terminal:t1']);
+  act(() => result.current.close('resource:terminal:t1'));
+  // Terminated terminals never enter the reopenable history.
+  expect(result.current.lastClosed).toBeUndefined();
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a']);
+});
+
+it('keeps nested reordering inside one container list and rejects cross-container moves', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('nested-reorder'));
+  act(() => {
+    result.current.openSub(file('a'));
+    result.current.openSub(file('b'));
+    result.current.openSub(terminalTab('t1'));
+    result.current.openSub(browserPage('web'));
+  });
+  act(() => result.current.reorderSub('b', 'a'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'b',
+    'a',
+    'resource:terminal:t1',
+    'interaction:web'
+  ]);
+  act(() => result.current.reorderSub('a', 'resource:terminal:t1'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'b',
+    'a',
+    'resource:terminal:t1',
+    'interaction:web'
+  ]);
+  act(() => {
+    result.current.reorderSub('interaction:web', 'a');
+    result.current.reorderSub('a', 'interaction:web');
+  });
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'b',
+    'a',
+    'resource:terminal:t1',
+    'interaction:web'
+  ]);
+  // The legacy flat reorder keeps working across the projection boundary.
+  act(() => result.current.reorder('interaction:web', 'b'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'interaction:web',
+    'b',
+    'a',
+    'resource:terminal:t1'
+  ]);
+});
+
+it('restores a closed nested tab into its container with the recorded flat coordinates', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('nested-restore'));
+  act(() => result.current.open(file('a')));
+  act(() => result.current.open(browserPage('web')));
+  act(() => result.current.close('interaction:web'));
+  const entry = result.current.lastClosed!;
+  expect(entry.container).toBe('browser');
+  act(() => result.current.restoreClosedSub(entry, browserPage('next')));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'interaction:next']);
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([
+    'interaction:next'
+  ]);
+  expect(result.current.lastClosed).toBeUndefined();
 });
