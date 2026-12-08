@@ -7,7 +7,7 @@ import {
   watch,
   type FSWatcher
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
@@ -68,8 +68,22 @@ if (
 if (config.dev?.ui || browserRequested) {
   await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
 }
+// The Windows taskbar button reads the exe's version resource, so development
+// prefers the rcedit-branded KeeCo-dev.exe copy from scripts/setup-dev-shell.mjs
+// and falls back loudly to the stock Electron binary — never silently.
+function selectDevShellBinary(binary: string): string {
+  if (process.platform !== 'win32') return binary;
+  const branded = join(dirname(binary), 'KeeCo-dev.exe');
+  if (existsSync(branded)) return branded;
+  console.warn(
+    '[dev] KeeCo-dev.exe is missing (run `npm run setup:dev-shell`); the taskbar button will show Electron.'
+  );
+  return binary;
+}
 const electronBinary = desktopLocal
-  ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
+  ? selectDevShellBinary(
+      await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
+    )
   : null;
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];

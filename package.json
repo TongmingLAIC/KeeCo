@@ -69,6 +69,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "setup:dev-shell": "node scripts/setup-dev-shell.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
     "plugin:convert": "node scripts/convert-plugin.mjs",
