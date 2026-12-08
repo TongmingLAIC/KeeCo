@@ -99,7 +99,7 @@ import {
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
 import { NativeDialogPresenter } from './native-dialog-presenter.js';
-import { LocalFiles } from './local-files.js';
+import { LocalFiles, openManagedDocument } from './local-files.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
@@ -119,9 +119,7 @@ import {
   darkStartupBackground,
   fatalPageUrl,
   lightStartupBackground,
-  startupPageUrl,
-  startupStageScript,
-  type DesktopStartupStage
+  startupPageUrl
 } from './startup-page.js';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
@@ -218,7 +216,6 @@ class DesktopHost {
   private nextCacheMaintenanceAtMs = 0;
   private hiddenSyncTimer: ReturnType<typeof setImmediate> | null = null;
   private window: BrowserWindow | null = null;
-  private startupUrl: string | null = null;
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
@@ -286,7 +283,9 @@ class DesktopHost {
     await app.whenReady();
     this.settingsPath = join(app.getPath('userData'), 'desktop-settings.json');
     const settings = await readDesktopSettings(this.settingsPath);
-    this.language = settings.language ?? desktopLanguage(app.getLocale());
+    // The system preference rather than app.getLocale(): only the Chinese and English
+    // Chromium locales are packaged, so getLocale() reports en-US for every other language.
+    this.language = settings.language ?? desktopLanguage(app.getPreferredSystemLanguages()[0]);
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
     if (!app.isPackaged && app.dock) {
@@ -369,24 +368,20 @@ class DesktopHost {
     try {
       if (this.quitting) return;
       if (!this.args.devBrowser || this.args.withDesktopWindow) {
-        const logo = await readFile(
-          app.isPackaged
-            ? join(process.resourcesPath, 'dist', 'client', 'logo-mark.svg')
-            : new URL('../../../public/logo-mark.svg', import.meta.url),
-          'base64'
-        ).catch(() => '');
+        const assets = app.isPackaged
+          ? join(process.resourcesPath, 'dist', 'client')
+          : fileURLToPath(new URL('../../../public/', import.meta.url));
+        const [logo, styles] = await Promise.all([
+          readFile(join(assets, 'logo-mark.svg'), 'base64').catch(() => ''),
+          readFile(join(assets, 'keeco-startup.css'), 'utf8').catch(() => '')
+        ]);
         if (this.quitting) return;
         const window = this.createWindow();
-        await window.loadURL(startupPageUrl(this.language, logo));
+        await window.loadURL(startupPageUrl(this.language, logo, styles));
         if (this.quitting || window.isDestroyed()) return;
-        this.startupUrl = window.webContents.getURL();
         window.show();
       }
 
-      // Run once before loading the client, then infrequently while the host lives.
-      await caches.enforce().catch(() => undefined);
-      if (this.quitting) return;
-      this.scheduleCacheMaintenance();
       this.updates = await createDesktopUpdates({
         currentVersion: app.getVersion(),
         appleStore: process.mas === true,
@@ -427,20 +422,19 @@ class DesktopHost {
           this.log('browser_opened');
         }
         if (!this.args.withDesktopWindow) {
+          this.runCacheMaintenance();
           this.publishStatus();
           return;
         }
       }
       if (this.quitting) return;
       this.createTray();
-      await this.showStartupStage('interface');
-      this.startupUrl = null;
       await this.loadRenderer(false);
       if (this.quitting) return;
       this.log('desktop_window_ready');
+      this.runCacheMaintenance();
       this.updates.start();
     } catch (error) {
-      this.startupUrl = null;
       this.reportFatal(error);
     }
     this.publishStatus();
@@ -600,6 +594,11 @@ class DesktopHost {
         if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
         return receipt;
       },
+      openManagedDocument: (parts, reveal) =>
+        openManagedDocument(this.requireLayout().artifacts, parts, reveal, {
+          openDocument: (path) => shell.openPath(path),
+          reveal: (path) => shell.showItemInFolder(path)
+        }),
       chooseProject: async () => {
         const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
@@ -682,7 +681,10 @@ class DesktopHost {
       platform,
       homeDir: layout.data,
       tmpDir: layout.tmp,
-      extra: installedBrowserEnvironment(bundledEntry),
+      extra: {
+        ...installedBrowserEnvironment(bundledEntry),
+        NODE_COMPILE_CACHE: join(layout.cache, 'node-compile')
+      },
       ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
     });
 
@@ -706,10 +708,10 @@ class DesktopHost {
       port: config.port,
       logFile: layout.logPath,
       startupTimeoutMs: this.args.startupTimeoutMs ?? STARTUP_TIMEOUT_MS,
+      extendStartupOnProgress: this.args.startupTimeoutMs === null,
       drainTimeoutMs: this.args.drainTimeoutMs ?? DRAIN_TIMEOUT_MS,
       maxRestarts: MAX_BACKEND_RESTARTS,
       onStatus: () => this.publishStatus(),
-      onStartupStage: (stage) => void this.showStartupStage(stage),
       log: (event, detail) => this.log(event, detail)
     });
 
@@ -1153,14 +1155,6 @@ class DesktopHost {
     }
   }
 
-  private async showStartupStage(stage: DesktopStartupStage): Promise<void> {
-    const { window, startupUrl } = this;
-    if (!window || this.quitting || window.isDestroyed() || !startupUrl) return;
-    const contents = window.webContents;
-    if (contents.getURL() !== startupUrl) return;
-    await contents.executeJavaScript(startupStageScript(startupUrl, stage)).catch(() => undefined);
-  }
-
   private async loadRenderer(reveal = true): Promise<void> {
     if (this.quitting) return;
     const window = this.window;
@@ -1189,10 +1183,11 @@ class DesktopHost {
   private async probeRenderer(origin: string): Promise<string> {
     try {
       const response = await fetch(`${origin}/`, {
+        method: 'HEAD',
         redirect: 'manual',
         signal: AbortSignal.timeout(5_000)
       });
-      return response.headers.get('content-type') ?? '';
+      return response.ok ? (response.headers.get('content-type') ?? '') : '';
     } catch {
       return '';
     }

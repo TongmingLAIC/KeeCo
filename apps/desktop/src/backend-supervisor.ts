@@ -38,6 +38,7 @@ export interface BackendSupervisorOptions {
   port: number;
   logFile: string;
   startupTimeoutMs: number;
+  extendStartupOnProgress?: boolean;
   drainTimeoutMs: number;
   maxRestarts: number;
   onStatus?: (snapshot: BackendSnapshot) => void;
@@ -71,6 +72,7 @@ export class BackendSupervisor {
   private restarts = 0;
   private failureStreak = 0;
   private startedAt: string | null = null;
+  private startupProgress: { stage: LocalHostStartupStage; at: number } | null = null;
   private lastError: { code: string; message: string } | null = null;
   private origin: string | null = null;
   private readonly launchEpoch: { value: number } = { value: 0 };
@@ -158,6 +160,7 @@ export class BackendSupervisor {
   }
 
   private async launch(phase: BackendPhase): Promise<void> {
+    this.startupProgress = null;
     this.setPhase(phase);
     this.origin = `http://127.0.0.1:${this.options.port}`;
     await this.logClosed;
@@ -178,12 +181,14 @@ export class BackendSupervisor {
     });
     this.child = child;
     this.startedAt = new Date().toISOString();
-    const onStartupStage = this.options.onStartupStage;
-    if (phase === 'starting' && onStartupStage) {
+    if (phase === 'starting') {
       child.on('message', (message: unknown) => {
         if (this.child !== child || this.phase !== 'starting') return;
         const stage = readLocalHostStartupStage(message);
-        if (stage) onStartupStage(stage);
+        const previous = this.startupProgress?.stage;
+        if (!stage || stage === previous || previous === 'builtin-apps') return;
+        this.startupProgress = { stage, at: Date.now() };
+        this.options.onStartupStage?.(stage);
       });
     }
     child.stdout?.pipe(logStream, { end: false });
@@ -283,13 +288,19 @@ export class BackendSupervisor {
   }
 
   private async waitUntilReady(timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+    const startedAt = Date.now();
+    const deadline = () => {
+      const progressAt = this.options.extendStartupOnProgress
+        ? this.startupProgress?.at
+        : undefined;
+      return Math.max(startedAt, progressAt ?? startedAt) + timeoutMs;
+    };
     let lastCode: string;
     for (;;) {
       // A busy startup can delay the host's timers until after the deadline.
       // Confirm readiness once more before declaring failure: the backend may
       // have started listening during the final probe or polling interval.
-      const finalProbe = Date.now() >= deadline;
+      const finalProbe = Date.now() >= deadline();
       if (this.child === null) {
         throw new Error(this.lastError?.code ?? 'backend_exited');
       }
@@ -302,15 +313,18 @@ export class BackendSupervisor {
         return;
       }
       lastCode = probe.code;
-      if (finalProbe) break;
-      await delay(Math.min(PROBE_INTERVAL_MS, Math.max(0, deadline - Date.now())));
+      const remaining = deadline() - Date.now();
+      if (finalProbe && remaining <= 0) break;
+      await delay(Math.min(PROBE_INTERVAL_MS, Math.max(0, remaining)));
     }
     this.lastError = {
       code: 'backend_start_timeout',
       message: 'The local backend did not become ready in time.'
     };
     this.setPhase('failed');
-    this.options.log?.('backend_start_timeout', lastCode);
+    const detail = `stage=${this.startupProgress?.stage ?? 'environment'} probe=${lastCode}`;
+    this.logStream?.write(`[desktop-host] backend_start_timeout ${detail}\n`);
+    this.options.log?.('backend_start_timeout', detail);
     throw new Error('backend_start_timeout');
   }
 

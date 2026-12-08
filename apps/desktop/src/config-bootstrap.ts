@@ -131,7 +131,7 @@ export function dataRootLabel(path: string, homeDir: string): string {
 export interface DesktopLayout {
   root: string;
   data: string;
-  objects: string;
+  artifacts: string;
   work: string;
   cache: string;
   backups: string;
@@ -166,7 +166,7 @@ export function desktopLayout(root: string, platform: string, tmpBase: string): 
   return {
     root,
     data: join(root, 'data'),
-    objects: join(root, 'objects'),
+    artifacts: join(root, 'artifacts'),
     work: join(root, 'work'),
     cache: join(root, 'cache'),
     backups: join(root, 'backups'),
@@ -189,7 +189,7 @@ export async function ensureDesktopDirectories(
   const directories = [
     layout.root,
     layout.data,
-    layout.objects,
+    layout.artifacts,
     layout.work,
     layout.cache,
     layout.backups,

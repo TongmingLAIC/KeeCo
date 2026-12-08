@@ -10,11 +10,12 @@ import {
   type FileHandle
 } from 'node:fs/promises';
 import { basename, dirname, extname, join, parse, win32 } from 'node:path';
-import type {
-  DesktopLocalEntry,
-  DesktopLocalFilePage,
-  DesktopLocalFolder,
-  DesktopLocalFolderChoice
+import {
+  isPrivateArtifactPathSegment,
+  type DesktopLocalEntry,
+  type DesktopLocalFilePage,
+  type DesktopLocalFolder,
+  type DesktopLocalFolderChoice
 } from '@keeco/contracts';
 
 import type { FolderDecision } from './local-folder-trust.js';
@@ -24,6 +25,38 @@ const documentExtensions = new Set(
     ' '
   )
 );
+
+export async function openManagedDocument(
+  directory: string,
+  parts: string[],
+  reveal: boolean,
+  host: { openDocument(path: string): Promise<string>; reveal(path: string): void }
+): Promise<'opened' | 'revealed'> {
+  if (
+    !parts.length ||
+    parts.some((part) => !validSegment(part) || isPrivateArtifactPathSegment(part))
+  )
+    throw new Error('local_path_invalid');
+  if (!(await lstat(directory)).isDirectory()) throw new Error('local_file_unavailable');
+  let path = await realpath(directory);
+  for (const [index, part] of parts.entries()) {
+    path = join(path, part);
+    const info = await lstat(path);
+    const valid =
+      index === parts.length - 1
+        ? info.isFile() || (reveal && info.isDirectory())
+        : info.isDirectory();
+    if (!valid) throw new Error('local_file_unavailable');
+  }
+  if ((await realpath(path)).normalize('NFC') !== path.normalize('NFC'))
+    throw new Error('local_file_unavailable');
+  if (!reveal && documentExtensions.has(extname(path).toLowerCase())) {
+    if (await host.openDocument(path)) throw new Error('local_open_failed');
+    return 'opened';
+  }
+  host.reveal(path);
+  return 'revealed';
+}
 
 function validSegment(name: unknown): name is string {
   if (
@@ -93,7 +126,7 @@ type OpenFolder = Required<DesktopLocalFolder> & {
   release: (() => void) | undefined;
 };
 
-/** Paths come from the native chooser. Only names relative to the live handle cross IPC. */
+/** Paths come from the native chooser. File operations accept only names relative to the live handle. */
 export class LocalFiles {
   private readonly folders = new Map<string, OpenFolder>();
 
@@ -165,9 +198,10 @@ export class LocalFiles {
     trusted,
     volumeId,
     isVolumeRoot,
-    parentName
+    parentName,
+    path
   }: OpenFolder): DesktopLocalFolder {
-    return { token, name, trusted, volumeId, isVolumeRoot, parentName };
+    return { token, name, trusted, volumeId, isVolumeRoot, parentName, path };
   }
 
   private async folder(token: string) {

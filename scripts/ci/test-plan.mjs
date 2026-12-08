@@ -33,7 +33,36 @@ const sqliteFiles = [
   'tests/thermal-performance-indexes.test.ts'
 ];
 
-export function suiteDefinitions(directory = root, macos = false, scope = 'system') {
+// Desktop host contracts without POSIX-only assumptions; the Windows runner repeats them.
+const windowsDesktopFiles = [
+  'tests/desktop-channel.test.ts',
+  'tests/desktop-control.test.ts',
+  'tests/desktop-host-control-windows.test.ts',
+  'tests/desktop-lifecycle-policy.test.ts',
+  'tests/desktop-local-files.test.ts',
+  'tests/desktop-local-folder-trust.test.ts',
+  'tests/desktop-manual-updates.test.ts',
+  'tests/desktop-menu.test.ts',
+  'tests/desktop-native-dialog-presenter.test.ts',
+  'tests/desktop-renderer-recovery.test.ts',
+  'tests/desktop-system-audio.test.ts',
+  'tests/desktop-update-provider.test.ts',
+  'tests/desktop-updates.test.ts',
+  'tests/desktop-vault.test.ts',
+  'tests/desktop-version.test.ts',
+  'tests/desktop-window-security.test.ts'
+];
+const windowsFiles = [...sqliteFiles, ...windowsDesktopFiles];
+
+// These groups repeat files that a Linux job already owns.
+const repeatedGroups = ['scanner-macos', 'desktop-windows'];
+
+export function suiteDefinitions(
+  directory = root,
+  macos = false,
+  scope = 'system',
+  windows = false
+) {
   const policy = scopePolicy(scope);
   if (!policy['client-tests']) return {};
   const scannerFiles = globSync(
@@ -74,6 +103,8 @@ export function suiteDefinitions(directory = root, macos = false, scope = 'syste
       args: ['--maxWorkers=2', ...scannerFiles]
     };
     if (macos) suites['scanner-macos'] = { ...suites['scanner-linux'], group: 'scanner-macos' };
+    if (windows)
+      suites['desktop-windows'] = { group: 'desktop-windows', cwd: '.', args: windowsFiles };
   }
   return suites;
 }
@@ -167,7 +198,7 @@ export function validatePlan(plan) {
     assertFiles(actual, expected, group);
   }
   const linuxFiles = Object.entries(plan.groups)
-    .filter(([group]) => group !== 'scanner-macos')
+    .filter(([group]) => !repeatedGroups.includes(group))
     .flatMap(([, files]) => files);
   assert.equal(new Set(linuxFiles).size, linuxFiles.length, 'Test file assigned to multiple jobs');
   const deferredPlugin = plan.deferredPluginTests ?? [];
@@ -194,6 +225,18 @@ export function validatePlan(plan) {
       plan.groups['scanner-linux'] ?? [],
       'macOS scanner parity'
     );
+  if (plan.groups['desktop-windows']) {
+    const sqlite = plan.groups.sqlite ?? [];
+    assertFiles(
+      plan.groups['desktop-windows'].filter((file) => sqlite.includes(file)),
+      sqlite,
+      'Windows SQLite parity'
+    );
+    assert(
+      plan.groups['desktop-windows'].every((file) => linuxFiles.includes(file)),
+      'Windows test without a Linux owner'
+    );
+  }
   const dedicatedFiles = [...(plan.groups.sqlite ?? []), ...(plan.groups['scanner-linux'] ?? [])];
   for (const [name, suite] of Object.entries(plan.suites)) {
     assert(Object.hasOwn(plan.groups, suite.group), `Unknown test group: ${name}`);
@@ -204,8 +247,8 @@ export function validatePlan(plan) {
   }
 }
 
-export function validateScopePlan(plan, directory = root, macos = false) {
-  const expected = suiteDefinitions(directory, macos, plan.scope);
+export function validateScopePlan(plan, directory = root, macos = false, windows = false) {
+  const expected = suiteDefinitions(directory, macos, plan.scope, windows);
   assert.deepEqual(
     Object.keys(plan.suites).sort(),
     Object.keys(expected).sort(),
@@ -226,9 +269,15 @@ export function validateScopePlan(plan, directory = root, macos = false) {
   validateCriticalPlan(plan);
 }
 
-export function createPlan(directory, destination, macos = false, scope = 'system') {
+export function createPlan(
+  directory,
+  destination,
+  macos = false,
+  scope = 'system',
+  windows = false
+) {
   assert(scopePolicy(scope).prepare, 'Plugin-only changes do not need a test plan');
-  const suites = suiteDefinitions(directory, macos, scope);
+  const suites = suiteDefinitions(directory, macos, scope, windows);
   // Discover each project/filter combination once, then ask its configured
   // Vitest sequencer for every shard and retain the full coverage comparison.
   const batches = new Map();
@@ -253,6 +302,8 @@ export function createPlan(directory, destination, macos = false, scope = 'syste
   for (const [name, suite] of Object.entries(suites)) {
     suite.files = discovery[name];
     if (name === 'sqlite') assertFiles(suite.files, sqliteFiles, 'SQLite contracts');
+    if (name === 'desktop-windows')
+      assertFiles(suite.files, windowsFiles, 'Windows desktop contracts');
     groups[suite.group] = discovery[`${suite.group}.all`];
   }
   // Independently account for full local discovery. Omitted tests must either
@@ -296,7 +347,7 @@ export function createPlan(directory, destination, macos = false, scope = 'syste
     deferredPluginTests: deferredPluginTests.sort(),
     deferredSystemTests: deferredSystemTests.sort()
   };
-  validateScopePlan(plan, directory, macos);
+  validateScopePlan(plan, directory, macos, windows);
   writeJson(join(destination, 'plan.json'), plan);
   return plan;
 }
@@ -306,6 +357,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     root,
     join(ciDirectory, 'plan'),
     process.env.ENABLE_MACOS_SCANNER === 'true',
-    process.env.CI_SCOPE || 'system'
+    process.env.CI_SCOPE || 'system',
+    process.env.ENABLE_WINDOWS_DESKTOP === 'true'
   );
 }

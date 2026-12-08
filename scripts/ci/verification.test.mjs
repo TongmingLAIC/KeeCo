@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +27,7 @@ import {
   validatePlan,
   validateScopePlan
 } from './test-plan.mjs';
-import { backendMatrix, buildTargets, clientBackendFiles, scopePolicy, scopes } from './impact.mjs';
+import { backendMatrix, clientBackendFiles, scopePolicy, scopes } from './impact.mjs';
 import { requiredJobs, verifyJobs, verifyReports } from './verify.mjs';
 import {
   criticalBackendFiles,
@@ -67,6 +75,7 @@ test('every required job rejects missing, failed, cancelled and skipped results'
   const jobs = Object.fromEntries(requiredJobs.map((name) => [name, { result: 'success' }]));
   jobs.scope = { result: 'success', outputs: { scope: 'system' } };
   jobs['external-content-scanner-macos'] = { result: 'skipped' };
+  jobs['desktop-windows'] = { result: 'skipped' };
   verifyJobs(jobs, false);
   for (const name of requiredJobs) {
     for (const result of [undefined, 'failure', 'cancelled', 'skipped']) {
@@ -76,6 +85,10 @@ test('every required job rejects missing, failed, cancelled and skipped results'
   assert.throws(() => verifyJobs(jobs, true), /macOS/);
   jobs['external-content-scanner-macos'].result = 'success';
   verifyJobs(jobs, true);
+  assert.throws(() => verifyJobs(jobs, true, true), /Windows/);
+  jobs['desktop-windows'].result = 'success';
+  verifyJobs(jobs, true, true);
+  assert.throws(() => verifyJobs(jobs, true), /Windows/);
 });
 
 test('historical plugin-only and mixed PRs select the intended system scope', () => {
@@ -147,12 +160,7 @@ test('changed scope accounts for both sides of a rename and unavailable push his
 test('impact selection narrows content and UI changes but shared and unknown changes stay full', () => {
   const page = 'src/client/app/pages/Home.tsx';
   const plugin = 'packages/plugins/src/modules/office/client/Editor.tsx';
-  for (const doc of [
-    'README.md',
-    'CONTRIBUTING.md',
-    'docs/plans/example.md',
-    'src/documentation/content/index.md'
-  ]) {
+  for (const doc of ['README.md', 'CONTRIBUTING.md', 'docs/plans/example.md']) {
     assert.equal(classifyPaths([doc]), 'docs', doc);
     assert.equal(classifyPaths([doc, 'release-manifest.json']), 'system');
     assert.equal(classifyPaths([doc, plugin]), 'docs');
@@ -175,8 +183,6 @@ test('impact selection narrows content and UI changes but shared and unknown cha
     'src/client/admin/pages/PermissionRules.tsx',
     'src/client/app/auth/Login.tsx',
     'src/client/app/session/vitest.config.ts',
-    'src/documentation/docusaurus.config.js',
-    'src/documentation/src/theme/Root.js',
     'packages/contracts/src/session.ts',
     'packages/identity/src/index.ts',
     'apps/api/src/app.ts',
@@ -199,7 +205,12 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
   for (const scope of scopes) {
     const policy = scopePolicy(scope);
     assert.deepEqual(Object.keys(policy).sort(), [...requiredJobs].sort());
-    for (const macos of [false, true]) {
+    for (const [macos, windows] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true]
+    ]) {
       const jobs = Object.fromEntries(
         requiredJobs.map((name) => [name, { result: policy[name] ? 'success' : 'skipped' }])
       );
@@ -207,23 +218,26 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
       jobs['external-content-scanner-macos'] = {
         result: macos && scope === 'system' ? 'success' : 'skipped'
       };
-      assert.equal(verifyJobs(jobs, macos), scope);
-      for (const name of [...requiredJobs, 'external-content-scanner-macos'])
+      jobs['desktop-windows'] = {
+        result: windows && scope === 'system' ? 'success' : 'skipped'
+      };
+      assert.equal(verifyJobs(jobs, macos, windows), scope);
+      for (const name of [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'])
         for (const result of [
           'failure',
           'cancelled',
           undefined,
           jobs[name].result === 'success' ? 'skipped' : 'success'
         ])
-          assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, macos));
+          assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, macos, windows));
     }
   }
   assert.deepEqual(backendMatrix('docs'), []);
   assert.equal(backendMatrix('system').length, 10);
   assert.equal(backendMatrix('client').length, 4);
-  assert.deepEqual(buildTargets('docs'), ['docs']);
-  assert.deepEqual(buildTargets('client'), ['client']);
-  assert.deepEqual(buildTargets('client-docs'), ['client', 'docs']);
+  assert.equal(scopePolicy('docs')['client-builds'], false);
+  assert.equal(scopePolicy('client')['client-builds'], true);
+  assert.equal(scopePolicy('client-docs')['client-builds'], true);
 });
 
 test('scope CLI emits the complete job and matrix contract without installing dependencies', (t) => {
@@ -282,7 +296,6 @@ test('scope CLI emits the complete job and matrix contract without installing de
     );
     assert.equal(outputs.scope, expected);
     assert.deepEqual(JSON.parse(outputs['backend-matrix']), { include: backendMatrix(expected) });
-    assert.deepEqual(JSON.parse(outputs['build-targets']), buildTargets(expected));
     for (const [name, enabled] of Object.entries(scopePolicy(expected)))
       assert.equal(outputs[name], String(enabled));
     const summaryText = readFileSync(summary, 'utf8');
@@ -343,10 +356,13 @@ test('documentation plans cannot disguise missing code suites or schedule unveri
 
 test('plugin-only verification requires a successful scope decision and every heavy job skipped', () => {
   const jobs = Object.fromEntries(
-    [...requiredJobs, 'external-content-scanner-macos'].map((name) => [name, { result: 'skipped' }])
+    [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
+      name,
+      { result: 'skipped' }
+    ])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
-  assert.equal(verifyJobs(jobs, true), 'plugins');
+  assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
     { result: 'skipped' },
@@ -438,6 +454,23 @@ test('dedicated jobs cannot duplicate backend files and macOS must match the Lin
   plan.groups['scanner-macos'] = ['tests/other.test.ts'];
   plan.suites.macos.files = plan.groups['scanner-macos'];
   assert.throws(() => validatePlan(plan), /macOS scanner parity/);
+});
+
+test('the Windows lane repeats every SQLite contract and only files a Linux job owns', () => {
+  const { plan } = evidence();
+  plan.groups.sqlite = ['tests/sqlite.test.ts'];
+  plan.suites.sqlite = { group: 'sqlite', files: plan.groups.sqlite };
+  const windows = ['tests/sqlite.test.ts', 'tests/a.test.ts'];
+  plan.groups['desktop-windows'] = windows;
+  plan.suites.windows = { group: 'desktop-windows', files: windows };
+  validatePlan(plan);
+  plan.groups['desktop-windows'] = plan.suites.windows.files = ['tests/a.test.ts'];
+  assert.throws(() => validatePlan(plan), /Windows SQLite parity/);
+  plan.groups['desktop-windows'] = plan.suites.windows.files = [
+    'tests/sqlite.test.ts',
+    'tests/windows-only.test.ts'
+  ];
+  assert.throws(() => validatePlan(plan), /Windows test without a Linux owner/);
 });
 
 test('backend CI excludes dedicated files while their owning jobs and local discovery retain them', (t) => {
@@ -815,7 +848,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
   for (const [name, job] of Object.entries(jobs)) {
-    if (name === 'external-content-scanner-macos') continue;
+    if (['external-content-scanner-macos', 'desktop-windows'].includes(name)) continue;
     assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
     const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
     assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
@@ -842,7 +875,6 @@ test('workflow matrices and final needs cover the registered suites', () => {
     jobs.scope.outputs['backend-matrix'],
     '${{ steps.classify.outputs.backend-matrix }}'
   );
-  assert.equal(jobs.scope.outputs['build-targets'], '${{ steps.classify.outputs.build-targets }}');
   const discovery = jobs.prepare.steps.find((step) => step.run === 'node scripts/ci/test-plan.mjs');
   assert.equal(discovery.env.CI_SCOPE, '${{ needs.scope.outputs.scope }}');
   const documents = jobs['source-checks'].steps.find(
@@ -856,13 +888,6 @@ test('workflow matrices and final needs cover the registered suites', () => {
       ).if,
       "needs.scope.outputs.scope != 'docs'"
     );
-  assert.equal(
-    jobs.prepare.steps.some(
-      (step) => step.run === 'node --test scripts/maintenance/documentation-host.test.mjs'
-    ),
-    true,
-    'prepare must run documentation-host CLI startup checks after build:test'
-  );
   for (const [name, job] of Object.entries(jobs)) {
     assert.equal(
       (job.steps ?? []).some(
@@ -910,14 +935,15 @@ test('workflow matrices and final needs cover the registered suites', () => {
         (step) => step.name === 'Run backend test shard with an isolated database'
       )
   );
-  const suites = suiteDefinitions(root, true);
+  const suites = suiteDefinitions(root, true, 'system', true);
+  assert(!Object.hasOwn(suiteDefinitions(root, true), 'desktop-windows'));
+  assert(!Object.hasOwn(suiteDefinitions(root, true, 'client', true), 'desktop-windows'));
   assert.equal(
     jobs['backend-tests'].strategy.matrix,
     '${{ fromJSON(needs.scope.outputs.backend-matrix) }}'
   );
-  assert.equal(
-    jobs['client-builds'].strategy.matrix.target,
-    '${{ fromJSON(needs.scope.outputs.build-targets) }}'
+  assert(
+    jobs['client-builds'].steps.some((step) => step.run === 'npm run bundle -w @keeco/client')
   );
   const backend = backendMatrix('system').map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`
@@ -926,12 +952,12 @@ test('workflow matrices and final needs cover the registered suites', () => {
     (shard) => `client-${shard.split('/')[0]}`
   );
   assert.deepEqual(
-    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos'].sort(),
+    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos', 'desktop-windows'].sort(),
     Object.keys(suites).sort()
   );
   assert.deepEqual(
     [...jobs.verify.needs].sort(),
-    ['scope', ...requiredJobs, 'external-content-scanner-macos'].sort()
+    ['scope', ...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].sort()
   );
   for (const name of [
     'backend-tests',
@@ -965,6 +991,27 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(jobs.prepare.steps.some((step) => step.run === 'npm run build:test'));
   assert(
     jobs['external-content-scanner-macos'].steps.some((step) => step.run === 'npm run build:test')
+  );
+  const windows = jobs['desktop-windows'];
+  assert.equal(
+    windows.if,
+    "needs.scope.outputs.scope == 'system' && vars.ENABLE_WINDOWS_DESKTOP == 'true'"
+  );
+  assert(windows['runs-on'].startsWith('windows-'));
+  assert(windows.steps.some((step) => step.run === 'npm run build:test'));
+  assert(
+    windows.steps.some((step) => step.run === 'node scripts/ci/run-tests.mjs desktop-windows')
+  );
+  for (const step of [
+    discovery,
+    jobs.verify.steps.find((step) => step.run === 'node scripts/ci/verify.mjs')
+  ])
+    assert.equal(step.env.ENABLE_WINDOWS_DESKTOP, '${{ vars.ENABLE_WINDOWS_DESKTOP }}');
+  for (const file of suites['desktop-windows'].args)
+    assert(existsSync(join(root, file)), `Missing Windows lane test: ${file}`);
+  assert.deepEqual(
+    suites.sqlite.args,
+    suites['desktop-windows'].args.slice(0, suites.sqlite.args.length)
   );
 });
 

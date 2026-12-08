@@ -28,7 +28,6 @@ jobs:
       deployment-image: ${{ steps.classify.outputs.deployment-image }}
       external-content-scanner: ${{ steps.classify.outputs.external-content-scanner }}
       backend-matrix: ${{ steps.classify.outputs.backend-matrix }}
-      build-targets: ${{ steps.classify.outputs.build-targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +71,6 @@ jobs:
       - run: npm run setup -- --config-only
       - run: npm run bundles:check
       - run: npm run build:test
-      - run: node --test scripts/maintenance/documentation-host.test.mjs
       - id: build-pack
         run: node scripts/ci/build-artifact.mjs pack
       - id: build-upload
@@ -87,6 +85,7 @@ jobs:
       - name: Discover every test suite and check shard coverage
         env:
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+          ENABLE_WINDOWS_DESKTOP: ${{ vars.ENABLE_WINDOWS_DESKTOP }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
         run: node scripts/ci/test-plan.mjs
       - id: plan-upload
@@ -187,12 +186,8 @@ jobs:
   client-builds:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-builds == 'true'
-    name: Build ${{ matrix.target }}
+    name: Build client
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(needs.scope.outputs.build-targets) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -202,15 +197,7 @@ jobs:
       - *download-build
       - *restore-build
       - run: npm run setup -- --config-only
-      - name: Build client or documentation
-        env:
-          BUILD_TARGET: ${{ matrix.target }}
-        run: |
-          if [ "$BUILD_TARGET" = client ]; then
-            npm run bundle -w @keeco/client
-          else
-            npm run build:docs
-          fi
+      - run: npm run bundle -w @keeco/client
   backend-tests:
     needs: [scope, prepare]
     if: needs.scope.outputs.backend-tests == 'true'
@@ -337,6 +324,7 @@ jobs:
       - deployment-image
       - external-content-scanner
       - external-content-scanner-macos
+      - desktop-windows
     # Required checks can accept "skipped". A cancelled prerequisite must fail this gate.
     if: ${{ always() }}
     steps:
@@ -364,6 +352,7 @@ jobs:
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+          ENABLE_WINDOWS_DESKTOP: ${{ vars.ENABLE_WINDOWS_DESKTOP }}
         run: node scripts/ci/verify.mjs
       - name: Release this run's build storage after the green gate
         if: needs.scope.outputs.prepare == 'true'
@@ -477,3 +466,26 @@ jobs:
           if test -f "$RUNNER_TEMP/scanner-postgres/postmaster.pid"; then
             "$(brew --prefix postgresql@17)/bin/pg_ctl" -D "$RUNNER_TEMP/scanner-postgres" -w -m fast stop
           fi
+  desktop-windows:
+    needs: [scope, prepare]
+    if: needs.scope.outputs.scope == 'system' && vars.ENABLE_WINDOWS_DESKTOP == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+          cache: npm
+      - run: npm ci
+      - *download-plan
+      - run: npm run setup -- --config-only
+      - run: npm run build:test
+      - name: Verify local storage and desktop host contracts on Windows
+        run: node scripts/ci/run-tests.mjs desktop-windows
+      - *upload-reports
+      - run: npm run build:client
+      - name: Package an unsigned installer
+        # The packaging script calls unzip, which Git Bash provides on this runner.
+        shell: bash
+        run: npm run desktop:package -- --platform win32 --arch x64 --skip-build
