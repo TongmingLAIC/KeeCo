@@ -573,7 +573,7 @@ try {
           continue;
         }
         const scopedShell =
-          a.capabilityId === 'project.shell.run' &&
+          a.capabilityId === 'shell.run' &&
           a.arguments &&
           !a.arguments.httpsHosts &&
           (a.arguments.fileRootId ?? a.arguments.projectId) === folderId();

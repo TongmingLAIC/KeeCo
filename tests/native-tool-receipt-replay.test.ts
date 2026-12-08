@@ -3,7 +3,7 @@ import { migrateToolDisplay } from '@keeco/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { shellRunSchema } from '../packages/plugins/src/modules/project-files/shell-tools.js';
+import { shellRunSchema } from '../packages/plugins/src/modules/shell/tools.js';
 import {
   AgentRunBridge,
   HarnessBootstrap,
@@ -181,7 +181,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           agent: null,
           model: null,
           skills: [],
-          tools: ['project.shell.run', 'agent.finish'].map((capability) => ({
+          tools: ['shell.run', 'agent.finish'].map((capability) => ({
             capability,
             capabilityVersion: '1.0.0',
             plugin: null,
@@ -197,7 +197,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         store: { getRun: async () => current } as never,
         contributions: [
           {
-            id: 'project.shell.run',
+            id: 'shell.run',
             description: 'Shell parameter validation fixture',
             // Also cover refinements that JSON Schema cannot express: they must
             // retain a known failed receipt, never an unknown external effect.
@@ -205,12 +205,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
               validation === 'exported-schema'
                 ? shellRunSchema
                 : z
-                    .strictObject({
-                      projectId: z.uuidv7().optional(),
-                      folderRevision: z.number(),
-                      script: z.string()
-                    })
-                    .refine((input) => !!input.projectId, 'Supply the project root.'),
+                    .strictObject({ script: z.string(), cwd: z.string().optional() })
+                    .refine((input) => !input.cwd?.startsWith('..'), 'Stay inside the scope.'),
             sideEffect: 'external-unknown',
             run: handler
           }
@@ -249,8 +245,11 @@ describe('native tools use durable intent and receipt under the held writer', ()
         });
       };
       try {
-        const args = { folderRevision: 1, script: 'printf done' };
-        const failure = await invoke('invalid', 'project.shell.run', args);
+        const args =
+          validation === 'exported-schema'
+            ? { script: 'printf done', projectId: newEntityId() }
+            : { script: 'printf done', cwd: '../outside' };
+        const failure = await invoke('invalid', 'shell.run', args);
         expect(failure).toMatchObject({
           isError: true,
           error: {
@@ -261,10 +260,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         expect(
           h.ledger.correlationsOf(current.id).find((call) => call.callId === 'tool:invalid')
         ).toMatchObject({ dispatchState: 'completed', receipt: { outcome: 'failed' } });
-        const corrected = await invoke('corrected', 'project.shell.run', {
-          ...args,
-          projectId: newEntityId()
-        });
+        const corrected = await invoke('corrected', 'shell.run', { script: args.script });
         expect(corrected, JSON.stringify(corrected)).toMatchObject({
           isError: false,
           value: { status: 'completed', exitCode: 0 }

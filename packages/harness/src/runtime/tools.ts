@@ -1432,6 +1432,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
   readonly permissions?: readonly PluginCapabilityPermission[];
+  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  readonly effects?: { readonly network?: string };
   /** Owner attests that both preparation and the body are non-interactive reads. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;

@@ -38,4 +38,3 @@ export * from './peer-sync-tools.js';
 export type { PeerFileAuthority } from './peer-tools.js';
 
 export * from './peer-handoff-tools.js';
-export * from './shell-tools.js';
