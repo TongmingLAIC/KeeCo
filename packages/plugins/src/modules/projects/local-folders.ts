@@ -6,16 +6,20 @@ import type {
 } from './application-policy.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ProjectError, type ProjectActor, type SqliteProjects } from '../sessions/index.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
   projectFilePathSchema,
+  projectWorkspaceFolderSlug,
   repositoryCloneDirectorySchema,
+  workspaceRootSourceSchema,
+  type ProjectWorkspaceResolution,
+  type WorkspaceRootSource,
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
@@ -70,7 +74,9 @@ export class LocalProjectFolders {
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
     private readonly sessions?: SessionFolders,
-    private readonly searchHome = homedir()
+    private readonly searchHome = homedir(),
+    /** Default-workspace ladder resolved by the trusted host; absent = capability off. */
+    private readonly resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -287,6 +293,119 @@ export class LocalProjectFolders {
     };
     await validate();
     return { folder: receipt.folder, validate };
+  }
+  /**
+   * Default workspace (feat/project-default-workspace). The client supplies a
+   * folder NAME only — never a path. The root comes from the host's trusted
+   * ladder (personal.workspaceRoot → D: with headroom → largest other volume →
+   * dataRoot/workspaces), so the only client-controlled bytes are the final
+   * segment, validated by repositoryCloneDirectorySchema and re-asserted to
+   * stay inside the root. Existing folders are never overwritten.
+   */
+  private workspaceResolution() {
+    if (!this.resolveWorkspaceRoot)
+      throw new ProjectError('project_unavailable', '此宿主不支持默认工作区，请手动选择文件夹。');
+    return this.resolveWorkspaceRoot();
+  }
+  private toSource(resolution: ProjectWorkspaceResolution): WorkspaceRootSource {
+    return workspaceRootSourceSchema.parse(resolution.source);
+  }
+  /** Ensures the root, joins the name, and re-asserts containment. */
+  private async materializeWorkspaceFolder(
+    resolution: ProjectWorkspaceResolution,
+    folderName: string
+  ): Promise<Folder> {
+    repositoryCloneDirectorySchema.parse(folderName);
+    const root = resolve(resolution.root);
+    if (!isAbsolute(root)) throw unavailable();
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const rootReal = await realpath(root);
+    const target = join(rootReal, folderName);
+    // The schema forbids separators and reserved device names; this assertion
+    // is the defense in depth the design requires before any disk write.
+    if (!within(rootReal, target) || target === rootReal) throw unavailable();
+    const conflict = () =>
+      new ProjectError('project_conflict', '目标文件夹已经存在，请更换名称；已有内容不会被覆盖。');
+    const ensure = async () => {
+      try {
+        await mkdir(target, { mode: 0o700 });
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      // EEXIST: an idempotent command retry (or a lost response) lands here
+      // with the folder it created itself. Adopting an EMPTY directory keeps
+      // that retry safe; any existing content still refuses, never overwrites.
+      const stat = await lstat(target);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+      const entries = await readdir(target);
+      if (entries.length) throw conflict();
+    };
+    try {
+      await ensure();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        // The root was removed between the two mkdirs; recreate it once.
+        await mkdir(rootReal, { recursive: true, mode: 0o700 });
+        await ensure();
+      } else throw error;
+    }
+    const stat = await lstat(target);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+    return { path: target, device: String(stat.dev), inode: String(stat.ino) };
+  }
+  /** Dialog preview: the ladder's choice plus the slug for the current name. */
+  async resolveDefaultWorkspace(actor: ProjectActor, projectName: string) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      return { folderName: projectWorkspaceFolderSlug(projectName), ...resolution };
+    });
+  }
+  /** Create a project with a fresh folder under the default workspace root. */
+  async createWithDefaultWorkspace(
+    actor: ProjectActor,
+    input: z.infer<typeof projectCreateSchema>,
+    folderName: string
+  ) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(resolution, folderName);
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.create');
+      };
+      await validate();
+      const project = await this.projects.create(actor, input, folder, undefined, source);
+      await validate();
+      return project;
+    });
+  }
+  /** Empty-state guide: give an unbound project its default workspace now. */
+  async createWorkspaceForProject(actor: ProjectActor, id: string, expectedRevision: number) {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+      this.owner(actor);
+      const project = await this.projects.get(actor, id);
+      if (project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+      if (project.localFolder) throw new ProjectError('project_conflict', '此项目已有工作目录。');
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(
+        resolution,
+        projectWorkspaceFolderSlug(project.name)
+      );
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      await validate();
+      return this.projects.setLocalFolder(actor, id, expectedRevision, folder, validate, source);
+    });
   }
   async sessionFolder(actor: ProjectActor, sessionId: string) {
     if (!this.sessions) return null;
@@ -726,6 +845,8 @@ export function createLocalProjectFoldersPlugin(options: {
   projects: SqliteProjects;
   dataRoot: string;
   pick: () => Promise<string | null>;
+  /** Default-workspace ladder; supplied only by desktop hosts that support it. */
+  resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>;
 }): Plugin.Object {
   return {
     name: 'keeco-local-project-folders',
@@ -737,7 +858,8 @@ export function createLocalProjectFoldersPlugin(options: {
         options.dataRoot,
         options.pick,
         options.db ? new SessionFolders(options.db) : undefined,
-        options.searchHome
+        options.searchHome,
+        options.resolveWorkspaceRoot
       );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);

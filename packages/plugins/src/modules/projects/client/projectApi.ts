@@ -19,6 +19,7 @@ import type {
   ProjectFileRead,
   ProjectMaterialView,
   ProjectView,
+  ProjectWorkspaceResolution,
   ProjectWorkspaceStateView
 } from '@keeco/contracts';
 import type {
@@ -84,6 +85,25 @@ export const createFolderProject = (body: {
   selectionToken: string;
   appearance?: ProjectView['appearance'];
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
+/** Default workspace preview (feat/project-default-workspace): ladder choice + slug. */
+export const resolveDefaultWorkspace = (name: string) =>
+  apiCommand<ProjectWorkspaceResolution & { folderName: string }>(
+    '/api/v1/projects/workspace/resolve',
+    { name }
+  );
+export const createWorkspaceProject = (body: {
+  name: string;
+  description: string;
+  commandKey: string;
+  folderName: string;
+  appearance?: ProjectView['appearance'];
+}) => apiCommand<{ project: ProjectView }>('/api/v1/projects/workspace/create', body);
+/** Empty-state guide: bind a fresh default workspace to an unbound project. */
+export const createProjectWorkspace = (project: ProjectView) =>
+  apiCommand<{ project: ProjectView }>(
+    `/api/v1/projects/${encodeURIComponent(project.id)}/workspace/create`,
+    { expectedRevision: project.revision }
+  );
 export const updateProjectFolder = (project: ProjectView, selectionToken: string | null) =>
   apiCommand<{ project: ProjectView }>(
     `/api/v1/projects/${encodeURIComponent(project.id)}/local-folder`,

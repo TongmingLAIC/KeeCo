@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   choose: vi.fn(),
   createFolder: vi.fn(),
   create: vi.fn(),
+  resolveWorkspace: vi.fn(),
+  createWorkspace: vi.fn(),
   get: vi.fn(),
   branches: vi.fn(),
   changeBranch: vi.fn(),
@@ -23,11 +25,14 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   chooseProjectFolder: api.choose,
   createFolderProject: api.createFolder,
   createProject: api.create,
+  resolveDefaultWorkspace: api.resolveWorkspace,
+  createWorkspaceProject: api.createWorkspace,
   getProject: api.get,
   getProjectWorkspace: api.workspace,
   getProjectBranches: api.branches,
   changeProjectBranch: api.changeBranch
 }));
+const GIB = 1024 * 1024 * 1024;
 beforeEach(() => {
   vi.clearAllMocks();
   api.branches.mockResolvedValue({ current: null, branches: [], revision: 'a'.repeat(64) });
@@ -36,6 +41,14 @@ beforeEach(() => {
     selection: { token: 'host-selection', path: '/code/project', name: 'project' }
   });
   api.createFolder.mockResolvedValue({ project: { id: 'server-project', name: 'project' } });
+  api.resolveWorkspace.mockResolvedValue({
+    root: 'D:\\KeeCoWorkspaces',
+    source: 'd-drive',
+    freeBytes: 320 * GIB,
+    thresholdBytes: 8 * GIB,
+    folderName: 'project'
+  });
+  api.createWorkspace.mockResolvedValue({ project: { id: 'workspace-project', name: 'project' } });
 });
 afterEach(cleanup);
 
@@ -325,11 +338,12 @@ it('preserves failed submissions and reuses the command key until the draft is e
 });
 
 it('submits with Enter, ignores IME confirmation and does not reset a draft when initialName changes', async () => {
-  api.create.mockResolvedValue({ project: { id: 'server', name: '我的项目' } });
+  api.createWorkspace.mockResolvedValue({ project: { id: 'server', name: '我的项目' } });
   const onCreated = vi.fn();
   const { rerender } = render(
     <CreateProjectDialog open initialName="原始搜索" onClose={vi.fn()} onCreated={onCreated} />
   );
+  await screen.findByText(/优先 D 盘/);
   fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '我的项目' } });
   rerender(
     <CreateProjectDialog open initialName="刷新搜索" onClose={vi.fn()} onCreated={onCreated} />
@@ -343,6 +357,44 @@ it('submits with Enter, ignores IME confirmation and does not reset a draft when
   expect(api.create).not.toHaveBeenCalled();
   fireEvent.keyDown(screen.getByLabelText('项目名称'), { key: 'Enter', keyCode: 13 });
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: 'server', name: '我的项目' }));
+  expect(api.createWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ name: '我的项目', folderName: '我的项目' })
+  );
+});
+
+it('creates the default workspace from the prefilled folder name without asking the host', async () => {
+  const onCreated = vi.fn();
+  render(<CreateProjectDialog open onClose={vi.fn()} onCreated={onCreated} />);
+  await screen.findByText(/优先 D 盘/);
+  expect(api.resolveWorkspace).toHaveBeenCalled();
+  expect(api.choose).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '报告生成器' } });
+  expect((screen.getByLabelText('工作区文件夹名') as HTMLInputElement).value).toBe('报告生成器');
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(onCreated).toHaveBeenCalledWith({ id: 'workspace-project', name: 'project' })
+  );
+  expect(api.createWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ name: '报告生成器', folderName: '报告生成器' })
+  );
+  expect(api.create).not.toHaveBeenCalled();
+  expect(api.createFolder).not.toHaveBeenCalled();
+});
+
+it('creates a plain grouping project when the default workspace name is cleared', async () => {
+  api.create.mockResolvedValue({ project: { id: 'plain-project', name: '纯分组' } });
+  const onCreated = vi.fn();
+  render(<CreateProjectDialog open onClose={vi.fn()} onCreated={onCreated} />);
+  await screen.findByText(/优先 D 盘/);
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '纯分组' } });
+  fireEvent.change(screen.getByLabelText('工作区文件夹名'), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(onCreated).toHaveBeenCalledWith({ id: 'plain-project', name: '纯分组' })
+  );
+  expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ name: '纯分组' }));
+  expect(api.createWorkspace).not.toHaveBeenCalled();
+  expect(api.createFolder).not.toHaveBeenCalled();
 });
 
 it('ignores a late folder result from a closed dialog after reopening', async () => {

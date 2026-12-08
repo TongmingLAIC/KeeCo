@@ -53,6 +53,19 @@ export {
   type PersonalDiskPolicyInput,
   type PersonalDiskClassification
 } from './dataroot.js';
+// Default project workspace root ladder (feat/project-default-workspace).
+export {
+  selectWorkspaceRoot,
+  resolveWorkspaceMinFreeBytes,
+  nodeStatFs,
+  WORKSPACE_ROOT_DIR_NAME,
+  WORKSPACE_FALLBACK_DIR_NAME,
+  WORKSPACE_MIN_FREE_DEFAULT_BYTES,
+  type StatFsPort,
+  type WorkspaceRootSource,
+  type WorkspaceRootResolution,
+  type WorkspaceVolumeStats
+} from './workspace-root.js';
 import type { DatabaseConfig } from '@keeco/config';
 
 export {

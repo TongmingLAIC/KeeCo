@@ -1314,6 +1314,31 @@ export const configSchema = z.strictObject({
           'personal.diskPolicy.minFreeFloorBytes must not exceed minFreeCeilingBytes'
         )
         .optional(),
+      /**
+       * Default project workspace root (feat/project-default-workspace).
+       * When set, every auto-created project workspace is placed directly
+       * inside this directory and the drive ladder never runs — the user's
+       * own decision always wins. Must be absolute for the same reason as
+       * dataRoot above.
+       */
+      workspaceRoot: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .refine(isAbsolute, 'personal.workspaceRoot must be an absolute path')
+        .optional(),
+      /**
+       * L1 threshold (D: preference) for the workspace root ladder, in bytes.
+       * Defaults to 8 GiB (@keeco/storage WORKSPACE_MIN_FREE_DEFAULT_BYTES);
+       * values below the 1 GiB disk-policy floor are clamped by
+       * resolveWorkspaceMinFreeBytes, never admitted silently.
+       */
+      workspacePolicy: z
+        .strictObject({
+          minFreeBytes: z.number().int().positive().optional()
+        })
+        .optional(),
       /** Optional user profile for native Codex skill discovery (equivalent to CODEX_HOME). */
       codexSkillProfile: nativeAcpPath.optional(),
       /** Desktop-only official runtime connection. A dedicated profile is

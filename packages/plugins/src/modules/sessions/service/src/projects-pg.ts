@@ -11,6 +11,7 @@ import {
   projectIdSchema,
   projectRepositorySetSchema,
   projectAppearanceSchema,
+  workspaceRootSourceSchema,
   type ProjectAppearance,
   type ProjectView,
   type ProjectCatalogView,
@@ -40,6 +41,8 @@ type Row = {
   revision: number;
   session_count?: string;
   repository_link?: string | null;
+  /** Provenance of the desktop working folder; deployments without it stay NULL. */
+  workspace_source?: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -54,6 +57,9 @@ const view = (row: Row): ProjectView => ({
   lifecycle: row.lifecycle,
   revision: row.revision,
   sessionCount: Number(row.session_count ?? 0),
+  ...(row.workspace_source
+    ? { workspaceSource: workspaceRootSourceSchema.parse(row.workspace_source) }
+    : {}),
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString()
 });
