@@ -24,8 +24,12 @@ const english: Readonly<Record<string, string>> = {
   '请检查安装是否完整、系统是否允许执行运行组件，再重新启动。':
     'Check that the installation is complete and the system allows the runtime to execute, then restart.',
   本地服务启动超时: 'Local service startup timed out',
-  '请检查磁盘空间及本地服务日志后重试。不要删除数据库或密钥库。':
-    'Check disk space and local service logs, then retry. Keep the database and keychain.',
+  '请检查本地服务日志后重试。不要删除数据库或密钥库。':
+    'Check the local service logs, then retry. Keep the database and keychain.',
+  '启动在{{v0}}已等待 {{v1}} 秒仍未就绪，请查看日志文件后重试，不要删除数据库或密钥库。':
+    'Startup waited {{v1}} s at {{v0}}without becoming ready. Check the log file below and retry. Keep the database and keychain.',
+  '日志文件：{{v0}}': 'Log file: {{v0}}',
+  '仍在等待：{{v0}}，已 {{v1}} 秒': 'Still waiting: {{v0}}, {{v1}} s elapsed',
   本地服务在启动期间退出: 'The local service exited during startup',
   '请检查本地服务日志并确认安装版本与数据兼容，不要删除数据库或密钥库。':
     'Check local service logs and confirm the installed version is compatible with the data. Keep the database and keychain.',
@@ -146,6 +150,14 @@ const english: Readonly<Record<string, string>> = {
     'Quit and try again. If the problem persists, check the data folder log:',
   '本地服务启动失败，请查看日志。': 'The local service could not start. Check the logs.'
 };
+/**
+ * Localized copy that keeps its {{placeholder}}s: the ring renderer fills them
+ * in page JS, where desktopText would blank them out at build time.
+ */
+export function desktopTemplate(source: string, language: DesktopLanguage): string {
+  return language === 'en-US' ? (english[source] ?? source) : source;
+}
+
 /** Fixed host copy only; paths, versions and error codes are interpolated unchanged. */
 export function desktopText(
   source: string,

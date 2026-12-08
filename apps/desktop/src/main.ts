@@ -46,7 +46,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, statfs } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,7 +58,9 @@ import {
 } from './backend-supervisor.js';
 import type { ControlFileSelectionPort } from './control-core.js';
 import {
+  BASE_STARTUP_TIMEOUT_MS,
   DesktopBootstrapError,
+  resolveStartupTimeoutMs,
   dataRootLabel,
   desktopLayout,
   ensureDesktopDirectories,
@@ -114,15 +116,21 @@ import {
   recoveryTimestamp,
   confirmMissingRenderer
 } from './renderer-recovery.js';
-import { startupDiagnostic } from './startup-diagnostic.js';
+import { startupDiagnostic, startupTimeoutCopy } from './startup-diagnostic.js';
 import {
   darkStartupBackground,
   fatalPageUrl,
   lightStartupBackground,
+  ringTickScript,
   startupPageUrl,
+  startupStageLabel,
   startupStageScript,
   type DesktopStartupStage
 } from './startup-page.js';
+import type {
+  LocalHostStartupProgress,
+  LocalHostStartupStage
+} from '@keeco/contracts/local-browser-access';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
@@ -141,7 +149,12 @@ for (const stdio of [process.stdout, process.stderr]) {
 
 const APP_NAME = 'KeeCo';
 // The backend verifies an online SQLite backup before applying a migration.
-const STARTUP_TIMEOUT_MS = 120_000;
+// Baseline raised from 120s: measured cold starts on slow disks sit near the
+// old ceiling before the backend bundle lands, and a timeout must not be the
+// first-run experience.
+/** Mirrors @keeco/storage personal data capacity warnings. */
+const LOW_DISK_FREE_BYTES = 1024 * 1024 * 1024;
+const LOW_DISK_FREE_RATIO = 0.1;
 const DRAIN_TIMEOUT_MS = 15_000;
 const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
@@ -152,6 +165,19 @@ const TRAY_ICON_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNgGJSAvyyvBIhPA/FPKAaxS4jRqARV/B8HBskp4TMAn2a4Ific/Z9IXEKu7bhdAQ0sYg34SRMDKPYCZYFIcTRSJSFRnJQHBAAAq6jl/STrkOkAAAAASUVORK5CYII=';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
+
+/** Backend stage vocabulary → progress-ring page stage. */
+function pageStageForBackendStage(
+  stage: LocalHostStartupStage | DesktopStartupStage
+): DesktopStartupStage {
+  return stage === 'module-load-start'
+    ? 'environment'
+    : stage === 'local-data'
+      ? 'local-data'
+      : stage === 'interface'
+        ? 'interface'
+        : 'builtin-apps';
+}
 
 const launchArgs = parseDesktopArgs(process.argv.slice(1));
 if (launchArgs.devBrowser && app.isPackaged)
@@ -222,6 +248,9 @@ class DesktopHost {
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
+  private startupTimeoutMs = BASE_STARTUP_TIMEOUT_MS;
+  private ringTicker: ReturnType<typeof setInterval> | null = null;
+  private pageStartedAtMs = 0;
   private control: HostControlServer | null = null;
   private nativeBrowser = new NativeBrowserHost(() => this.window);
   private vault: OsKeyVault | null = null;
@@ -380,6 +409,8 @@ class DesktopHost {
         await window.loadURL(startupPageUrl(this.language, logo));
         if (this.quitting || window.isDestroyed()) return;
         this.startupUrl = window.webContents.getURL();
+        this.pageStartedAtMs = Date.now();
+        this.startRingTicker();
         window.show();
       }
 
@@ -434,12 +465,14 @@ class DesktopHost {
       if (this.quitting) return;
       this.createTray();
       await this.showStartupStage('interface');
+      this.stopRingTicker();
       this.startupUrl = null;
       await this.loadRenderer(false);
       if (this.quitting) return;
       this.log('desktop_window_ready');
       this.updates.start();
     } catch (error) {
+      this.stopRingTicker();
       this.startupUrl = null;
       this.reportFatal(error);
     }
@@ -659,9 +692,21 @@ class DesktopHost {
     // ingress (`index.js`): the ingress refuses a personal config outright
     // (persistent identity storage is required) and would never mount the
     // SQLite owner. One entry, one composition.
-    const bundledEntry = app.isPackaged
-      ? join(process.resourcesPath, 'backend', 'apps', 'api', 'dist', 'local-entry.js')
-      : join(runtimeRoot, 'apps', 'api', 'dist', 'local-entry.js');
+    // Packaged layout prefers the esbuild bundle (one file instead of the
+    // whole workspace dist tree); the tsc entry stays as the fallback so an
+    // install built before the bundle existed still boots. The bundle sits in
+    // the same dist directory as the tsc entry, so every moduleDir-anchored
+    // asset path in the backend keeps its meaning. The dev workspace keeps
+    // the tsc entry unchanged.
+    const packagedDist = app.isPackaged
+      ? join(process.resourcesPath, 'backend', 'apps', 'api', 'dist')
+      : null;
+    const bundledEntry =
+      packagedDist !== null && existsSync(join(packagedDist, 'local-entry-bundle.js'))
+        ? join(packagedDist, 'local-entry-bundle.js')
+        : app.isPackaged
+          ? join(packagedDist!, 'local-entry.js')
+          : join(runtimeRoot, 'apps', 'api', 'dist', 'local-entry.js');
     const backendEntry = this.args.backendEntry ?? bundledEntry;
     if (!existsSync(backendEntry)) {
       throw new DesktopBootstrapError(
@@ -686,6 +731,15 @@ class DesktopHost {
       ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
     });
 
+    // Adaptive startup budget: explicit --startup-timeout-ms always wins; a
+    // fresh data directory or a low-disk data volume gets the extended
+    // budget, everything else the baseline.
+    this.startupTimeoutMs = resolveStartupTimeoutMs({
+      explicitMs: this.args.startupTimeoutMs,
+      createdDataRoot: this.config?.created ?? false,
+      lowDisk: await this.isDataVolumeLow()
+    });
+
     this.supervisor = new BackendSupervisor({
       nodeBinary,
       entry: backendEntry,
@@ -705,15 +759,31 @@ class DesktopHost {
       env,
       port: config.port,
       logFile: layout.logPath,
-      startupTimeoutMs: this.args.startupTimeoutMs ?? STARTUP_TIMEOUT_MS,
+      startupTimeoutMs: this.startupTimeoutMs,
       drainTimeoutMs: this.args.drainTimeoutMs ?? DRAIN_TIMEOUT_MS,
       maxRestarts: MAX_BACKEND_RESTARTS,
       onStatus: () => this.publishStatus(),
-      onStartupStage: (stage) => void this.showStartupStage(stage),
+      onStartupStage: (stage, progress) => void this.showStartupStage(stage, progress),
       log: (event, detail) => this.log(event, detail)
     });
 
     await this.supervisor.start();
+  }
+
+  /** Mirrors @keeco/storage's personal capacity warning on the data volume. */
+  private async isDataVolumeLow(): Promise<boolean> {
+    const root = this.activeRoot || this.defaultRoot;
+    if (!root) return false;
+    try {
+      const volume = await statfs(root);
+      return (
+        volume.bsize * volume.bavail < LOW_DISK_FREE_BYTES ||
+        volume.bavail / volume.blocks < LOW_DISK_FREE_RATIO
+      );
+    } catch {
+      // Unknown volume geometry must not silently double the timeout.
+      return false;
+    }
   }
 
   private defaultNodeBinary(): string | null {
@@ -1153,12 +1223,51 @@ class DesktopHost {
     }
   }
 
-  private async showStartupStage(stage: DesktopStartupStage): Promise<void> {
+  /** Backend startup stage → progress-ring page stage + i/n payload. */
+  private async showStartupStage(
+    stage: LocalHostStartupStage | DesktopStartupStage,
+    progress?: LocalHostStartupProgress
+  ): Promise<void> {
     const { window, startupUrl } = this;
     if (!window || this.quitting || window.isDestroyed() || !startupUrl) return;
+    const pageStage: DesktopStartupStage = pageStageForBackendStage(stage);
     const contents = window.webContents;
     if (contents.getURL() !== startupUrl) return;
-    await contents.executeJavaScript(startupStageScript(startupUrl, stage)).catch(() => undefined);
+    await contents
+      .executeJavaScript(
+        startupStageScript(startupUrl, pageStage, this.language, progress), true)
+      .catch(() => undefined);
+  }
+
+  /** Drives ring easing/waiting once per second while the startup page shows. */
+  private startRingTicker(): void {
+    this.stopRingTicker();
+    this.ringTicker = setInterval(() => {
+      const { window, startupUrl } = this;
+      if (!window || !startupUrl || this.quitting || window.isDestroyed()) return;
+      const contents = window.webContents;
+      if (contents.getURL() !== startupUrl) return;
+      void contents
+        .executeJavaScript(
+          ringTickScript(
+            startupUrl,
+            Date.now() - this.pageStartedAtMs,
+            this.startupTimeoutMs,
+            this.language
+          ),
+          true
+        )
+        .catch(() => undefined);
+    }, 1000);
+    // Never hold the host open for an animation timer.
+    this.ringTicker.unref?.();
+  }
+
+  private stopRingTicker(): void {
+    if (this.ringTicker !== null) {
+      clearInterval(this.ringTicker);
+      this.ringTicker = null;
+    }
   }
 
   private async loadRenderer(reveal = true): Promise<void> {
@@ -1209,7 +1318,28 @@ class DesktopHost {
           ? error.message
           : 'desktop_start_failed';
     const diagnostic = startupDiagnostic(code, this.language);
-    const message = `${diagnostic.message}${this.language === 'en-US' ? '. ' : '。'}${diagnostic.action}`;
+    let message = `${diagnostic.message}${this.language === 'en-US' ? '. ' : '。'}${diagnostic.action}`;
+    let details: string[] = [];
+    if (code === 'backend_start_timeout') {
+      // Real attribution: the stage the backend last reported, how long the
+      // host actually waited, and where the log lives (startupTimeoutCopy).
+      const detail = this.supervisor?.startupTimeoutDetail();
+      const stageLabel =
+        detail?.stage !== undefined && detail.stage !== null
+          ? startupStageLabel(pageStageForBackendStage(detail.stage), this.language)
+          : null;
+      const copy = startupTimeoutCopy(
+        {
+          stage: stageLabel,
+          waitedMs: detail?.waitedMs ?? 0,
+          logPath: this.layout?.logPath ?? null,
+          timeoutMs: this.startupTimeoutMs
+        },
+        this.language
+      );
+      message = copy.message;
+      details = copy.details;
+    }
     this.setMenuReady(false);
     this.fatalError = { code: diagnostic.code, message };
     this.log('host_fatal', diagnostic.code);
@@ -1217,13 +1347,13 @@ class DesktopHost {
     if (this.args.devBrowser && !this.args.withDesktopWindow) {
       console.error(message);
       this.requestQuit('browser-start-failed');
-    } else this.createFatalWindow(diagnostic.code, message);
+    } else this.createFatalWindow(diagnostic.code, message, details);
   }
 
   /** Bootstrap failure surface: opaque origin, no preload, no bridge. */
-  private createFatalWindow(code: string, message: string): void {
+  private createFatalWindow(code: string, message: string, details: string[] = []): void {
     if (this.window !== null && !this.window.isDestroyed()) {
-      void this.window.loadURL(fatalPageUrl(code, message, this.language));
+      void this.window.loadURL(fatalPageUrl(code, message, this.language, details));
       this.window.show();
       return;
     }
@@ -1249,7 +1379,7 @@ class DesktopHost {
     window.on('closed', () => {
       this.window = null;
     });
-    void window.loadURL(fatalPageUrl(code, message, this.language)).then(() => window.show());
+    void window.loadURL(fatalPageUrl(code, message, this.language, details)).then(() => window.show());
   }
 
   /* ---------------------------------------------------------------------- */

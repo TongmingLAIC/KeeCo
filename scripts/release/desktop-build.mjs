@@ -348,6 +348,7 @@ async function main() {
   await mkdir(work, { recursive: true });
   if (!args.includes('--skip-build')) {
     runNpm(['run', 'build:server']);
+    runNpm(['run', 'build:api-bundle']);
     runNpm(['run', 'build:client']);
     runNpm(['run', 'build:docs']);
   }

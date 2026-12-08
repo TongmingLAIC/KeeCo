@@ -1,6 +1,7 @@
 import {
   readLocalHostStartupStage,
   type LocalHostProofPurpose,
+  type LocalHostStartupProgress,
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
 /**
@@ -41,7 +42,7 @@ export interface BackendSupervisorOptions {
   drainTimeoutMs: number;
   maxRestarts: number;
   onStatus?: (snapshot: BackendSnapshot) => void;
-  onStartupStage?: (stage: LocalHostStartupStage) => void;
+  onStartupStage?: (stage: LocalHostStartupStage, progress?: LocalHostStartupProgress) => void;
   log?: (event: string, detail?: string) => void;
 }
 
@@ -71,6 +72,10 @@ export class BackendSupervisor {
   private restarts = 0;
   private failureStreak = 0;
   private startedAt: string | null = null;
+  /** Epoch ms of the current launch; anchors startup-wait attribution. */
+  private startedAtMs = 0;
+  /** Last startup stage reported by the backend; attribution on timeout. */
+  private lastStartupStage: LocalHostStartupStage | null = null;
   private lastError: { code: string; message: string } | null = null;
   private origin: string | null = null;
   private readonly launchEpoch: { value: number } = { value: 0 };
@@ -107,8 +112,17 @@ export class BackendSupervisor {
     if (this.desiredRunning) throw new Error('backend_already_started');
     this.desiredRunning = true;
     this.lastError = null;
+    this.lastStartupStage = null;
     await this.launch('starting');
     await this.waitUntilReady(this.options.startupTimeoutMs);
+  }
+
+  /** Where a timed-out startup actually was: last reported stage + wait time. */
+  startupTimeoutDetail(): { stage: LocalHostStartupStage | null; waitedMs: number } {
+    return {
+      stage: this.lastStartupStage,
+      waitedMs: this.startedAtMs === 0 ? 0 : Date.now() - this.startedAtMs
+    };
   }
 
   /** Bounded shutdown: parent IPC disconnect on Windows, SIGTERM elsewhere. */
@@ -178,12 +192,18 @@ export class BackendSupervisor {
     });
     this.child = child;
     this.startedAt = new Date().toISOString();
+    this.startedAtMs = Date.now();
     const onStartupStage = this.options.onStartupStage;
-    if (phase === 'starting' && onStartupStage) {
+    if (onStartupStage || phase === 'starting') {
+      // Stage tracking is unconditional during a launch: the timeout dialog
+      // attributes the wait to the last reported stage even when no UI relay
+      // is installed.
       child.on('message', (message: unknown) => {
-        if (this.child !== child || this.phase !== 'starting') return;
-        const stage = readLocalHostStartupStage(message);
-        if (stage) onStartupStage(stage);
+        if (this.child !== child) return;
+        const event = readLocalHostStartupStage(message);
+        if (!event) return;
+        this.lastStartupStage = event.stage;
+        if (this.phase === 'starting') onStartupStage?.(event.stage, event.progress);
       });
     }
     child.stdout?.pipe(logStream, { end: false });
