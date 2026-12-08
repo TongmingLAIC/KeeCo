@@ -41,6 +41,7 @@ import {
   type Event as ElectronEvent,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
+  type NativeImage,
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -161,10 +162,49 @@ const MAX_BACKEND_RESTARTS = 3;
 const CACHE_MAINTENANCE_INTERVAL_MS = 30 * 60_000;
 const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PICKED_FILES = 32;
-const TRAY_ICON_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNgGJSAvyyvBIhPA/FPKAaxS4jRqARV/B8HBskp4TMAn2a4Ific/Z9IXEKu7bhdAQ0sYg34SRMDKPYCZYFIcTRSJSFRnJQHBAAAq6jl/STrkOkAAAAASUVORK5CYII=';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
+
+// Tray icons ship as real assets (resources/icons/, see
+// scripts/generate-tray-icons.mjs): a multi-size ICO on Windows so the shell
+// picks the right frame per DPI, a PNG elsewhere. The previous icon was a
+// hard-coded 16x16 solid teal circle, which is what the tray showed instead
+// of the app icon.
+function trayIconFile(): string {
+  return process.platform === 'win32' ? 'keeco-tray.ico' : 'keeco-tray.png';
+}
+
+function loadTrayIcon(): NativeImage {
+  const file = trayIconFile();
+  const candidates = [
+    // Packaged: extraResources copies resources/icons next to the app bundle.
+    join(process.resourcesPath, 'icons', file),
+    // Development: apps/desktop/dist/main.js → apps/desktop/resources/icons.
+    join(HERE, '..', 'resources', 'icons', file),
+    // ICO decoding can vary; every platform can fall back to a PNG frame.
+    join(process.resourcesPath, 'icons', 'keeco-tray.png'),
+    join(HERE, '..', 'resources', 'icons', 'keeco-tray.png')
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const image = nativeImage.createFromPath(candidate);
+    if (!image.isEmpty()) return image;
+  }
+  return nativeImage.createEmpty();
+}
+
+// Window/taskbar icon, same single-source chain as the tray (all derived from
+// public/keeco.png — see scripts/generate-tray-icons.mjs). Packaged builds
+// read the byte-identical copy shipped under resources/icons; the npm dev
+// host reads the repo source directly. Without an explicit icon the dev
+// windows show Electron's default, and Windows groups taskbar windows by
+// their window icon before any shortcut/AppUserModelID branding applies.
+function windowIconPath(): string | undefined {
+  const candidate = app.isPackaged
+    ? join(process.resourcesPath, 'icons', 'keeco.png')
+    : fileURLToPath(new URL('../../../public/keeco.png', import.meta.url));
+  return existsSync(candidate) ? candidate : undefined;
+}
 
 /** Backend stage vocabulary → progress-ring page stage. */
 function pageStageForBackendStage(
@@ -822,12 +862,14 @@ class DesktopHost {
   /* ---------------------------------------------------------------------- */
 
   private createWindow(): BrowserWindow {
+    const icon = windowIconPath();
     const window = new BrowserWindow({
       width: 1280,
       height: 860,
       minWidth: 960,
       minHeight: 640,
       show: false,
+      ...(icon ? { icon } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors
         ? darkStartupBackground
         : lightStartupBackground,
@@ -1007,7 +1049,8 @@ class DesktopHost {
       return;
     }
     try {
-      const icon = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_PNG, 'base64'));
+      const icon = loadTrayIcon();
+      if (icon.isEmpty()) this.log('tray_icon_missing');
       const tray = new Tray(icon);
       tray.setToolTip(APP_NAME);
       tray.on('click', () => {
@@ -1356,10 +1399,12 @@ class DesktopHost {
       this.window.show();
       return;
     }
+    const icon = windowIconPath();
     const window = new BrowserWindow({
       width: 720,
       height: 460,
       show: false,
+      ...(icon ? { icon } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors
         ? darkStartupBackground
         : lightStartupBackground,
