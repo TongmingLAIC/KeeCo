@@ -8,7 +8,6 @@ export function scopePolicy(scope) {
   assert(scopes.includes(scope), `Unknown CI scope: ${scope}`);
   const system = scope === 'system';
   const client = system || scope === 'client' || scope === 'client-docs';
-  const docs = system || scope === 'docs' || scope === 'client-docs';
   return {
     // The system-level client guards (`src/client/*.test.mjs`, run by
     // `npm run test:node -w @keeco/client` inside source-checks) walk
@@ -18,7 +17,7 @@ export function scopePolicy(scope) {
     prepare: true,
     'source-checks': true,
     'client-tests': client,
-    'client-builds': client || docs,
+    'client-builds': client,
     'backend-tests': client,
     'local-sqlite': system,
     'deployment-image': system,
@@ -29,14 +28,6 @@ export function scopePolicy(scope) {
 export function backendMatrix(scope) {
   if (!scopePolicy(scope)['backend-tests']) return [];
   return Array.from({ length: scope === 'system' ? 8 : 4 }, (_, i) => ({ worker: i + 1 }));
-}
-
-export function buildTargets(scope) {
-  scopePolicy(scope);
-  if (scope === 'plugins') return [];
-  if (scope === 'docs') return ['docs'];
-  if (scope === 'client') return ['client'];
-  return ['client', 'docs'];
 }
 
 // UI-only changes still affect browser and cross-layer contracts in tests/.

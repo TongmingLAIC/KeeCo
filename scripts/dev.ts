@@ -63,7 +63,7 @@ if (
     'Desktop development config must be the data root config.yaml (or a symlink to it)'
   );
 }
-// Check before spawning watchers or expensive documentation builds. A failed
+// Check before spawning watchers or builds. A failed
 // second launch must not look like a successful build waiting indefinitely.
 if (config.dev?.ui || browserRequested) {
   await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
@@ -73,14 +73,12 @@ const electronBinary = desktopLocal
   : null;
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
-let docsRebuild: ReturnType<typeof setTimeout> | undefined;
 let stopping = false;
 const stop = (code: number) => {
   if (stopping) return;
   stopping = true;
   console.log(`[dev] Stopping development services (exit ${code}).`);
   buildGate.dispose();
-  clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
   for (const child of children) stopDevelopmentProcess(child);
@@ -274,50 +272,4 @@ for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
 // Single-port development: when dev.ui is configured the gateway proxies the
 // client dev server, so this script owns its lifecycle too. Do not also run
 // `npm run dev:client` separately in that mode — the port is already taken.
-if (config.dev?.ui || browserRequested) {
-  startClient();
-  // Serve the current workspace documentation through the authenticated API.
-  // Serialize builds so rapid edits cannot race when writing the static bundle.
-  let buildingDocs = false;
-  let docsDirty = false;
-  const buildDocs = () => {
-    if (stopping) return;
-    if (buildingDocs) {
-      docsDirty = true;
-      return;
-    }
-    buildingDocs = true;
-    docsDirty = false;
-    const child = spawn('npm', ['run', 'build:docs'], {
-      stdio: 'inherit',
-      shell: windowsShell
-    });
-    children.push(child);
-    child.once('error', () => stop(1));
-    child.once('exit', (code) => {
-      children.splice(children.indexOf(child), 1);
-      buildingDocs = false;
-      if (code && !stopping) console.error('Documentation build failed; see diagnostics above.');
-      if (docsDirty) buildDocs();
-    });
-  };
-  // The docs build itself reads src/documentation; access-time notifications
-  // from those reads must not schedule echo rebuilds, so compare content.
-  const documentationParts = ['.docusaurus', 'node_modules', 'build'];
-  const documentationChanged = developmentAssetChange(
-    'src/documentation',
-    () => {
-      clearTimeout(docsRebuild);
-      docsRebuild = setTimeout(buildDocs, 300);
-    },
-    documentationParts
-  );
-  assetWatchers.push(
-    watch('src/documentation', { recursive: true }, (_event, filename) => {
-      if (!filename || filename.split(/[\\/]/).some((part) => documentationParts.includes(part)))
-        return;
-      documentationChanged();
-    })
-  );
-  buildDocs();
-}
+if (config.dev?.ui || browserRequested) startClient();

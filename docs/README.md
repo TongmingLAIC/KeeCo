@@ -1,6 +1,6 @@
 # 文档目录
 
-项目介绍见 [中文 README](../README.zh-CN.md) 与 [English README](../README.md)。
+KeeCo 是灵玑原生的开源智能体基础框架。项目介绍见 [中文 README](../README.zh-CN.md) 与 [English README](../README.md)。产品使用与管理指南位于 [KeeCo 文档站](https://keeco.ac.cn/docs/)。
 项目的[核心探索方向](../README.zh-CN.md#核心探索)包括个人智能体、能力组合、协作与群体智能；协议与商业使用边界见[授权指南](../LICENSING.md)。
 贡献者的担保与责任限制保护及一般使用注意事项见[安全与免责声明](../SAFETY.md#中文说明)，漏洞报告渠道见[安全政策](../SECURITY.md)。
 
