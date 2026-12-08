@@ -154,7 +154,6 @@ import { createCodingPlugin } from '@keeco/plugins/coding';
 import {
   AgentPublicationSource,
   ModelPublicationSource,
-  SkillPublicationSource,
   authMethodRegistration,
   createBusinessToolContributions,
   mountBusinessCapabilities,
@@ -190,7 +189,6 @@ import {
 } from '@keeco/plugins/interactions';
 import {
   CommunityError,
-  communitySkillSource,
   createLinkeeCommunityPlugin,
   defaultCommunity
 } from '@keeco/plugins/linkee-community';
@@ -237,7 +235,6 @@ import {
 } from '@keeco/session';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
-import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { pgAgentStoreAuthority } from './agent-store-authority.js';
 import { agentAuthoringPrincipal, agentStorePublisher } from './agent-store-publication.js';
@@ -264,7 +261,7 @@ import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { registerGenuiRoutes } from './genui.js';
 import { unavailableHostFeatures } from './host-feature-availability.js';
-import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
+import { installedSkillCatalog } from './installed-skill-catalog.js';
 import { registerIntentRouterRoutes } from './intent-router.js';
 import type { KeeCoComputerGrant } from './interaction-availability.js';
 import {
@@ -345,7 +342,6 @@ import {
 } from './plugin-resource-external.js';
 import { registerPluginResourceRoutes } from './plugin-resources.js';
 import { registerProjectRoutes } from './projects.js';
-import { publicSkillSource } from './public-skill-network.js';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
@@ -370,7 +366,6 @@ import { createSessionDocumentChangePort } from './session-document-changes.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
-import { pgSkillStoreAuthority } from './skill-store-authority.js';
 import { registerSkillStorePublication } from './skill-store-publication.js';
 import { CatalogSpeechModels } from './speech-models.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
@@ -378,10 +373,6 @@ import {
   createPgChannelBindingAuditWriter,
   createPgChannelBindingUserReader
 } from './storage/channel-binding-pg.js';
-import {
-  createPgSkillHubCredentialReader,
-  createPgSkillHubCredentialWriter
-} from './storage/skill-hub-credentials-pg.js';
 import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { webCompositionPatches } from './web-composition-patches.js';
@@ -406,8 +397,7 @@ import {
   invocationOf,
   isDriverState,
   runMatchesComposition,
-  type ModelClient,
-  type SkillUseRecorder
+  type ModelClient
 } from '@keeco/agent-runtime';
 import { AsrError, AsrService, PgAsrStore } from '@keeco/asr';
 import {
@@ -568,16 +558,10 @@ import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
-  PgSkillHubStore,
-  PgSkillPublicationStore,
   PgSkillStore,
-  SkillHubAcquisitionService,
-  SkillHubClient,
   SkillImportService,
-  SkillPublicationService,
   SkillService,
-  sha256Digest,
-  type HubSourceConfig
+  sha256Digest
 } from '@keeco/plugins/skills';
 import { mcpRuntimeCapabilityStatement } from '@keeco/protocol-mcp';
 import { PgBudgetReservations, createInMemoryRateWindows } from '@keeco/quota';
@@ -700,7 +684,6 @@ import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
 import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import type { FastifyRequest } from 'fastify';
-import { platform as skillHubHostPlatform } from 'node:os';
 import { registerPublicAgentCards } from './a2a-cards.js';
 import { registerA2APeersRoutes } from './a2a-peers.js';
 import { SessionA2AProjection } from './a2a-session.js';
@@ -785,7 +768,6 @@ import {
   memoryLibraryUIBindings,
   registerMemoryLibraryContent
 } from './memory-library-content.js';
-import { installedMemoryGuide } from './memory-guide.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { SessionNativeExecutionProjection } from './native-execution-session.js';
@@ -851,6 +833,7 @@ import {
   assembleModelCatalogCore,
   assembleModelCatalogService
 } from './composition/web/model-catalog-assembly.js';
+import { assembleSkillsHub } from './composition/web/skills-hub-assembly.js';
 import { assemblePluginPlatform } from './composition/web/plugin-platform-assembly.js';
 import { assembleRunOrchestration } from './composition/web/run-orchestration-assembly.js';
 import { assembleMcp, registerInstalledMcpExecutors } from './composition/web/mcp-assembly.js';
@@ -1607,8 +1590,6 @@ async function buildAppCore(
   // Agent authoring (P12a): drafts/editor/revisions over durable rows;
   // database-backed only, same honesty rule as the catalog surface.
   const agentPlatformStore = pool ? new PgAgentPlatformStore(pool) : null;
-  const skillPublications =
-    pool && skills ? new SkillPublicationService(skills, new PgSkillPublicationStore(pool)) : null;
   const modelSourceAuthority =
     pool && accountParticipation
       ? pgModelStoreAuthority(pool, accountParticipation, (scope, permission) =>
@@ -1625,148 +1606,30 @@ async function buildAppCore(
         )
       : null;
   if (modelStoreSource) runtime.context.pluginResources.attachModelSource(modelStoreSource);
-  const skillStoreSource =
-    pool && skills && skillPublications
-      ? new SkillPublicationSource(
-          runtime.context.pluginResources.catalog,
-          skills,
-          skillPublications,
-          pgSkillStoreAuthority(pool, authorizeSkill)
-        )
-      : null;
-  if (skillStoreSource) {
-    runtime.context.pluginResources.attachSkillSource(skillStoreSource);
-  }
-  // Skill Hub (community / linkee.ac.cn, 2026-10-01 §7): the hub is a skill
-  // SOURCE adapter, never a second registry. YAML carries only origins,
-  // timeouts and caps; per-tenant API keys are sealed through the SecretsBox
-  // and resolve per request. Clients are per-tenant because the API key (and
-  // therefore the cache) must never cross tenants. Without a pool, artifacts,
-  // publications or configured sources the hub surface answers "not
-  // configured" — it never pretends an empty catalog is a live one.
-  const skillHubStore = pool ? new PgSkillHubStore(pool) : null;
-  const skillHubPlatform = skillHubHostPlatform();
-  const skillHubTarget = {
-    operatingSystem:
-      skillHubPlatform === 'darwin' || skillHubPlatform === 'win32'
-        ? skillHubPlatform
-        : ('linux' as const),
-    clientType: 'web' as const
-  };
-  const skillHubSources: HubSourceConfig[] = config.skillHub
-    ? config.skillHub.sources.map((source) => ({
-        key: source.key,
-        origin: source.origin,
-        ...(source.publishOrigin
-          ? {
-              publishOrigin:
-                source.key === 'community'
-                  ? communitySkillSource(source).publishOrigin
-                  : source.publishOrigin
-            }
-          : {}),
-        timeoutMs: source.timeoutMs,
-        searchRows: source.searchRows,
-        ...(source.searchCacheMs !== undefined ? { searchCacheMs: source.searchCacheMs } : {}),
-        ...(source.detailCacheMs !== undefined ? { detailCacheMs: source.detailCacheMs } : {}),
-        ...(source.maxPackageBytes !== undefined ? { maxPackageBytes: source.maxPackageBytes } : {})
-      }))
-    : [communitySkillSource(config.pluginCommunity)];
-  const skillHubClientCache = new Map<
-    string,
-    { client: SkillHubClient; acquisitions: SkillHubAcquisitionService }
-  >();
-  const skillHubCredentialWriter =
-    pool && secretsBox ? createPgSkillHubCredentialWriter(pool, secretsBox) : null;
-  const publicSkillNetwork = new SafeWebTransport({
-    proxyMode: config.websearch.proxyMode,
-    proxyUrl: config.websearch.proxyUrl,
-    noProxy: config.websearch.noProxy,
-    resolver: new DNSAddressResolver(config.websearch.dnsServers)
+  const {
+    skillPublications,
+    skillStoreSource,
+    skillHubTarget,
+    skillHubCredentialWriter,
+    skillHubFor,
+    skillHubUseRecorder,
+    installedCatalogOptions
+  } = assembleSkillsHub({
+    pool,
+    config,
+    app,
+    runtime,
+    skills,
+    artifacts,
+    secretsBox,
+    authorizeSkill,
+    standardPlugins,
+    standardSkillOwner,
+    nativeBundles,
+    accountBundles,
+    feishuBundle,
+    standardMcpSession: () => standardMcpSession
   });
-  app.addHook('onClose', () => publicSkillNetwork.close());
-  const skillHubFor = (
-    tenantId: string
-  ): { client: SkillHubClient; acquisitions: SkillHubAcquisitionService } | null => {
-    if (!pool || !skills || !artifacts || !skillPublications || !skillHubStore) return null;
-    const cached = skillHubClientCache.get(tenantId);
-    if (cached) return cached;
-    const policies = new PgPolicyStore(pool, dbSchema, config.websearch.defaultProvider);
-    const client = new SkillHubClient({
-      publicSkills: publicSkillSource(
-        publicSkillNetwork,
-        async () => tenantId,
-        async (id) => (await policies.read(id)).internetBlacklist
-      ),
-      sources: skillHubSources,
-      credentials: createPgSkillHubCredentialReader(pool, secretsBox, tenantId)
-    });
-    const acquisitions = new SkillHubAcquisitionService(
-      client,
-      skills,
-      artifacts,
-      skillPublications,
-      skillHubStore,
-      { target: skillHubTarget }
-    );
-    const entry = { client, acquisitions };
-    if (skillHubClientCache.size >= 64) {
-      const oldest = skillHubClientCache.keys().next().value;
-      if (oldest !== undefined) skillHubClientCache.delete(oldest);
-    }
-    skillHubClientCache.set(tenantId, entry);
-    return entry;
-  };
-
-  const installedCatalogOptions: InstalledCatalogOptions = {
-    service: skills,
-    memoryGuide: (actor, service) =>
-      installedMemoryGuide(standardMcpSession, actor, 'http-session', service),
-    hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
-    acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
-    resourceManagement: () => runtime.context.get('pluginResources')?.management,
-    standard: standardPlugins,
-    workspaceId: config.runtime.workspaceId,
-    ...(standardSkillOwner
-      ? {
-          standardSkillPublication: (tenantId: string, acquisitionKey: string) =>
-            standardSkillOwner.publicationOf(tenantId, acquisitionKey)
-        }
-      : {})
-  };
-  // §7.5 use-fact evidence sink for the execution authority: 'read'/'applied'
-  // facts arrive only from real dispatch assembly (verified bytes served /
-  // sealed pin accepted with a ledger run row). Hub ownership is tested per
-  // fact — locally authored skills record nothing. Facts are best-effort
-  // telemetry: a recorder failure is swallowed (the authority also guards)
-  // and never fails a run.
-  const skillHubUseRecorder: SkillUseRecorder | null = skillHubStore
-    ? {
-        record: async (fact) => {
-          const hub = skillHubFor(fact.tenantId);
-          if (!hub) return;
-          const acquisition = await hub.acquisitions.acquisitionOfSkill(
-            fact.tenantId,
-            fact.skillId
-          );
-          if (!acquisition) return;
-          await hub.acquisitions.recordUse({
-            tenantId: fact.tenantId,
-            principalUserId: fact.principal
-              ? fact.principal.kind === 'user'
-                ? fact.principal.id
-                : `${fact.principal.kind}:${fact.principal.id}`
-              : '',
-            runId: fact.runId,
-            skillId: fact.skillId,
-            revisionId: fact.revisionId,
-            entryContentDigest: fact.entryContentDigest,
-            useKind: fact.useKind,
-            dedupeKey: `hub:${fact.useKind}:${fact.runId ?? 'unbound'}:${fact.revisionId}`
-          });
-        }
-      }
-    : null;
   const agentPlatform = agentPlatformStore ? new AgentAuthoringService(agentPlatformStore) : null;
   const agentLifecycle = agentPlatformStore ? new AgentLifecycleService(agentPlatformStore) : null;
   const authorizeAgentAuthoring: AgentAuthoringAuthorization = async (actor, agent) => {
