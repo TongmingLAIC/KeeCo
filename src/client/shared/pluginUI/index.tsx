@@ -35,6 +35,19 @@ export interface SurfaceProps {
   event?: { kind: 'memory'; sessionId: string; callItemId: string };
   project?: { id: string; active: boolean; onBrowse?: () => void };
   onLocationChange?: (href: string) => void;
+  /**
+   * Composer dock bridge, supplied by the host to `session.composer.dock`
+   * contributions only. Prefill stages text for the person to review; it never
+   * submits. The optional attach payload joins the named plugin to the session
+   * composition through the ordinary selection owner, so the instruction can
+   * actually reach the plugin's session operation. Opening a tool reuses the
+   * existing workspace tab chain.
+   */
+  composerPrefill?: (
+    text: string,
+    attach?: { selection: import('@keeco/contracts').SessionPluginSelection; operations: string[] }
+  ) => void;
+  composerToolOpen?: (kind: 'browser') => void;
 }
 
 export interface UIContribution {

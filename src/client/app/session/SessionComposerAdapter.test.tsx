@@ -4,6 +4,7 @@ import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControl
 
 setPermissionSlotViews(registerPermissionViews);
 import { ConfigProvider } from 'antd';
+import { UISurfaceProvider, UISurfaceRegistry } from '../../shared/pluginUI/index';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**
  * 统一 Session — SessionComposerAdapter 迁入 test (US10).
@@ -28,6 +29,7 @@ import { prepareWorkContextChange } from '../../shared/auth/workContextNavigatio
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
+import { Context } from '@keeco/cordis';
 import { loadSessionCapabilities } from './sessionDraft';
 import {
   OfficePreviewProvider,
@@ -1207,37 +1209,47 @@ function renderWithProps(
       typeof SessionComposerAdapter
     >['queueEditRequest'];
     onQueueEditSettled?: () => void;
+    /** Registry carrying a stub `session.composer.dock` contribution for dock tests. */
+    surfaceRegistry?: import('../../shared/pluginUI/index').UISurfaceRegistry;
   }
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const scope = props.scope ?? 'new';
+  const surface = props.surfaceRegistry
+    ? ({ children }: { children: React.ReactNode }) => (
+        <UISurfaceProvider value={props.surfaceRegistry!}>{children}</UISurfaceProvider>
+      )
+    : undefined;
+  const Surface = surface ?? (({ children }: { children: React.ReactNode }) => children);
   const result = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <SessionComposerAdapter
-            contributions={props.contributions}
-            workspaceCommandError={props.workspaceCommandError}
-            freshStartKey={props.freshStartKey}
-            renderSurface={props.renderSurface}
-            attachedTop={props.attachedTop}
-            locked={props.locked}
-            showStart={props.showStart}
-            scope={scope}
-            session={session}
-            onSubmitted={props.onSubmitted}
-            projectContext={props.projectContext}
-            agentName={props.agentName}
-            agentInstallationId={props.agentInstallationId}
-            agentInstallationRevisionId={props.agentInstallationRevisionId}
-            onAgentChange={props.onAgentChange}
-            {...(props.agentId ? { agentId: props.agentId } : {})}
-            {...(props.commands ? { commands: props.commands } : {})}
-            onCreatorHumanInput={props.onCreatorHumanInput}
-            {...(props.prefill ? { prefill: props.prefill } : {})}
-            queueEditRequest={props.queueEditRequest}
-            onQueueEditSettled={props.onQueueEditSettled}
-          />
+          <Surface>
+            <SessionComposerAdapter
+              contributions={props.contributions}
+              workspaceCommandError={props.workspaceCommandError}
+              freshStartKey={props.freshStartKey}
+              renderSurface={props.renderSurface}
+              attachedTop={props.attachedTop}
+              locked={props.locked}
+              showStart={props.showStart}
+              scope={scope}
+              session={session}
+              onSubmitted={props.onSubmitted}
+              projectContext={props.projectContext}
+              agentName={props.agentName}
+              agentInstallationId={props.agentInstallationId}
+              agentInstallationRevisionId={props.agentInstallationRevisionId}
+              onAgentChange={props.onAgentChange}
+              {...(props.agentId ? { agentId: props.agentId } : {})}
+              {...(props.commands ? { commands: props.commands } : {})}
+              onCreatorHumanInput={props.onCreatorHumanInput}
+              {...(props.prefill ? { prefill: props.prefill } : {})}
+              queueEditRequest={props.queueEditRequest}
+              onQueueEditSettled={props.onQueueEditSettled}
+            />
+          </Surface>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -1249,29 +1261,31 @@ function renderWithProps(
         <QueryClientProvider client={client}>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <MemoryRouter>
-              <SessionComposerAdapter
-                contributions={next.contributions}
-                workspaceCommandError={next.workspaceCommandError}
-                freshStartKey={next.freshStartKey}
-                renderSurface={next.renderSurface}
-                attachedTop={next.attachedTop}
-                locked={next.locked}
-                showStart={next.showStart}
-                scope={next.scope ?? scope}
-                session={session}
-                onSubmitted={next.onSubmitted}
-                projectContext={next.projectContext}
-                agentName={next.agentName}
-                agentInstallationId={next.agentInstallationId}
-                agentInstallationRevisionId={next.agentInstallationRevisionId}
-                onAgentChange={next.onAgentChange}
-                {...(next.agentId ? { agentId: next.agentId } : {})}
-                {...(next.commands ? { commands: next.commands } : {})}
-                onCreatorHumanInput={next.onCreatorHumanInput}
-                {...(next.prefill ? { prefill: next.prefill } : {})}
-                queueEditRequest={next.queueEditRequest}
-                onQueueEditSettled={next.onQueueEditSettled}
-              />
+              <Surface>
+                <SessionComposerAdapter
+                  contributions={next.contributions}
+                  workspaceCommandError={next.workspaceCommandError}
+                  freshStartKey={next.freshStartKey}
+                  renderSurface={next.renderSurface}
+                  attachedTop={next.attachedTop}
+                  locked={next.locked}
+                  showStart={next.showStart}
+                  scope={next.scope ?? scope}
+                  session={session}
+                  onSubmitted={next.onSubmitted}
+                  projectContext={next.projectContext}
+                  agentName={next.agentName}
+                  agentInstallationId={next.agentInstallationId}
+                  agentInstallationRevisionId={next.agentInstallationRevisionId}
+                  onAgentChange={next.onAgentChange}
+                  {...(next.agentId ? { agentId: next.agentId } : {})}
+                  {...(next.commands ? { commands: next.commands } : {})}
+                  onCreatorHumanInput={next.onCreatorHumanInput}
+                  {...(next.prefill ? { prefill: next.prefill } : {})}
+                  queueEditRequest={next.queueEditRequest}
+                  onQueueEditSettled={next.onQueueEditSettled}
+                />
+              </Surface>
             </MemoryRouter>
           </ConfigProvider>
         </QueryClientProvider>
@@ -4832,4 +4846,73 @@ it('does not leak a failed queued-edit error after switching to another session 
     await Promise.resolve();
   });
   expect(screen.queryByText('旧会话编辑失败')).toBeNull();
+});
+
+it('routes a Web ops dock dispatch through the composition owner into the submit payload', async () => {
+  // The dock dispatch boundary: prefill text plus the session plugin
+  // selection ride one bridge call, and the send walks the ordinary
+  // submission with the plugin composition attached, so the instruction can
+  // reach the plugin's real session operation.
+  const ctx = new Context();
+  const registry = new UISurfaceRegistry(ctx);
+  const selection = {
+    installationId: 'installed-appweave',
+    controlVersion: 1,
+    operations: ['appweave.capture']
+  };
+  let dispatch: ((text: string, attach?: unknown) => void) | undefined;
+  function StubDock({ composerPrefill }: import('../../shared/pluginUI/index').SurfaceProps) {
+    useEffect(() => {
+      dispatch = composerPrefill;
+    });
+    return (
+      <button
+        onClick={() =>
+          composerPrefill?.('/appweave.capture 录制网站证据', {
+            selection,
+            operations: ['appweave.capture']
+          })
+        }
+      >
+        stub-capture
+      </button>
+    );
+  }
+  const fiber = ctx.plugin({
+    name: 'stub-dock-host',
+    inject: ['uiSurfaces'],
+    apply(dctx) {
+      dctx.uiSurfaces.register(dctx, {
+        pluginKey: 'keeco.webops',
+        version: '0.1.0',
+        contractVersion: 1,
+        id: 'keeco.webops.dock.stub',
+        slot: 'session.composer.dock',
+        load: async () => StubDock
+      });
+    }
+  });
+  await fiber;
+  const submit = okSubmit();
+  const view = renderWithProps(hookWith(submit), { surfaceRegistry: registry });
+  await waitFor(() => expect(dispatch).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: 'stub-capture' }));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('/appweave.capture 录制网站证据'));
+  expect(screen.getByTestId('plugin-count').textContent).toBe('1');
+  // Submission re-verifies the composition against the live session catalog.
+  get.mockResolvedValue({
+    items: [{ id: 'appweave', name: '灵玑织语', abilities: [], selectable: true, selection }]
+  });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: '/appweave.capture 录制网站证据',
+        plugins: [selection]
+      })
+    )
+  );
+  view.unmount();
+  await fiber.dispose();
 });

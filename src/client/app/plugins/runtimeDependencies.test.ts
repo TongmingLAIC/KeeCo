@@ -146,13 +146,17 @@ it('never publishes either legacy or typed contributions from an activation that
   });
   try {
     await runtime.ready;
+    // The host Web operations dock is a standing registration, not an
+    // activation product; strip it before asserting activation emptiness.
+    const activationEntries = () =>
+      runtime.registry.core.snapshot().filter((entry) => entry.id !== 'keeco.webops.dock');
     const observed: number[] = [];
     runtime.registry.core.subscribe(() => {
-      observed.push(runtime.registry.core.snapshot().length);
+      observed.push(activationEntries().length);
     });
     await runtime.reconcile({ bindings: [], modules: [descriptor(9)] });
     expect(observed.every((count) => count === 0)).toBe(true);
-    expect(runtime.registry.core.snapshot()).toEqual([]);
+    expect(activationEntries()).toEqual([]);
     expect(disposed).toBe(true);
     expect(runtime.clientFailures().size).toBe(1);
   } finally {

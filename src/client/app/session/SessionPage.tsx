@@ -2190,7 +2190,7 @@ function SessionPageContent() {
                     </div>
                     <SessionComposerAdapter
                       {...(interactionResourcesAvailable
-                        ? { onPluginWebsite: openPluginWebsite }
+                        ? { onPluginWebsite: openPluginWebsite, onOpenTool: openTool }
                         : {})}
                       questionPanel={
                         !remoteSession &&

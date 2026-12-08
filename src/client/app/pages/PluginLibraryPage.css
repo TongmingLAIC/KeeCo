@@ -531,3 +531,9 @@
 .plugin-record .plugin-detail-facts > div:has(.plugin-detail-references) {
   grid-column: 1 / -1;
 }
+
+/* Web 操作能力路径卡横跨整个货架（列表栅格中的一整行）。 */
+li.webops-path-slot {
+  list-style: none;
+  grid-column: 1 / -1;
+}

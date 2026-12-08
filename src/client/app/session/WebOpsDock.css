@@ -1,0 +1,6 @@
+/* Web 操作 dock：composer 顶部行内按钮组，随宿主 chrome 布局，不新增容器层次。 */
+.webops-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}

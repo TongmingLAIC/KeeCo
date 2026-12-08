@@ -1,10 +1,33 @@
 import { App as AntdApp } from 'antd';
+import { Context } from '@keeco/cordis';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SessionComposerInput from './SessionComposerInput';
+import { UISurfaceProvider, UISurfaceRegistry } from '../../shared/pluginUI/index';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 afterEach(cleanup);
+
+async function dockRegistry() {
+  const ctx = new Context();
+  const registry = new UISurfaceRegistry(ctx);
+  await ctx.plugin({
+    name: 'webops-dock-test-host',
+    inject: ['uiSurfaces'],
+    apply(dctx) {
+      dctx.uiSurfaces.register(dctx, {
+        pluginKey: 'keeco.webops',
+        version: '0.1.0',
+        contractVersion: 1,
+        id: 'keeco.webops.dock.test',
+        slot: 'session.composer.dock',
+        load: async () => () => <output data-testid="dock-stub">dock</output>
+      });
+    }
+  });
+  return registry;
+}
 it('preserves the reason a remote composer is locked instead of inviting a message', () => {
   const submit = vi.fn();
   const props = { remote: true, value: '保留草稿', onValueChange: vi.fn(), onSubmit: submit };
@@ -122,5 +145,51 @@ describe('selected session command toolbar', () => {
     expect(
       (screen.getByRole('button', { name: '移除指令 创建智能体' }) as HTMLButtonElement).disabled
     ).toBe(true);
+  });
+});
+
+describe('session composer dock', () => {
+  it('renders the registered dock for a local composer and forwards the bridge', async () => {
+    const registry = await dockRegistry();
+    const prefill = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UISurfaceProvider value={registry}>
+          <AntdApp>
+            <SessionComposerInput
+              value=""
+              onValueChange={vi.fn()}
+              onSubmit={vi.fn()}
+              composerDock={{ prefill, openTool: vi.fn() }}
+            />
+          </AntdApp>
+        </UISurfaceProvider>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByTestId('dock-stub')).toBeTruthy();
+  });
+
+  it('keeps the dock out of remote composers without touching the bridge', async () => {
+    const registry = await dockRegistry();
+    const prefill = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UISurfaceProvider value={registry}>
+          <AntdApp>
+            <SessionComposerInput
+              remote
+              value=""
+              onValueChange={vi.fn()}
+              onSubmit={vi.fn()}
+              composerDock={{ prefill, openTool: vi.fn() }}
+            />
+          </AntdApp>
+        </UISurfaceProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId('dock-stub')).toBeNull()
+    );
+    expect(prefill).not.toHaveBeenCalled();
   });
 });

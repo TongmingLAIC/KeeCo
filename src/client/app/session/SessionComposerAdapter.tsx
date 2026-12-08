@@ -105,6 +105,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import SessionStart from './SessionStart';
 import { consumeSessionLaunch, hasConsumedSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
+import { mergeWebOpsPin } from './webOpsModel';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
 import { useOfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
@@ -226,6 +227,11 @@ interface SessionComposerAdapterProps {
   session: UseSessionViewResult;
   onSubmitted?: () => void;
   onPluginWebsite?: (url: string, reveal: boolean) => Promise<string>;
+  /**
+   * Web 操作 dock 的即时浏览器入口：转发现有 workspace openTool 链。
+   * 无工作区标签页的宿主（如桌面首页）不提供，dock 相应隐藏该入口。
+   */
+  onOpenTool?: (kind: 'browser') => void;
   /** Session archived: input disabled (the server also refuses). */
   locked?: boolean;
   agentId?: string;
@@ -278,6 +284,7 @@ export default function SessionComposerAdapter({
   session,
   onSubmitted,
   onPluginWebsite,
+  onOpenTool,
   locked,
   agentId,
   agentInstallationId,
@@ -2929,6 +2936,22 @@ export default function SessionComposerAdapter({
             hasAdditionalContent={sendMode === 'steer' && Boolean(pendingAnnotations?.length)}
             remote={Boolean(remoteSession)}
             remoteAttachments={remoteAttachmentsAllowed}
+            composerDock={{
+              prefill: (text, attach) => {
+                // Web 操作 dock：预填指令的同时把产品加入会话插件组合（沿用
+                // 人工选择同一状态通道），指令才能触达插件的真实 session
+                // operation。文档范围处理与锁定会话沿用同一禁用门槛。
+                if (attach && !locked && !documentReferences.length)
+                  setSelectedPlugins((pins) =>
+                    mergeWebOpsPin(pins, attach.selection, attach.operations)
+                  );
+                valueRef.current = text;
+                setValue(text);
+                persist(text);
+                composerInput.current?.focus();
+              },
+              ...(onOpenTool ? { openTool: onOpenTool } : {})
+            }}
             features={{
               ...(preparingFresh || draftAdvice
                 ? {
