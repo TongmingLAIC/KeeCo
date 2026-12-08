@@ -117,7 +117,6 @@ import {
   modelCheckRequest,
   startVideoGatewayPump
 } from '@keeco/model-gateway';
-import { builtinTemplateManifest } from '@keeco/office';
 import {
   OptimizationRegistry,
   createOptimizationRegistryPlugin
@@ -153,16 +152,9 @@ import {
   defineComputerUsePlugin
 } from '@keeco/plugins/computer-use';
 import {
-  artifactTemplateBlobs,
-  createDocumentOfficePlugin,
   createOfficeUseTarget,
-  membershipVisibleTenants,
-  officeManagement,
-  officeProjection,
-  pgOfficeTemplateCatalog,
   verifySessionDocumentReferences,
-  type OfficeHost,
-  type OfficePluginOptions
+  type OfficeHost
 } from '@keeco/plugins/documents';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
@@ -316,7 +308,7 @@ import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
 import { pgModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
-import { assertOfficeControlEnabled, followOfficeHost } from './office-host-follow.js';
+import { assertOfficeControlEnabled } from './office-host-follow.js';
 import { isPeerRelayPath, registerPeerRelayRoutes } from './peer-relay.js';
 import { PluginClientAssets } from './plugin-client-assets.js';
 import { PluginUnavailableError } from './plugin-errors.js';
@@ -742,12 +734,8 @@ import { nativePluginHostPeers } from './native-plugin-runtime.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import {
   OFFICE_DEPLOYMENT_INSTALLATION,
-  createOfficePluginExecutorForHost,
   createOfficePluginToolInvoker,
-  firstPartyOfficeAuthorizer,
-  officeAttachmentsFromDocumentHost,
   officeHttpEnvelope,
-  officePluginGrantVerifier,
   type OfficeExecutorBinding
 } from './office-invoker.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
@@ -806,6 +794,7 @@ import { assembleRunOrchestration } from './composition/web/run-orchestration-as
 import { assembleMcp, registerInstalledMcpExecutors } from './composition/web/mcp-assembly.js';
 import { assembleContentServices } from './composition/web/content-services-assembly.js';
 import { assembleChannelAdapters } from './composition/web/channel-adapters-assembly.js';
+import { assembleOffice } from './composition/web/office-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1711,90 +1700,22 @@ async function buildAppCore(
           )
         }
       : null;
-  // Office (P14-5b production wiring): executor for agent plugin.keeco-office
-  // plus the frontend plugin-tool HTTP path. Requires the Document store and
-  // the artifact plane; without either the HTTP invoker stays null (503).
-  // B03/V86: the authorizer pins the deployment identity and re-checks host
-  // liveness on every dispatch — a disposed Office fiber refuses further
-  // calls instead of honoring a stale grant. It also admits the
-  // collaboration target's server-minted `collaboration:<runId>` family,
-  // exactly like the worker composition: the API's own dispatch loop
-  // executes native collaboration Office runs in-process, and without the
-  // prefix every such call is refused with permission_denied.
-  const officePluginOptions: OfficePluginOptions | null =
-    documentStore !== null && documentAttachments !== null
-      ? {
-          store: documentStore,
-          attachments: officeAttachmentsFromDocumentHost(documentAttachments),
-          // US09→US11: a confirmed human version fans out to every session
-          // holding the document (supersedes relation → stale dependent
-          // verifications). Fires AFTER the durable commit and never fails
-          // it; unwired (no session block yet) is a no-op.
-          onHumanVersionCommitted: (commit) =>
-            officeVersionPropagation ? officeVersionPropagation(commit) : Promise.resolve(),
-          ...(pool && artifacts
-            ? {
-                templates: pgOfficeTemplateCatalog(
-                  async (sql, params) => (await pool.query(sql, params as never[])).rows,
-                  artifactTemplateBlobs(artifacts),
-                  membershipVisibleTenants(
-                    async (sql, params) => (await pool.query(sql, params as never[])).rows
-                  ),
-                  builtinTemplateManifest,
-                  (action) =>
-                    pgTransaction(pool, (client) =>
-                      action(
-                        async (sql, params) => (await client.query(sql, params as never[])).rows
-                      )
-                    )
-                )
-              }
-            : {}),
-          installationAuthorizer: firstPartyOfficeAuthorizer({
-            installations: [OFFICE_DEPLOYMENT_INSTALLATION],
-            installationPrefixes: ['session:'],
-            // Agent plugin bindings seal the tenant's live plugin-platform
-            // installation id — admit exactly the durable grant rows (B03/V86).
-            ...(pool ? { liveGrant: officePluginGrantVerifier(pool) } : {}),
-            isLive: () => officeHost !== null && !officeHost.released,
-            onRefused: (reason) =>
-              monitor.record({
-                layer: 'L3',
-                level: 'warn',
-                component: 'office',
-                name: 'office.dispatch_refused',
-                message: reason
-              })
-          })
-        }
-      : null;
-  if (officePluginOptions) {
-    const officePlugin = createDocumentOfficePlugin({
-      ...officePluginOptions,
-      ...(skills && artifacts ? { skills, skillArtifacts: artifacts } : {})
-    });
-    const officeEntry = {
-      name: '@keeco/plugins/documents',
-      projection: runtimePluginControls
-        ? { ...officeProjection, management: officeManagement }
-        : officeProjection,
-      plugin: officePlugin
-    };
-    officeFiber = await composition.mount(
-      runtimePluginControls
-        ? runtimePluginControls.registration('keeco.office', officeEntry)
-        : officeEntry
-    );
-    officeHost = followOfficeHost(() => {
-      try {
-        return runtime.context.office ?? null;
-      } catch {
-        return null;
-      }
-    });
-    officeRuntime = createOfficePluginExecutorForHost(officeHost);
-    localTrustedExecutors.push(officeRuntime.executor);
-  }
+  const officeAssembly = await assembleOffice({
+    pool,
+    runtime,
+    monitor,
+    documentStore,
+    documentAttachments,
+    skills,
+    artifacts,
+    runtimePluginControls,
+    localTrustedExecutors,
+    officeVersionPropagation: () => officeVersionPropagation
+  });
+  const officePluginOptions = officeAssembly.officePluginOptions;
+  officeRuntime = officeAssembly.officeRuntime;
+  officeFiber = officeAssembly.officeFiber;
+  officeHost = officeAssembly.officeHost;
   // Reconcile every persisted active row against this process's actual owner.
   // A stale row without executable code or a live Cordis Fiber becomes failed.
   // HarnessInstallationService owns all executable installations. The legacy
