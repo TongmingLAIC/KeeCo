@@ -888,7 +888,7 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(history.style.width).toBe('300px');
     fireEvent.keyDown(separator, { key: 'Home' });
-    expect(history.style.width).toBe('200px');
+    expect(history.style.width).toBe('240px');
     fireEvent.keyDown(separator, { key: 'End' });
     expect(history.style.width).toBe('520px');
     Object.assign(separator, {
@@ -902,6 +902,10 @@ it('resizes the history column in both directions and restores the default width
     expect(history.style.width).toBe('400px');
     fireEvent.pointerMove(separator, { clientX: 2000 });
     expect(history.style.width).toBe('520px');
+    fireEvent.pointerMove(separator, { clientX: 0 });
+    expect(history.style.width).toBe('240px');
+    fireEvent.pointerMove(separator, { clientX: 2000 });
+    expect(history.style.width).toBe('520px');
     fireEvent.pointerUp(separator);
     expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
     fireEvent.doubleClick(separator);
@@ -913,6 +917,14 @@ it('resizes the history column in both directions and restores the default width
   } finally {
     setViewportWidth(previous);
   }
+});
+
+it('raises a stored width below the design floor back to the floor on mount', async () => {
+  appearance.compact = false;
+  localStorage.setItem('keeco.session.history-width', '200');
+  render(<Fixture initialEntry="/session/one" />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  expect(history.style.width).toBe('240px');
 });
 
 it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {
