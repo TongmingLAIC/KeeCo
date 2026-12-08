@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
 import { NodeCatalog } from '@keeco/plugins/authoring/client/agentWorkflow/components/NodeCatalog';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { setupI18n } from './i18n';
@@ -90,6 +90,12 @@ it('switches composer copy and plugin commands without replacing the input, draf
   expect(submit).not.toHaveBeenCalled();
   expect(mode).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Open extensions menu' }));
+  // Commands live in the cascade folder of the Add menu.
+  fireEvent.click(
+    within(screen.getByRole('listbox', { name: 'Add content' })).getByRole('button', {
+      name: /^Instructions/
+    })
+  );
   fireEvent.click(screen.getByRole('option', { name: /Plan/ }));
   expect(mode).toHaveBeenCalledExactlyOnceWith('plan');
   expect(input.value).toBe('保留用户草稿 Save');

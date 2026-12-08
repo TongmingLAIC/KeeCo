@@ -104,6 +104,11 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^指令/
+      })
+    );
     fireEvent.click(screen.getByRole('option', { name: /^权限/ }));
     expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
     expect(onValueChange).not.toHaveBeenCalled();
@@ -174,6 +179,11 @@ describe('AgentInputComposer', () => {
     const props = { value: '草稿', onValueChange, onSubmit, commands: [command] };
     const { rerender } = render(<AgentInputComposer {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^指令/
+      })
+    );
     fireEvent.click(screen.getByRole('option', { name: /^压缩/ }));
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(onValueChange).not.toHaveBeenCalled();
@@ -1289,6 +1299,7 @@ describe('AgentInputComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
     expect(within(panel).getByRole('option', { name: /^权限/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('option', { name: /\/总结/ }));
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
@@ -1406,8 +1417,12 @@ describe('AgentInputComposer', () => {
         .slice(0, 2)
     ).toEqual(['附件', '访问本地文件夹']);
     expect(within(panel).queryByRole('option', { name: /^插件/ })).toBeNull();
+    // 指令在 `+` 面板是级联文件夹， slash 面板仍是平铺 region。
+    expect(within(panel).queryByRole('region', { name: '指令' })).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
+    const commandFlyout = within(panel).getByRole('listbox', { name: '指令' });
     expect(
-      within(within(panel).getByRole('region', { name: '指令' }))
+      within(commandFlyout)
         .getAllByRole('option')
         .map((option) => option.querySelector('b')?.textContent)
     ).toEqual(['权限', '问答']);
@@ -1437,7 +1452,7 @@ describe('AgentInputComposer', () => {
     expect(onPluginOpen).toHaveBeenCalledOnce();
   });
 
-  it('keeps all skill options in Add without counts or a shortcut footer', () => {
+  it('keeps all skill options reachable from the Add skills folder with a count badge', () => {
     render(
       <AgentInputComposer
         value=""
@@ -1461,9 +1476,214 @@ describe('AgentInputComposer', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
+    const folder = within(panel).getByRole('button', { name: /^技能/ });
+    expect(within(folder).getByLabelText('8 项')).toBeTruthy();
+    expect(within(panel).queryByRole('option', { name: '技能 8' })).toBeNull();
+    fireEvent.click(folder);
     expect(within(panel).getByRole('option', { name: '技能 8' })).toBeTruthy();
     expect(within(panel).queryByText(/继续输入名称筛选/)).toBeNull();
     expect(panel.querySelector('footer')).toBeNull();
+  });
+
+  it('opens plus cascade folders on hover intent and lazy-browses plugins', () => {
+    vi.useFakeTimers();
+    try {
+      const onBrowse = vi.fn();
+      render(
+        <ComposerHarness
+          pluginControl={{
+            count: 0,
+            onOpen: vi.fn(),
+            palette: {
+              plugins: [
+                {
+                  id: 'p1',
+                  name: '网页阅读',
+                  description: '读取网页内容',
+                  onSelect: vi.fn()
+                }
+              ],
+              operations: [],
+              loading: false,
+              onBrowse,
+              onRetry: vi.fn()
+            }
+          }}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+      const panel = screen.getByRole('listbox', { name: '添加内容' });
+      const node = within(panel).getByRole('button', { name: /^插件/ });
+      expect(within(node).getByLabelText('1 项')).toBeTruthy();
+      expect(screen.queryByRole('listbox', { name: '插件' })).toBeNull();
+      fireEvent.mouseEnter(node);
+      act(() => {
+        vi.advanceTimersByTime(119);
+      });
+      expect(screen.queryByRole('listbox', { name: '插件' })).toBeNull();
+      // 挂载时 browsingPlugins 恒为 false；120ms 意图窗口内不应触发真正的浏览请求
+      expect(onBrowse).not.toHaveBeenCalledWith(true);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByRole('listbox', { name: '插件' })).toBeTruthy();
+      expect(onBrowse).toHaveBeenCalledWith(true);
+      // hover 展开不抢焦点：焦点保持在展开前的节点，不进入浮层
+      expect(document.activeElement).toBe(node);
+      const item = node.closest('.agent-home-palette-cascade-item') as Element;
+      fireEvent.mouseLeave(item);
+      act(() => {
+        vi.advanceTimersByTime(149);
+      });
+      expect(screen.getByRole('listbox', { name: '插件' })).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByRole('listbox', { name: '插件' })).toBeNull();
+      expect(onBrowse).toHaveBeenCalledWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('walks the plus cascade with ArrowRight, ArrowLeft and levelled Escape', () => {
+    render(<ComposerHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    const node = within(panel).getByRole('button', { name: /^指令/ });
+    node.focus();
+    fireEvent.keyDown(node, { key: 'ArrowRight' });
+    const flyout = screen.getByRole('listbox', { name: '指令' });
+    const firstOption = within(flyout).getByRole('option', { name: /^权限/ });
+    expect(document.activeElement).toBe(firstOption);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(node);
+    expect(screen.getByRole('listbox', { name: '指令' })).toBeTruthy();
+    // Esc 逐级：先只关子菜单并把焦点还给节点，再一次 Esc 才关整个面板回 + 按钮
+    fireEvent.keyDown(node, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: '指令' })).toBeNull();
+    expect(screen.getByRole('listbox', { name: '添加内容' })).toBeTruthy();
+    expect(document.activeElement).toBe(node);
+    fireEvent.keyDown(node, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开扩展菜单' }));
+  });
+
+  it('closes the plus palette from an outside click even with a flyout open', () => {
+    render(<ComposerHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
+    const flyout = screen.getByRole('listbox', { name: '指令' });
+    // 浮层在 palette DOM 内：点击浮层不算外点
+    fireEvent.pointerDown(within(flyout).getByRole('option', { name: /^权限/ }));
+    expect(screen.getByRole('listbox', { name: '添加内容' })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '指令' })).toBeNull();
+  });
+
+  it('inserts a plugin mention from the plus plugin folder and closes the palette', () => {
+    const onSelect = vi.fn();
+    render(
+      <ComposerHarness
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [{ id: 'p1', name: '网页阅读', description: '', onSelect }],
+            operations: [],
+            loading: false,
+            onBrowse: vi.fn(),
+            onRetry: vi.fn()
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('button', { name: /^插件/ }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: '插件' })).getByRole('option', { name: /网页阅读/ }));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+  });
+
+  it('hides the plugin count while loading and flags folder errors for retry', () => {
+    const onRetry = vi.fn();
+    render(
+      <ComposerHarness
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [],
+            operations: [],
+            loading: true,
+            onBrowse: vi.fn(),
+            onRetry
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    let panel = screen.getByRole('listbox', { name: '添加内容' });
+    const node = within(panel).getByRole('button', { name: /^插件/ });
+    expect(within(node).queryByLabelText(/项/)).toBeNull();
+    fireEvent.click(node);
+    expect(within(screen.getByRole('listbox', { name: '插件' })).getByText('正在读取插件…')).toBeTruthy();
+
+    cleanup();
+    render(
+      <ComposerHarness
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [],
+            operations: [],
+            loading: false,
+            error: '插件目录读取失败，请重试。',
+            onBrowse: vi.fn(),
+            onRetry
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    panel = screen.getByRole('listbox', { name: '添加内容' });
+    const errorNode = within(panel).getByRole('button', { name: /^插件/ });
+    expect(within(errorNode).getByText('!')).toBeTruthy();
+    fireEvent.click(errorNode);
+    const flyout = screen.getByRole('listbox', { name: '插件' });
+    expect(within(flyout).getByText('插件目录读取失败，请重试。')).toBeTruthy();
+    fireEvent.click(within(flyout).getByRole('option', { name: '重试读取插件' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('explains unavailable skills from the plus skills folder', () => {
+    render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        capabilities={[
+          {
+            id: 'skill',
+            label: '技能',
+            description: '',
+            icon: Sparkles,
+            disabledReason: '登录后可选择技能',
+            onToggle: vi.fn(),
+            items: []
+          }
+        ]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('button', { name: /^技能/ }));
+    const flyout = screen.getByRole('listbox', { name: '技能' });
+    expect(within(flyout).getByText('登录后可选择技能')).toBeTruthy();
   });
 
   it('exposes explicit host commands in their own plus-menu category', () => {
@@ -1477,6 +1697,7 @@ describe('AgentInputComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
     fireEvent.click(within(panel).getByRole('option', { name: /压缩\/compact/ }));
 
     expect(onCommandSelect).not.toHaveBeenCalled();
@@ -2577,6 +2798,7 @@ describe('AgentInputComposer capabilities', () => {
     let input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const add = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(add).getByRole('button', { name: /^技能/ }));
     expect(within(add).getByRole('option', { name: /Word文档/ })).toBeTruthy();
     fireEvent.click(within(add).getByRole('option', { name: /Word文档/ }));
     expect(input.value).toBe('/Word文档 ');
@@ -2605,11 +2827,9 @@ describe('AgentInputComposer capabilities', () => {
     expect(within(picker).queryByText('还没有可用的技能，可先在技能目录安装')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    expect(
-      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('option', {
-        name: /Word文档/
-      })
-    ).toBeTruthy();
+    const addPanel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(addPanel).getByRole('button', { name: /^技能/ }));
+    expect(within(addPanel).getByRole('option', { name: /Word文档/ })).toBeTruthy();
   });
 
   it('keeps the draft unchanged until an asynchronous skill choice is accepted', () => {
@@ -2635,6 +2855,11 @@ describe('AgentInputComposer capabilities', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^技能/
+      })
+    );
     fireEvent.click(screen.getByRole('option', { name: '待确认组合' }));
     expect(onToggle).toHaveBeenCalled();
     expect(onValueChange).not.toHaveBeenCalled();
@@ -2779,6 +3004,11 @@ describe('AgentInputComposer capabilities', () => {
   it('inserts skills from + and retains independent tool selections', () => {
     render(<CapabilityHarness onOpen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^技能/
+      })
+    );
     fireEvent.click(screen.getByRole('option', { name: /Word processor/ }));
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     expect(input.value).toBe('/Word processor ');

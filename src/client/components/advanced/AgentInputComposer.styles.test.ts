@@ -15,9 +15,18 @@ describe('AgentInputComposer add menu', () => {
   it('opens above the input and keeps expanded sections inside the scrollable menu', () => {
     expect(getRule('.agent-home-composer-palette')).toMatch(/bottom\s*:\s*calc\(100% \+ 10px\)/);
     expect(getRule('.agent-home-composer-palette')).toMatch(/overflow-y\s*:\s*auto/);
-    const sections = getRule('.agent-home-composer-palette.is-cascade .agent-home-palette-flyout');
-    expect(sections).toMatch(/position\s*:\s*relative/);
-    expect(sections).toMatch(/width\s*:\s*100%/);
+    const runtimeSections = getRule(
+      '.agent-home-composer-palette.is-cascade .agent-home-palette-flyout.is-runtime-mode'
+    );
+    expect(runtimeSections).toMatch(/position\s*:\s*relative/);
+    expect(runtimeSections).toMatch(/width\s*:\s*100%/);
+    // 级联文件夹浮层保持绝对定位：滚动的候选区会裁剪行内浮层，悬停桥也依赖它。
+    const cascadeFlyout = getRule('.agent-home-palette-flyout');
+    expect(cascadeFlyout).toMatch(/position\s*:\s*absolute/);
+    expect(cascadeFlyout).toMatch(/inset-inline-start\s*:\s*calc\(100% \+ 8px\)/);
+    const bridge = getRule('.agent-home-palette-cascade-item.is-open::after');
+    expect(bridge).toMatch(/content\s*:\s*''/);
+    expect(bridge).toMatch(/inset-inline-start\s*:\s*100%/);
   });
 
   it('separates Add menu groups with whitespace and a title instead of rules', () => {

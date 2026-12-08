@@ -701,6 +701,10 @@ export function AgentInputComposer({
   const fileDragDepthRef = useRef(0);
   const [fileDropActive, setFileDropActive] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  /** `+` 面板级联：当前展开的文件夹（仅 addMenu 分支使用；其余面板恒为 null）。 */
+  const [cascadeFolder, setCascadeFolder] = useState<'plugins' | 'skills' | 'commands' | null>(
+    null
+  );
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [pluginListOpen, setPluginListOpen] = useState(false);
@@ -1167,6 +1171,9 @@ export function AgentInputComposer({
     onBrowse?.(browsingPlugins);
     return () => onBrowse?.(false);
   }, [browsingPlugins]);
+  useEffect(() => {
+    if (!plusMenuOpen) setCascadeFolder(null);
+  }, [plusMenuOpen]);
   const pluginOptions = (
     composerPaletteKind === 'mention'
       ? (pluginPalette?.plugins ?? [])
@@ -1180,6 +1187,15 @@ export function AgentInputComposer({
     composerPaletteKind === 'skill';
   // Desktop and Web `+` is an Add menu: attachments first, then titled groups. Touch keeps its sheet.
   const addMenu = composerPaletteKind === 'plus' && !mobile;
+  // `+` 面板的插件文件夹是第三条懒加载通道：hover 意图或键盘展开时才请求目录，
+  // 与 `@`/`/` 的 browsingPlugins 互不影响（四类面板共享一个容器）。
+  const pluginsFolderOpen = addMenu && cascadeFolder === 'plugins';
+  useEffect(() => {
+    if (!pluginsFolderOpen) return;
+    const onBrowse = pluginPaletteRef.current?.onBrowse;
+    onBrowse?.(true);
+    return () => onBrowse?.(false);
+  }, [pluginsFolderOpen]);
   useComposerOverlayPosition(
     paletteRef,
     Boolean(composerPaletteKind),
@@ -1719,6 +1735,132 @@ export function AgentInputComposer({
   const skillSections = [...skillGroups.map(capabilitySection), quickSkillSection].filter(
     (section) => section !== null
   );
+  // `+` 技能文件夹用未过滤的技能组：userInvocable:false 的插件内技能仍可勾选，
+  // 只在 `$` 独立面板里被 skillGroups 过滤。
+  const skillCapabilityGroups = capabilities.filter((group) => group.id === 'skill');
+  // `+` 面板级联文件夹（仅 addMenu 分支消费）：插件/技能/指令各占一行，
+  // 子项浮层复用各面板现成的行结构与状态文案。mention/slash/skill 面板不受影响。
+  const cascadeBaseId = useId();
+  const cascadeFolders: ComposerCascadeFolder[] = !addMenu
+    ? []
+    : [
+        ...(pluginPalette
+          ? [
+              {
+                id: 'plugins' as const,
+                icon: AppWindow,
+                label: interfaceCopy('插件'),
+                count: pluginPalette.loading ? undefined : pluginPalette.plugins.length,
+                error: Boolean(pluginPalette.error),
+                disabled: pluginControl?.disabled,
+                content: (
+                  <>
+                    {pluginPalette.loading ? (
+                      <ContentState
+                        busy
+                        title={interfaceCopy('正在读取插件…')}
+                        className="agent-home-palette-empty"
+                      />
+                    ) : pluginPalette.error ? (
+                      <StatusNotice as="div" tone="error" role="alert">
+                        <p className="agent-home-palette-empty">{pluginPalette.error}</p>
+                        <ComposerPaletteOption
+                          icon={RotateCcw}
+                          name={interfaceCopy('重试读取插件')}
+                          description=""
+                          onSelect={pluginPalette.onRetry}
+                        />
+                      </StatusNotice>
+                    ) : pluginPalette.plugins.length ? (
+                      <div className="agent-home-palette-options">
+                        {pluginPalette.plugins.map((option) => (
+                          <ComposerPaletteOption
+                            key={option.id}
+                            icon={AppWindow}
+                            name={option.name}
+                            description={option.description}
+                            selected={option.selected}
+                            checkable
+                            disabled={inputDisabled || pluginControl?.disabled || option.disabled}
+                            onSelect={() => {
+                              option.onSelect();
+                              dismissComposerTrigger();
+                            }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+                        {interfaceCopy('暂无可用插件，请在插件目录安装并连接。')}
+                      </StatusNotice>
+                    )}
+                  </>
+                )
+              }
+            ]
+          : []),
+        ...(skillCapabilityGroups.length
+          ? [
+              {
+                id: 'skills' as const,
+                icon: spectrumIcons.skill,
+                label: interfaceCopy('技能'),
+                count: skillCapabilityGroups.some((group) => group.loading)
+                  ? undefined
+                  : skillCapabilityGroups.reduce((total, group) => total + group.items.length, 0),
+                error: skillCapabilityGroups.some((group) => Boolean(group.error)),
+                content: (
+                  <>
+                    {skillCapabilityGroups.map((group) => (
+                      <ComposerCapabilityList
+                        key={group.id}
+                        group={group}
+                        onPick={(item) => pickCapability(group, item, true)}
+                      />
+                    ))}
+                  </>
+                )
+              }
+            ]
+          : []),
+        {
+          id: 'commands' as const,
+          icon: TerminalSquare,
+          label: interfaceCopy('指令'),
+          count: commandSuggestions.length,
+          content: commandSuggestions.length ? (
+            <div className="agent-home-palette-options">
+              {commandSuggestions.map((command) => (
+                <ComposerPaletteOption
+                  key={command.id}
+                  icon={command.icon ?? TerminalSquare}
+                  mark={
+                    command.packageIcon && (
+                      <CapabilityCatalogMark
+                        category="plugins"
+                        src={command.packageIcon}
+                        size={20}
+                      />
+                    )
+                  }
+                  selected={command.selected}
+                  checkable={command.selected !== undefined}
+                  name={
+                    command.pending ? command.pendingName || command.name : command.name
+                  }
+                  description={composerHostCommandDescription(command)}
+                  disabled={command.disabled || command.pending}
+                  onSelect={() => selectComposerCommand(command)}
+                />
+              ))}
+            </div>
+          ) : (
+            <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+              {interfaceCopy('暂无可用指令')}
+            </StatusNotice>
+          )
+        }
+      ];
 
   function acceptComposerFiles(files: File[]) {
     if (!enabled.files || !onFilesSelected || files.length === 0) return;
@@ -3639,6 +3781,19 @@ export function AgentInputComposer({
                   ref={paletteRef}
                   onKeyDown={(event) => {
                     if (!shortcutPanelOpen || event.defaultPrevented) return;
+                    // 级联 Esc 兜底：焦点不在文件夹行内（例如停在附件行）时，
+                    // Esc 先只关子菜单并把焦点还给节点，再一次 Esc 才关整个面板。
+                    if (addMenu && cascadeFolder && event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setCascadeFolder(null);
+                      paletteRef.current
+                        ?.querySelector<HTMLButtonElement>(
+                          '.agent-home-palette-cascade-item > button[aria-expanded="true"]'
+                        )
+                        ?.focus();
+                      return;
+                    }
                     if (
                       event.key === 'ArrowRight' &&
                       event.target instanceof HTMLButtonElement &&
@@ -3801,12 +3956,22 @@ export function AgentInputComposer({
                   ) : (
                     <div className="agent-home-palette-groups">
                       {addMenu ? (
-                        fileOptionVisible || visibleExtensionActions.length ? (
-                          <div className="agent-home-palette-options compact">
-                            {attachmentOptions}
-                            {extensionOptions}
-                          </div>
-                        ) : null
+                        <>
+                          {fileOptionVisible || visibleExtensionActions.length ? (
+                            <div className="agent-home-palette-options compact">
+                              {attachmentOptions}
+                              {extensionOptions}
+                            </div>
+                          ) : null}
+                          {cascadeFolders.length ? (
+                            <ComposerCascadeFolders
+                              baseId={cascadeBaseId}
+                              folders={cascadeFolders}
+                              openId={cascadeFolder}
+                              onOpenChange={setCascadeFolder}
+                            />
+                          ) : null}
+                        </>
                       ) : (
                         <>
                           {visibleExtensionActions.length ? (
@@ -3821,40 +3986,40 @@ export function AgentInputComposer({
                               </div>
                             </section>
                           ) : null}
+                          {commandSuggestions.length ? (
+                            <section aria-label={interfaceCopy('指令')}>
+                              <h3>{interfaceCopy('指令')}</h3>
+                              <div className="agent-home-palette-options compact">
+                                {commandSuggestions.map((command) => (
+                                  <ComposerPaletteOption
+                                    key={command.id}
+                                    icon={command.icon ?? TerminalSquare}
+                                    mark={
+                                      command.packageIcon && (
+                                        <CapabilityCatalogMark
+                                          category="plugins"
+                                          src={command.packageIcon}
+                                          size={20}
+                                        />
+                                      )
+                                    }
+                                    selected={command.selected}
+                                    checkable={command.selected !== undefined}
+                                    name={
+                                      command.pending
+                                        ? command.pendingName || command.name
+                                        : command.name
+                                    }
+                                    description={composerHostCommandDescription(command)}
+                                    disabled={command.disabled || command.pending}
+                                    onSelect={() => selectComposerCommand(command)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          ) : null}
                         </>
                       )}
-                      {commandSuggestions.length ? (
-                        <section aria-label={interfaceCopy('指令')}>
-                          <h3>{interfaceCopy('指令')}</h3>
-                          <div className="agent-home-palette-options compact">
-                            {commandSuggestions.map((command) => (
-                              <ComposerPaletteOption
-                                key={command.id}
-                                icon={command.icon ?? TerminalSquare}
-                                mark={
-                                  command.packageIcon && (
-                                    <CapabilityCatalogMark
-                                      category="plugins"
-                                      src={command.packageIcon}
-                                      size={20}
-                                    />
-                                  )
-                                }
-                                selected={command.selected}
-                                checkable={command.selected !== undefined}
-                                name={
-                                  command.pending
-                                    ? command.pendingName || command.name
-                                    : command.name
-                                }
-                                description={composerHostCommandDescription(command)}
-                                disabled={command.disabled || command.pending}
-                                onSelect={() => selectComposerCommand(command)}
-                              />
-                            ))}
-                          </div>
-                        </section>
-                      ) : null}
                       {enabled.agents &&
                       (!pluginPalette ||
                         !normalizedTriggerQuery ||
@@ -3900,7 +4065,10 @@ export function AgentInputComposer({
                           )}
                         </section>
                       ) : null}
-                      {capabilities.map(capabilitySection)}
+                      {(addMenu
+                        ? capabilities.filter((group) => group.id !== 'skill')
+                        : capabilities
+                      ).map(capabilitySection)}
                       {enabled.runtimeModes && runtimeModes ? (
                         <section aria-label={interfaceCopy('执行机制')}>
                           <RuntimeModeMenu
@@ -4154,6 +4322,154 @@ function ComposerPaletteOption({
         </span>
       ) : null}
     </button>
+  );
+}
+
+/** `+` 面板级联菜单的一个文件夹：节点行 + 绝对定位的子项浮层（不 portal，随 palette 关闭）。 */
+interface ComposerCascadeFolder {
+  id: 'plugins' | 'skills' | 'commands';
+  icon: LucideIcon;
+  label: string;
+  /** undefined（加载中）与 0 都不显示计数徽章。 */
+  count?: number;
+  /** 目录读取失败：徽章显示 muted 的「!」。 */
+  error?: boolean;
+  disabled?: boolean;
+  content: ReactNode;
+}
+
+/**
+ * hover intent：开 120ms、关宽限 150ms；is-open 状态由 hover 与键盘共享同一 DOM。
+ * 浮层是 cascade item 的 absolute 子元素（在 paletteRef 内），外点关闭判定不受影响。
+ */
+function ComposerCascadeFolders({
+  baseId,
+  folders,
+  openId,
+  onOpenChange
+}: {
+  baseId: string;
+  folders: readonly ComposerCascadeFolder[];
+  openId: 'plugins' | 'skills' | 'commands' | null;
+  onOpenChange: (folder: 'plugins' | 'skills' | 'commands' | null) => void;
+}) {
+  const openTimer = useRef<number>();
+  const closeTimer = useRef<number>();
+  const keyboardOpen = useRef(false);
+  const itemRefs = useRef(new Map<string, HTMLDivElement>());
+  const flyoutRefs = useRef(new Map<string, HTMLDivElement>());
+  const clearTimers = useCallback(() => {
+    window.clearTimeout(openTimer.current);
+    window.clearTimeout(closeTimer.current);
+  }, []);
+  useEffect(() => clearTimers, [clearTimers]);
+  // 键盘展开把焦点送进浮层首项；hover 展开不抢焦点。
+  useEffect(() => {
+    if (!openId || !keyboardOpen.current) return;
+    keyboardOpen.current = false;
+    flyoutRefs.current
+      .get(openId)
+      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      ?.focus();
+  }, [openId]);
+  function focusFolderTrigger(id: string) {
+    itemRefs.current.get(id)?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }
+  function handleItemKeyDown(event: KeyboardEvent<HTMLDivElement>, id: string) {
+    if (event.key === 'Escape' && openId === id) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearTimers();
+      onOpenChange(null);
+      focusFolderTrigger(id);
+      return;
+    }
+    if (
+      event.key === 'ArrowLeft' &&
+      openId === id &&
+      flyoutRefs.current.get(id)?.contains(document.activeElement)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      // 回到父节点并保持子菜单展开。
+      focusFolderTrigger(id);
+    }
+  }
+  return (
+    <div className="agent-home-palette-cascade">
+      {folders.map((folder) => {
+        const open = openId === folder.id;
+        const badge = folder.error ? '!' : folder.count || '';
+        return (
+          <div
+            key={folder.id}
+            ref={(node) => {
+              if (node) itemRefs.current.set(folder.id, node);
+              else itemRefs.current.delete(folder.id);
+            }}
+            className={`agent-home-palette-cascade-item${open ? ' is-open' : ''}`}
+            onMouseLeave={() => {
+              clearTimers();
+              closeTimer.current = window.setTimeout(() => onOpenChange(null), 150);
+            }}
+            onKeyDown={(event) => handleItemKeyDown(event, folder.id)}
+          >
+            <button
+              type="button"
+              id={`${baseId}-${folder.id}-trigger`}
+              aria-haspopup="listbox"
+              aria-expanded={open}
+              aria-controls={open ? `${baseId}-${folder.id}-list` : undefined}
+              disabled={folder.disabled}
+              onMouseEnter={() => {
+                clearTimers();
+                if (!open) openTimer.current = window.setTimeout(() => onOpenChange(folder.id), 120);
+              }}
+              onClick={(event) => {
+                clearTimers();
+                // 鼠标点击 detail >= 1；键盘 Enter/Space 与程序化 click() 的 detail 为 0/缺失。
+                keyboardOpen.current = !(event.detail > 0);
+                onOpenChange(open ? null : folder.id);
+              }}
+            >
+              <folder.icon size={17} aria-hidden />
+              <span>
+                <b>{folder.label}</b>
+                {badge ? (
+                  <span
+                    className={`agent-home-palette-count${folder.error ? ' is-error' : ''}`}
+                    aria-label={
+                      folder.error ? undefined : interfaceCopy('{{v0}} 项', { v0: folder.count })
+                    }
+                  >
+                    {badge}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronRight
+                className="agent-home-palette-cascade-chevron"
+                size={14}
+                aria-hidden
+              />
+            </button>
+            {open ? (
+              <div
+                id={`${baseId}-${folder.id}-list`}
+                ref={(node) => {
+                  if (node) flyoutRefs.current.set(folder.id, node);
+                  else flyoutRefs.current.delete(folder.id);
+                }}
+                role="listbox"
+                aria-label={folder.label}
+                className="agent-home-palette-flyout"
+              >
+                {folder.content}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
