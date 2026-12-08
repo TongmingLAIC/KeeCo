@@ -74,6 +74,7 @@ export function WorkspaceTabs({
   active,
   full,
   resize,
+  subTabs,
   onSelect,
   onPin,
   onRename,
@@ -97,6 +98,8 @@ export function WorkspaceTabs({
   active: string | null;
   full: boolean;
   resize?: OfficePreviewResize;
+  /** Nested container tabs; only their dirty preview pinning rides on the strip. */
+  subTabs?: SessionTab[];
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
   onPin?: (key: string) => void;
   onRename?: (key: string, title: string) => Promise<void>;
@@ -124,9 +127,9 @@ export function WorkspaceTabs({
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
-    for (const tab of tabs)
+    for (const tab of [...tabs, ...(subTabs ?? [])])
       if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
-  }, [tabs, dirtyTabs, onPin]);
+  }, [tabs, subTabs, dirtyTabs, onPin]);
   const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active) && !compact);
   const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
@@ -240,7 +243,11 @@ export function WorkspaceTabs({
                               ? FolderTree
                               : tab.kind === 'start'
                                 ? Plus
-                                : FileText;
+                                : tab.kind === 'editor-container'
+                                  ? FolderTree
+                                  : tab.kind === 'browser-container'
+                                    ? Globe
+                                    : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -602,6 +609,11 @@ export function WorkspaceTabs({
                   resetKey={tab.key}
                   collectLoadFailures={
                     compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
+                  }
+                  // Container panes own their inner sub-panel loading surfaces; the nested
+                  // strip must stay reachable (not aria-hidden) while content settles.
+                  loadingBoundary={
+                    tab.kind !== 'editor-container' && tab.kind !== 'browser-container'
                   }
                 >
                   <FileEditingTab tabKey={tab.key}>

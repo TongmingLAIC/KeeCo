@@ -3,8 +3,10 @@ import type { RepositoryComparisonReference } from '@keeco/contracts';
 import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import {
+  browserContainerKey,
   browserNewTabKey,
   containerSubTabs,
+  editorContainerKey,
   emptyEditorContainer,
   normalizeWorkspaceView,
   projectWorkspaceView,
@@ -550,7 +552,9 @@ export function useWorkspaceTabs(
   const select = useCallback(
     (key: string) =>
       update((previous) =>
-        previous.tabs.some((tab) => tab.key === key)
+        previous.tabs.some((tab) => tab.key === key) ||
+        key === editorContainerKey ||
+        key === browserContainerKey
           ? { ...previous, active: key, lastActive: key }
           : previous
       ),
@@ -750,6 +754,58 @@ export function useWorkspaceTabs(
     },
     []
   );
+  /** Editor dock layout: tree width and collapsed state, persisted with the layout. */
+  const setEditorTree = useCallback(
+    (patch: { width?: number; collapsed?: boolean }) =>
+      update((previous) => {
+        const editor = previous.containers.editor;
+        if (!editor) return previous;
+        return {
+          ...previous,
+          containers: {
+            ...previous.containers,
+            editor: {
+              ...editor,
+              tree: {
+                ...editor.tree,
+                ...(patch.width !== undefined &&
+                Number.isFinite(patch.width) &&
+                patch.width > 0
+                  ? { width: patch.width }
+                  : {}),
+                ...(patch.collapsed === undefined ? {} : { collapsed: patch.collapsed })
+              }
+            }
+          }
+        };
+      }),
+    [update]
+  );
+  /** Terminal panel layout: visibility and height, persisted with the layout. */
+  const setTerminalPanel = useCallback(
+    (patch: { open?: boolean; height?: number }) =>
+      update((previous) => {
+        const editor = previous.containers.editor;
+        if (!editor) return previous;
+        return {
+          ...previous,
+          containers: {
+            ...previous.containers,
+            editor: {
+              ...editor,
+              terminalPanel: {
+                ...editor.terminalPanel,
+                ...patch,
+                ...(patch.height === undefined || (Number.isFinite(patch.height) && patch.height > 0)
+                  ? {}
+                  : { height: undefined })
+              }
+            }
+          }
+        };
+      }),
+    [update]
+  );
   const onKeyDown = useCallback(
     (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'preventDefault'>) => {
       if (
@@ -795,6 +851,12 @@ export function useWorkspaceTabs(
     updateSubLocation,
     ensureContainer,
     closeContainer,
+    setEditorTree,
+    setTerminalPanel,
+    // PR2 nested view: the raw top-level strip with container placeholders and the
+    // raw selection; `tabs`/`active` above stay the flat PR1 projection.
+    topTabs: current.tabs,
+    topActive: current.active,
     resumeKey: view.active ?? view.lastActive ?? view.tabs.at(-1)?.key,
     newTab,
     hide,

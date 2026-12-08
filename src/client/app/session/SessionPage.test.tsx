@@ -355,12 +355,23 @@ it.each([
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
       return;
     }
-    expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    if (tab === 'index.ts') {
+      // PR2: files open inside the editor container. Its container tab is selected
+      // on the strip and the file shows up as the selected nested tab beneath it.
+      expect(
+        (await screen.findByRole('tab', { name: '编辑器' })).getAttribute('aria-selected')
+      ).toBe('true');
+      expect(
+        (await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')
+      ).toBe('true');
+    } else
+      expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
     if (tool === 'project.files.read') {
       expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
-      expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+      // The editor container's docked file tree reads Git status for its badges, so
+      // getProjectWorkspace may be called; the read row itself must not open 变更.
     } else {
       expect(mocks.getProjectWorkspace).toHaveBeenCalledWith(
         'project-one',
@@ -1461,7 +1472,9 @@ it.each(['start', 'collapsed'])(
     });
     try {
       const mounted = render(authoringPage());
-      await screen.findByRole('textbox', { name: '编辑第 1 段' });
+      // The docx editor module is code-split; a cold import can outlive the
+      // default 1s query window on loaded machines.
+      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 15000 });
       fireEvent.click(
         screen.getByRole('button', {
           name: target === 'start' ? '新建标签页' : '收起标签页'

@@ -223,3 +223,17 @@
   gap: 6px;
   min-height: 44px;
 }
+
+/* Nested container close confirmation (PR2). */
+.sess-container-close-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+
+.sess-container-close-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
