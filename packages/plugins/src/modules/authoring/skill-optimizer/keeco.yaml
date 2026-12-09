@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: skill-optimizer
   title: 技能优化
-  description: 指导 KeeCo 优化已有技能：评测并改进技能指令，保留用途、权限和依赖，由用户确认是否采用。
+  description: KeeCo 在会话里优化已有技能时遵循的流程。它先选定个人库里真实存在的技能和评测套件，没有现成套件时由你提供开发案例和独立验证案例；你在卡片上确认预算后才开始实验。优化只改指令，用途、输入输出、模型、工具和依赖保持不变；改进要从样例里归纳出通用规则，而不是把案例答案写进指令，也不能靠删除工具要求、放宽权限或修改测试材料来制造提升。候选达到采用门槛并通过独立验证后，由你确认是否采用到个人库；没有可信提升时保留原版本。
   i18n:
     en:
       title: Skill optimization
-      description: 'Guides KeeCo through improving an existing skill: evaluate and revise its instructions while preserving its purpose, permissions and dependencies; adoption requires the user’s confirmation.'
+      description: 'The workflow KeeCo follows to optimize an existing skill in a conversation. It first selects a skill and an evaluation suite that really exist in your personal library; without a ready suite you provide the development cases and the independent validation cases, and the experiment starts only after you confirm the budget on the card. Only the instructions change: the purpose, inputs, outputs, model, tools and dependencies stay fixed. Improvements are general rules drawn from the samples, not case answers written into the instructions, and gains are not manufactured by dropping tool requirements, relaxing permissions or editing test material. Once a candidate meets the adoption threshold and passes independent validation, you decide whether to adopt it into your personal library; without a credible improvement the original version is kept.'
   tags:
     zh-CN:
       - 能力创建

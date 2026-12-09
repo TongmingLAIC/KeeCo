@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: skill-creator
   title: 技能创建
-  description: 指导 KeeCo 在会话里创建技能：编写技能指令和测试样例，验证结果，再提交发布确认。
+  description: KeeCo 在会话里创建技能时遵循的流程。它先明确用途、触发条件、输入输出和边界，再写成可执行的技能指令，包含具体步骤、质量标准、例子和失败处理；需要引用材料时，只携带本会话里已获授权材料的文本快照，不捏造来源。技能本身不授予工具权限，需要浏览器、本机操作或代码沙箱的技能，要先在目录里确认这些工具可用。草稿保存后用至少一个有明确预期的样例做真实测试，结果以执行回执为准；你只要草稿时到保存为止，发布由你在会话里的确认卡上决定。
   i18n:
     en:
       title: Skill creation
-      description: 'Guides KeeCo through creating a skill in a conversation: write the instructions and test cases, verify the results, then ask for publication confirmation.'
+      description: 'The workflow KeeCo follows to create a skill in a conversation. It settles the purpose, trigger, inputs, outputs and boundaries, then writes executable skill instructions with concrete steps, quality criteria, examples and failure handling. Reference material is limited to text snapshots of authorized material from this conversation, and sources are never invented. A skill grants no tool permissions by itself; one that needs the browser, the local computer or the code sandbox must first confirm in the catalog that those tools are available. After the draft is saved, at least one sample with a clear expectation is run for real and results rest on execution receipts. If you only want a draft, the work stops there; publication is decided by you on the confirmation card in the conversation.'
   tags:
     zh-CN:
       - 能力创建
