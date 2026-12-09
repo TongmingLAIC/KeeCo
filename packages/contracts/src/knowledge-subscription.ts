@@ -42,8 +42,7 @@ export type SubscriptionPlanDirectory = {
 };
 
 export function knowledgePlanSelection(
-  planId: string,
-  videoAvailable = false
+  planId: string
 ): Extract<SessionPluginSelection, { cordis: unknown }> {
   return {
     cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
@@ -52,19 +51,10 @@ export function knowledgePlanSelection(
       'knowledge.brief',
       'knowledge.video',
       // A brief can refuse an image CDN. Agreeing to admit it has to read and
-      // save networkHosts in this same session; speech tools are not a substitute.
+      // save networkHosts in this same session. Narration is configured from the
+      // plugin page's own session, not while reading a brief.
       'knowledge.config.get',
-      'knowledge.config.save',
-      // Narration tools travel together: choosing a voice leads to proving it, and
-      // a voice the person no longer wants has to be removable from the same talk.
-      ...(videoAvailable
-        ? [
-            'knowledge.speech.get',
-            'knowledge.speech.save',
-            'knowledge.speech.verify',
-            'knowledge.speech.voice.remove'
-          ]
-        : [])
+      'knowledge.config.save'
     ]
   };
 }
