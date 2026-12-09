@@ -21,10 +21,8 @@ export interface DataToolStorage {
     invocation: DataInvocation,
     args: Record<string, unknown>
   ): ReturnType<typeof syncDataDirectory>;
-  semanticIndex(): ReturnType<typeof DataSemanticIndex.open>;
-  publications(
-    archives?: Parameters<typeof DataPublications.open>[2]
-  ): ReturnType<typeof DataPublications.open>;
+  semanticIndex(): DataSemanticIndex;
+  publications(archives?: ConstructorParameters<typeof DataPublications>[2]): DataPublications;
 }
 
 /** Trusted built-in composition only. The host supplies its invocation-scoped, commit-guarded connection. */
@@ -40,7 +38,7 @@ export function createDataToolStorage(
       if (!projectFiles) throw new Error('data_project_files_unavailable');
       return syncDataDirectory(database, data, projectFiles, invocation, args);
     },
-    semanticIndex: () => DataSemanticIndex.open(database),
-    publications: (archives) => DataPublications.open(database, data, archives)
+    semanticIndex: () => new DataSemanticIndex(database),
+    publications: (archives) => new DataPublications(database, data, archives)
   };
 }

@@ -1,4 +1,3 @@
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
@@ -26,7 +25,6 @@ export async function dataCollections(
 ) {
   await authority.authorize(inv, tool === 'data.collection.create' ? 'store' : 'query');
   inv.signal.throwIfAborted();
-  await initializeDataCollections(db);
   if (tool === 'data.collection.create') {
     const args = dataCollectionSchemas[tool].parse(raw),
       id = newEntityId();
@@ -52,22 +50,11 @@ export async function dataCollections(
     nextOffset: rows.length > args.limit ? args.offset + args.limit : null
   };
 }
-export async function initializeDataCollections(db: SqliteDatabase) {
-  await db.migrate('data-collections', 1, [
-    {
-      sql: 'CREATE TABLE data_collections(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,name TEXT NOT NULL,created_at INTEGER NOT NULL)'
-    }
-  ]);
-  await migrateLocalOwnerTables(db, 'data_collections', [
-    { table: 'data_collections', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-  ]);
-}
 export async function resolveDataCollection(
   db: SqliteDatabase,
   inv: DataInvocation,
   collectionId: string
 ) {
-  await initializeDataCollections(db);
   const guard = dataCollectionReadGuard({ ...inv, collectionId })!;
   if (!(await db.query(guard.sql, guard.params)).rows.length)
     throw new Error('data_collection_unavailable');

@@ -22,11 +22,21 @@ import {
   applySkillPublicationSchema,
   applyWhiteboardSchema,
   applyCoreMemorySchema,
-  applyMeetingSchema
+  applyMeetingSchema,
+  applyDataSchema,
+  applyDataDeliverySchema
 } from '@keeco/local-schema';
 import { SqlModelPublicationRevisionStore } from '@keeco/model-gateway';
 import { SqlOptimizationStore } from '@keeco/optimization-runtime';
-import { DataModelBudget } from '@keeco/plugins/data';
+import {
+  DataAnswerLedger,
+  DataModelBudget,
+  DataPublications,
+  DataSemanticIndex,
+  DataSettingsStore,
+  SqlDataRepository,
+  UnifiedDataStore
+} from '@keeco/plugins/data';
 import { SqlAkoStore } from '@keeco/plugins/skills';
 import { SqlHubContributionStore, SqlSkillHubStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { createAgendaStore, type AgendaStore } from '@keeco/plugins/agenda';
@@ -168,4 +178,50 @@ export async function openSqliteCoreMemory<Actor>(
 ): Promise<ReturnType<typeof localCoreMemory<Actor>>> {
   await applyCoreMemorySchema(db);
   return localCoreMemory(sqliteEngine(db), authority, new CallGate());
+}
+
+export async function openSqliteDataRepository(db: SqliteDriverPort): Promise<SqlDataRepository> {
+  await applyDataSchema(db);
+  return new SqlDataRepository(sqliteEngine(db));
+}
+
+export async function openUnifiedDataStore(
+  db: SqliteDriverPort,
+  ...owners: [
+    ConstructorParameters<typeof UnifiedDataStore>[1],
+    ConstructorParameters<typeof UnifiedDataStore>[2],
+    ConstructorParameters<typeof UnifiedDataStore>[3]
+  ]
+): Promise<UnifiedDataStore> {
+  return new UnifiedDataStore(await openSqliteDataRepository(db), ...owners);
+}
+
+export async function openDataPublications(
+  db: ConstructorParameters<typeof DataPublications>[0],
+  data: UnifiedDataStore,
+  archives?: ConstructorParameters<typeof DataPublications>[2]
+): Promise<DataPublications> {
+  await applyDataSchema(db);
+  return new DataPublications(db, data, archives);
+}
+
+export async function openDataSemanticIndex(
+  db: ConstructorParameters<typeof DataSemanticIndex>[0]
+): Promise<DataSemanticIndex> {
+  await applyDataSchema(db);
+  return new DataSemanticIndex(db);
+}
+
+export async function openDataSettingsStore(
+  db: ConstructorParameters<typeof DataSettingsStore>[0]
+): Promise<DataSettingsStore> {
+  await applyDataSchema(db);
+  return new DataSettingsStore(db);
+}
+
+export async function openDataAnswerLedger(
+  db: ConstructorParameters<typeof DataAnswerLedger>[0]
+): Promise<DataAnswerLedger> {
+  await applyDataDeliverySchema(db);
+  return new DataAnswerLedger(db);
 }

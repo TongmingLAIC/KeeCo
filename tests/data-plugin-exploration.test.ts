@@ -12,12 +12,12 @@ import {
   exploreData,
   dataTextChunks,
   readDataRepresentations,
-  DataSemanticIndex,
   mutateDataGraph,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/modules/data/index.js';
+} from '@keeco/plugins/data';
 import { queryDataSql, dataSqlTableName } from '../packages/plugins/dist/modules/data/sql.js';
+import { openUnifiedDataStore, openDataSemanticIndex } from './helpers/local-stores.js';
 
 let root: string, db: SqliteDatabase, store: UnifiedDataStore, allowed: boolean;
 const inv: DataInvocation = {
@@ -32,7 +32,7 @@ beforeEach(async () => {
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   await ensureTestLocalOwner(db);
   allowed = true;
-  store = await UnifiedDataStore.open(
+  store = await openUnifiedDataStore(
     db,
     {
       read: async (_inv, source) => {
@@ -79,7 +79,7 @@ it.each([
   async (operation) => {
     const document = await add('Alpha knows Beta', 'document');
     const table = await add('name,amount\nAlpha,0.10\nBeta,0.20', 'table');
-    const index = await DataSemanticIndex.open(db);
+    const index = await openDataSemanticIndex(db);
     const graph =
       operation === 'graph.forget'
         ? await mutateDataGraph(store, inv, 'data.graph.replace', {

@@ -133,7 +133,6 @@
       "sqliteAgentPlatformOptions"
     ],
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
-    "packages/plugins/src/modules/data/repository-sqlite.ts": ["openSqliteDataRepository"],
     "packages/plugins/src/modules/office/template-catalog.ts": [
       "pgOfficeTemplateCatalog",
       "pgSql",
@@ -329,6 +328,18 @@
       "interaction_state"
     ],
     "packages/local-schema/src/core-memory.ts": ["memory_owner_legacy_commands"],
+    "packages/local-schema/src/data.ts": [
+      "data_answer_delivery",
+      "data_chunk_vectors",
+      "data_collections",
+      "data_directories",
+      "data_publication_builds",
+      "data_publication_exports",
+      "data_publication_heads",
+      "data_publication_readers",
+      "data_publications",
+      "data_settings"
+    ],
     "packages/model-gateway/src/catalog/sqlite.ts": [
       "model_catalog_account_preferences",
       "model_catalog_legacy_records",
@@ -362,18 +373,6 @@
       "agent_platform_state",
       "agent_platform_state_chunks"
     ],
-    "packages/plugins/src/modules/data/collections.ts": ["data_collections"],
-    "packages/plugins/src/modules/data/delivery.ts": ["data_answer_delivery"],
-    "packages/plugins/src/modules/data/directory.ts": ["data_directories"],
-    "packages/plugins/src/modules/data/owner-schema.ts": ["data_chunk_vectors"],
-    "packages/plugins/src/modules/data/publications.ts": [
-      "data_publication_builds",
-      "data_publication_exports",
-      "data_publication_heads",
-      "data_publication_readers",
-      "data_publications"
-    ],
-    "packages/plugins/src/modules/data/settings.ts": ["data_settings"],
     "packages/plugins/src/modules/external-agents/catalog-links.ts": [
       "native_agent_catalog_links",
       "native_agent_history"
@@ -524,13 +523,6 @@
     "packages/plugins/src/composition/publication-sqlite.ts",
     "packages/plugins/src/modules/agents/platform/src/sql-store.ts",
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts",
-    "packages/plugins/src/modules/data/collections.ts",
-    "packages/plugins/src/modules/data/delivery.ts",
-    "packages/plugins/src/modules/data/directory.ts",
-    "packages/plugins/src/modules/data/owner-schema.ts",
-    "packages/plugins/src/modules/data/publications.ts",
-    "packages/plugins/src/modules/data/repository-sqlite.ts",
-    "packages/plugins/src/modules/data/settings.ts",
     "packages/plugins/src/modules/directory/personal.ts",
     "packages/plugins/src/modules/external-agents/catalog-links.ts",
     "packages/plugins/src/modules/external-agents/project-grants.ts",

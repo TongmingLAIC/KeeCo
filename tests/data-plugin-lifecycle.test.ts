@@ -9,10 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { PersonalSkillOwner, SkillService, openSqliteSkillStore } from '@keeco/skills';
 import {
-  UnifiedDataStore,
-  DataAnswerLedger,
   textDigest,
-  DataPublications,
   syncDataDirectory,
   dataCollections,
   resolveDataCollection,
@@ -23,11 +20,16 @@ import {
   canonicalDataJson,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/modules/data/index.js';
+} from '@keeco/plugins/data';
 import {
   dataAnswerDeliveryError,
   dataAnswerReferences
 } from '../packages/plugins/src/modules/data/delivery.js';
+import {
+  openUnifiedDataStore,
+  openDataPublications,
+  openDataAnswerLedger
+} from './helpers/local-stores.js';
 let root: string, db: SqliteDatabase;
 const inv: DataInvocation = {
   subjectId: newEntityId(),
@@ -56,7 +58,7 @@ it('lists account-owned ingestion receipts and withdraws all session memberships
     digest: textDigest(text),
     readMode: 'conditional'
   };
-  const data = await UnifiedDataStore.open(
+  const data = await openUnifiedDataStore(
     db,
     { read: async () => readFile(file, 'utf8') },
     {},
@@ -101,7 +103,7 @@ it('keeps source scope across reopen and refuses guessed generations from anothe
   };
   const resources = { read: async () => readFile(file, 'utf8') };
   const authority = { authorize: async () => {} };
-  const first = await UnifiedDataStore.open(db, resources, {}, authority);
+  const first = await openUnifiedDataStore(db, resources, {}, authority);
   const saved = await first.store(inv, source, 'document', null, 'source.md');
   const other = { ...inv, sessionId: newEntityId() };
   expect(await first.catalog(other)).toEqual([]);
@@ -111,7 +113,7 @@ it('keeps source scope across reopen and refuses guessed generations from anothe
   );
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-  const reopened = await UnifiedDataStore.open(db, resources, {}, authority);
+  const reopened = await openUnifiedDataStore(db, resources, {}, authority);
   expect(await reopened.list(inv)).toHaveLength(1);
   expect(await reopened.list(other)).toEqual([]);
   // Explicit ingestion rechecks the source owner and binds only that source.
@@ -148,7 +150,7 @@ it('syncs only the selected directory, reuses unchanged generations and publishe
     })
   };
   const authority = { authorize: async () => {} };
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     db,
     {
       read: async (_inv, source) => {
@@ -172,7 +174,7 @@ it('syncs only the selected directory, reuses unchanged generations and publishe
   expect(preview).toMatchObject({ dryRun: true, changes: { added: ['selected/a.md'] } });
   expect(await store.list(inv)).toEqual([]);
   const first = (await syncDataDirectory(db, store, port, scoped, args)) as { buildId: string };
-  const publications = await DataPublications.open(db, store);
+  const publications = await openDataPublications(db, store);
   const one = (await publications.call(scoped, 'data.workspace.publish', {
     buildId: first.buildId
   })) as { id: string };
@@ -304,7 +306,7 @@ it('restores delivery constraints from the run ledger and keeps accounts and exe
     'running',
     JSON.stringify({ bindingId })
   ]);
-  let ledger = await DataAnswerLedger.open(db);
+  let ledger = await openDataAnswerLedger(db);
   // Structural delivery evidence only; no model or inference is supplied by this test.
   await ledger.record(inv.subjectId, runId, bindingId, {
     status: 'supported',
@@ -312,7 +314,7 @@ it('restores delivery constraints from the run ledger and keeps accounts and exe
   });
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-  ledger = await DataAnswerLedger.open(db);
+  ledger = await openDataAnswerLedger(db);
   const references = await ledger.references(inv.subjectId, bindingId);
   expect(references).toEqual(['source.md [text:0]']);
   expect(dataAnswerDeliveryError(references, { status: 'completed', summary: '已处理' })).toContain(

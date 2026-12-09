@@ -6,9 +6,9 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { textDigest, type DataInvocation, type VersionRef } from '@keeco/plugins/data';
-import { openSqliteDataRepository } from '../packages/plugins/src/modules/data/repository-sqlite.js';
 import { UnifiedDataStore } from '../packages/plugins/src/modules/data/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteDataRepository, openUnifiedDataStore } from './helpers/local-stores.js';
 
 it('selects the requested original before entering source visibility authorities', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-resource-selection-'));
@@ -212,7 +212,7 @@ it('selects all document and structured-table metadata for exactly the requested
       digest: textDigest(text),
       readMode: 'conditional'
     };
-    const store = await UnifiedDataStore.open(
+    const store = await openUnifiedDataStore(
       db,
       { read: async () => readFile(filename, 'utf8') },
       {},

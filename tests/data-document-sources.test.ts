@@ -16,7 +16,6 @@ import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import { documentResources } from '../packages/plugins/src/modules/data/adapters/documents.js';
 import {
   DataPublications,
-  UnifiedDataStore,
   exploreData,
   dataCollections,
   resolveDataCollection,
@@ -30,6 +29,7 @@ import {
   DataSourceConsumption
 } from '@keeco/plugins/data/host/source-consumption';
 import { localDataArchives, dataArchiveSource } from '@keeco/plugins/data/host/archives';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -93,13 +93,13 @@ async function world() {
 }
 async function collectionPublication() {
   const w = await world();
-  const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+  const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
   const created = (await dataCollections(w.db, data.authority, w.inv, 'data.collection.create', {
     name: 'Retained document'
   })) as { collectionId: string };
   const inv = await resolveDataCollection(w.db, w.inv, created.collectionId);
   const stored = await data.store(inv, w.source, 'document', null, 'source.md');
-  const publications = await DataPublications.open(w.db, data);
+  const publications = await openDataPublications(w.db, data);
   const build = (await publications.call(inv, 'data.workspace.prepare', {
     generationIds: [stored.generationId]
   })) as { buildId: string };
@@ -311,9 +311,9 @@ it('rejects a changed conditional source while retaining an explicitly immutable
 
 it('reads an actual frozen document revision after editing while live reads still refuse it', async () => {
   const w = await world();
-  const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+  const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
   const stored = await data.store(w.inv, w.source, 'document', null, 'source.md');
-  const publications = await DataPublications.open(w.db, data);
+  const publications = await openDataPublications(w.db, data);
   const build = (await publications.call(w.inv, 'data.workspace.prepare', {
     generationIds: [stored.generationId]
   })) as { buildId: string };
@@ -361,9 +361,9 @@ it.each(['frozen-build', 'published-build', 'revision'] as const)(
   'consumes the actual %s after the original document changes',
   async (kind) => {
     const w = await world();
-    const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+    const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
     const stored = await data.store(w.inv, w.source, 'document', null, 'source.md');
-    const publications = await DataPublications.open(w.db, data);
+    const publications = await openDataPublications(w.db, data);
     const build = (await publications.call(w.inv, 'data.workspace.prepare', {
       generationIds: [stored.generationId]
     })) as { buildId: string };
@@ -415,9 +415,9 @@ it.each(['frozen-build', 'published-build', 'revision'] as const)(
 
 it('consumes original multi-revision history evidence after the live document and history page change', async () => {
   const w = await world();
-  const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+  const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
   const stored = await data.store(w.inv, w.source, 'document', null, 'source.md');
-  const publications = await DataPublications.open(w.db, data);
+  const publications = await openDataPublications(w.db, data);
   const publish = async (generationId: string) => {
     const build = (await publications.call(w.inv, 'data.workspace.prepare', {
       generationIds: [generationId]
@@ -479,9 +479,9 @@ it.each(['parent', 'epoch', 'generations', 'changes'] as const)(
   'rejects mismatched original prepare %s facts even for an accessible source',
   async (change) => {
     const w = await world();
-    const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+    const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
     const stored = await data.store(w.inv, w.source, 'document', null, 'source.md');
-    const publications = await DataPublications.open(w.db, data);
+    const publications = await openDataPublications(w.db, data);
     const args = { generationIds: [stored.generationId] };
     const output = (await publications.call(w.inv, 'data.workspace.prepare', args)) as Record<
       string,
@@ -530,9 +530,9 @@ it.each(['parent', 'epoch', 'generations', 'changes'] as const)(
 
 it('keeps a prepared build live and rejects forged retained digests and outside sources', async () => {
   const w = await world();
-  const data = await UnifiedDataStore.open(w.db, w.resources, {}, { authorize: async () => {} });
+  const data = await openUnifiedDataStore(w.db, w.resources, {}, { authorize: async () => {} });
   const stored = await data.store(w.inv, w.source, 'document', null, 'source.md');
-  const publications = await DataPublications.open(w.db, data);
+  const publications = await openDataPublications(w.db, data);
   const prepared = (await publications.call(w.inv, 'data.workspace.prepare', {
     generationIds: [stored.generationId]
   })) as { buildId: string };
@@ -594,7 +594,7 @@ it('consumes original export and restored-build evidence while retaining the rea
         return resources.authorizeRead(inv, source);
       }
     });
-    const data = await UnifiedDataStore.open(
+    const data = await openUnifiedDataStore(
       w.db,
       consumed.resources,
       {},
@@ -610,7 +610,7 @@ it('consumes original export and restored-build evidence while retaining the rea
         }
       }
     );
-    const publications = await DataPublications.open(w.db, data, {
+    const publications = await openDataPublications(w.db, data, {
       put: async (content, name, idempotencyKey) => {
         expect(active).toBe(0);
         const saved = await artifacts.put({

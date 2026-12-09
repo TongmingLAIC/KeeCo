@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { SqliteDatabase } from '@keeco/storage';
 import { versionRefSchema, type DataInvocation, type VersionRef } from './contracts.js';
 import {
   withDataRead,
@@ -11,7 +10,6 @@ import {
 import { parseDataTables } from './tables.js';
 import { parseTable } from './csv.js';
 import type { DataRepository } from './repository.js';
-import { openSqliteDataRepository } from './repository-sqlite.js';
 export const textDigest = (text: string) =>
   `sha256:${createHash('sha256').update(text).digest('hex')}`;
 export const sourceTextDigest = (source: VersionRef) => source.extraction?.digest ?? source.digest;
@@ -40,14 +38,6 @@ export class UnifiedDataStore {
     readonly models: DataModels,
     readonly authority: DataAuthority
   ) {}
-  static async open(
-    db: SqliteDatabase,
-    resources: DataResourceOwner,
-    models: DataModels,
-    authority: DataAuthority
-  ) {
-    return new UnifiedDataStore(await openSqliteDataRepository(db), resources, models, authority);
-  }
   async store(
     inv: DataInvocation,
     source: VersionRef,
