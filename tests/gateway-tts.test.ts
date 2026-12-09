@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   gatewayTtsSynthesize,
   rejectionReason,
+  resolveGatewayTts,
   transportReason,
   upstreamExcerpt,
   type GatewayTtsOptions
@@ -259,6 +260,59 @@ describe('gateway TTS failure reporting', () => {
     const error = await synthesize().catch((cause: unknown) => cause);
     expect((error as Error).message).toBe('app_host_speech_upstream_rejected_502');
     expect(pulled).toBeLessThan(50);
+  });
+});
+
+// The protocol is the one the model's route was bound to, read off the route
+// rather than tried in turn against the catalog.
+describe('gateway TTS protocol binding', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000004';
+  const optionsFor = (routeProtocol: string) =>
+    ({
+      store: {
+        getModel: async () => ({
+          id: modelId,
+          tenantId: provider.tenantId,
+          ownerUserId: null,
+          status: 'enabled',
+          modelId: 'volcengine:seed-tts-2.0'
+        }),
+        findModelsByIdentifier: async () => [],
+        // The route the model was created with carries its protocol.
+        listRoutes: async () => [
+          {
+            id: route.id,
+            tenantId: provider.tenantId,
+            modelCatalogId: modelId,
+            providerId: provider.id,
+            upstreamModelId: 'seed-tts-2.0',
+            priority: 100,
+            weight: 100,
+            status: 'enabled',
+            protocol: routeProtocol
+          }
+        ],
+        getProvider: async () => ({ ...provider, credentialRef: 'sealed' }),
+        getRoute: async () => null,
+        listGrants: async () => []
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' }
+    }) as unknown as GatewayTtsOptions;
+
+  it('binds the caption style to the protocol the route was created with', async () => {
+    const volcengine = await resolveGatewayTts(optionsFor('volcengine.tts.http'), modelId);
+    expect(volcengine?.speechCues).toBe('word-timeline');
+    expect(volcengine?.binding.route.protocol).toBe('volcengine.tts.http');
+    const volcengine3 = await resolveGatewayTts(optionsFor('volcengine.tts-3.http'), modelId);
+    expect(volcengine3?.speechCues).toBe('word-timeline');
+    expect(volcengine3?.binding.route.protocol).toBe('volcengine.tts-3.http');
+    const openai = await resolveGatewayTts(optionsFor('openai.audio.speech'), modelId);
+    expect(openai?.speechCues).toBe('segment-duration');
+  });
+
+  it('is not a synthesis voice when its route speaks another protocol', async () => {
+    expect(await resolveGatewayTts(optionsFor('openai.chat'), modelId)).toBeNull();
   });
 });
 

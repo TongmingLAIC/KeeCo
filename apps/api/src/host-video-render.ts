@@ -185,9 +185,11 @@ export async function renderHostVideo(options: {
     // escape the filename per FFmpeg's filter-quoting rules (':' and '\' must
     // be escaped) and keep it relative because runFfmpeg sets cwd to root.
     const srtName = basename(subtitlePath).replace(/([:\\])/g, '\\$1');
+    // MarginV is the gap between the lowest caption line and the bottom edge;
+    // libass stacks further lines upward, so a multi-line cue keeps that gap.
     chains.push(
       `${videoLabel}subtitles=${srtName}:force_style=` +
-        `'FontName=Microsoft YaHei,FontSize=32,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=48,Bold=1'[vout]`
+        `'FontName=Microsoft YaHei,FontSize=32,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=16,Bold=1'[vout]`
     );
 
     const output = join(root, 'brief.mp4');

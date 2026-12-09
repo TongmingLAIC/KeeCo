@@ -5,15 +5,20 @@ import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { speechDiagnosticOf } from './gateway-tts.js';
+import {
+  cuesFromSegmentDurations,
+  cuesFromWordTimeline,
+  formatSpeechCues,
+  type TimedWord
+} from './speech-cues.js';
 
 const exec = promisify(execFile);
 const requestSchema = z.strictObject({
   segments: z.array(z.string().trim().min(1).max(100)).min(1).max(24)
 });
-const timestamp = (seconds: number) => {
-  const ms = Math.round(seconds * 1000);
-  return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
-};
+const MAX_AUDIO_BYTES = 8_000_000;
+const MAX_DURATION_SECONDS = 240;
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 /** libass does not reliably wrap unspaced CJK SRT text; bound each visual line. */
 export function formatApplicationSpeechCue(text: string): string {
@@ -38,7 +43,35 @@ export function formatApplicationSpeechCue(text: string): string {
   return lines.join('\n');
 }
 
-/** Explicit desktop speech backend. No fallback voices; providers are operator-configured. */
+/** Per-utterance synthesis: the protocol declares `segment-duration` captions. */
+export interface SegmentSpeechVoice {
+  modelId: string;
+  voice: string;
+  synthesize(input: {
+    text: string;
+    model: string;
+    voice: string;
+    signal: AbortSignal;
+  }): Promise<Uint8Array>;
+}
+
+/** Whole-narration synthesis: the protocol declares `word-timeline` captions. */
+export interface TimelineSpeechVoice {
+  modelId: string;
+  voice: string;
+  synthesizeTimeline(input: {
+    text: string;
+    model: string;
+    voice: string;
+    signal: AbortSignal;
+  }): Promise<{ audio: Uint8Array; words: TimedWord[] }>;
+}
+
+/**
+ * Explicit desktop speech backend. No fallback voices; providers are operator-configured.
+ * The caller passes `timelineVoice` only for a protocol declared `word-timeline`
+ * and `gatewayTts` otherwise, so the caption style is fixed by the protocol.
+ */
 export async function synthesizeApplicationSpeech(
   value: unknown,
   options: {
@@ -47,29 +80,28 @@ export async function synthesizeApplicationSpeech(
     assertCurrent(): Promise<void>;
     /**
      * Gateway-backed TTS resolved through the personal model catalog. When
-     * supplied, `speechProvider: 'gateway-tts'` synthesizes through any
-     * OpenAI-compatible `/audio/speech` route (e.g. DashScope qwen3-tts)
-     * instead of a local OS voice. Mac hosts may keep 'macos-speech'.
+     * supplied, `speechProvider: 'gateway-tts'` synthesizes one utterance per
+     * segment through any OpenAI-compatible `/audio/speech` route (e.g.
+     * DashScope qwen3-tts) instead of a local OS voice. Mac hosts may keep
+     * 'macos-speech'.
      */
-    gatewayTts?: {
-      modelId: string;
-      voice: string;
-      synthesize(input: {
-        text: string;
-        model: string;
-        voice: string;
-        signal: AbortSignal;
-      }): Promise<Uint8Array>;
-    };
+    gatewayTts?: SegmentSpeechVoice;
+    /** A synthesis protocol that reports word timings; it synthesizes the whole narration at once. */
+    timelineVoice?: TimelineSpeechVoice;
   }
 ) {
   const { segments } = requestSchema.parse(value);
   if (segments.join('').length > 800) throw new Error('app_host_speech_budget_exhausted');
   const { speechProvider, speechVoice, ffmpeg, ffprobe } = options.configuration;
-  const gateway = speechProvider === 'gateway-tts' ? options.gatewayTts : undefined;
+  const timeline = speechProvider === 'gateway-tts' ? options.timelineVoice : undefined;
+  const gateway = timeline
+    ? undefined
+    : speechProvider === 'gateway-tts'
+      ? options.gatewayTts
+      : undefined;
   const osVoice = speechProvider === 'macos-speech' ? speechVoice : undefined;
-  if (gateway) {
-    if (!gateway.modelId || !gateway.voice || !ffmpeg || !ffprobe)
+  if (gateway || timeline) {
+    if (!(gateway ?? timeline)?.modelId || !(gateway ?? timeline)?.voice || !ffmpeg || !ffprobe)
       throw new Error('app_host_speech_unavailable');
   } else if (
     process.platform !== 'darwin' ||
@@ -99,6 +131,47 @@ export async function synthesizeApplicationSpeech(
       ).stdout.trim()
     );
   try {
+    if (timeline) {
+      // One request for the whole narration: the word timeline is relative to
+      // this one audio stream, so it must not be re-cut or re-encoded.
+      await options.assertCurrent();
+      const narration = segments.join('');
+      const speech = await timeline
+        .synthesizeTimeline({
+          text: narration,
+          model: timeline.modelId,
+          voice: timeline.voice,
+          signal: options.signal
+        })
+        .catch((cause: unknown) => {
+          if (options.signal.aborted) throw cause;
+          const error =
+            cause instanceof Error ? cause : new Error('app_host_speech_upstream_invalid');
+          throw Object.assign(error, {
+            speechDiagnostic: {
+              ...speechDiagnosticOf(error),
+              segmentIndex: 0,
+              segmentCount: segments.length
+            }
+          });
+        });
+      if (!speech.audio?.length || speech.audio.length > MAX_AUDIO_BYTES)
+        throw new Error('app_host_speech_upstream_invalid');
+      const audio = join(root, 'voice.mp3');
+      await writeFile(audio, speech.audio, { mode: 0o600 });
+      const duration = await probe(audio);
+      if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION_SECONDS)
+        throw new Error('app_host_speech_duration_invalid');
+      const cues = formatSpeechCues(cuesFromWordTimeline(segments, speech.words, duration));
+      await options.assertCurrent();
+      return {
+        audio: (await readFile(audio)).toString('base64'),
+        subtitles: Buffer.from(cues).toString('base64'),
+        duration,
+        provider: 'gateway-tts',
+        voice: `${timeline.modelId}:${timeline.voice}`
+      };
+    }
     if (!gateway) {
       const voices = (await run('/usr/bin/say', ['-v', '?'])).stdout;
       if (
@@ -108,8 +181,7 @@ export async function synthesizeApplicationSpeech(
       )
         throw new Error('app_host_speech_voice_unavailable');
     }
-    let duration = 0;
-    const cues: string[] = [],
+    const durations: number[] = [],
       files: string[] = [];
     for (const [index, text] of segments.entries()) {
       await options.assertCurrent();
@@ -136,7 +208,7 @@ export async function synthesizeApplicationSpeech(
               speechDiagnostic: { ...diagnostic, ...position }
             });
           });
-        if (!speech?.length || speech.length > 8000000)
+        if (!speech?.length || speech.length > MAX_AUDIO_BYTES)
           throw new Error('app_host_speech_upstream_invalid');
         await writeFile(audio, speech, { mode: 0o600 });
       } else {
@@ -146,14 +218,20 @@ export async function synthesizeApplicationSpeech(
         await run('/usr/bin/say', ['-v', osVoice!, '-r', '230', '-f', input, '-o', audio]);
       }
       const seconds = await probe(audio);
-      if (!Number.isFinite(seconds) || seconds <= 0 || duration + seconds > 240)
+      // Checked per segment so an over-long narration stops before spending more synthesis.
+      if (
+        !Number.isFinite(seconds) ||
+        seconds <= 0 ||
+        sum(durations) + seconds > MAX_DURATION_SECONDS
+      )
         throw new Error('app_host_speech_duration_invalid');
-      cues.push(
-        `${index + 1}\n${timestamp(duration)} --> ${timestamp(duration + seconds)}\n${formatApplicationSpeechCue(text)}\n`
-      );
-      duration += seconds;
-      files.push(`file '${join(root, `${index}.${gateway ? 'mp3' : 'aiff'}`)}'`);
+      durations.push(seconds);
+      files.push(`file '${audio}'`);
     }
+    const duration = sum(durations);
+    const cues = formatSpeechCues(
+      cuesFromSegmentDurations(segments, durations, formatApplicationSpeechCue)
+    );
     await writeFile(join(root, 'list.txt'), files.join('\n'));
     await run(ffmpeg, [
       '-y',
@@ -173,10 +251,11 @@ export async function synthesizeApplicationSpeech(
     ]);
     await options.assertCurrent();
     const audio = await readFile(join(root, 'voice.mp3'));
-    if (!audio.length || audio.length > 8000000) throw new Error('app_host_speech_size_limit');
+    if (!audio.length || audio.length > MAX_AUDIO_BYTES)
+      throw new Error('app_host_speech_size_limit');
     return {
       audio: audio.toString('base64'),
-      subtitles: Buffer.from(cues.join('\n')).toString('base64'),
+      subtitles: Buffer.from(cues).toString('base64'),
       duration,
       provider: gateway ? 'gateway-tts' : 'macos-speech',
       voice: gateway ? `${gateway.modelId}:${gateway.voice}` : osVoice

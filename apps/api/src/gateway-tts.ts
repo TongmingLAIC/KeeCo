@@ -1,20 +1,28 @@
 /**
- * Gateway-backed host speech: resolves an `openai.audio.speech` route from the
- * personal model catalog and synthesizes one utterance per request.
- *
- * Any OpenAI-compatible `/audio/speech` provider works (DashScope
- * compatible-mode qwen3-tts, OpenAI itself, …). Credentials stay inside this
- * trusted boundary; the host speech port never sees them.
+ * Gateway-backed host speech: resolves a speech-synthesis route from the personal
+ * model catalog and synthesizes narration for it. Any OpenAI-compatible
+ * `/audio/speech` provider works (DashScope compatible-mode qwen3-tts, OpenAI
+ * itself, …); Volcengine Doubao speaks its own HTTPS protocol. Credentials stay
+ * inside this trusted boundary; the host speech port never sees them.
  */
 import { Buffer } from 'node:buffer';
+import { lookupProtocol, type SpeechCueStyle } from '@keeco/model-adapters';
 import {
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
+  modelCandidates,
   resolveAuthorizedModel,
   type ModelCatalogStore,
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import { versionedSpeechBase } from './gateway-tts-base.js';
+import {
+  VOLCENGINE_TTS_PROTOCOL,
+  synthesizeVolcengineTts,
+  type VolcengineTtsResource
+} from './volcengine-tts.js';
+import { VOLCENGINE_TTS_3_PROTOCOL, synthesizeVolcengineTts3 } from './volcengine-tts-3.js';
+import type { TimedWord } from './speech-cues.js';
 
 /** Bounded token safe for logs: a code, never a message (messages can embed URLs or hosts). */
 const token = (value: unknown): string | undefined =>
@@ -90,7 +98,7 @@ export function upstreamExcerpt(body: string, sensitive: readonly string[] = [])
 }
 
 /** Reads at most `limit` bytes of a (possibly failed) body as text. */
-async function readBounded(body: ReadableStream<Uint8Array> | null, limit: number) {
+export async function readBounded(body: ReadableStream<Uint8Array> | null, limit: number) {
   if (!body) return '';
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -161,41 +169,107 @@ export interface GatewayTtsVoice {
   }): Promise<Uint8Array>;
 }
 
-/** Resolves the first authorized `openai.audio.speech` route for a model id. */
+/** The synthesis protocols a personal model catalog route can speak for narration. */
+export const GATEWAY_TTS_PROTOCOLS = [
+  'openai.audio.speech',
+  VOLCENGINE_TTS_PROTOCOL,
+  VOLCENGINE_TTS_3_PROTOCOL
+] as const;
+export type GatewayTtsProtocol = (typeof GATEWAY_TTS_PROTOCOLS)[number];
+
+export const isGatewayTtsProtocol = (value: unknown): value is GatewayTtsProtocol =>
+  GATEWAY_TTS_PROTOCOLS.includes(value as GatewayTtsProtocol);
+
+/**
+ * The synthesis protocol a model was bound to when it was added: read off its
+ * enabled route, never guessed. A model with several synthesis routes answers
+ * with the first one in the catalog's route order.
+ */
+export async function boundGatewayTtsProtocol(
+  store: ModelCatalogStore,
+  model: { id: string; tenantId: string }
+): Promise<GatewayTtsProtocol | undefined> {
+  for (const route of await store.listRoutes(model.tenantId, model.id))
+    if (route.status === 'enabled' && isGatewayTtsProtocol(route.protocol)) return route.protocol;
+  return undefined;
+}
+
+export interface ResolvedGatewayTts {
+  binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>;
+  /** Read from the protocol descriptor; the host speech port never infers it. */
+  speechCues: SpeechCueStyle;
+}
+
+/**
+ * Resolves a model's authorized speech-synthesis route. The protocol is the one
+ * the model's route was created with, so a request is made for exactly that
+ * protocol and nothing is tried in turn.
+ */
 export async function resolveGatewayTts(
   options: GatewayTtsOptions,
   modelId: string
-): Promise<{ binding: Awaited<ReturnType<typeof resolveAuthorizedModel>> } | null> {
+): Promise<ResolvedGatewayTts | null> {
   const policy = new PersonalLocalModelAccessPolicy(options.store, async (actor) => [actor]);
   try {
+    const model = (await modelCandidates(options.store, policy, options.principal, modelId))[0];
+    if (!model) return null;
+    const protocol = await boundGatewayTtsProtocol(options.store, model);
+    const speechCues = protocol ? lookupProtocol(protocol)?.speechCues : undefined;
+    if (!protocol || !speechCues) return null;
     const binding = await resolveAuthorizedModel(
       options.store,
       policy,
       options.principal,
       modelId,
-      'openai.audio.speech'
+      protocol
     );
-    return { binding };
+    return { binding, speechCues };
   } catch {
+    /* not found, not authorized, or no usable route: none of these is a synthesis voice */
     return null;
   }
 }
 
-/** Builds the one-shot synthesizer for a resolved binding. */
+/** A `word-timeline` synthesis: one utterance, the audio and the words it spoke. */
+export interface GatewayTtsTimeline {
+  audio: Uint8Array;
+  words: TimedWord[];
+}
+
+export interface GatewayTtsTimelineVoice {
+  modelId: string;
+  voice: string;
+  synthesizeTimeline(input: {
+    text: string;
+    model: string;
+    voice: string;
+    signal: AbortSignal;
+  }): Promise<GatewayTtsTimeline>;
+}
+
+/** Re-reads the resolved route and refuses it when it no longer matches what was authorized. */
+async function currentRoute(
+  options: GatewayTtsOptions,
+  binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>,
+  protocol: GatewayTtsProtocol
+) {
+  const [provider, route] = await Promise.all([
+    options.store.getProvider(binding.model.tenantId, binding.provider.id),
+    options.store.getRoute(binding.model.tenantId, binding.route.id)
+  ]);
+  if (!provider || provider.status !== 'active' || provider.baseUrl !== binding.provider.baseUrl)
+    throw new Error('app_host_speech_route_changed');
+  if (!route || route.protocol !== protocol) throw new Error('app_host_speech_route_changed');
+  return { provider, route, apiKey: options.credentials.resolve(provider) };
+}
+
+/** Builds the one-shot synthesizer for a resolved `segment-duration` binding. */
 export function gatewayTtsSynthesize(
   options: GatewayTtsOptions,
   binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
 ): GatewayTtsVoice['synthesize'] {
   return async ({ text, model, voice, signal }) => {
-    const [provider, route] = await Promise.all([
-      options.store.getProvider(binding.model.tenantId, binding.provider.id),
-      options.store.getRoute(binding.model.tenantId, binding.route.id)
-    ]);
-    if (!provider || provider.status !== 'active' || provider.baseUrl !== binding.provider.baseUrl)
-      throw new Error('app_host_speech_route_changed');
-    if (!route || route.protocol !== 'openai.audio.speech')
-      throw new Error('app_host_speech_route_changed');
-    const apiKey = options.credentials.resolve(provider);
+    const { provider, apiKey } = await currentRoute(options, binding, 'openai.audio.speech');
     const url = new URL(`${versionedSpeechBase(provider.baseUrl)}/audio/speech`);
     if (url.protocol !== 'https:') throw new Error('app_host_speech_endpoint_invalid');
     // Request facts for diagnostics. Never the credential, never the narration.
@@ -246,5 +320,36 @@ export function gatewayTtsSynthesize(
       })
     );
     return audio;
+  };
+}
+
+/**
+ * Builds the whole-narration synthesizer for a resolved `word-timeline`
+ * binding. The client is chosen by the route's own protocol, so a 2.0 route
+ * never speaks the 3.0 wire format or the reverse. For 2.0 the route's upstream
+ * model id is the resource id; for 3.0 it is the model id.
+ */
+export function gatewayTtsSynthesizeTimeline(
+  options: GatewayTtsOptions,
+  binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
+): GatewayTtsTimelineVoice['synthesizeTimeline'] {
+  return async ({ text, voice, signal }) => {
+    const route = await options.store.getRoute(binding.model.tenantId, binding.route.id);
+    const protocol = route?.protocol;
+    if (!route || (protocol !== VOLCENGINE_TTS_PROTOCOL && protocol !== VOLCENGINE_TTS_3_PROTOCOL))
+      throw new Error('app_host_speech_route_changed');
+    const { provider, apiKey } = await currentRoute(options, binding, protocol);
+    const upstream = { baseUrl: provider.baseUrl, apiKey };
+    return protocol === VOLCENGINE_TTS_PROTOCOL
+      ? synthesizeVolcengineTts(
+          {
+            text,
+            resource: route.upstreamModelId as VolcengineTtsResource,
+            speaker: voice,
+            signal
+          },
+          upstream
+        )
+      : synthesizeVolcengineTts3({ text, model: route.upstreamModelId, voice, signal }, upstream);
   };
 }

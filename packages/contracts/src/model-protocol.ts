@@ -22,6 +22,8 @@ export const modelProtocolRoles = {
   'dashscope.asr.realtime': 'audio',
   'ark.audio.generations': 'audio',
   'openai.audio.speech': 'audio',
+  'volcengine.tts.http': 'audio',
+  'volcengine.tts-3.http': 'audio',
   'openai.audio.transcriptions': 'audio',
   'openai.audio.translations': 'audio'
 } as const;
