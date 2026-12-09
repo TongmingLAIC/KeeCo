@@ -9,9 +9,10 @@ import { SqliteDatabase } from '@keeco/storage';
 // backend suite.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { createRunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
 import type { RunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
 
 const T0 = new Date();
 
@@ -90,8 +91,8 @@ describe('run exit facts (execution plane)', () => {
 
   it('counts unreleased delegation claims through an explicit key join', async () => {
     const sessions = await openSqliteSessionStore(database);
-    const delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    const delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     await sessions.createSession({
       sessionId: 'sess_1',
       tenantId: 'tenant-a',

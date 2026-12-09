@@ -1,9 +1,9 @@
 import { expectedToolApprovals } from '../fixtures/expected-tool-approvals.js';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { SqliteAdmissionRunPort } from '@keeco/session';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
+import { localAdmissionRunPort } from './local-stores.js';
 
 let fixtureSequence = 0;
 
@@ -196,7 +196,7 @@ export async function invokeNativePeerTool(
     const owner = await host.runtime.owners.current();
     if (!owner) throw new Error('Native fixture requires a local owner');
     const db = host.runtime.runtime.context.sqliteDatabase;
-    const admission = new SqliteAdmissionRunPort(db);
+    const admission = localAdmissionRunPort(db);
     let status: string | undefined;
     let runId: string | undefined;
     const deadline = Date.now() + 45000;

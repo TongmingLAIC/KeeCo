@@ -6,7 +6,6 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
@@ -30,6 +29,9 @@ import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // A03's real quota ledger — admit-time verification needs the sealed
 // budgetReference ('resv-06b') FUNDED (R16/R24, production composition shape).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
@@ -43,7 +45,7 @@ const SCOPE = { tenantId: 'tenant-a' };
 describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let runs: SqliteRunStore;
   let inbox: SqlDelegationInboxStore;
   let outbox: SqlDelegationOutboxStore;
@@ -98,8 +100,8 @@ describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
       title: '06b suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     runs = await SqliteRunStore.open(database);
     const service = new AgentRunService({
       store: runs,

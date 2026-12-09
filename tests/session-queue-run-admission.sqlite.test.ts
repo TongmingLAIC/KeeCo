@@ -6,8 +6,6 @@ import type { RunBudget } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAdmissionRunPort,
-  SqliteSessionAdmission,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
   type SessionInputRecord,
@@ -18,13 +16,19 @@ import { buildExecutionBinding, type SubmitRunInput } from '@keeco/agent-runtime
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   queueRunAdmissionCases,
   type QueueRunAdmissionBackend,
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import {
+  localAdmissionRunPort,
+  localSessionAdmission,
+  localSessionDelegations
+} from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { LocalSessionAdmission, SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 const after = (ms: number) => new Date(T0.getTime() + ms);
@@ -38,8 +42,8 @@ const scope = { tenantId: 'tenant-a' };
 let directory: string;
 let database: SqliteDatabase;
 let sessions: SqlSessionStore;
-let admission: SqliteSessionAdmission;
-let delegations: SqliteSessionDelegationStore;
+let admission: LocalSessionAdmission;
+let delegations: SqlSessionDelegationStore;
 let runs: SqliteRunStore;
 let tokens = 0;
 
@@ -294,9 +298,9 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-queue-run-admission-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
   sessions = await openSqliteSessionStore(database);
-  delegations = new SqliteSessionDelegationStore(database);
-  await delegations.initialize();
-  admission = new SqliteSessionAdmission(database, port());
+  delegations = localSessionDelegations(database);
+  await applySessionDelegationSchema(database);
+  admission = localSessionAdmission(database, port());
   runs = await SqliteRunStore.open(database, {
     sessions: new PgMirroringSessionLedgerQueries(database)
   });
@@ -310,7 +314,7 @@ afterEach(async () => {
 queueRunAdmissionCases(describe, () => backend);
 
 it('gives a queued advance the claim time and run identity of its own admission', async () => {
-  admission = new SqliteSessionAdmission(database, new SqliteAdmissionRunPort(database));
+  admission = localSessionAdmission(database, localAdmissionRunPort(database));
   const { sessionId, inputId: firstInputId } = await backend.queue();
   await backend.claimNext(sessionId, 3000);
   const predecessor = await backend.submit({ sessionId, inputId: firstInputId });

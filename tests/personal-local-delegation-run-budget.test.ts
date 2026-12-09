@@ -6,7 +6,6 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
@@ -20,6 +19,7 @@ import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // budgetReference ('resv-08') FUNDED, exactly as the production composition
 // wires it (R16/R24; absent ledger is a composition gap by design).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
 
 const T0 = new Date();
 
@@ -96,8 +96,7 @@ describe('in-flight delegation run budget extension (R08, SQLite)', () => {
     // The initiator-side delegation domain is not exercised here, but the
     // inbox twin initializes inside the same 'delegations' coordinate
     // family — keep the v1..v3 domain DDL in place like the 06b suite.
-    const delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    await applySessionDelegationSchema(database);
     runs = await SqliteRunStore.open(database);
     service = new AgentRunService({
       store: runs,

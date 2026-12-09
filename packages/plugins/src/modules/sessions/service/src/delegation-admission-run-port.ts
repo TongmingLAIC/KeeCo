@@ -1,5 +1,5 @@
 import { ownsExecution, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
-import type { SessionAdmissionRunPort } from './admission-sqlite.js';
+import type { SessionAdmissionRunPort } from './admission-store.js';
 
 const LIVE_ROOT_SQL = `run_role IN ('root', 'continuation') AND parent_run_id IS NULL
      AND status IN ('pending', 'running', 'canceling')`;

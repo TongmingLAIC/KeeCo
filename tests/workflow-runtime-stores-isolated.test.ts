@@ -34,13 +34,11 @@ import {
 import {
   SessionRunProjection,
   PgSessionAdmission,
-  SqliteSessionAdmission,
   type SessionStore,
   type SessionAdmissionStore,
   openSqliteSessionStore,
   pgSessionStore
 } from '@keeco/session';
-import { SqliteAdmissionRunPort } from '@keeco/session/portable';
 import {
   WorkflowRuntime,
   StoredWorkflowGraphExecutionPort,
@@ -64,6 +62,7 @@ import {
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
 import { baseNode, definition, edge, end, start } from './helpers/graph-driver-fixtures.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 // Full shared runtime and actual identity/catalog/session/run stores. This graph contains only
 // a timer and data nodes: no model, substitute model, provider or tool response is configured.
@@ -106,7 +105,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           models = catalog;
           const sessionStore = await openSqliteSessionStore(db);
           sessions = sessionStore;
-          admission = new SqliteSessionAdmission(db, new SqliteAdmissionRunPort(db));
+          admission = localSessionAdmission(db, localAdmissionRunPort(db));
           runs = await SqliteRunStore.open(db);
           const executions = await openSqliteWorkflowExecutionStore(db);
           queue = executions;

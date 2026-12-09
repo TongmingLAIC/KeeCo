@@ -11,13 +11,14 @@ import {
   createMemorySessionCore,
   InMemorySessionAdmission,
   InMemorySessionStore,
-  SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
   openSqliteSessionStore
 } from '@keeco/session';
+import { localSessionAdmission } from './helpers/local-stores.js';
+import type { LocalSessionAdmission } from '@keeco/session';
 
 const scope = { tenantId: 'goal-fence-test', workspaceId: 'workspace' };
 const actor = { type: 'human' as const, id: 'owner' };
@@ -54,7 +55,7 @@ async function fixture(kind: 'memory' | 'sqlite', maxElapsedMs = 60_000) {
   const store = database ? await openSqliteSessionStore(database) : new InMemorySessionStore(core);
   if (database) await SqliteRunStore.open(database);
   const admission = database
-    ? new SqliteSessionAdmission(database, idleRuns)
+    ? localSessionAdmission(database, idleRuns)
     : new InMemorySessionAdmission(core);
   let clock = base;
   const now = () => new Date(clock);
@@ -334,7 +335,7 @@ for (const kind of ['memory', 'sqlite'] as const)
 
 it('SQLite rechecks the goal inside the admission transaction and refuses a stale wake', async () => {
   const f = await fixture('sqlite');
-  const { engine } = f.admission as SqliteSessionAdmission;
+  const { engine } = f.admission as LocalSessionAdmission;
   const original = engine.transact.bind(engine);
   let raced = false;
   const spy = vi.spyOn(engine, 'transact').mockImplementation(async (work) => {

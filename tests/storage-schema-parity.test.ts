@@ -287,7 +287,6 @@ import {
   openSqliteSessionStore,
   migrateSqliteSessionHandoff,
   sessionHandoffStagingTable,
-  SqliteSessionDelegationStore,
   SqliteSessionPeerAccess
 } from '@keeco/session';
 import {
@@ -392,6 +391,7 @@ import {
   applyCredentialsSchema,
   applyMeetingAgendaSchema,
   applyNotificationsSchema,
+  applySessionDelegationSchema,
   applyWhiteboardSchema
 } from '@keeco/local-schema';
 
@@ -462,7 +462,7 @@ export const declaredStores: readonly {
     ],
     open: async (db) => {
       await openSqliteSessionStore(db);
-      await SqliteSessionDelegationStore.open(db);
+      await applySessionDelegationSchema(db);
       return new SqliteSessionPeerAccess(db).initialize();
     }
   },

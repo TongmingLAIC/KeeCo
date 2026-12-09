@@ -17,12 +17,12 @@ import {
   SessionContextService,
   SessionGoalContinuation,
   SessionService,
-  SqliteSessionAdmission,
   migrateSqliteSessions,
   type SessionAdmissionRunPort
 } from '@keeco/session';
 import { PRINCIPAL, echoCapability, makeAuthority } from './execution-binding/fixtures.js';
 import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 const idle: SessionAdmissionRunPort = {
   ownsExecution: async () => true,
@@ -170,7 +170,7 @@ it('treats a reserved personal-companion session as an ordinary session', async 
 
   const context = new SessionContextService({
     store,
-    admission: new SqliteSessionAdmission(database, idle),
+    admission: localSessionAdmission(database, idle),
     runs: { getRun: async () => null }
   });
   const snapshot = await context.buildSnapshot({ tenantId }, sessionId);
@@ -179,7 +179,7 @@ it('treats a reserved personal-companion session as an ordinary session', async 
   const seen: { sessionId?: string; actor?: { authorityCeiling?: unknown } }[] = [];
   const service = new SessionService({
     store,
-    admission: new SqliteSessionAdmission(database, idle),
+    admission: localSessionAdmission(database, idle),
     execution: {
       preflight: async (input) => {
         seen.push(input);
@@ -341,7 +341,7 @@ it('stops only active or paused goals stamped with the retired companion policy'
 
   const service = new SessionService({
     store,
-    admission: new SqliteSessionAdmission(database, idle),
+    admission: localSessionAdmission(database, idle),
     execution: {
       preflight: async () => ({ ok: true }),
       submitRun: async () => ({ outcome: 'created', runId: newEntityId() }),

@@ -9,12 +9,13 @@ import { newEntityId } from '@keeco/ids';
 import {
   SessionGoalContinuation,
   SessionService,
-  SqliteSessionAdmission,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
   openSqliteSessionStore,
   type SqlSessionStore
 } from '@keeco/session';
+import { localSessionAdmission } from './helpers/local-stores.js';
+import type { LocalSessionAdmission } from '@keeco/session';
 
 /**
  * Desktop admission store (T1 accept / T2 evidence) against a real SQLite
@@ -65,7 +66,7 @@ let directory: string;
 let database: SqliteDatabase;
 let sessions: SqlSessionStore;
 let script: RunScript;
-let admission: SqliteSessionAdmission;
+let admission: LocalSessionAdmission;
 let tokens = 0;
 
 const draft = async (actorId = 'user-1') => admission.createDraft('tenant-a', actorId, 60_000, T0);
@@ -96,7 +97,7 @@ beforeEach(async () => {
   sessions = await openSqliteSessionStore(database);
   await SqliteRunStore.open(database);
   script = { owns: true, liveRoot: false };
-  admission = new SqliteSessionAdmission(database, runPort(script));
+  admission = localSessionAdmission(database, runPort(script));
 });
 
 afterEach(async () => {
@@ -867,7 +868,7 @@ describe('goal idle admission', () => {
     await database.close();
     database = await SqliteDatabase.open(join(directory, 'owner.db'));
     sessions = await openSqliteSessionStore(database);
-    admission = new SqliteSessionAdmission(database, runPort(script));
+    admission = localSessionAdmission(database, runPort(script));
     const resumedService = new SessionService({
       store: sessions,
       admission,
@@ -976,7 +977,7 @@ it('preserves an unclaimed transport failure beyond five attempts and keeps back
     if (attempt === 5) {
       await database.close();
       database = await SqliteDatabase.open(join(directory, 'owner.db'));
-      admission = new SqliteSessionAdmission(database, runPort(script));
+      admission = localSessionAdmission(database, runPort(script));
     }
     const delay = Math.min(60000, 1000 * 2 ** (attempt - 1));
     expect(
@@ -1025,7 +1026,7 @@ it('moves queued input into the live run atomically, retains attachments and sur
   if (other.outcome !== 'accepted') throw new Error(other.outcome);
   const ports = runPort(script);
   ports.liveRootRun = async () => ({ runId: 'running', status: 'running' });
-  const store = new SqliteSessionAdmission(database, ports);
+  const store = localSessionAdmission(database, ports);
   const scope = { tenantId: 'tenant-a' };
   const before = await store.getInput(scope, first.sessionId, first.inputId);
   const intent = {
@@ -1044,7 +1045,7 @@ it('moves queued input into the live run atomically, retains attachments and sur
   };
   const result = await store.applyControl(intent);
   expect(result).toMatchObject({ outcome: 'steered', runId: 'running', runIds: [] });
-  expect(await new SqliteSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
+  expect(await localSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
   expect(await store.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
     ...before,
     kind: 'steer',
@@ -1085,7 +1086,7 @@ const controlOf = (first: { sessionId: string }, action: 'send_queued' | 'reorde
 });
 /** Settles a claimed input so the next one can leave the queue. */
 const settleClaimed = (
-  store: SqliteSessionAdmission,
+  store: LocalSessionAdmission,
   sessionId: string,
   inputId: string,
   at: number
@@ -1118,7 +1119,7 @@ it('sends a queued message now: it leads the queue, interrupts the task and repl
   ports.liveRootRun = async () => ({ runId: 'running', status: 'running' });
   ports.liveRunIds = async (_tenantId, _sessionId, scope) =>
     scope === 'run' ? ['running'] : ['running', 'child'];
-  const store = new SqliteSessionAdmission(database, ports);
+  const store = localSessionAdmission(database, ports);
   const scope = { tenantId: 'tenant-a' };
   const intent = {
     ...controlOf(first, 'send_queued'),
@@ -1134,7 +1135,7 @@ it('sends a queued message now: it leads the queue, interrupts the task and repl
     runIds: ['running', 'child'],
     dispatchPaused: false
   });
-  expect(await new SqliteSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
+  expect(await localSessionAdmission(database, ports).applyControl(intent)).toEqual(result);
   expect(await store.getInput(scope, first.sessionId, second.inputId)).toMatchObject({
     status: 'queued',
     queuePosition: -1
@@ -1194,7 +1195,7 @@ it('releases only the message sent now from a held queue', async () => {
     content: { text: 'send now' }
   });
   if (second.outcome !== 'accepted') throw new Error(second.outcome);
-  const store = new SqliteSessionAdmission(database, runPort(script));
+  const store = localSessionAdmission(database, runPort(script));
   const scope = { tenantId: 'tenant-a' };
   const stopped = await store.applyControl({
     controlToken: 'hold-the-queue',
@@ -1257,7 +1258,7 @@ it('moves a queued message by hand and keeps later sends behind the moved ones',
   });
   if (second.outcome !== 'accepted' || third.outcome !== 'accepted')
     throw new Error('queue failed');
-  const store = new SqliteSessionAdmission(database, runPort(script));
+  const store = localSessionAdmission(database, runPort(script));
   const scope = { tenantId: 'tenant-a' };
   const intent = {
     ...controlOf(first, 'reorder_queued'),
@@ -1266,7 +1267,7 @@ it('moves a queued message by hand and keeps later sends behind the moved ones',
     expectedControlRevision: (await sessions.getSession(scope, first.sessionId))!.controlRevision
   };
   expect(await store.applyControl(intent)).toMatchObject({ outcome: 'reordered', runIds: [] });
-  expect(await new SqliteSessionAdmission(database, runPort(script)).applyControl(intent)).toEqual(
+  expect(await localSessionAdmission(database, runPort(script)).applyControl(intent)).toEqual(
     expect.objectContaining({ outcome: 'reordered' })
   );
   // An anchor that is no longer queued leaves the queue untouched.

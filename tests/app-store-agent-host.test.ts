@@ -54,17 +54,12 @@ import {
   type CapabilityPermissions
 } from '@keeco/execution-plane';
 import { AgentPublicationSource, SkillPublicationSource } from '@keeco/plugins/composition';
-import {
-  SessionService,
-  SqliteSessionAdmission,
-  type SessionActorRef,
-  openSqliteSessionStore
-} from '@keeco/session';
-import { SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SessionService, type SessionActorRef, openSqliteSessionStore } from '@keeco/session';
 import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -1395,7 +1390,7 @@ it('carries the selected store instance through actual Session admission and Run
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
   const sessions = await openSqliteSessionStore(w.db);
-  const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+  const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
   const runService = new AgentRunService({
     store: runs,
     targets: [],
@@ -1519,7 +1514,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
   const store = await openSqliteSessionStore(w.db);
-  const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+  const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
   const scope = { tenantId: w.scope.tenantId, workspaceId: w.execution.workspaceId };
   const actor: SessionActorRef = {
     type: 'human',
@@ -1789,7 +1784,7 @@ it.each([
       sessions: new PgMirroringSessionLedgerQueries(w.db)
     });
     const sessions = await openSqliteSessionStore(w.db);
-    const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+    const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
     const runService = new AgentRunService({
       store: runs,
       targets: [],
