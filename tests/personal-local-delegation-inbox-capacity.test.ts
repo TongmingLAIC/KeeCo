@@ -6,7 +6,6 @@ import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   SqlDelegationInboxStore
@@ -23,6 +22,8 @@ import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modu
 import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
@@ -245,8 +246,8 @@ describe('delegation inbox capacity (R13, SQLite)', () => {
       title: 'R13 suite',
       now: T0
     });
-    const delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    const delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     const outbox = await openSqliteDelegationOutboxStore(database);
     const transport: DelegationTransportPort = {
       // Alive and full: the pause is distinguishable from unreachable on the

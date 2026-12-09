@@ -7,13 +7,7 @@ import {
   defineNativeTargetToolDefinitions,
   createAgentRunSessionExecutionPort
 } from '@keeco/execution-plane';
-import {
-  SessionService,
-  SqliteSessionAdmission,
-  type SessionActorRef,
-  openSqliteSessionStore
-} from '@keeco/session';
-import { SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SessionService, type SessionActorRef, openSqliteSessionStore } from '@keeco/session';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { withAgentBindingUse } from '../packages/execution-plane/dist/agent-binding-use.js';
 import { newEntityId } from '@keeco/ids';
@@ -31,6 +25,7 @@ import {
   type ExecutionPrincipal,
   type ExecutionTarget
 } from '@keeco/agent-runtime';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 // Binding/authorization protocol only: model catalog facts are metadata fixtures.
 // No ModelClient, model responses, provider calls or execution are used.
@@ -502,7 +497,7 @@ it.each(['valid', 'reservation', 'revoked'] as const)(
       sessions: new PgMirroringSessionLedgerQueries(f.db)
     });
     const sessions = await openSqliteSessionStore(f.db);
-    const admission = new SqliteSessionAdmission(f.db, new SqliteAdmissionRunPort(f.db));
+    const admission = localSessionAdmission(f.db, localAdmissionRunPort(f.db));
     const execution = createAgentRunSessionExecutionPort({
       runs: new AgentRunService({
         ...f.options,

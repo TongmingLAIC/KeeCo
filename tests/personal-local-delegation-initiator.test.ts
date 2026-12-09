@@ -7,7 +7,6 @@ import { SqliteDatabase } from '@keeco/storage';
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
@@ -46,6 +45,9 @@ import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
 // A03's real quota ledger — the target admits only a FUNDED budgetReference
 // (R16/R24); production wires exactly this port (local-entry budget seam).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore } from '@keeco/session';
 
 // SQLite has no server clock — the host epoch IS the ledger clock, so
 // the whole two-facade loop runs on one mutable epoch.
@@ -83,7 +85,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
   let directory: string;
   let database: SqliteDatabase;
   let sessions: SqlSessionStore;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let runs: SqliteRunStore;
   let target: RemoteDelegationService;
   let targetInbox: SqlDelegationInboxStore;
@@ -145,8 +147,8 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
       title: 'initiator suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     runs = await SqliteRunStore.open(database);
     const service = new AgentRunService({
       store: runs,
@@ -765,7 +767,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
 describe('remote delegation initiator: per-target transport resolution', () => {
   let directory: string;
   let initiatorDb: SqliteDatabase;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let outbox: SqlDelegationOutboxStore;
   let initiator: RemoteDelegationInitiator;
   let resolvedScopes: string[];
@@ -837,8 +839,8 @@ describe('remote delegation initiator: per-target transport resolution', () => {
       title: 'multi-target suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(initiatorDb);
-    await delegations.initialize();
+    delegations = localSessionDelegations(initiatorDb);
+    await applySessionDelegationSchema(initiatorDb);
     // 'delegations' domain walks strictly +1: the outbox (v2) needs the inbox
     // (v1) applied on this owner first — same-DB discipline as the target
     // composition (sqlite_domain_migration_gap otherwise).
@@ -968,7 +970,7 @@ describe('remote delegation initiator: per-target transport resolution', () => {
 describe('pending under a deterministic refusal (F-A residual 2, option (c))', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let outbox: SqlDelegationOutboxStore;
   let nowMs: number;
   let receiveOrderCalls: number;
@@ -1096,8 +1098,8 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
       title: 'stall suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     // The outbox is domain v2; apply the inbox v1 as the production host does.
     await openSqliteDelegationInboxStore(database);
     outbox = await openSqliteDelegationOutboxStore(database);

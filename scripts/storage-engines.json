@@ -161,14 +161,8 @@
       "sqliteTemplateBlobs"
     ],
     "packages/plugins/src/modules/sessions/service/src/admission-pg.ts": ["PgSessionAdmission"],
-    "packages/plugins/src/modules/sessions/service/src/admission-sqlite.ts": [
-      "SqliteSessionAdmission"
-    ],
     "packages/plugins/src/modules/sessions/service/src/authority-handoff.ts": [
       "openSqliteSessionHandoff"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-admission-run-port-sqlite.ts": [
-      "SqliteAdmissionRunPort"
     ],
     "packages/plugins/src/modules/sessions/service/src/delegation-commands.ts": [
       "openSqliteDelegationCommands"
@@ -178,9 +172,6 @@
     ],
     "packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.ts": [
       "openSqliteDelegationOutboxStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-sqlite.ts": [
-      "SqliteSessionDelegationStore"
     ],
     "packages/plugins/src/modules/sessions/service/src/delegation-usage-store.ts": [
       "openSqliteDelegationUsageStore"

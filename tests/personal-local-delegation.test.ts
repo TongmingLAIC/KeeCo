@@ -9,9 +9,11 @@ import { SqliteDatabase } from '@keeco/storage';
 // backend suite.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import { localSessionDelegations, openLocalSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 
@@ -25,7 +27,7 @@ describe('personal-local delegation store (SQLite owner)', () => {
   let directory: string;
   let database: SqliteDatabase;
   let sessions: SqlSessionStore;
-  let store: SqliteSessionDelegationStore;
+  let store: SqlSessionDelegationStore;
   const scope = { tenantId: 'tenant-a' };
 
   const seedSession = async (sessionId: string, tenantId = 'tenant-a') =>
@@ -67,8 +69,8 @@ describe('personal-local delegation store (SQLite owner)', () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-'));
     database = await SqliteDatabase.open(join(directory, 'owner.db'));
     sessions = await openSqliteSessionStore(database);
-    store = new SqliteSessionDelegationStore(database);
-    await store.initialize();
+    store = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     await seedSession('sess_1');
   });
 
@@ -99,7 +101,7 @@ describe('personal-local delegation store (SQLite owner)', () => {
         params: [at]
       }
     ]);
-    const reopened = await SqliteSessionDelegationStore.open(database);
+    const reopened = await openLocalSessionDelegations(database);
     expect(await reopened.getDelegation(scope, 'sess_1', 'del_legacy')).toMatchObject({
       resourceKeys: ['doc:a'],
       waitFor: ['del_other']
@@ -591,8 +593,7 @@ describe('delegation DDL authority (sessions domain sole owner)', () => {
     expect(owned.rows).toHaveLength(0);
     // Before the sessions domain migrates, the delegation store refuses to
     // start rather than pretending durability exists.
-    const early = new SqliteSessionDelegationStore(database);
-    await expect(early.initialize()).rejects.toMatchObject({
+    await expect(applySessionDelegationSchema(database)).rejects.toMatchObject({
       code: 'delegation_store_unavailable'
     });
     await openSqliteSessionStore(database);
@@ -600,14 +601,12 @@ describe('delegation DDL authority (sessions domain sole owner)', () => {
       `SELECT name FROM pragma_table_info('session_delegations')`
     );
     expect(columns.rows.map((row) => String(row['name']))).toContain('execution_scope');
-    const store = new SqliteSessionDelegationStore(database);
-    await expect(store.initialize()).resolves.toBeUndefined();
+    await expect(applySessionDelegationSchema(database)).resolves.toBeUndefined();
   });
 
   it('fails closed when no durable delegation tables exist at all', async () => {
     database = await SqliteDatabase.open(join(directory, 'empty.db'));
-    const store = new SqliteSessionDelegationStore(database);
-    await expect(store.initialize()).rejects.toMatchObject({
+    await expect(applySessionDelegationSchema(database)).rejects.toMatchObject({
       code: 'delegation_store_unavailable'
     });
   });
