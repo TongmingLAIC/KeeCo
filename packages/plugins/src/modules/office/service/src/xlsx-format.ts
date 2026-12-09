@@ -5489,14 +5489,26 @@ function ensureDxfFill(
       dxfId: total - 1
     };
   }
-  // No dxfs container yet: insert it after cellXfs (schema order).
+  // No dxfs container yet. CT_Stylesheet orders dxfs after cellXfs and
+  // cellStyles, with tableStyles/colors/extLst following it. Insert after the
+  // last of cellXfs/cellStyles and before any later sibling.
   const cellXfs = child(root, 'cellXfs');
   if (!cellXfs || root.end === root.openEnd)
     throw new OfficeError('operationUnsupported', 'Workbook styles cannot be safely extended.');
+  const cellStyles = child(root, 'cellStyles');
   const markup = `<${name('dxfs')} count="1">${dxfMarkup}</${name('dxfs')}>`;
+  const after = cellStyles && cellStyles.start > cellXfs.start ? cellStyles : cellXfs;
+  let offset = after.end;
+  for (const node of root.children) {
+    if (node.kind !== 'element' || node.start <= after.start) continue;
+    if (['tableStyles', 'colors', 'extLst'].includes(node.localName)) {
+      offset = node.start;
+      break;
+    }
+  }
   return {
     bytes: applyBytePatches(stylesSource, [
-      { start: cellXfs.end, end: cellXfs.end, bytes: new TextEncoder().encode(markup) }
+      { start: offset, end: offset, bytes: new TextEncoder().encode(markup) }
     ]),
     dxfId: 0
   };
