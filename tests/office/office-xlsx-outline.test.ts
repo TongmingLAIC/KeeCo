@@ -59,7 +59,25 @@ test('creates missing rows with the outline level and can clear a group', () => 
     { type: 'setRowOutline', sheetId: 's1', row: '2:4', level: 0 }
   ]);
   const clearedXml = sheetXml(cleared.document);
-  expect(clearedXml).not.toMatch(/outlineLevel="2"/);
+  // Clearing drops the attribute entirely; an empty outlineLevel="" is invalid.
+  expect(clearedXml).not.toMatch(/<row[^>]*outlineLevel/);
+  expect(clearedXml).toMatch(/<row r="2"\/>/);
+  expect(clearedXml).toMatch(/<row r="4"\/>/);
+});
+
+test('clearing a column group removes the attribute instead of writing an empty value', () => {
+  const source = fixture(
+    '<row r="1"><c r="B1"><v>1</v></c></row>',
+    '<cols><col min="1" max="1" width="12"/><col min="2" max="3" outlineLevel="1"/></cols>'
+  );
+  const saved = engine.apply(source, [
+    { type: 'setColumnOutline', sheetId: 's1', column: 'B:C', level: 0 }
+  ]);
+  const xml = sheetXml(saved.document);
+  expect(xml).not.toMatch(/<col[^>]*outlineLevel/);
+  // The ungrouped range survives as a plain <col>, still without an empty attr.
+  expect(xml).toMatch(/<col min="2" max="3"\/>/);
+  expect(xml).toMatch(/<col min="1" max="1"[^>]*width="12"/);
 });
 
 test('groups a column range inside the cols container', () => {
@@ -75,6 +93,26 @@ test('groups a column range inside the cols container', () => {
   expect(xml).toMatch(/<col min="2" max="3"[^>]*outlineLevel="1"/);
   // The original column keeps its width and is not grouped.
   expect(xml).toMatch(/<col min="1" max="1"[^>]*width="12"/);
+});
+
+test('groups a mixed range of existing and missing rows without overlapping patches', () => {
+  // Rows 1 and 3 exist; 2 and 4 are missing. Row 3 is both rewritten and the
+  // anchor the new rows 2 (and nothing) insert before, so the emitted insert
+  // must fold into row 3's replacement instead of a colliding zero-width patch.
+  const source = fixture(
+    '<row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="A3"><v>3</v></c></row>'
+  );
+  const saved = engine.apply(source, [
+    { type: 'setRowOutline', sheetId: 's1', row: '1:4', level: 1 }
+  ]);
+  const xml = sheetXml(saved.document);
+  for (const number of [1, 2, 3, 4])
+    expect(xml, `row ${number} actual: ${xml}`).toMatch(
+      new RegExp(`<row r="${number}"[^>]*outlineLevel="1"`)
+    );
+  expect(xml.indexOf('<row r="1"')).toBeLessThan(xml.indexOf('<row r="2"'));
+  expect(xml.indexOf('<row r="2"')).toBeLessThan(xml.indexOf('<row r="3"'));
+  expect(xml.indexOf('<row r="3"')).toBeLessThan(xml.indexOf('<row r="4"'));
 });
 
 test('rejects an out-of-range outline level', () => {
