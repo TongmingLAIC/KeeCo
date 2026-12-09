@@ -16,8 +16,8 @@ import {
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION,
   membershipVisibleTenants,
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs,
+  localOfficeTemplateCatalog,
+  localTemplateBlobs,
   OfficeServiceError,
   openOfficeUseWrites,
   createLocalOfficeUseTool,
@@ -43,7 +43,7 @@ import { lstat, mkdir } from 'node:fs/promises';
 import type { LocalActor } from './app-core.js';
 import type { ProductDomains } from './shared-domains.js';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { applyDocumentCollaborationSchema } from '@keeco/local-schema';
+import { applyDocumentCollaborationSchema, applyOfficeTemplateSchema } from '@keeco/local-schema';
 
 type OfficeHost = Context['office'];
 
@@ -115,11 +115,12 @@ export async function mountLocalDocumentFiles(input: {
     if (!(await lstat(templateHistory)).isDirectory())
       throw new Error('local_template_history_invalid');
   }
-  const templateBlobs = sqliteTemplateBlobs(
+  await applyOfficeTemplateSchema(db);
+  const templateBlobs = localTemplateBlobs(
     db,
     templateHistory ? new FsObjectStore(templateHistory) : undefined
   );
-  const templates = await sqliteOfficeTemplateCatalog(
+  const templates = localOfficeTemplateCatalog(
     db,
     templateBlobs,
     membershipVisibleTenants(
