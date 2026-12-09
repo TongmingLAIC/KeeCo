@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 describe('data: personal-local session ceiling (E-CEIL wiring)', () => {
   let directory: string;

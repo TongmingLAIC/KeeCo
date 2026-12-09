@@ -6,7 +6,8 @@ import { once } from 'node:events';
 import { afterEach, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { ASR_STREAM_PROTOCOL } from '../apps/api/src/asr.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

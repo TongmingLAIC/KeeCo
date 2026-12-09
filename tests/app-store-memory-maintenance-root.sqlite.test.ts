@@ -30,7 +30,7 @@ import {
   coreMemoryRunEvidenceAuthorizer
 } from '@keeco/execution-plane';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 // Original resource owner and real isolated local host. No model transport or responses.
 it.each([

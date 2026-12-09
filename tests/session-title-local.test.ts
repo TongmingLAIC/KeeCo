@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SessionTitleGeneration } from '@keeco/execution-plane';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 const cleanup: (() => Promise<void>)[] = [];

@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
 import { openSqliteProjects } from '@keeco/session';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { openLocalMemory } from '../apps/api/src/local-memory.js';
 
 it('excludes personal memory from shared/delegated work, rechecks live task authority on writes, and honors disable/forget after reopen', async () => {

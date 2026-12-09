@@ -10,7 +10,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgProjects, SqlProjects, openSqliteProjects } from '@keeco/session';
 import type { ProjectSessionPage } from '@keeco/contracts';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 

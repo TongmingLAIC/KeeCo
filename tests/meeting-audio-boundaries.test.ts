@@ -22,7 +22,7 @@ import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-ru
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { localMeetingAuthority } from '../apps/api/src/local-meeting-authority.js';
 import { localMeetingAudio } from '../apps/api/src/local-meeting-audio.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('fences late audio publication and receipt, stream reads and every original linked Session', async () => {
   const root = await mkdtemp(join(tmpdir(), 'meeting-audio-fence-')),

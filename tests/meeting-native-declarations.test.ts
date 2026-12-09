@@ -28,7 +28,7 @@ import {
   meetingToolContributions
 } from '@keeco/plugins/meeting';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 

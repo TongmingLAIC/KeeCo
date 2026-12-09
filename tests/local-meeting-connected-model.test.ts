@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { openSqliteAccountConnections, openSqliteDeviceTrustStore } from '@keeco/identity';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 
 it('routes meeting analysis through the selected enterprise connection and recovers without losing transcript', async () => {

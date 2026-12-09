@@ -22,7 +22,7 @@ import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import Fastify from 'fastify';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { registerRunRoutes } from '../apps/api/src/runs.js';
 
 it('the real local composition exposes pre-dispatch authorization in session items', async () => {

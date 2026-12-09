@@ -28,7 +28,7 @@ import {
 import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 import { createRunToolApprovalPolicyCore } from '../../packages/execution-plane/src/harness/approval-core.js';
 import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
-import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './warm-personal-local.js';
 import { setLocalPluginAvailability } from './local-application-permissions.js';
 import { hostPluginBinding } from './host-plugin.js';
 

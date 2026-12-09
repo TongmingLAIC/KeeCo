@@ -22,7 +22,7 @@ import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-ru
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { localWhiteboardAuthority } from '../apps/api/src/local-whiteboard-authority.js';
 import { localWhiteboardMaterial } from '../apps/api/src/local-whiteboard-material.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('fences late whiteboard artifact publication, retained multi-source reads and original scope expiry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'whiteboard-material-fence-')),

@@ -20,7 +20,7 @@ import {
   createGovernedDispatchModelClient,
   createPersonalLocalModelClient
 } from '@keeco/execution-plane';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localModelGovernance } from '../apps/api/src/local-data-models.js';
 
 it('enforces durable provider quota on native and auxiliary SQLite model calls while retaining settlement wrappers and traces', async () => {

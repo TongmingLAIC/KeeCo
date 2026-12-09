@@ -8,7 +8,7 @@ import { stringify } from 'yaml';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('imports a private Skill + stdio package and displays its isolated session result after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agentplugins-mixed-'));

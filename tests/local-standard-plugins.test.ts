@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('reviews and resolves real conflicts through authenticated project routes', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-tree-api-')));
