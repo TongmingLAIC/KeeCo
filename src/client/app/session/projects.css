@@ -269,8 +269,9 @@
   border-radius: var(--keeco-radius-md);
   gap: 0;
   /* Resting rows stay neutral so the primary block and bar read as the
-     selected row; hover reveals the soft block, drag feedback draws its own
-     accent outline (data-drop). */
+     selected row. Hover feedback follows the toggle hit area (the tree-name
+     button), not the whole row: a soft tint invites the fold, never the
+     selected block. Drag feedback draws its own accent outline (data-drop). */
   background: transparent;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -280,8 +281,8 @@
       box-shadow 150ms ease-out;
   }
 }
-.sess-project-tree-row:hover {
-  background: var(--keeco-color-primary-soft);
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--keeco-color-primary) 7%, transparent);
 }
 .sess-project-tree-row[data-selected='true'] {
   background: var(--keeco-color-primary-soft);
@@ -385,7 +386,7 @@
       :has(.sess-project-menu-trigger[aria-expanded='true'])
     )
     .sess-project-tree-name
-    > :is(.native-agent-badge, svg) {
+    > :is(.native-agent-badge, svg:not(.sess-project-tree-chevron)) {
     display: none;
   }
 }
@@ -405,19 +406,47 @@
   overflow-wrap: anywhere;
 }
 
-/* Tree children hang from a guide line under the project mark; the line plus
-   the shared indent carries the project→session hierarchy without extra chrome. */
+/* Tree children hang from a guide line under the disclosure chevron; the line
+   plus the shared indent carries the project→session hierarchy. The wrapper is
+   a grid track so folding eases both ways (0fr↔1fr); the clip hides the tail
+   margin and keeps the children inert while collapsed. */
 .sess-project-children {
+  display: grid;
+  grid-template-rows: 0fr;
   margin-inline-start: 15px;
   padding-inline-start: 7px;
   border-inline-start: 1px solid var(--keeco-color-split);
-  margin-bottom: 8px;
 }
-/* Collapsible groups fade in on expand (and once on first render). Collapse
-   stays instant; Electron 44+/Chromium 117+ honors @starting-style, older web
-   browsers simply skip the fade. */
+.sess-project-children[data-open] {
+  grid-template-rows: 1fr;
+}
+.sess-project-children-clip {
+  overflow: hidden;
+  min-height: 0;
+  margin-block-end: 8px;
+}
+/* The chevron is the fold affordance: it rotates to 90° when the row is open. */
+.sess-project-tree-chevron {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-tertiary, var(--sess-muted));
+}
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible))
+  .sess-project-tree-chevron {
+  color: var(--keeco-color-primary);
+}
+.sess-project-tree-name[aria-expanded='true'] .sess-project-tree-chevron {
+  rotate: 90deg;
+}
+/* Collapsible section groups fade in on expand (and once on first render).
+   Collapse stays instant for the sections; Electron 44+/Chromium 117+ honors
+   @starting-style, older web browsers simply skip the fade. */
 @media (prefers-reduced-motion: no-preference) {
-  .sess-project-children,
+  .sess-project-children {
+    transition: grid-template-rows 180ms ease-out;
+  }
+  .sess-project-tree-chevron {
+    transition: rotate 150ms ease-out;
+  }
   #session-history-list,
   #scheduled-session-list {
     transition:
@@ -426,7 +455,6 @@
   }
 }
 @starting-style {
-  .sess-project-children:not([hidden]),
   #session-history-list:not([hidden]),
   #scheduled-session-list:not([hidden]) {
     opacity: 0;
