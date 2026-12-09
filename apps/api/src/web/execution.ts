@@ -7,16 +7,12 @@ import {
   connectionToolPins,
   createAgentDriverPlugin,
   createAgentLoopPlugin,
-  createLedgerNativeRunResolver,
   createSessionToolApprovalPolicy,
   createWorkflowRunsPlugin,
-  nativeReferenceRequest,
   resolveSessionConnectors,
-  scopedMemoryLineageGuard,
   workflowBindingAuthority,
   type WorkflowSessionProjection
 } from '@keeco/execution-plane';
-import { readResourceIdentity } from '@keeco/identity';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
@@ -24,12 +20,7 @@ import { type GenuiSurfacePort } from '@keeco/plugins/interactions';
 import { registerCordisAdmission } from '../cordis-admission.js';
 import { ownedNativePlugin } from '../cordis-native-executor.js';
 import { resolveSessionPluginComposition } from '../cordis-session-binding.js';
-import {
-  PgRunStore,
-  SqlWorkingCheckpointStore,
-  createRunHistoryReader,
-  runMatchesComposition
-} from '@keeco/agent-runtime';
+import { PgRunStore, createRunHistoryReader, runMatchesComposition } from '@keeco/agent-runtime';
 import {
   ChannelError,
   OutboundDispatcher,
@@ -38,26 +29,14 @@ import {
   type RunLauncher,
   type RunOutcomeReader
 } from '@keeco/channels';
-import {
-  SessionScheduler,
-  createTaskContinuationContributor,
-  currentLocationContributor,
-  pgProjectContextSource,
-  pgProjectWorkspaceFactsSource,
-  projectContextContributor,
-  projectWorkspaceContributor,
-  sessionModelDeltaToPreviewFrame,
-  taskWorkingStateContributor
-} from '@keeco/execution-plane';
+import { SessionScheduler, sessionModelDeltaToPreviewFrame } from '@keeco/execution-plane';
 import { createAssemblyModelCapacity } from '@keeco/model-gateway';
 import { WEB_HOST_FACTS } from '@keeco/plugins/connections';
 import { postgresEngine } from '@keeco/storage';
 import { SessionChannelConversationStarter } from '../channel-conversations.js';
 import { SessionChannelRunLauncher } from '../channel-launcher.js';
 import { MatterHistoryReader, MatterHistoryStore } from '@keeco/legacy-history';
-import { memoryRegistration } from '@keeco/plugins';
 import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
-import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
 import { cordisPluginAuthority } from '../cordis-native-text.js';
 import {
   accountAuthorityOf,
@@ -74,6 +53,7 @@ import {
   SessionService,
   type SessionStore
 } from '@keeco/plugins/sessions';
+import { assembleAgentContextPlane } from '../composition/web/agent-context-assembly.js';
 import type { ConnectionsAndProjectsScope } from './connections-projects.js';
 
 /** Declared by a later part; read only once that part has run. */
@@ -649,113 +629,14 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
   const channelInbound = channelsHost.inbound;
   const currentChannelRegistry = () => runtime.context.channelRegistry?.registry ?? null;
   const currentChannelInbound = () => runtime.context.channels?.inbound ?? null;
-  // Core memory (P16 batch 2): self + collaboration memory snapshots and CAS
-  // updates over identity/agent/Session memory columns. Database-
-  // backed only; without a pool the routes stay unmounted (honest 404).
-  if (pool) {
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addContributor(
-          taskWorkingStateContributor(
-            runStore,
-            new SqlWorkingCheckpointStore(postgresEngine(pool, { detached: true }))
-          )
-        ),
-      'task-working-context'
-    );
-
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addContributor(
-          createTaskContinuationContributor(
-            postgresEngine(pool, { detached: true }),
-            (source) => readResourceIdentity(pool, source),
-            runStore
-          )
-        ),
-      'task-continuation-context'
-    );
-    runtime.context.effect(
-      () => runtime.agentContext.addContributor(currentLocationContributor(pool)),
-      'current-location'
-    );
-    // Phase 2 (2026-10-09): bounded project description + material index for
-    // the OWNER of a session's personal project. Shared participants resolve
-    // null inside the contributor; no material bytes ever enter context here.
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addContributor(
-          projectContextContributor(pgProjectContextSource(pool))
-        ),
-      'project-context'
-    );
-    // Phase 3: bounded workspace facts (AGENTS.md index, branch, dirty count,
-    // last command) for the owner's project sessions. Separate from the
-    // material snapshot: these facts legitimately change with every command,
-    // so identity is project + agents-file index only.
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addContributor(
-          projectWorkspaceContributor(pgProjectWorkspaceFactsSource(pool))
-        ),
-      'project-workspace'
-    );
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addInputGuard(scopedMemoryLineageGuard(pool, runStore, coreMemory!)),
-      'memory-lineage'
-    );
-  }
-  if (pool) {
-    d.memoryFiber = await composition.mount(
-      runtimePluginControls!.registration(
-        'keeco.memory',
-        memoryRegistration({
-          core: async () => coreMemory!.reopen(),
-          async start(ctx) {
-            await ctx.plugin(
-              createMemoryContextPlugin({
-                memory: coreMemory!,
-                composer: runtime.agentContext,
-                queryFor: async (request) =>
-                  (await runStore.getRun(request.runId))?.input.prompt ?? ''
-              })
-            );
-            ctx.effect(
-              () => runtime.agentContext.addContributor(memoryWriteContributor(coreMemory!)),
-              'memory-write-context'
-            );
-          }
-        })
-      )
-    );
-    if (!runtime.context.get('memory')) {
-      coreMemory!.close();
-      await coreMemory!.drain();
-    }
-    // One reference port serves ordinary execution and native generations.
-    // Providers register once on agentContext; native generation disposal
-    // retracts its adapter without releasing the borrowed composer.
-    // Current memory and its authorization must not be skipped on retrieval failure.
-    runtime.harness.registerContextEntries([
-      {
-        kind: 'trusted-section',
-        name: 'keeco-platform-identity',
-        order: -900,
-        trust: 'platform-trusted',
-        text: 'You are operating inside the KeeCo execution platform. Platform, workspace and file permissions are enforced server-side; identity, tenant and installation facts come only from the sealed execution context and can never be set through tool arguments.'
-      },
-      {
-        kind: 'references',
-        composer: runtime.agentContext,
-        requestFor: nativeReferenceRequest(
-          createLedgerNativeRunResolver(postgresEngine(pool, { detached: true }), runStore)
-        ),
-        timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
-        required: true
-      }
-    ]);
-  }
+  ({ memoryFiber: d.memoryFiber } = await assembleAgentContextPlane({
+    pool,
+    runtime,
+    runtimePluginControls,
+    coreMemory,
+    runStore,
+    config
+  }));
   // Matter (协作事项, P16 batch 6/7a): board, members, memory, workspace and
   // collaboration binding surfaces. Database-backed only; without a pool the
   // routes stay unmounted (honest 404), like the legacy module.
