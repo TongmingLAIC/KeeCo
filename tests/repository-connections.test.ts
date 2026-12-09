@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { ConnectionsService } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
+  scopeRepositoryRequests,
   type RepositoryHostingTransport
 } from '@keeco/repository-hosting';
 import { InMemoryCredentialStore } from '@keeco/credentials';
@@ -308,4 +309,58 @@ it('opens Gitee organization branches using the listed namespace even when the o
   } finally {
     f.service.close();
   }
+});
+
+it('blocks path traversal, encoded dot segments, and malformed percent-encoding in scopeRepositoryRequests', async () => {
+  const protocol = repositoryProtocol('github');
+  const get = vi.fn(async (path: string) => {
+    if (path === '/repos/org/allowed') {
+      return {
+        json: {
+          ...rawRepo,
+          id: 42,
+          name: 'allowed',
+          path: 'allowed',
+          full_name: 'org/allowed',
+          owner: { login: 'org' },
+          html_url: 'https://github.com/org/allowed',
+          clone_url: 'https://github.com/org/allowed.git'
+        }
+      };
+    }
+    return { json: { leaked: path } };
+  });
+  const scoped = scopeRepositoryRequests(
+    protocol,
+    {
+      kind: 'gitee-selection',
+      repositories: [{ externalId: '42', owner: 'org', name: 'allowed' }]
+    },
+    get
+  );
+
+  for (const unsafePath of [
+    '/repos/org/allowed/../secret/pulls',
+    '/repos/org/allowed/../../user/repos',
+    '/repos/org/allowed/%2e%2e/secret/pulls',
+    '/repos/org/allowed/%2e/pulls',
+    '/repos/org/allowed/branches\\..\\secret',
+    '/repos/org/allowed/branches/..%2Fsecret',
+    '/repos/org/allowed/pulls#fragment'
+  ]) {
+    await expect(scoped(unsafePath)).rejects.toMatchObject({ code: 'repository_access_denied' });
+  }
+  expect(get).not.toHaveBeenCalled();
+
+  const ghScoped = scopeRepositoryRequests(protocol, { kind: 'github-installation' }, get);
+  await expect(ghScoped('/repos/%E0%A4%A/allowed/pulls')).rejects.toMatchObject({
+    code: 'repository_access_denied'
+  });
+
+  await expect(scoped('/repos/org/allowed/pulls?state=open')).resolves.toEqual({
+    json: { leaked: '/repos/org/allowed/pulls?state=open' }
+  });
+  await expect(scoped('/repos/org/allowed/branches/feature%2Ffoo')).resolves.toEqual({
+    json: { leaked: '/repos/org/allowed/branches/feature%2Ffoo' }
+  });
 });
