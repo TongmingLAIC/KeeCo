@@ -2,14 +2,40 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   BrowserContainerView,
-  EditorContainerView
+  EditorContainerView,
+  TerminalContainerView
 } from './ContainerViews';
 import type {
   BrowserContainerLayout,
-  EditorContainerLayout
+  EditorContainerLayout,
+  TerminalContainerLayout,
+  TerminalSubTab
 } from './workspaceTabStorage';
 import type { SessionTab } from './useWorkspaceTabs';
 import './terminal/terminalResource';
+vi.mock('./WorkspaceResourceContributions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./WorkspaceResourceContributions')>();
+  return {
+    ...actual,
+    WorkspaceResourceLaunchers: ({ onOpen }: { onOpen: (tab: SessionTab) => boolean }) => (
+      <button
+        type="button"
+        onClick={() =>
+          onOpen({
+            key: 'resource:terminal:new',
+            kind: 'resource',
+            provider: 'terminal',
+            resourceId: 'new',
+            version: 1,
+            title: 'zsh'
+          })
+        }
+      >
+        新建终端
+      </button>
+    )
+  };
+});
 afterEach(() => localStorage.clear());
 const file = (key: string, path: string): SessionTab => ({
   key,
@@ -18,7 +44,7 @@ const file = (key: string, path: string): SessionTab => ({
   projectId: 'p',
   path
 });
-const terminal = (id: string): SessionTab => ({
+const terminal = (id: string): TerminalSubTab => ({
   key: `resource:terminal:${id}`,
   kind: 'resource',
   provider: 'terminal',
@@ -131,6 +157,7 @@ it('renders the browser sub strip with selection and forwards nested pages', () 
       onSelectSub={onSelect}
       onCloseSub={onClose}
       onReorderSub={() => {}}
+      onNewBrowserTab={() => {}}
     />
   );
   const tabs = screen.getAllByRole('tab');
@@ -141,4 +168,67 @@ it('renders the browser sub strip with selection and forwards nested pages', () 
   fireEvent.click(screen.getByRole('button', { name: '关闭标签页：新闻' }));
   expect(onClose).toHaveBeenCalledWith('interaction:web');
   expect(screen.getByText('interaction:web')).toBeTruthy();
+});
+it('adds a browser window from the plus control on the sub strip', () => {
+  const onNewBrowserTab = vi.fn();
+  render(
+    <BrowserContainerView
+      container={browserContainer()}
+      renderTab={(tab) => <p>{tab.key}</p>}
+      compact={false}
+      onSelectSub={() => {}}
+      onCloseSub={() => {}}
+      onReorderSub={() => {}}
+      onNewBrowserTab={onNewBrowserTab}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '新建浏览器标签页' }));
+  expect(onNewBrowserTab).toHaveBeenCalledTimes(1);
+});
+const terminalContainer = (
+  overrides?: Partial<TerminalContainerLayout>
+): TerminalContainerLayout => ({
+  subTabs: [terminal('t1'), terminal('t2')],
+  activeSub: 'resource:terminal:t2',
+  ...overrides
+});
+it('renders the terminal sub strip with selection and close', () => {
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <TerminalContainerView
+      container={terminalContainer()}
+      renderTab={(tab) => <p>{tab.key}</p>}
+      onSelectSub={onSelect}
+      onCloseSub={onClose}
+      onReorderSub={() => {}}
+      onOpenResource={() => true}
+    />
+  );
+  const tabs = within(screen.getByRole('tablist', { name: '终端标签页' })).getAllByRole('tab');
+  expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['zsh', 'zsh']);
+  expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(tabs[0]!);
+  expect(onSelect).toHaveBeenCalledWith('resource:terminal:t1');
+  fireEvent.click(screen.getAllByRole('button', { name: '关闭标签页：zsh' })[0]!);
+  expect(onClose).toHaveBeenCalledWith('resource:terminal:t1');
+  expect(screen.getByText('resource:terminal:t2')).toBeTruthy();
+});
+it('opens the terminal launcher from the plus control and forwards the created resource', async () => {
+  const onOpenResource = vi.fn(() => true);
+  render(
+    <TerminalContainerView
+      container={terminalContainer({ subTabs: [], activeSub: null })}
+      renderTab={(tab) => <p>{tab.key}</p>}
+      onSelectSub={() => {}}
+      onCloseSub={() => {}}
+      onReorderSub={() => {}}
+      onOpenResource={onOpenResource}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '新建终端标签页' }));
+  fireEvent.click(await screen.findByRole('button', { name: '新建终端' }));
+  expect(onOpenResource).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'resource', provider: 'terminal' })
+  );
 });

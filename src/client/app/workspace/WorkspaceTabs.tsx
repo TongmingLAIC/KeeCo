@@ -45,7 +45,8 @@ import {
   Target,
   Users,
   ListTree,
-  PanelRightClose
+  PanelRightClose,
+  TerminalSquare
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
@@ -247,7 +248,9 @@ export function WorkspaceTabs({
                                   ? FolderTree
                                   : tab.kind === 'browser-container'
                                     ? Globe
-                                    : FileText;
+                                    : tab.kind === 'terminal-container'
+                                      ? TerminalSquare
+                                      : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -613,7 +616,9 @@ export function WorkspaceTabs({
                   // Container panes own their inner sub-panel loading surfaces; the nested
                   // strip must stay reachable (not aria-hidden) while content settles.
                   loadingBoundary={
-                    tab.kind !== 'editor-container' && tab.kind !== 'browser-container'
+                    tab.kind !== 'editor-container' &&
+                    tab.kind !== 'browser-container' &&
+                    tab.kind !== 'terminal-container'
                   }
                 >
                   <FileEditingTab tabKey={tab.key}>

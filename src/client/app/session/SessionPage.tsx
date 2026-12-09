@@ -54,11 +54,16 @@ import { useGeneratedOfficeNotice } from './useGeneratedOfficeNotice';
 import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
-import { EditorContainerView, BrowserContainerView } from '../workspace/ContainerViews';
+import {
+  BrowserContainerView,
+  EditorContainerView,
+  TerminalContainerView
+} from '../workspace/ContainerViews';
 import {
   browserContainerKey,
   containerSubTabs,
-  editorContainerKey
+  editorContainerKey,
+  terminalContainerKey
 } from '../workspace/workspaceTabStorage';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
@@ -848,7 +853,10 @@ function SessionPageContent() {
   }>();
   const closeSelectedTabs = async (keys: string[]) => {
     const containerKeys = keys.filter(
-      (key) => key === editorContainerKey || key === browserContainerKey
+      (key) =>
+        key === editorContainerKey ||
+        key === browserContainerKey ||
+        key === terminalContainerKey
     );
     if (containerKeys.length) {
       setContainerClose({
@@ -1438,6 +1446,27 @@ function SessionPageContent() {
           onSelectSub={(key) => tabs.selectSub(key)}
           onCloseSub={(key) => void closeSelectedTab(key)}
           onReorderSub={tabs.reorderSub}
+          onNewBrowserTab={() => tabs.openBrowserTab()}
+        />
+      );
+    }
+    if (tab.kind === 'terminal-container') {
+      const terminal = tabs.containers.terminal;
+      if (!terminal) return null;
+      return (
+        <TerminalContainerView
+          container={terminal}
+          sessionId={sessionId}
+          projectId={state.session?.projectId ?? projectId}
+          renderTab={renderTab}
+          scopeToken={tabs.scopeToken}
+          onSelectSub={(key) => tabs.selectSub(key)}
+          onCloseSub={(key) => void closeSelectedTab(key)}
+          onReorderSub={tabs.reorderSub}
+          onOpenResource={(resource) => {
+            tabs.open(resource);
+            return true;
+          }}
         />
       );
     }

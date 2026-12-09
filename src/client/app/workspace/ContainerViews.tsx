@@ -7,20 +7,32 @@ import {
 } from '@keeco/components/advanced';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
-import { SplitHandle } from '@keeco/components/basic';
+import { Dropdown, SplitHandle } from '@keeco/components/basic';
 import { FileEditingTab } from '@keeco/plugins/documents/client/FileEditingState';
 import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { AppWindow, Globe, PanelBottom, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import {
+  AppWindow,
+  Globe,
+  PanelBottom,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus
+} from 'lucide-react';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
-  EditorContainerLayout
+  EditorContainerLayout,
+  TerminalContainerLayout
 } from './workspaceTabStorage';
 import { useTabReorder } from './useTabReorder';
-import { workspaceResourceContribution } from './WorkspaceResourceContributions';
+import {
+  WorkspaceResourceLaunchers,
+  workspaceResourceContribution
+} from './WorkspaceResourceContributions';
+import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
@@ -390,7 +402,8 @@ export function BrowserContainerView({
   compact,
   onSelectSub,
   onCloseSub,
-  onReorderSub
+  onReorderSub,
+  onNewBrowserTab
 }: {
   container: BrowserContainerLayout;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
@@ -399,6 +412,7 @@ export function BrowserContainerView({
   onSelectSub: (key: string) => void;
   onCloseSub: (key: string) => void;
   onReorderSub: (key: string, target: string, after: boolean) => void;
+  onNewBrowserTab: () => void;
 }) {
   const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
   return (
@@ -411,6 +425,16 @@ export function BrowserContainerView({
         onSelect={onSelectSub}
         onClose={onCloseSub}
         onReorder={onReorderSub}
+        extra={
+          <EditorTabAction
+            htmlType="button"
+            aria-label={interfaceCopy('新建浏览器标签页')}
+            title={interfaceCopy('新建浏览器标签页')}
+            onClick={onNewBrowserTab}
+          >
+            <Plus size={18} />
+          </EditorTabAction>
+        }
       />
       <div className="workspace-container-content">
         {keepAlivePanels(
@@ -419,6 +443,86 @@ export function BrowserContainerView({
           (tab) => renderTab(tab, null),
           (tab) => workspaceTabLabel(tab, container.subTabs).label,
           { collectLoadFailures: compact }
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Terminal container: its own sub strip; terminals keep running across tab switches. */
+export function TerminalContainerView({
+  container,
+  sessionId,
+  projectId,
+  renderTab,
+  scopeToken,
+  onSelectSub,
+  onCloseSub,
+  onReorderSub,
+  onOpenResource
+}: {
+  container: TerminalContainerLayout;
+  sessionId?: string | null;
+  projectId?: string | null;
+  renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
+  scopeToken?: object;
+  onSelectSub: (key: string) => void;
+  onCloseSub: (key: string) => void;
+  onReorderSub: (key: string, target: string, after: boolean) => void;
+  onOpenResource: (tab: WorkspaceResourceTab) => boolean;
+}) {
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
+  const target = {
+    ...(sessionId ? { sessionId } : {}),
+    ...(projectId ? { projectId } : {})
+  };
+  return (
+    <div className="workspace-container-view" data-container="terminal">
+      <ContainerSubTabs
+        tabs={container.subTabs}
+        activeKey={activeSub}
+        label={interfaceCopy('终端标签页')}
+        scopeToken={scopeToken}
+        onSelect={onSelectSub}
+        onClose={onCloseSub}
+        onReorder={onReorderSub}
+        extra={
+          <Dropdown
+            trigger={['click']}
+            placement="bottomRight"
+            open={launcherOpen}
+            onOpenChange={setLauncherOpen}
+            popupRender={() => (
+              <div className="workspace-container-launcher">
+                <WorkspaceResourceLaunchers
+                  target={target}
+                  onOpen={(tab) => {
+                    const accepted = onOpenResource(tab);
+                    if (accepted) setLauncherOpen(false);
+                    return accepted;
+                  }}
+                />
+              </div>
+            )}
+          >
+            <EditorTabAction
+              htmlType="button"
+              aria-label={interfaceCopy('新建终端标签页')}
+              title={interfaceCopy('新建终端标签页')}
+            >
+              <Plus size={18} />
+            </EditorTabAction>
+          </Dropdown>
+        }
+      />
+      <div className="workspace-container-content">
+        {keepAlivePanels(
+          container.subTabs,
+          activeSub,
+          (tab) => renderTab(tab, null),
+          (tab) => workspaceTabLabel(tab, container.subTabs).label,
+          { lazy: true }
         )}
       </div>
     </div>

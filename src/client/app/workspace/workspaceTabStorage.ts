@@ -10,10 +10,14 @@ import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/plugi
 /** Container placeholders sit in the top-level tab list; their content lives in containers. */
 export const editorContainerKey = 'editor-container';
 export const browserContainerKey = 'browser-container';
+export const terminalContainerKey = 'terminal-container';
 /** The browser container keeps one reusable launch page instead of stacked blank browsers. */
 export const browserNewTabKey = 'browser';
-export type WorkspaceContainerKey = 'editor' | 'browser';
-/** Where a nested tab belongs: container bucket plus, for terminals, the docked panel list. */
+export type WorkspaceContainerKey = 'editor' | 'browser' | 'terminal';
+/**
+ * Where a nested tab belongs. `panel` stays for legacy layouts that docked terminals in
+ * the editor; new terminal resources route to the terminal container.
+ */
 export type SubRoute = { container: WorkspaceContainerKey; panel?: 'terminal' };
 export type EditorSubTab = Extract<SessionTab, { kind: 'project-file' | 'project-reference' }>;
 export type TerminalSubTab = WorkspaceResourceTab;
@@ -39,9 +43,14 @@ export type EditorContainerLayout = {
   };
 };
 export type BrowserContainerLayout = { subTabs: BrowserSubTab[]; activeSub: string | null };
+export type TerminalContainerLayout = {
+  subTabs: TerminalSubTab[];
+  activeSub: string | null;
+};
 export type WorkspaceContainers = {
   editor?: EditorContainerLayout;
   browser?: BrowserContainerLayout;
+  terminal?: TerminalContainerLayout;
 };
 export type ClosedEntry = {
   tab: SessionTab;
@@ -76,6 +85,11 @@ const BROWSER_PLACEHOLDER: SessionTab = {
   kind: 'browser-container',
   title: '浏览器'
 };
+const TERMINAL_PLACEHOLDER: SessionTab = {
+  key: terminalContainerKey,
+  kind: 'terminal-container',
+  title: '终端'
+};
 const text = (value: unknown, max = 2048): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= max;
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -90,15 +104,15 @@ export function workspaceSubRoute(
   tab: Pick<SessionTab, 'kind'> & { provider?: string; resourceKind?: string }
 ): SubRoute | undefined {
   if (tab.kind === 'project-file' || tab.kind === 'project-reference') return { container: 'editor' };
-  if (tab.kind === 'resource' && tab.provider === 'terminal')
-    return { container: 'editor', panel: 'terminal' };
+  if (tab.kind === 'resource' && tab.provider === 'terminal') return { container: 'terminal' };
   if (tab.kind === 'interaction-resource' && tab.resourceKind === 'browser')
     return { container: 'browser' };
   if (tab.kind === 'browser') return { container: 'browser' };
   return undefined;
 }
 export function workspaceContainerPlaceholder(container: WorkspaceContainerKey): SessionTab {
-  return container === 'editor' ? EDITOR_PLACEHOLDER : BROWSER_PLACEHOLDER;
+  if (container === 'editor') return EDITOR_PLACEHOLDER;
+  return container === 'terminal' ? TERMINAL_PLACEHOLDER : BROWSER_PLACEHOLDER;
 }
 export function emptyEditorContainer(): EditorContainerLayout {
   return {
@@ -111,13 +125,18 @@ export function emptyEditorContainer(): EditorContainerLayout {
 export function emptyBrowserContainer(): BrowserContainerLayout {
   return { subTabs: [], activeSub: null };
 }
+export function emptyTerminalContainer(): TerminalContainerLayout {
+  return { subTabs: [], activeSub: null };
+}
 /** Every nested tab descriptor of the given containers, editor files and panel first. */
 export function containerSubTabs(containers: WorkspaceContainers | undefined): SessionTab[] {
   const editor = containers?.editor;
   const browser = containers?.browser;
+  const terminal = containers?.terminal;
   return [
     ...(editor ? [...editor.subTabs, ...editor.terminalPanel.subTabs] : []),
-    ...(browser ? [...browser.subTabs] : [])
+    ...(browser ? [...browser.subTabs] : []),
+    ...(terminal ? [...terminal.subTabs] : [])
   ];
 }
 
@@ -139,6 +158,9 @@ export function projectWorkspaceView(
     } else if (tab.kind === browserContainerKey) {
       const browser = containers?.browser;
       if (browser) view.push(...browser.subTabs);
+    } else if (tab.kind === terminalContainerKey) {
+      const terminal = containers?.terminal;
+      if (terminal) view.push(...terminal.subTabs);
     } else view.push(tab);
   }
   const map = (key: string | null): string | null =>
@@ -146,7 +168,9 @@ export function projectWorkspaceView(
       ? (containers?.editor?.activeSub ?? null)
       : key === browserContainerKey
         ? (containers?.browser?.activeSub ?? null)
-        : key;
+        : key === terminalContainerKey
+          ? (containers?.terminal?.activeSub ?? null)
+          : key;
   return {
     tabs: view,
     active: map(active),
@@ -177,14 +201,19 @@ export function normalizeWorkspaceView(
   const seenTerminals = new Set<string>();
   const seenBrowser = new Set<string>();
   const seenTop = new Set<string>();
-  const browserKeyMap = new Map<string, string>();
   let editorPlaced = false;
   let browserPlaced = false;
+  let terminalPlaced = false;
   for (const tab of tabs) {
     const route = workspaceSubRoute(tab);
     if (!route) {
       // Placeholders are rebuilt from the routed content below, never copied over.
-      if (tab.kind === editorContainerKey || tab.kind === browserContainerKey) continue;
+      if (
+        tab.kind === editorContainerKey ||
+        tab.kind === browserContainerKey ||
+        tab.kind === terminalContainerKey
+      )
+        continue;
       if (!seenTop.has(tab.key)) {
         seenTop.add(tab.key);
         topTabs.push(tab);
@@ -199,7 +228,7 @@ export function normalizeWorkspaceView(
       if (route.panel === 'terminal') {
         if (!seenTerminals.has(tab.key)) {
           seenTerminals.add(tab.key);
-          terminals.push(tab);
+          terminals.push(tab as TerminalSubTab);
         }
       } else if (!seenFiles.has(tab.key)) {
         seenFiles.add(tab.key);
@@ -207,46 +236,45 @@ export function normalizeWorkspaceView(
       }
       continue;
     }
+    if (route.container === 'terminal') {
+      if (!terminalPlaced) {
+        terminalPlaced = true;
+        topTabs.push(workspaceContainerPlaceholder('terminal'));
+      }
+      if (!seenTerminals.has(tab.key)) {
+        seenTerminals.add(tab.key);
+        terminals.push(tab as TerminalSubTab);
+      }
+      continue;
+    }
     if (!browserPlaced) {
       browserPlaced = true;
       topTabs.push(workspaceContainerPlaceholder('browser'));
     }
-    if (tab.kind === 'browser') {
-      // Multiple v1 launch pages collapse into the single container new-tab page.
-      browserKeyMap.set(tab.key, browserNewTabKey);
-      if (!seenBrowser.has(browserNewTabKey)) {
-        seenBrowser.add(browserNewTabKey);
-        browserSubs.push({ key: browserNewTabKey, kind: 'browser', title: tab.title });
-      }
-    } else if (!seenBrowser.has(tab.key)) {
+    if (!seenBrowser.has(tab.key)) {
       seenBrowser.add(tab.key);
       browserSubs.push(tab as BrowserSubTab);
     }
   }
-  const editorKeys = new Set<string>([
-    ...files.map((tab) => tab.key),
-    ...terminals.map((tab) => tab.key)
-  ]);
+  const editorKeys = new Set<string>(files.map((tab) => tab.key));
   const browserKeys = new Set(browserSubs.map((tab) => tab.key));
+  const terminalKeys = new Set(terminals.map((tab) => tab.key));
   const nextContainers: WorkspaceContainers = {};
-  if (files.length || terminals.length || containers?.editor) {
+  if (files.length || containers?.editor) {
     const previous = containers?.editor;
     nextContainers.editor = {
       subTabs: files.slice(0, CONTAINER_SUB_CAP),
       activeSub:
         previous?.activeSub && editorKeys.has(previous.activeSub) ? previous.activeSub : null,
       tree: previous?.tree ?? {},
+      // The docked terminal panel is legacy-only; terminals now live in their own container.
       terminalPanel: {
-        open: previous?.terminalPanel.open ?? terminals.length > 0,
+        open: previous?.terminalPanel.open ?? false,
         ...(previous?.terminalPanel.height !== undefined
           ? { height: previous.terminalPanel.height }
           : {}),
-        subTabs: terminals.slice(0, CONTAINER_SUB_CAP),
-        activeSub:
-          previous?.terminalPanel.activeSub &&
-          terminals.some((tab) => tab.key === previous.terminalPanel.activeSub)
-            ? previous.terminalPanel.activeSub
-            : null
+        subTabs: [],
+        activeSub: null
       }
     };
   }
@@ -258,19 +286,29 @@ export function normalizeWorkspaceView(
         previous?.activeSub && browserKeys.has(previous.activeSub) ? previous.activeSub : null
     };
   }
+  if (terminals.length || containers?.terminal) {
+    const previous = containers?.terminal;
+    nextContainers.terminal = {
+      subTabs: terminals.slice(0, CONTAINER_SUB_CAP),
+      activeSub:
+        previous?.activeSub && terminalKeys.has(previous.activeSub) ? previous.activeSub : null
+    };
+  }
   const resolveInputKey = (key: string | null): string | null => {
     if (key === null) return null;
-    const remapped = browserKeyMap.get(key);
-    const resolved = remapped ?? key;
-    if (resolved === editorContainerKey)
+    if (key === editorContainerKey)
       return containers?.editor?.activeSub && editorKeys.has(containers.editor.activeSub)
         ? containers.editor.activeSub
         : null;
-    if (resolved === browserContainerKey)
+    if (key === browserContainerKey)
       return containers?.browser?.activeSub && browserKeys.has(containers.browser.activeSub)
         ? containers.browser.activeSub
         : null;
-    return resolved;
+    if (key === terminalContainerKey)
+      return containers?.terminal?.activeSub && terminalKeys.has(containers.terminal.activeSub)
+        ? containers.terminal.activeSub
+        : null;
+    return key;
   };
   const projectedActive = resolveInputKey(active);
   const projectedLastActive =
@@ -285,6 +323,9 @@ export function normalizeWorkspaceView(
     const inBrowser = nextContainers.browser?.subTabs.some(
       (tab) => tab.key === projectedActive
     );
+    const inTerminal = nextContainers.terminal?.subTabs.some(
+      (tab) => tab.key === projectedActive
+    );
     if (inEditor && editor) {
       topActive = editorContainerKey;
       editor.activeSub = projectedActive;
@@ -293,6 +334,9 @@ export function normalizeWorkspaceView(
     } else if (inBrowser && nextContainers.browser) {
       topActive = browserContainerKey;
       nextContainers.browser.activeSub = projectedActive;
+    } else if (inTerminal && nextContainers.terminal) {
+      topActive = terminalContainerKey;
+      nextContainers.terminal.activeSub = projectedActive;
     } else if (!topTabs.some((tab) => tab.key === projectedActive)) {
       // The selected tab no longer exists (dropped duplicate or retired kind).
       topActive = topTabs[0]?.key ?? null;
@@ -310,7 +354,12 @@ export function normalizeWorkspaceView(
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
-  if ((kind === 'editor-container' || kind === 'browser-container') && key === kind)
+  if (
+    (kind === 'editor-container' ||
+      kind === 'browser-container' ||
+      kind === 'terminal-container') &&
+    key === kind
+  )
     return { key, title, kind } as SessionTab;
   if (
     kind === 'session-agent' &&
@@ -451,13 +500,8 @@ function terminalSubDescriptor(value: unknown): TerminalSubTab | undefined {
   return tab && tab.kind === 'resource' && tab.provider === 'terminal' ? tab : undefined;
 }
 function browserSubDescriptor(value: unknown): BrowserSubTab | undefined {
-  if (
-    object(value) &&
-    value.kind === 'browser' &&
-    value.key === browserNewTabKey &&
-    text(value.title, 1024)
-  )
-    return { key: browserNewTabKey, kind: 'browser', title: value.title };
+  if (object(value) && value.kind === 'browser' && text(value.key) && text(value.title, 1024))
+    return { key: value.key, kind: 'browser', title: value.title };
   const tab = descriptor(value);
   return tab && tab.kind === 'interaction-resource' && tab.resourceKind === 'browser'
     ? (tab as BrowserSubTab)
@@ -516,6 +560,16 @@ function readBrowserContainer(value: unknown): BrowserContainerLayout | undefine
     activeSub: text(value.activeSub) && keys.has(value.activeSub) ? value.activeSub : null
   };
 }
+function readTerminalContainer(value: unknown): TerminalContainerLayout | undefined {
+  if (!object(value)) return;
+  const subTabs = dedupedSubs(value.subTabs, terminalSubDescriptor);
+  if (!subTabs) return;
+  const keys = new Set(subTabs.map((tab) => tab.key));
+  return {
+    subTabs,
+    activeSub: text(value.activeSub) && keys.has(value.activeSub) ? value.activeSub : null
+  };
+}
 function closedEntryDescriptor(entry: unknown): ClosedEntry | undefined {
   if (!object(entry) || !object(entry.tab) || !isIndex(entry.index) || !Array.isArray(entry.order))
     return;
@@ -523,7 +577,11 @@ function closedEntryDescriptor(entry: unknown): ClosedEntry | undefined {
   if (!tab) return;
   const order = entry.order.slice(0, 512).filter((key): key is string => text(key, 512));
   const container =
-    entry.container === 'editor' || entry.container === 'browser' ? entry.container : undefined;
+    entry.container === 'editor' ||
+    entry.container === 'browser' ||
+    entry.container === 'terminal'
+      ? entry.container
+      : undefined;
   const panel = entry.panel === 'terminal' && container === 'editor' ? 'terminal' : undefined;
   if (container) {
     const route = workspaceSubRoute(tab);
@@ -572,6 +630,12 @@ function validateV2Layout(value: unknown): WorkspaceLayout | undefined {
       containers.browser = browser;
       hasContainers = true;
     }
+    if (value.containers.terminal !== undefined) {
+      const terminal = readTerminalContainer(value.containers.terminal);
+      if (!terminal) return;
+      containers.terminal = terminal;
+      hasContainers = true;
+    }
   }
   const subKeys = new Set(containerSubTabs(hasContainers ? containers : undefined).map((tab) => tab.key));
   const knownKey = (key: unknown): key is string =>
@@ -579,7 +643,8 @@ function validateV2Layout(value: unknown): WorkspaceLayout | undefined {
     (tabs.some((tab) => tab.key === key) ||
       subKeys.has(key) ||
       key === editorContainerKey ||
-      key === browserContainerKey);
+      key === browserContainerKey ||
+      key === terminalContainerKey);
   const active =
     value.active === null || value.active === 'session-agent:coordinator'
       ? null
@@ -656,7 +721,12 @@ function readV1Layout(value: unknown): V1Layout | undefined {
 /** v1 → v2: adopt file, browser and terminal tabs into containers; retire the tree tab. */
 function migrateV1Layout(old: V1Layout): WorkspaceLayout | undefined {
   const tabs = old.tabs.filter((tab) => tab.kind !== 'project-files');
-  const view = normalizeWorkspaceView(tabs, old.active, old.lastActive, undefined);
+  // Flat v1 layouts stacked blank browser tabs; legacy migration keeps one launch page.
+  const launch = tabs.find((tab) => tab.kind === 'browser');
+  const migrated = tabs.flatMap((tab) =>
+    tab.kind !== 'browser' ? [tab] : tab === launch ? [{ ...tab, key: browserNewTabKey }] : []
+  );
+  const view = normalizeWorkspaceView(migrated, old.active, old.lastActive, undefined);
   const subKeys = new Set(containerSubTabs(view.containers).map((tab) => tab.key));
   const lastActive =
     view.lastActive !== undefined &&
