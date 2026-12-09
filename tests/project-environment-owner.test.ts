@@ -18,7 +18,8 @@ import {
   createNativeCodeSandbox,
   createNpmDependencyRuntime
 } from '@keeco/execution-plane';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 const exec = promisify(execFile);
 let host: PersonalLocalRuntime,

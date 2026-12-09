@@ -13,7 +13,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, createDocumentContentStore } from '@keeco/document';
 import { resolvePersonalDataRoot } from '@keeco/storage';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createSessionToolApprovalPolicy } from '@keeco/execution-plane';
 import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';

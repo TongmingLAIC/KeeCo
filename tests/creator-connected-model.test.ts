@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { openSqliteAccountConnections, openSqliteDeviceTrustStore } from '@keeco/identity';
 import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 import { connectedAuthoringModels } from '../apps/api/src/local-authoring-models.js';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';

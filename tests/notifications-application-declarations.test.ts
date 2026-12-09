@@ -23,7 +23,7 @@ import {
 } from '@keeco/execution-plane';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 
 it.each([false, true])(

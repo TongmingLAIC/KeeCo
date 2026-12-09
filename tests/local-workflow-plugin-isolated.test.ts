@@ -15,7 +15,7 @@ import {
   WorkflowLifecycleService,
   openSqliteAgentPlatformStore
 } from '@keeco/plugins/agents';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import {
   baseNode,
   definition,

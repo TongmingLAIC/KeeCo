@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import { appStoreSessionSelectionSchema } from '@keeco/contracts';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('publishes, installs and selects an actual native skill through the isolated local HTTP root', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-skill-store-'));

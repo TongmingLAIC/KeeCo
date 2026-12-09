@@ -12,7 +12,7 @@ import {
   resolveAuthorizedModelById
 } from '@keeco/model-gateway';
 import type { SessionAutoCompactionInput } from '@keeco/execution-plane';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createLocalSessionAutoCompaction } from '../apps/api/src/local-session-compaction.js';
 
 it('compacts through the SQLite model authority and retains original source on revoked access', async () => {

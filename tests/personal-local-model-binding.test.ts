@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { LocalRuntimeCapability, RunSubmit } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 // The loopback provider below checks credential and wire contracts only.
 const providerId = newEntityId();

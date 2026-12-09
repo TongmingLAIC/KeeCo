@@ -10,7 +10,8 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { meetingToolResultJson } from '../scripts/acceptance/meeting-model.mjs';
 
 // Deterministic transport verifies authorization, native budgets and persistence only.

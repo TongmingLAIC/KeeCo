@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
 import { BrowserHumanPort } from '@keeco/plugins/browser';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';

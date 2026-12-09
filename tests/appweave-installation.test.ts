@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import type { Page } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { applicationDomains } from '@keeco/execution-plane';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { configSchema } from '@keeco/config';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { emptyGraphWorkflow } from '@keeco/plugins/agents';
 import { creatorAgentSpec } from '@keeco/agent-creator';

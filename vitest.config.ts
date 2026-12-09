@@ -205,7 +205,10 @@ export default defineConfig({
           name: 'serial',
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions, ...dedicatedExclusions],
-          setupFiles: ['tests/helpers/office-node-platform.ts'],
+          setupFiles: [
+            'tests/helpers/office-node-platform.ts',
+            'tests/helpers/warm-template-setup.ts'
+          ],
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

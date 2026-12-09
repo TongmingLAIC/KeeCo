@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginAuthority, hostPluginBinding } from './helpers/host-plugin.js';
 import { localPluginComponents } from '../apps/api/src/local-plugin-components.js';
 import type { BoundTool, ExecutionPrincipal } from '@keeco/agent-runtime';

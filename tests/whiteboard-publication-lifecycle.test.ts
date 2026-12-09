@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it.each(['disposal', 'unexpected'] as const)(
   'preserves the original publication boundary and safe HTTP error: %s',

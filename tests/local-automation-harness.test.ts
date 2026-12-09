@@ -10,7 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { openSqliteAutomationStore } from '@keeco/automation';
 import { AgentLifecycleService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it.each(['loop', 'graph', 'plugin'])(
   'executes a scheduled %s through personal-local Session with its current authority',

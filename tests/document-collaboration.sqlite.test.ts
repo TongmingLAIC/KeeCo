@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('exposes durable document review state through the authenticated local owner routes', async () => {

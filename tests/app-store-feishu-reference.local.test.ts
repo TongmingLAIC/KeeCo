@@ -13,7 +13,7 @@ import { operationScopes } from '@keeco/contracts';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { openSqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 // Real local composition/HTTP/SQLite/sealing; seeded authorization metadata is

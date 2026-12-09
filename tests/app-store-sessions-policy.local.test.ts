@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('applies the installed sessions switch to existing sessions, aliases and project views', async () => {

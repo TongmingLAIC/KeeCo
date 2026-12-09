@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 // The local-host admission compares Host against the configured origin, so a
