@@ -22,6 +22,7 @@ export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';
 export { applyModelPublicationRevisionSchema } from './model-publication-revisions.js';
 export { applyNotificationsSchema } from './notifications.js';
+export { applyOfficeTemplateSchema } from './office-templates.js';
 export { applyOptimizationSchema } from './optimization.js';
 export { applyRunLedgerSchema } from './run-ledger.js';
 export {

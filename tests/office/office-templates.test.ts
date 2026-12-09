@@ -31,8 +31,7 @@ import {
   MemoryTemplateBlobs,
   OFFICE_TEMPLATE_ACTOR,
   memoryOfficeTemplateCatalog,
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs
+  localTemplateBlobs
 } from '../../packages/plugins/src/modules/office/template-catalog.js';
 import { templatePartFailures } from '../../packages/plugins/src/modules/office/evaluation.js';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
@@ -40,6 +39,7 @@ import {
   buildRenderTree,
   type DisplayItem
 } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+import { sqliteOfficeTemplateCatalog } from '../helpers/local-stores.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -142,7 +142,7 @@ it('reloads sqlite template rows and pinned bytes', async () => {
   roots.push(root);
   const person = actor(newEntityId());
   const first = await SqliteDatabase.open(join(root, 'templates.sqlite'));
-  const catalog = await sqliteOfficeTemplateCatalog(first, sqliteTemplateBlobs(first));
+  const catalog = await sqliteOfficeTemplateCatalog(first, localTemplateBlobs(first));
   const saved = await catalog.save({
     actor: person,
     key: 'sheet',
@@ -154,7 +154,7 @@ it('reloads sqlite template rows and pinned bytes', async () => {
   });
   await first.close();
   const second = await SqliteDatabase.open(join(root, 'templates.sqlite'));
-  const reopened = await sqliteOfficeTemplateCatalog(second, sqliteTemplateBlobs(second));
+  const reopened = await sqliteOfficeTemplateCatalog(second, localTemplateBlobs(second));
   expect(saved.updatedAt).toEqual(expect.any(String));
   expect(await reopened.list(person, { format: 'xlsx', source: 'personal' })).toMatchObject([
     { templateId: saved.templateId, sizeBytes: 3, updatedAt: saved.updatedAt }
@@ -168,7 +168,7 @@ it('records confirmed page purposes on a new revision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-office-templates-'));
   roots.push(root);
   const db = await SqliteDatabase.open(join(root, 'templates.sqlite'));
-  const catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+  const catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
   const person = actor(newEntityId());
   const saved = await catalog.save({
     actor: person,
