@@ -4495,12 +4495,13 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     ...(size ? pageAttributePatches(documentPart, size, sizeValues) : []),
     ...(margin ? pageAttributePatches(documentPart, margin, marginValues) : [])
   ];
+  const titlePgXml = layout.differentFirstPage ? `<${name('titlePg')}/>` : '';
   if (documentPart[section.openEnd - 2] === 47) {
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
+        `>${titlePgXml}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4513,7 +4514,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
   }
-  if (layout.differentFirstPage !== undefined) {
+  if (layout.differentFirstPage !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const titlePg = child(section, 'titlePg');
     if (layout.differentFirstPage && !titlePg) {
       // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
