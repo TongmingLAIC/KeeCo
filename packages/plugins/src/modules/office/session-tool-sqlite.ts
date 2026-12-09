@@ -1,4 +1,4 @@
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { LocalRunLedger } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
 import { sqliteEngine, type SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
 import type { BuiltinToolContribution } from '../types.js';
@@ -25,7 +25,8 @@ export function createSqliteOfficeUseTool(
     native: NativeToolDispatchReference | undefined
   ) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>
 ): BuiltinToolContribution {
-  const committedEdits = (runId: string) => new SqliteRunLedgerPort(db).loadCorrelations(runId);
+  const committedEdits = (runId: string) =>
+    new LocalRunLedger(sqliteEngine(db)).loadCorrelations(runId);
   const target = createOfficeUseTarget({
     invoke,
     committedEdits,

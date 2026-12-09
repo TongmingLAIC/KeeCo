@@ -1,37 +1,15 @@
-import {
-  authorizeMeetingResearch,
-  releasedRunSql,
-  type RunRecord,
-  type SqliteStoreDatabase
-} from '@keeco/agent-runtime';
-import {
-  applyDomainMigrations,
-  sqliteEngine,
-  type SqliteDriverPort,
-  type StorageTransaction
-} from '@keeco/storage/driver';
-import { SqlRunLedger, runLedgerKey, type RunAuthorizationVerdict } from './run-ledger-store.js';
+import { authorizeMeetingResearch, releasedRunSql, type RunRecord } from '@keeco/agent-runtime';
+import type { StorageEngine, StorageTransaction } from '@keeco/storage/driver';
+import { SqlRunLedger, type RunAuthorizationVerdict } from './run-ledger-store.js';
 import { agentSessionLog } from './session-log.js';
 
-/** The run key every local writer of a run coordinates on, the run store's included. */
-export const sqliteRunCoordinateKey = runLedgerKey;
-
-export interface SqliteRunLedgerOptions {
+export interface LocalRunLedgerOptions {
   readonly now?: () => Date;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
+  /** Applies the host's run-ledger schema before the first dispatch. */
+  readonly prepare?: () => Promise<void>;
 }
-
-const jsonScalar = (path: string) =>
-  `CASE WHEN json_valid(intent) THEN CAST(json_extract(intent, '${path}') AS TEXT) END`;
-
-/** The correlation columns PostgreSQL 0975 derives, in the database the run store owns. */
-const CORRELATION_REQUEST_COLUMNS_SQL = `
-ALTER TABLE agent_call_correlations ADD COLUMN request_purpose TEXT
-  GENERATED ALWAYS AS (${jsonScalar('$.request.purpose')}) VIRTUAL;
-ALTER TABLE agent_call_correlations ADD COLUMN boundary_version TEXT
-  GENERATED ALWAYS AS (${jsonScalar('$.request.boundary.version')}) VIRTUAL;
-`;
 
 /**
  * The verdict of agent-runtime's `revalidateSessionRun` on the local session
@@ -114,33 +92,16 @@ async function authorizeLocalRun(
   return { ok: true };
 }
 
-export class SqliteRunLedgerPort extends SqlRunLedger {
-  constructor(
-    database: SqliteStoreDatabase & Partial<Pick<SqliteDriverPort, 'migrate'>>,
-    options: SqliteRunLedgerOptions = {}
-  ) {
-    const migrate = database.migrate?.bind(database);
-    super(sqliteEngine(database), {
+/** The run ledger of a personal host, the only writer of its database file. */
+export class LocalRunLedger extends SqlRunLedger {
+  constructor(engine: StorageEngine, options: LocalRunLedgerOptions = {}) {
+    super(engine, {
       sessionLog: agentSessionLog('exclusive-file'),
       authorize: authorizeLocalRun,
       expiredLeaseRefuses: false,
       ...(options.now ? { now: options.now } : {}),
       ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
-      ...(migrate
-        ? {
-            prepare: () =>
-              applyDomainMigrations(
-                { query: database.query.bind(database), migrate },
-                'run-ledger',
-                [
-                  {
-                    version: 1,
-                    statements: [{ sql: CORRELATION_REQUEST_COLUMNS_SQL, script: true }]
-                  }
-                ]
-              )
-          }
-        : {})
+      ...(options.prepare ? { prepare: options.prepare } : {})
     });
   }
 }

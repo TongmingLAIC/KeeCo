@@ -75,7 +75,7 @@ import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
 import { capabilityDiscoveryTool } from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 import { sqliteEngine } from '@keeco/storage/driver';
 import type { AccountConnections, DeviceTrustStore } from '@keeco/identity/portable';
 
@@ -317,7 +317,7 @@ export async function openTrustedChatServices(
 ): Promise<TrustedChatServices> {
   const projects = stores.projects;
   const admission = stores.admission;
-  const ledger = new SqliteRunLedgerPort(driver, { now: () => new Date(now()) });
+  const ledger = localRunLedger(driver, { now: () => new Date(now()) });
   const messages = new SessionModelMessages(
     new SqlSessionMessageEvidenceSource(sqliteEngine(driver)),
     ledger,

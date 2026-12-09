@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it('recovers a long Run through finite result batches while preserving every durable record', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-office-receipts-'));
@@ -34,7 +34,7 @@ it('recovers a long Run through finite result batches while preserving every dur
           large
         ]
       );
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     expect((await ledger.loadCorrelations('run')).map((row) => row.callId)).toEqual(
       Array.from({ length: 20 }, (_, i) => `call-${i}`)
     );

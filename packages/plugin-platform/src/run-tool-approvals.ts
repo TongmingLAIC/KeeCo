@@ -15,7 +15,7 @@ import {
   reconcileBridgedApproval,
   type LiveApprovalPolicy
 } from './run-tool-approval-policy.js';
-import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
+import { runLedgerKey } from './run-ledger-store.js';
 
 /**
  * Durable approvals of the bridge loop's `ask` decisions.
@@ -168,7 +168,7 @@ export class SqlRunToolApprovalPort implements RunToolApprovalPort {
   }
 
   private run<T>(runId: string, work: (tx: StorageTransaction) => Promise<T>): Promise<T> {
-    return this.engine.coordinate(sqliteRunCoordinateKey(runId), () => this.engine.transact(work));
+    return this.engine.coordinate(runLedgerKey(runId), () => this.engine.transact(work));
   }
 
   async recordPendingApproval(input: {

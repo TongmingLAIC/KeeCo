@@ -14,7 +14,6 @@ import { tmpdir } from 'node:os';
 import { chromium, type Response as BrowserResponse } from 'playwright';
 import { unzipSync, strFromU8 } from 'fflate';
 import { configSchema } from '@keeco/config';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { observeSessionProcess, verifySessionProcess } from './session-process-observer.js';
@@ -22,6 +21,7 @@ import { verifyQuestionOrder } from './session-question-order.js';
 import { observeAnswerQueue } from './question-queue-observer.js';
 import { verifyInteractionResults } from './interaction-results.js';
 import { verifyApprovalCardLayout } from './approval-card-layout.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 interface ApiResponse {
   data: { id: string };
@@ -401,9 +401,9 @@ try {
       await new Promise((done) => setTimeout(done, 250));
     }
     assert.equal(report.status, 'canceled', 'The authority confirms cancellation');
-    const correlations = await new SqliteRunLedgerPort(
-      host.runtime.context.sqliteDatabase
-    ).loadCorrelations(pending.runId);
+    const correlations = await localRunLedger(host.runtime.context.sqliteDatabase).loadCorrelations(
+      pending.runId
+    );
     assert(
       !correlations.some(
         (call) => call.callId === pending!.callId && call.receipt?.outcome === 'succeeded'
@@ -589,7 +589,7 @@ try {
           let answer = '使用中文。';
           if (generationScenario || wordTaskScopeScenario || allDocumentScopeScenario) {
             assert(runId);
-            const prior = await new SqliteRunLedgerPort(
+            const prior = await localRunLedger(
               host.runtime.context.sqliteDatabase
             ).loadCorrelations(runId);
             const questionCall = prior.find((call) => call.providerOrTool === 'session.question');
@@ -881,9 +881,7 @@ try {
     }
     assert(runId, 'Run was created');
     report.status = (await host.runs!.store.getRun(runId))?.status;
-    const calls = await new SqliteRunLedgerPort(
-      host.runtime.context.sqliteDatabase
-    ).loadCorrelations(runId);
+    const calls = await localRunLedger(host.runtime.context.sqliteDatabase).loadCorrelations(runId);
     report.tools = calls
       .filter((call) => call.kind === 'tool')
       .map((call) => ({
@@ -908,7 +906,7 @@ try {
     );
     if (allDocumentScopeScenario) {
       assert.equal(typeof report.questionSourceRun, 'string');
-      const sourceCalls = await new SqliteRunLedgerPort(
+      const sourceCalls = await localRunLedger(
         host.runtime.context.sqliteDatabase
       ).loadCorrelations(report.questionSourceRun as string);
       const taskCalls = [...sourceCalls, ...calls];
@@ -929,7 +927,7 @@ try {
       });
     } else if (wordTaskScopeScenario) {
       assert.equal(typeof report.questionSourceRun, 'string');
-      const sourceCalls = await new SqliteRunLedgerPort(
+      const sourceCalls = await localRunLedger(
         host.runtime.context.sqliteDatabase
       ).loadCorrelations(report.questionSourceRun as string);
       const taskCalls = [...sourceCalls, ...calls];
@@ -1150,7 +1148,7 @@ try {
         report.savedGeneration = state;
         if (taskScopeScenario) {
           assert.equal(typeof report.questionSourceRun, 'string');
-          const sourceCalls = await new SqliteRunLedgerPort(
+          const sourceCalls = await localRunLedger(
             host.runtime.context.sqliteDatabase
           ).loadCorrelations(report.questionSourceRun as string);
           const taskCalls = [...sourceCalls, ...calls];
@@ -1461,9 +1459,9 @@ try {
 } catch (error) {
   if (host && typeof report.runId === 'string') {
     try {
-      const calls = await new SqliteRunLedgerPort(
-        host.runtime.context.sqliteDatabase
-      ).loadCorrelations(report.runId);
+      const calls = await localRunLedger(host.runtime.context.sqliteDatabase).loadCorrelations(
+        report.runId
+      );
       if (taskScopeScenario || wordTaskScopeScenario || allDocumentScopeScenario) {
         await writeFile(
           join(evidence, 'task-scope-ledger.json'),

@@ -19,7 +19,6 @@ import {
   buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   ConnectionInvocationService,
   ConnectorRegistry,
@@ -43,6 +42,7 @@ import {
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
 import { openSqliteCredentialStore } from './helpers/local-stores.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Actual Feishu strict reader, isolated SQLite owner/Run/connection, native preparation and receipts.
 // Only the HTTP transport is deterministic: these tests prove protocol/authorization, not Internet or model behavior.
@@ -233,7 +233,7 @@ async function fixture() {
     executionKind: 'harness',
     now: new Date()
   });
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   const target = new ConnectorToolTarget({
     store,
     connections: () => null,

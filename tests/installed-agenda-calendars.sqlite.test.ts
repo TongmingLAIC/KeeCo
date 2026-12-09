@@ -26,7 +26,6 @@ import {
   type AgendaServiceOptions
 } from '@keeco/plugins/agenda';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
@@ -40,6 +39,7 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { AgendaNotifications } from '../apps/desktop/src/agenda-notifications.js';
 import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -2591,7 +2591,7 @@ for (const outcome of ['succeeded', 'external-unknown'] as const)
       executionKind: 'harness',
       now: new Date()
     });
-    const ledger = new SqliteRunLedgerPort(w.db());
+    const ledger = localRunLedger(w.db());
     expect(
       (
         await ledger.claimQueuedRun({
@@ -2613,7 +2613,7 @@ for (const outcome of ['succeeded', 'external-unknown'] as const)
         throw new Error('lost-response');
       });
     w.writer(async (invocation, source, request, boundary) => {
-      const current = new SqliteRunLedgerPort(w.db()),
+      const current = localRunLedger(w.db()),
         attemptId = newEntityId();
       const intent = {
         executionPin: { capability },
@@ -2692,7 +2692,7 @@ for (const outcome of ['succeeded', 'external-unknown'] as const)
         resumed.mutateEvent(w.owner.ownerId, w.source.sourceId, selected.id, updateMutation)
       ).rejects.toMatchObject({ code: 'agenda_write_unconfirmed' });
     expect(lane.requests).toHaveLength(1);
-    const correlations = await new SqliteRunLedgerPort(w.db()).loadCorrelations(runId);
+    const correlations = await localRunLedger(w.db()).loadCorrelations(runId);
     expect(correlations).toHaveLength(1);
     expect(correlations[0]!.receipt?.outcome).toBe(outcome);
     reopened.dispose();

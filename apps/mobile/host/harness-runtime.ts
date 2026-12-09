@@ -19,7 +19,7 @@ import {
   exclusiveFileSessionPersistence,
   HumanDecisions,
   SqlRunToolApprovalPort,
-  type SqliteRunLedgerPort
+  type LocalRunLedger
 } from '@keeco/plugin-platform/harness-portable';
 import {
   AgentRunOrchestrator,
@@ -59,7 +59,7 @@ export interface MobileHarnessRuntime {
 export async function openMobileHarness(input: {
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
-  ledger: SqliteRunLedgerPort;
+  ledger: LocalRunLedger;
   /** The engine over `driver`. */
   engine: StorageEngine;
   client: ModelClient;

@@ -342,7 +342,7 @@ it('binds mobile application declarations to the real native-call writer and ins
     await f.call('describe');
     const { openSqliteAuthorityCeilingSource } = await import('@keeco/identity');
     const { buildExecutionBinding } = await import('@keeco/agent-runtime');
-    const { SqliteRunLedgerPort } = await import('@keeco/plugin-platform');
+    const { localRunLedger } = await import('../apps/api/src/local-run-ledger.js');
     const proof = await (
       await openSqliteAuthorityCeilingSource(f.db)
     ).ceiling({
@@ -390,7 +390,7 @@ it('binds mobile application declarations to the real native-call writer and ins
       approvalMode: 'full_access',
       now: new Date()
     });
-    const ledger = new SqliteRunLedgerPort(f.db),
+    const ledger = localRunLedger(f.db),
       runtimeSessionId = newEntityId();
     expect(
       (
