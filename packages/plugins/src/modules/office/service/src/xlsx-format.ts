@@ -3175,12 +3175,17 @@ function patchOutlineSummary(
     ]);
   }
   if (!data) return source;
-  // sheetFormatPr precedes cols and sheetData in the worksheet child order.
+  // sheetFormatPr precedes cols and sheetData in the worksheet child order;
+  // defaultRowHeight is required by CT_SheetFormatProperties.
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
   return applyBytePatches(source, [
-    { start: offset, end: offset, bytes: encode(`<${name} ${attrName}="${level}"/>`) }
+    {
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} defaultRowHeight="15" ${attrName}="${level}"/>`)
+    }
   ]);
 }
 
@@ -3297,8 +3302,13 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
+  // defaultRowHeight is required by CT_SheetFormatProperties.
   return applyBytePatches(source, [
-    { start: offset, end: offset, bytes: encode(`<${name} defaultColWidth="${width}"/>`) }
+    {
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} defaultRowHeight="15" defaultColWidth="${width}"/>`)
+    }
   ]);
 }
 

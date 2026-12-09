@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { zipFromParts } from '@keeco/office-kernel';
+import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { parseZip, readPartBytes, zipFromParts } from '@keeco/office-kernel';
 import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -42,6 +43,13 @@ test('sets the sheet default column width, creating sheetFormatPr when absent', 
     { type: 'setDefaultColumnWidth', sheetId: 's1', width: 12 }
   ]);
   expect(defaultColumnWidthOf(saved.document)).toBe(12);
+  // CT_SheetFormatProperties requires defaultRowHeight; a new sheetFormatPr must
+  // carry it or Excel treats the sheet as corrupt.
+  const part = parseZip(saved.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toMatch(/<sheetFormatPr[^>]*defaultRowHeight="15"/);
 });
 
 test('updates an existing sheetFormatPr default column width', () => {
