@@ -24,7 +24,11 @@ import { z } from 'zod';
 import { type LocalActor } from './app-core.js';
 import { synthesizeApplicationSpeech } from './application-host-speech.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
-import { gatewayTtsSynthesize, resolveGatewayTts } from './gateway-tts.js';
+import {
+  gatewayTtsSynthesize,
+  gatewayTtsSynthesizeTimeline,
+  resolveGatewayTts
+} from './gateway-tts.js';
 import {
   renderHostVideo,
   type HostVideoRenderInput,
@@ -269,7 +273,38 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
           // away instead of failing after narration was synthesized.
           videoAvailability: async () => {
             if (!host.knowledgeHost) throw new Error('app_host_capability_unavailable');
-            return { available: Boolean(await host.knowledgeHost.videoPaths()) };
+            const available = Boolean(await host.knowledgeHost.videoPaths());
+            if (!available) return { available: false };
+            const prefs = host.knowledgePlans
+              ? await host.knowledgePlans.speechPrefs(owner).catch(() => null)
+              : null;
+            const provider = prefs?.provider ?? registration.configuration['speechProvider'];
+            const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+            if (prefs && !voice)
+              return {
+                available: false,
+                code: 'app_host_speech_unavailable',
+                message:
+                  '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
+              };
+            if (
+              prefs &&
+              host.knowledgePlans &&
+              provider === 'gateway-tts' &&
+              !(await host.knowledgePlans.narrationVerified(
+                owner.ownerId,
+                provider,
+                prefs.modelId ?? registration.configuration['speechTtsModel'] ?? '',
+                voice
+              ))
+            )
+              return {
+                available: false,
+                code: 'app_host_speech_unverified',
+                message:
+                  '当前的语音模型和音色还没有验证。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域点击“验证配音”，通过后再生成视频。'
+              };
+            return { available: true };
           },
           videoRender: async (value) => {
             // Read the live settings, never the registration snapshot:
@@ -326,6 +361,7 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
             }
             const effectiveVoice = voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
             let gatewayTts;
+            let timelineVoice;
             if (
               provider === 'gateway-tts' &&
               ttsModel &&
@@ -340,20 +376,28 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 },
                 ttsModel
               );
-              if (resolved)
-                gatewayTts = {
-                  modelId: resolved.binding.route.upstreamModelId,
-                  voice: effectiveVoice,
-                  synthesize: gatewayTtsSynthesize(
-                    {
-                      store: host.catalogServices.get()!.catalog,
-                      credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                      principal: { tenantId: owner.tenantId, userId: owner.userId }
-                    },
-                    resolved.binding
-                  )
+              if (resolved) {
+                const ttsOptions = {
+                  store: host.catalogServices.get()!.catalog,
+                  credentials: new ProviderCredentialResolver(await host.secrets.box()),
+                  principal: { tenantId: owner.tenantId, userId: owner.userId }
                 };
-              else {
+                const voice = {
+                  modelId: resolved.binding.route.upstreamModelId,
+                  voice: effectiveVoice
+                };
+                // The caption style is whatever the route's protocol declared.
+                if (resolved.speechCues === 'word-timeline')
+                  timelineVoice = {
+                    ...voice,
+                    synthesizeTimeline: gatewayTtsSynthesizeTimeline(ttsOptions, resolved.binding)
+                  };
+                else
+                  gatewayTts = {
+                    ...voice,
+                    synthesize: gatewayTtsSynthesize(ttsOptions, resolved.binding)
+                  };
+              } else {
                 // A selected model that no longer resolves must surface as an
                 // actionable speech error, not a generic backend failure.
                 throw Object.assign(new Error('app_host_speech_route_changed'), {
@@ -376,7 +420,8 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
               },
               signal: input.signal,
               assertCurrent: input.assertCurrent,
-              ...(gatewayTts ? { gatewayTts } : {})
+              ...(gatewayTts ? { gatewayTts } : {}),
+              ...(timelineVoice ? { timelineVoice } : {})
             });
           },
           projectSource: async (value) => {
