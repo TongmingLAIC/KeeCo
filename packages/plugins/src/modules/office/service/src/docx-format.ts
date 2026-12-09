@@ -4482,12 +4482,19 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     layout.columns !== undefined || layout.columnSpacePt !== undefined
       ? `<${name('cols')}${layout.columns !== undefined ? ` w:num="${layout.columns}"` : ''}${layout.columnSpacePt !== undefined ? ` w:space="${Math.round(layout.columnSpacePt * 20)}"` : ''}/>`
       : '';
+  // docGrid follows cols in CT_SectPr. A freshly built section carries the line
+  // grid here; the guarded block below only edits an existing (non self-closing)
+  // section, so the build paths must include it or the grid is silently lost.
+  const docGridXml =
+    layout.lineGridPt !== undefined && layout.lineGridPt > 0
+      ? `<${name('docGrid')} w:type="lines" w:linePitch="${Math.round(layout.lineGridPt * 20)}"/>`
+      : '';
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4501,7 +4508,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${titlePgXml}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
+        `>${titlePgXml}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {

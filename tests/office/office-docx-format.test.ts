@@ -780,6 +780,38 @@ describe('Word format computation', () => {
     expect(xml).not.toContain('</w:sectPr><w:titlePg/>');
   });
 
+  test('writes the line grid when building a section from scratch', () => {
+    const engine = new DocxFormatEngine();
+    const noSection = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const fromScratch = engine.apply(noSection, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(fromScratch.document).part('word/document.xml'))
+    ).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+
+    // A self-closing section is rebuilt the same way and must carry the grid.
+    const selfClosing = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`
+      )
+    });
+    const expanded = engine.apply(selfClosing, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(expanded.document).part('word/document.xml'))
+    ).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+  });
+
   test('sets and clears the document line grid', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
