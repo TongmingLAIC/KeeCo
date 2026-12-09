@@ -64,6 +64,21 @@ test('turns it off without dropping fitToPage', () => {
   expect(flagOf(saved.document)).toBe(false);
 });
 
+test('keeps pageSetUpPr after an existing tabColor and outlinePr', () => {
+  const engine = new XlsxFormatEngine();
+  const source = fixture(
+    '<sheetPr><tabColor rgb="FFFF0000"/><outlinePr summaryBelow="1"/></sheetPr>'
+  );
+  const saved = engine.apply(source, [
+    { type: 'setSheetAutoPageBreaks', sheetId: 's1', autoPageBreaks: true }
+  ]);
+  const xml = sheetXml(saved.document);
+  // CT_SheetPr order is tabColor, outlinePr, pageSetUpPr; a plain append would
+  // place the new pageSetUpPr ahead of tabColor.
+  expect(xml.indexOf('<tabColor')).toBeLessThan(xml.indexOf('<outlinePr'));
+  expect(xml.indexOf('<outlinePr')).toBeLessThan(xml.indexOf('<pageSetUpPr'));
+});
+
 test('declares setSheetAutoPageBreaks in capabilities', () => {
   const engine = new XlsxFormatEngine();
   expect(engine.capabilities()['commands']).toContain('setSheetAutoPageBreaks');
