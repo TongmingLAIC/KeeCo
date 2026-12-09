@@ -27,10 +27,10 @@ import {
   createSessionMeetingEvidenceReader,
   meetingToolContributions
 } from '@keeco/plugins/meeting';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it.each(['organizer', 'research'])(
   'checks original %s producer, Session admission, declaration, native dispatch and meeting policy',
@@ -133,7 +133,7 @@ it.each(['organizer', 'research'])(
           admission: original.admission,
           runs: () => store,
           workspaceId: 'personal',
-          ledger: () => new SqliteRunLedgerPort(db),
+          ledger: () => localRunLedger(db),
           ceiling: async () => ({ ...proof.facts })
         })
       });
@@ -227,7 +227,7 @@ it.each(['organizer', 'research'])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (

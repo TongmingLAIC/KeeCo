@@ -4,7 +4,7 @@ import { MonthlyBudgetService } from '@keeco/usage';
 import { SqlOpsStore } from '../apps/api/src/storage/ops-store.js';
 import { postgresEngine } from '@keeco/storage';
 import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
-import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
+import { PgDatabaseMonitor } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

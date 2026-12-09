@@ -25,7 +25,6 @@ import {
 } from '@keeco/harness/runtime/types';
 import {
   HumanDecisions,
-  SqliteRunLedgerPort,
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence
 } from '@keeco/plugin-platform';
@@ -44,6 +43,7 @@ import {
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -728,7 +728,7 @@ it('a human stop wins over an earlier successful receipt in the SQLite run settl
   const db = await SqliteDatabase.open(join(dir, 'isolated.db'));
   cleanups.push(() => db.close());
   const store = await SqliteRunStore.open(db);
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   await db.query('CREATE TABLE session_aliases(session_id TEXT,source_kind TEXT)');
   const runId = newEntityId();
   const tenantId = newEntityId();

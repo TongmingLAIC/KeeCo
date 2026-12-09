@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
 import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
 import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
@@ -25,6 +24,7 @@ import {
   until,
   delay
 } from './fixtures/dsh-run-path/helpers.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 async function loopFixture(callback?: RunSettlementCallback) {
   const table = new FixtureSessionTable();
@@ -117,7 +117,7 @@ it('unknown side effect with a durable receipt must block successful settlement'
       now: new Date()
     });
     expect(submitted.outcome).toBe('created');
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     const claim = await ledger.claimQueuedRun({
       tenantId,
       conversationId: newEntityId(),
@@ -281,7 +281,7 @@ it('cancellation routed through another owner must eventually abort the held nat
     ownerId: 'holder',
     sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
   });
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   const owner = new AgentRunOrchestrator({ bootstrap, ledger });
   const other = new AgentRunOrchestrator({ bootstrap, ledger });
   const client = new GatedGovernedClient([]);

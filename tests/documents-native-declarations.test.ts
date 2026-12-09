@@ -20,10 +20,10 @@ import {
 } from '@keeco/execution-plane';
 import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
@@ -146,7 +146,7 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (

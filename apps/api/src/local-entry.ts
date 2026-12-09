@@ -191,7 +191,7 @@ export interface PersonalLocalRuntime {
   } | null>;
   /**
    * A04 request-18 bridge composition (2026-10-18): the orchestrator over
-   * this host's own harness bootstrap + SqliteRunLedgerPort, the run router
+   * this host's own harness bootstrap + LocalRunLedger, the run router
    * that claims sealed/bridge runs onto the bridge loop, and the host's
    * SINGLE preview hub — its publish side is the orchestrator's preview
    * port; the session read side consumes the same instance, never a second

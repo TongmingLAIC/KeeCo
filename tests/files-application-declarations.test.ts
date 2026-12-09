@@ -33,9 +33,9 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it.each([
   { sessionBound: false, restart: false },
@@ -254,7 +254,7 @@ it.each([
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (

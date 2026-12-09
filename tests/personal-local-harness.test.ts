@@ -18,17 +18,14 @@ import type { SubmitRunInput } from '@keeco/agent-runtime';
 // package indexes (dist) like every other backend test; the earlier direct
 // ../packages/*/src imports made this whole file fail at module load whenever
 // a source path moved (the T1259 H04/H11/H18/H19 signature).
-import {
-  SqliteRunLedgerPort,
-  SqlRunToolApprovalPort,
-  sqliteRunCoordinateKey
-} from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort, type LocalRunLedger, runLedgerKey } from '@keeco/plugin-platform';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { SessionItemProjection, openSqliteSessionStore } from '@keeco/session';
 import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // The ledger port reads the owner-process clock (SQLite has no server now(),
@@ -49,7 +46,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
   let directory: string;
   let database: SqliteDatabase;
   let store: SqliteRunStore;
-  let ledger: SqliteRunLedgerPort;
+  let ledger: LocalRunLedger;
   let approvals: SqlRunToolApprovalPort;
 
   const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
@@ -111,7 +108,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         script: false
       }
     ]);
-    ledger = new SqliteRunLedgerPort(database);
+    ledger = localRunLedger(database);
     approvals = new SqlRunToolApprovalPort(sqliteEngine(database), { pollMs: 20 });
   });
 
@@ -125,7 +122,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     // `agent-run:<id>`; the ledger port must use the SAME key or the
     // bridge claim and the store's dispatch claim stop excluding each
     // other (PG closes this with the agent_runs row lock).
-    expect(sqliteRunCoordinateKey('run_x')).toBe('agent-run:run_x');
+    expect(runLedgerKey('run_x')).toBe('agent-run:run_x');
     await seed({
       runId: 'run_x',
       taskId: 'task_x',
@@ -1318,7 +1315,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
 });
 
 // Compile-time contract reminders: the SQLite ports must remain full ports.
-export type PersonalLocalLedgerIsRunLedgerPort = SqliteRunLedgerPort extends RunLedgerPort
+export type PersonalLocalLedgerIsRunLedgerPort = LocalRunLedger extends RunLedgerPort
   ? true
   : never;
 export const satisfiesRunLedgerPort: PersonalLocalLedgerIsRunLedgerPort = true;

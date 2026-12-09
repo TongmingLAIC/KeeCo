@@ -29,7 +29,7 @@ import { resolveCalendarProductApps } from '@keeco/config';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/repository-hosting';
 import { migrateLocalOwnerTables } from '@keeco/identity';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { localRunLedger } from '../local-run-ledger.js';
 import { createConnectionsToolsPlugin } from '@keeco/plugins/connections';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
@@ -264,7 +264,7 @@ export async function composeIdentity(d: RuntimeScope) {
     });
     d.localConnectionInteractions = new ConnectorConnectionInteractions({
       store: connectorRuns.store,
-      ledger: new SqliteRunLedgerPort(d.database),
+      ledger: localRunLedger(d.database),
       invocation: authority.invocationOf,
       principalOf: authority.principalOf,
       actorActive: connectionActorActive

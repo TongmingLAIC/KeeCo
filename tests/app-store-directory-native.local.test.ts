@@ -12,10 +12,11 @@ import {
   PgMirroringSessionLedgerQueries,
   buildExecutionBinding
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { type LocalRunLedger } from '@keeco/plugin-platform';
 import { NativeAgentTools, CapabilityPermissions } from '@keeco/execution-plane';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Real host, original native tools/approval/declaration authorities and SQLite ledger.
 // Dispatch is driven explicitly; no model or automatic Harness execution is claimed.
@@ -100,7 +101,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
       const store = await SqliteRunStore.open(db, {
         sessions: new PgMirroringSessionLedgerQueries(db)
       });
-      const ledger = new SqliteRunLedgerPort(db);
+      const ledger = localRunLedger(db);
       const proof = await (
         await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
@@ -253,7 +254,7 @@ it('enforces native contact CRUD permissions and retains original contacts acros
             }
           })
         ).toMatchObject({ state: 'new' });
-        let receipt: Parameters<SqliteRunLedgerPort['recordReceipt']>[1] | undefined;
+        let receipt: Parameters<LocalRunLedger['recordReceipt']>[1] | undefined;
         receipts.push(async () => {
           if (!receipt) throw new Error('unobserved native operation');
           return ledger.recordReceipt(

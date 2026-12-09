@@ -20,7 +20,7 @@ import {
 // Pending A01 export request (same note as the harness/recovery suites): the
 // T09 SQLite ledger port ships from packages/plugin-platform, the router from
 // packages/execution-plane deep src.
-import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import {
   createPersonalLocalBridgedRunRouter,
@@ -39,6 +39,7 @@ import { createPersonalLocalSubmissionResolver } from '../packages/execution-pla
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
 import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Same clock discipline as the recovery suite: seeds use the real current
@@ -49,7 +50,7 @@ const T0 = new Date();
  * E 批 personal-local harness bridge router: the third derivation of
  * the API lane's inline run-routing shape, asserted against the REAL SQLite
  * owner file — real SqliteRunStore rows (sealing, refusal, facts), the REAL
- * SqliteRunLedgerPort scan and settlement verdicts, and a REAL sealed
+ * LocalRunLedger scan and settlement verdicts, and a REAL sealed
  * execution binding minted by the 二十二轮 submission-resolver fixtures. Only
  * the orchestrator, the generation, the model resolution and the instruction
  * authority are fakes: the router's contract with them is exactly what these
@@ -214,7 +215,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
   let directory: string;
   let database: SqliteDatabase;
   let store: SqliteRunStore;
-  let ledger: SqliteRunLedgerPort;
+  let ledger: LocalRunLedger;
   let sealedBinding: ExecutionBinding;
   const agentOptions: FakeAgentOptions = { model: 'gpt-loopback' } as unknown as FakeAgentOptions;
   let fake: ReturnType<typeof fakeOrchestrator>;
@@ -318,7 +319,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
         script: false
       }
     ]);
-    ledger = new SqliteRunLedgerPort(database);
+    ledger = localRunLedger(database);
     sealedBinding = await mintBinding();
     fake = fakeOrchestrator();
   });

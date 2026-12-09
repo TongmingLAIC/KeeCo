@@ -25,7 +25,6 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyParent
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   SqliteApplicationPermissionDeclarations,
   type ApplicationPermissionScope
@@ -35,6 +34,7 @@ import { dataChatCapabilities } from '@keeco/plugins/data';
 import { dataSourceEvidenceSchema } from '@keeco/plugins/data/host/source-evidence';
 import { agentRuntimeTools, SessionContextService } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export async function fixture(
   dynamic = false,
@@ -204,7 +204,7 @@ export async function fixture(
       approvalMode: 'full_access',
       now: new Date()
     });
-    const ledger = new SqliteRunLedgerPort(db),
+    const ledger = localRunLedger(db),
       runtimeSessionId = newEntityId();
     expect(
       (

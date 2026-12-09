@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import {
   nativeDerivationContract,
   creatorDerivationContract
 } from './helpers/agent-derivation-entrypoints.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it.each([false, true])(
   'keeps upstream source in actual SQLite tool dispatch and restart (legacy=%s)',
@@ -25,7 +25,7 @@ it.each([false, true])(
       );
       const result = await nativeDerivationContract(
         runs,
-        new SqliteRunLedgerPort(db),
+        localRunLedger(db),
         await openSqliteAgentPlatformStore(db),
         legacy
       );

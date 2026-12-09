@@ -10,7 +10,6 @@ import { SessionGoalContinuation } from '@keeco/session';
 import { ContextPolicyService } from '@keeco/harness';
 import { configSchema } from '@keeco/config';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   confirmedContextOverflow,
   reducedContextRecoveryInput
@@ -19,6 +18,7 @@ import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/se
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 type WireRequest = {
   stream?: boolean;
@@ -733,7 +733,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         )
       );
       expect(summaries).toHaveLength(expectedSummarySessions);
-      const ledger = new SqliteRunLedgerPort(reopened);
+      const ledger = localRunLedger(reopened);
       for (const events of summaries) {
         const summary = events.find(
           (event) =>

@@ -9,7 +9,6 @@ import type { SubmitRunInput } from '@keeco/agent-runtime';
 // stores/ports below ship from their packages' src until the index exports
 // land; tests then resolve them through dist like every other backend suite.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
 import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
 import { createLedgerRunFactsPort } from '../packages/execution-plane/dist/session-run-facts.js';
 import {
@@ -17,6 +16,7 @@ import {
   type RunFactsPort,
   type SkillMetadataPort
 } from '../packages/execution-plane/dist/session-advance.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Seeded relative to the real current time: this suite asserts no deadlines,
@@ -70,7 +70,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
     const run = await seed();
     const facts = await createLedgerRunFactsPort({
       runs: store,
-      ledger: new SqliteRunLedgerPort(database)
+      ledger: localRunLedger(database)
     }).getRun('tenant-a', run.id);
     expect(facts).toMatchObject({
       runId: run.id,
@@ -91,7 +91,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
     expect(
       await createLedgerRunFactsPort({
         runs: store,
-        ledger: new SqliteRunLedgerPort(database)
+        ledger: localRunLedger(database)
       }).getRun('tenant-b', run.id)
     ).toBeNull();
   });
@@ -109,7 +109,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
     );
     const facts = await createLedgerRunFactsPort({
       runs: store,
-      ledger: new SqliteRunLedgerPort(database)
+      ledger: localRunLedger(database)
     }).getRun('tenant-a', run.id);
     expect(facts?.executionKind).toBe('harness');
     expect(facts?.adoptedSteerInputIds).toEqual(['in_kept']);
@@ -141,7 +141,7 @@ describe('personal-local session run facts (SQLite owner)', () => {
     );
     const facts = await createLedgerRunFactsPort({
       runs: store,
-      ledger: new SqliteRunLedgerPort(database),
+      ledger: localRunLedger(database),
       approvals
     }).getRun('tenant-a', run.id);
     expect(facts?.nativeCalls?.map((call) => call.callId)).toEqual(['call_corr1']);

@@ -5,7 +5,7 @@ import {
   type ExecutionInstructionProvider,
   type RunStore
 } from '@keeco/agent-runtime';
-import type { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
 import type { AgentOptions } from '@keeco/harness/runtime/agent';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { QueuedRunClaimError, type AgentRunStartInput } from './harness/runs.js';
@@ -26,7 +26,7 @@ import {
  * E-phase personal-local harness bridge — the run ROUTER half (third
  * derivation of the API's inline `apiRouteRun` shape, collected into the
  * package the same way the pump was in 二十一轮). The loop half already
- * exists: SqliteRunLedgerPort implements claimQueuedRun/settleBridgedRun, so a
+ * exists: LocalRunLedger implements claimQueuedRun/settleBridgedRun, so a
  * personal-local host that mounts a harness generation (with the SQLite
  * session-persistence backend F01.3 demands) routes runs through
  * AgentRunOrchestrator exactly as the API does.
@@ -92,19 +92,19 @@ export type PersonalLocalRunRoute = RunPathSelection['path'] | 'unrouted';
 export interface PersonalLocalBridgedRunRouterOptions {
   /**
    * The orchestrator the composition built over the host's harness bootstrap
-   * and SqliteRunLedgerPort (structural pick — the router drives exactly two
+   * and LocalRunLedger (structural pick — the router drives exactly two
    * methods).
    */
   readonly orchestrator: Pick<AgentRunOrchestrator, 'selectOrCreate' | 'deliver'>;
   /**
-   * The host's run ledger (SqliteRunLedgerPort satisfies this structurally):
+   * The host's run ledger (LocalRunLedger satisfies this structurally):
    * receipt-driven bridged-run settlement under the writer fence.
    */
-  readonly ledger: Pick<SqliteRunLedgerPort, 'settleBridgedRun'>;
+  readonly ledger: Pick<LocalRunLedger, 'settleBridgedRun'>;
   /** Run facts and terminal refusal. */
   readonly runs: Pick<RunStore, 'getRun' | 'refuseQueuedRun'>;
   /**
-   * F01.5 bridge-side adoption scan (SqliteRunLedgerPort implements it): the
+   * F01.5 bridge-side adoption scan (LocalRunLedger implements it): the
    * durable nominees a restart re-routes. RunStore.listActiveRunIds can never
    * serve this — its bridgeExclusion deliberately hides sealed runs from the
    * legacy loop, exactly the set adoption exists to find.

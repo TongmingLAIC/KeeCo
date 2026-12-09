@@ -30,11 +30,7 @@ import {
   modelSemanticDigest,
   type BoundModel
 } from '@keeco/agent-runtime';
-import {
-  SqlSessionPersistence,
-  SqliteRunLedgerPort,
-  exclusiveFileSessionPersistence
-} from '@keeco/plugin-platform';
+import { SqlSessionPersistence, exclusiveFileSessionPersistence } from '@keeco/plugin-platform';
 import { Session, SessionId } from '@keeco/harness/runtime/session';
 import {
   createAssistantMessage,
@@ -54,6 +50,7 @@ import {
 } from '../../apps/api/src/local-files-authority.js';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { fixtureUserEvent } from '../fixtures/dsh-run-path/helpers.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export async function filesNativeModelFixture(
   mode: 'none' | 'original' | 'adopted' | 'both' | 'repeated',
@@ -106,7 +103,7 @@ export async function filesNativeModelFixture(
     const store = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     const proof = await (
       await openSqliteAuthorityCeilingSource(db)
     ).ceiling({

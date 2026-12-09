@@ -16,7 +16,6 @@ import {
   sessionToolEvidence,
   type RunRecord
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { openSqliteCoreMemory, memoryTools } from '@keeco/plugins/memory';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
@@ -31,6 +30,7 @@ import {
 } from '@keeco/execution-plane';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Original resource owner and real isolated local host. No model transport or responses.
 it.each([
@@ -85,7 +85,7 @@ it.each([
     const store = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     const proof = await (
       await openSqliteAuthorityCeilingSource(db)
     ).ceiling({

@@ -16,7 +16,6 @@ import {
   buildExecutionBinding,
   sessionToolEvidence
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   NativeAgentTools,
   CapabilityPermissions,
@@ -31,6 +30,7 @@ import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { setLocalPluginAvailability } from './local-application-permissions.js';
 import { hostPluginBinding } from './host-plugin.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export type OfficePermissionGroup = 'text' | 'word' | 'spreadsheet' | 'presentation-pdf';
 
@@ -209,7 +209,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
         const store = await SqliteRunStore.open(db, {
           sessions: new PgMirroringSessionLedgerQueries(db)
         });
-        const ledger = new SqliteRunLedgerPort(db);
+        const ledger = localRunLedger(db);
         const proof = await (
           await openSqliteAuthorityCeilingSource(db)
         ).ceiling({

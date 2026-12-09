@@ -5,7 +5,6 @@ import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore, executionValueDigest } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   AgentAuthoringService,
   validateAgentCreationEvidence,
@@ -19,6 +18,7 @@ import {
 import { openSqliteLocalOwnerStore, openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { seedAgentCreationDispatch } from './helpers/agent-creation-provenance.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -42,7 +42,7 @@ async function fixture(legacy = false, displayName?: string, runtimeCallIds = fa
   await db.query(
     'CREATE TABLE session_aliases (session_id TEXT NOT NULL,source_kind TEXT NOT NULL)'
   );
-  const f = await seedAgentCreationDispatch(store, new SqliteRunLedgerPort(db), {
+  const f = await seedAgentCreationDispatch(store, localRunLedger(db), {
     legacy,
     runtimeCallIds,
     ...(displayName === undefined ? {} : { displayName })

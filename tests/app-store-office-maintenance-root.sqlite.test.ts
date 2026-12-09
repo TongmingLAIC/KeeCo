@@ -34,10 +34,10 @@ import {
 } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Real isolated local host, Office document, ledger and permissions. No model calls.
 it.each([undefined, 'result', 'arguments'] as const)(
@@ -163,7 +163,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (

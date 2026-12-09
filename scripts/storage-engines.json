@@ -23,8 +23,6 @@
     "apps/api/src/storage/admin-directory-store.ts": ["openSqliteAdminDirectory"],
     "apps/api/src/storage/branding-store.ts": ["openSqliteBranding"],
     "apps/api/src/storage/budget-store-sqlite.ts": ["openSqliteMonthlyBudget"],
-    "apps/api/src/storage/database-monitor-pg.ts": ["PgDatabaseMonitor"],
-    "apps/api/src/storage/database-monitor-sqlite.ts": ["SqliteDatabaseMonitor"],
     "apps/api/src/storage/enterprise-auth-store.ts": ["openSqliteEnterpriseAuthStore"],
     "apps/api/src/storage/login-host-store.ts": ["openSqliteLoginHostStore"],
     "apps/api/src/storage/model-graph-store.ts": ["openSqliteModelGraphStore"],
@@ -131,7 +129,6 @@
     "packages/plugin-platform/src/resources/sql-installations.ts": [
       "openSqliteAppStoreInstallations"
     ],
-    "packages/plugin-platform/src/run-ledger-sqlite.ts": ["SqliteRunLedgerPort"],
     "packages/plugin-platform/src/run-ledger.ts": ["PgRunLedgerPort"],
     "packages/plugin-platform/src/standard-sqlite.ts": ["openSqliteStandardPluginStore"],
     "packages/plugins/src/composition/publication-sqlite.ts": [
@@ -566,7 +563,6 @@
     "packages/plugin-platform/src/human-decisions.ts",
     "packages/plugin-platform/src/resources/plugin-resource-migrations.ts",
     "packages/plugin-platform/src/resources/retired-catalog-migrations.ts",
-    "packages/plugin-platform/src/run-ledger-sqlite.ts",
     "packages/plugin-platform/src/runtime-session-schema.ts",
     "packages/plugin-platform/src/standard-sqlite.ts",
     "packages/plugin-platform/src/trusted-service-owner.ts",

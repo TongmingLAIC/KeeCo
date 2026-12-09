@@ -2,7 +2,7 @@ import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
 import type { SessionItemView } from '@keeco/contracts';
 import { mobileSessionCreateSchema } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 /**
  * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
  * repaired round 2026-10-23 after the in-progress review).
@@ -188,7 +188,7 @@ export async function openTrustedSessionStores(
     new SqliteAdmissionRunPort(driver),
     projects
   );
-  const ledger = new SqliteRunLedgerPort(driver);
+  const ledger = localRunLedger(driver);
   const questions = await SqliteSessionDelegationStore.open(driver);
   const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
     hydrateSessionItems(scope, items, {

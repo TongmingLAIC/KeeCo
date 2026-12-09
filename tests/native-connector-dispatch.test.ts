@@ -11,7 +11,7 @@ import {
   modelFacingToolSchema,
   executionValueDigest
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { connectorToolCapabilities } from '@keeco/connections';
 import {
@@ -41,6 +41,7 @@ import {
 import { AgentRunService } from '@keeco/agent-runtime';
 import { Context } from '@keeco/cordis';
 import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -121,7 +122,7 @@ async function seeded() {
     executionKind: 'harness',
     now: new Date()
   });
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   return { db, store, ledger, binding, capability, runId, principal, root };
 }
 async function fixture() {

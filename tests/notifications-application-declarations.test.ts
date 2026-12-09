@@ -21,11 +21,11 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { openSqliteNotificationStore } from './helpers/local-stores.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it.each([false, true])(
   'validates genuine notifications tool consumers and native declarations with Session binding=%s',
@@ -149,7 +149,7 @@ it.each([false, true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
