@@ -20,22 +20,8 @@
   gap: 6px;
   min-height: 30px;
 }
-/* 「未归入项目」 is a container heading, not a drop target: it carries the soft
-   block but never the primary bar (a bar marks a droppable project row). The
-   other section headings (置顶会话/置顶项目/项目与会话) stay plain. */
-.sess-history .sess-project-heading.sess-unassigned-heading {
-  margin-block: var(--keeco-space-2);
-  background: var(--keeco-color-primary-soft);
-  border-radius: var(--keeco-radius-md);
-  min-height: 30px;
-}
-.sess-history .sess-project-heading.sess-unassigned-heading h2 {
-  margin: 0;
-}
-.sess-history .sess-project-heading.sess-unassigned-heading .sess-section-toggle {
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-color-text-body);
-}
+/* Every section heading (置顶会话/置顶项目/全部项目/独立会话) stays plain: the
+   primary block and bar mean a selected row, never a section or a drop target. */
 .sess-history-row[draggable='true'] {
   cursor: grab;
   user-select: none;
@@ -282,16 +268,27 @@
   min-height: 38px;
   border-radius: var(--keeco-radius-md);
   gap: 0;
-  /* Layer 1: project rows carry the soft primary block and the primary edge
-     bar at rest, not only on hover. */
+  /* Resting rows stay neutral so the primary block and bar read as the
+     selected row; hover reveals the soft block, drag feedback draws its own
+     accent outline (data-drop). */
+  background: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-tree-row {
+    transition:
+      background-color 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+}
+.sess-project-tree-row:hover {
+  background: var(--keeco-color-primary-soft);
+}
+.sess-project-tree-row[data-selected='true'] {
   background: var(--keeco-color-primary-soft);
   box-shadow: inset 3px 0 0 var(--keeco-color-primary);
 }
-.sess-project-tree-row:dir(rtl) {
+.sess-project-tree-row[data-selected='true']:dir(rtl) {
   box-shadow: inset -3px 0 0 var(--keeco-color-primary);
-}
-.sess-project-tree-row:hover {
-  background: color-mix(in srgb, var(--keeco-color-primary) 12%, var(--keeco-color-primary-soft));
 }
 .sess-project-tree-row[data-selected='true'] {
   color: var(--sess-text);
@@ -368,19 +365,15 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* Keep sidebar commands available on hover and keyboard focus. */
+/* Keep sidebar commands available on hover and keyboard focus. Section
+   chevrons stay visible at rest: they are the collapse affordance, not a
+   hover-only command. */
 @media (hover: hover) and (pointer: fine) {
-  .sess-history .sess-project-heading .sess-section-toggle > svg,
   .sess-history .sess-project-row-actions {
     opacity: 0;
     pointer-events: none;
   }
-  .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-section-toggle > svg,
   .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-project-row-actions,
-  .sess-history
-    .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
-    .sess-section-toggle
-    > svg,
   .sess-history
     .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
     .sess-project-row-actions {
@@ -412,9 +405,33 @@
   overflow-wrap: anywhere;
 }
 
+/* Tree children hang from a guide line under the project mark; the line plus
+   the shared indent carries the project→session hierarchy without extra chrome. */
 .sess-project-children {
-  padding-left: 22px;
+  margin-inline-start: 15px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--keeco-color-split);
   margin-bottom: 8px;
+}
+/* Collapsible groups fade in on expand (and once on first render). Collapse
+   stays instant; Electron 44+/Chromium 117+ honors @starting-style, older web
+   browsers simply skip the fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-children,
+  #session-history-list,
+  #scheduled-session-list {
+    transition:
+      opacity 150ms ease-out,
+      translate 150ms ease-out;
+  }
+}
+@starting-style {
+  .sess-project-children:not([hidden]),
+  #session-history-list:not([hidden]),
+  #scheduled-session-list:not([hidden]) {
+    opacity: 0;
+    translate: 0 -3px;
+  }
 }
 .sess-project-empty {
   font-size: 12px;

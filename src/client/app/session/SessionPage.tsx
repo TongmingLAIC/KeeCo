@@ -373,12 +373,6 @@ function SessionPageContent() {
     continuation
   );
   const workspaceOpen = Boolean(tabs.active);
-  const reportWorkspaceOpen = layout?.reportWorkspaceOpen;
-  useLayoutEffect(() => {
-    if (!workspaceOpen || !reportWorkspaceOpen) return;
-    reportWorkspaceOpen(true);
-    return () => reportWorkspaceOpen(false);
-  }, [reportWorkspaceOpen, workspaceOpen]);
   const mobileReaderOpen = mobile && workspaceOpen;
   const wasReaderOpen = useRef(false);
   useEffect(() => {
@@ -1942,10 +1936,12 @@ function SessionPageContent() {
       {automationAuthoring && (
         <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
       )}
-      {layout && mobile && !automationAuthoring ? (
+      {layout && !automationAuthoring ? (
         <ControlButton
           htmlType="button"
-          className="sess-icon-button mobile-navigation-trigger"
+          className={
+            mobile ? 'sess-icon-button mobile-navigation-trigger' : 'sess-icon-button'
+          }
           aria-label={interfaceCopy(layout.historyOpen ? '收起导航' : '展开导航')}
           aria-expanded={layout.historyOpen}
           onClick={layout.toggleHistory}

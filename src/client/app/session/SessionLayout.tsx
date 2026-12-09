@@ -90,7 +90,6 @@ export interface SessionLayoutContext {
   };
   mobileSidebarHistory?: ReactNode;
   reportHomeStartupPending?: ((pending: boolean | undefined) => void) | undefined;
-  reportWorkspaceOpen?: (open: boolean) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
@@ -200,7 +199,6 @@ function SessionLayoutHost({
   useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
-  const [workspaceOpen, reportWorkspaceOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyPanelId = useId();
   const historyVisible = (mobile || historyAvailable) && historyOpen;
@@ -360,11 +358,9 @@ function SessionLayoutHost({
     }
     return false;
   });
-  useLayoutEffect(() => {
-    if (mobile) return;
-    if (workspaceOpen) closeHistory();
-    else setHistoryOpen(true);
-  }, [mobile, workspaceOpen, closeHistory]);
+  // The desktop history column coexists with the workspace panel: the sidebar
+  // only moves when the reader toggles it (conversation-header button or the
+  // unified rail), never because workspace tabs opened or closed.
   useEffect(() => {
     if (mobile) closeHistory();
   }, [location.pathname, location.search, mobile, closeHistory]);
@@ -552,7 +548,6 @@ function SessionLayoutHost({
       refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
-      reportWorkspaceOpen,
       historyOpen: historyVisible,
       historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
@@ -654,13 +649,7 @@ function SessionLayoutHost({
         </>
       )}
       {(!navigation || visible.length > 0 || error) && (
-        <div
-          className={
-            displayMode === 'recent'
-              ? 'sess-project-heading'
-              : 'sess-project-heading sess-unassigned-heading'
-          }
-        >
+        <div className="sess-project-heading">
           <h2>
             <SidebarSectionButton
               htmlType="button"
@@ -669,7 +658,7 @@ function SessionLayoutHost({
               aria-controls="session-history-list"
               onClick={() => setHistoryCollapsed((value) => !value)}
             >
-              {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
+              {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('独立会话')}
               {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
             </SidebarSectionButton>
           </h2>
@@ -689,7 +678,7 @@ function SessionLayoutHost({
           <StatusNotice as="p" tone="neutral" className="sess-muted">
             {displayMode === 'recent'
               ? interfaceCopy('暂无会话')
-              : interfaceCopy('暂无未归入项目的会话')}
+              : interfaceCopy('暂无独立会话')}
           </StatusNotice>
         ) : null}
       </div>
