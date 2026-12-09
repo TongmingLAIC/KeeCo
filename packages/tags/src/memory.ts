@@ -85,10 +85,13 @@ export class InMemoryTagStore implements TagStore {
       if (query.status !== '' && tag.status !== query.status) return false;
       if (needle === '') return true;
       return (
-        Object.values(tag.label).join(' ').toLowerCase().includes(needle) ||
+        tag.label.toLowerCase().includes(needle) ||
         tag.badge.toLowerCase().includes(needle) ||
         tag.type.toLowerCase().includes(needle) ||
-        Object.values(tag.description).join(' ').toLowerCase().includes(needle)
+        tag.description.toLowerCase().includes(needle) ||
+        Object.values(tag.i18n?.translations ?? {}).some((messages) =>
+          Object.values(messages).some((text) => text.toLowerCase().includes(needle))
+        )
       );
     });
     filtered.sort((a, b) => compareTags(a, b, query));

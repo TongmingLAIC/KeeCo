@@ -235,6 +235,41 @@ describe('list and reader projection', () => {
     expect(byType.items.map((entry) => entry.label)).toEqual(['Gamma']);
   });
 
+  it('matches multi-character search queries against label, description, and i18n translations', async () => {
+    const service = new TagsService(
+      makeFixture([
+        tag('aaaaaaaaaaaa', 'Alpha Vision', {
+          description: 'Fast multimodal reasoning',
+          i18n: { defaultLocale: 'en', translations: { 'zh-CN': { label: '视觉能力' } } }
+        }),
+        tag('bbbbbbbbbbbb', 'Beta Audio', {
+          description: 'Speech transcription'
+        })
+      ]).deps()
+    );
+    const baseQuery = {
+      page: 1,
+      pageSize: 10,
+      offset: 0,
+      type: '',
+      status: '',
+      sort: 'sort_order' as const,
+      order: 'asc' as const
+    };
+
+    const byLabel = await service.list(ACTOR, { ...baseQuery, search: 'vision' });
+    expect(byLabel.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const byDescription = await service.list(ACTOR, { ...baseQuery, search: 'reasoning' });
+    expect(byDescription.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const byTranslation = await service.list(ACTOR, { ...baseQuery, search: '视觉' });
+    expect(byTranslation.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const spacedFalsePositive = await service.list(ACTOR, { ...baseQuery, search: 'a l p' });
+    expect(spacedFalsePositive.items).toEqual([]);
+  });
+
   it('listByIds returns active tags only, deduplicated case-insensitively', async () => {
     const service = new TagsService(makeFixture(seeds).deps());
     const found = await service.listByIds([
