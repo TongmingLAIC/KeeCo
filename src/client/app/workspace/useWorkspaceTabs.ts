@@ -432,14 +432,9 @@ export function useWorkspaceTabs(
     },
     [open]
   );
-  /** New browser window; an existing blank launch page is focused instead of stacked. */
+  /** Each click opens another browser sub-tab (Chrome semantics); tabs close individually. */
   const openBrowserTab = useCallback(() => {
     update((previous) => {
-      const launch = previous.tabs.find((tab) => tab.kind === 'browser');
-      if (launch)
-        return previous.active === launch.key
-          ? previous
-          : { ...previous, active: launch.key, lastActive: launch.key };
       let key: string;
       do {
         key = `browser:${++sequence.current}`;

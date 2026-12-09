@@ -97,25 +97,16 @@ it('focuses the shared browser launch page instead of stacking blank browsers', 
   expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser']);
   expect(result.current.active).toBe(first);
 });
-it('opens new browser windows from the plus control and reuses a blank launch page', () => {
+it('opens another browser sub-tab on every plus click', () => {
   const { result } = renderHook(() => useWorkspaceTabs('browser-plus'));
   act(() => result.current.openBrowserTab());
-  const launch = result.current.active!;
-  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([launch]);
-  // A blank launch page is focused instead of stacking another empty window.
+  const first = result.current.active!;
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([first]);
+  // Chrome semantics: every plus click stacks another window; tabs close individually.
   act(() => result.current.openBrowserTab());
-  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([launch]);
-  // Navigating the launch page retires it; the next plus creates another window.
-  act(() =>
-    result.current.open(browserPage('news'), {
-      replaceTab: result.current.captureTarget(launch)
-    })
-  );
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toHaveLength(2);
   act(() => result.current.openBrowserTab());
-  const keys = result.current.containers?.browser?.subTabs.map((tab) => tab.key);
-  expect(keys).toHaveLength(2);
-  expect(keys).toContain('interaction:news');
-  expect(keys).not.toContain(launch);
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toHaveLength(3);
   expect(result.current.topTabs.map((tab) => tab.key)).toContain('browser-container');
 });
 it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
