@@ -38,3 +38,30 @@ function isCompactViewport() {
 export function useCompactViewport() {
   return useSyncExternalStore(subscribe, isCompactViewport, () => false);
 }
+
+const coarsePointerQueries = ['(pointer: coarse)'] as const;
+
+function subscribeCoarse(listener: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => undefined;
+  const queries = coarsePointerQueries.map((text) => window.matchMedia(text));
+  for (const query of queries) query.addEventListener('change', listener);
+  return () => {
+    for (const query of queries) query.removeEventListener('change', listener);
+  };
+}
+
+function isCoarsePointer() {
+  return (
+    typeof window.matchMedia === 'function' &&
+    coarsePointerQueries.some((text) => window.matchMedia(text).matches)
+  );
+}
+
+/**
+ * True only for touch input. A small DESKTOP window is narrow but keeps a fine
+ * pointer, so it must stay on hover-capable desktop menus instead of the touch
+ * sheet (the composer Add menu is the caller that needs this distinction).
+ */
+export function useCoarsePointer() {
+  return useSyncExternalStore(subscribeCoarse, isCoarsePointer, () => false);
+}

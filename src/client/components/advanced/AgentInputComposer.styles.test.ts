@@ -23,7 +23,7 @@ describe('AgentInputComposer add menu', () => {
     // 级联文件夹浮层保持绝对定位：滚动的候选区会裁剪行内浮层，悬停桥也依赖它。
     const cascadeFlyout = getRule('.agent-home-palette-flyout');
     expect(cascadeFlyout).toMatch(/position\s*:\s*absolute/);
-    expect(cascadeFlyout).toMatch(/inset-inline-start\s*:\s*calc\(100% \+ 8px\)/);
+    expect(cascadeFlyout).toMatch(/inset-inline-start\s*:\s*calc\(100% \+ 6px\)/);
     const bridge = getRule('.agent-home-palette-cascade-item.is-open::after');
     expect(bridge).toMatch(/content\s*:\s*''/);
     expect(bridge).toMatch(/inset-inline-start\s*:\s*100%/);
@@ -41,8 +41,9 @@ describe('AgentInputComposer add menu', () => {
   });
 
   it('keeps the Add title pinned while its candidates scroll within the available height', () => {
-    expect(getRule('.agent-home-composer-palette.is-cascade.is-add')).toMatch(
-      /grid-template-rows\s*:\s*auto minmax\(0, 1fr\)\s*;/
+    // 标题钉住规则独立成块（锚定宽度规则在前），按全文匹配第二个块。
+    expect(composerStyles).toMatch(
+      /\.agent-home-composer-palette\.is-cascade\.is-add\s*\{[^}]*grid-template-rows\s*:\s*auto minmax\(0, 1fr\)/
     );
     const candidates = getRule(
       '.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups'

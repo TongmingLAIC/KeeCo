@@ -422,7 +422,7 @@ describe('AgentInputComposer', () => {
   it.each(['iPhone', 'Android'])('portals mobile menus outside clipping cards on %s', (device) => {
     const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-      matches: query === '(max-width: 767px)',
+      matches: query === '(max-width: 767px)' || query === '(pointer: coarse)',
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -1300,7 +1300,8 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
-    expect(within(panel).getByRole('option', { name: /^权限/ })).toBeTruthy();
+    // 级联子项浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    expect(screen.getByRole('option', { name: /^权限/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('option', { name: /\/总结/ }));
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '/总结 '
@@ -1420,7 +1421,8 @@ describe('AgentInputComposer', () => {
     // 指令在 `+` 面板是级联文件夹， slash 面板仍是平铺 region。
     expect(within(panel).queryByRole('region', { name: '指令' })).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
-    const commandFlyout = within(panel).getByRole('listbox', { name: '指令' });
+    // 级联子项浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    const commandFlyout = screen.getByRole('listbox', { name: '指令' });
     expect(
       within(commandFlyout)
         .getAllByRole('option')
@@ -1452,6 +1454,93 @@ describe('AgentInputComposer', () => {
     expect(onPluginOpen).toHaveBeenCalledOnce();
   });
 
+  it('keeps agents out of the Add menu and offers them from the toolbar picker', async () => {
+    const onParticipantsChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          agents={[
+            { id: 'agent-1', name: '财务助手', description: '审核报销材料' },
+            { id: 'agent-2', name: '信息核验助手', description: '核对引用' }
+          ]}
+          selectedParticipants={[]}
+          onSelectedParticipantsChange={onParticipantsChange}
+        />
+      </AntdApp>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    expect(within(panel).queryByRole('region', { name: '智能体' })).toBeNull();
+    expect(within(panel).queryByText('财务助手')).toBeNull();
+
+    const trigger = screen.getByRole('button', { name: '选择智能体' });
+    expect(trigger.textContent).toContain('智能体');
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole('listbox', { name: '选择智能体' });
+    const option = within(menu).getByRole('option', { name: /财务助手/ });
+    expect(
+      within(menu).getByRole('option', { name: /信息核验助手/ }).getAttribute('aria-selected')
+    ).toBe('false');
+    fireEvent.click(option);
+    expect(onParticipantsChange).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'agent-1', kind: 'agent', name: '财务助手' })
+    ]);
+  });
+
+  it('shows the selected agent left of the context statistics and re-picking is a no-op', async () => {
+    const onParticipantsChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="@财务助手 "
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
+          selectedParticipants={[{ id: 'agent-1', kind: 'agent', name: '财务助手' }]}
+          onSelectedParticipantsChange={onParticipantsChange}
+          usageMeter={<button type="button">上下文统计</button>}
+        />
+      </AntdApp>
+    );
+
+    const trigger = screen.getByRole('button', { name: '当前智能体：财务助手' });
+    expect(trigger.textContent).toContain('财务助手');
+    const actions = trigger.closest('.agent-home-composer-actions') as HTMLElement;
+    const stats = within(actions).getByRole('button', { name: '上下文统计' });
+    expect(
+      trigger.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole('listbox', { name: '选择智能体' });
+    const option = within(menu).getByRole('option', { name: /财务助手/ });
+    expect(option.getAttribute('aria-selected')).toBe('true');
+    expect(option.querySelector('.agent-home-palette-check svg')).toBeTruthy();
+    fireEvent.click(option);
+    expect(onParticipantsChange).not.toHaveBeenCalled();
+  });
+
+  it('offers the toolbar agent picker with a placeholder when no agents exist', async () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          agents={[]}
+          onSelectedParticipantsChange={vi.fn()}
+        />
+      </AntdApp>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '选择智能体' }));
+    expect(await screen.findByText('暂无可用的智能体')).toBeTruthy();
+  });
+
   it('keeps all skill options reachable from the Add skills folder with a count badge', () => {
     render(
       <AgentInputComposer
@@ -1480,7 +1569,8 @@ describe('AgentInputComposer', () => {
     expect(within(folder).getByLabelText('8 项')).toBeTruthy();
     expect(within(panel).queryByRole('option', { name: '技能 8' })).toBeNull();
     fireEvent.click(folder);
-    expect(within(panel).getByRole('option', { name: '技能 8' })).toBeTruthy();
+    // 技能级联浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    expect(screen.getByRole('option', { name: '技能 8' })).toBeTruthy();
     expect(within(panel).queryByText(/继续输入名称筛选/)).toBeNull();
     expect(panel.querySelector('footer')).toBeNull();
   });
@@ -1809,7 +1899,8 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(panel).getByRole('button', { name: /^指令/ }));
-    fireEvent.click(within(panel).getByRole('option', { name: /压缩\/compact/ }));
+    // 指令级联浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    fireEvent.click(screen.getByRole('option', { name: /压缩\/compact/ }));
 
     expect(onCommandSelect).not.toHaveBeenCalled();
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
@@ -2910,8 +3001,9 @@ describe('AgentInputComposer capabilities', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const add = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(add).getByRole('button', { name: /^技能/ }));
-    expect(within(add).getByRole('option', { name: /Word文档/ })).toBeTruthy();
-    fireEvent.click(within(add).getByRole('option', { name: /Word文档/ }));
+    // 技能级联浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    expect(screen.getByRole('option', { name: /Word文档/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /Word文档/ }));
     expect(input.value).toBe('/Word文档 ');
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
 
@@ -2940,7 +3032,8 @@ describe('AgentInputComposer capabilities', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const addPanel = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(addPanel).getByRole('button', { name: /^技能/ }));
-    expect(within(addPanel).getByRole('option', { name: /Word文档/ })).toBeTruthy();
+    // 技能级联浮层 portal 到 body（fixed 定位基准），不再位于面板节点内。
+    expect(screen.getByRole('option', { name: /Word文档/ })).toBeTruthy();
   });
 
   it('keeps the draft unchanged until an asynchronous skill choice is accepted', () => {

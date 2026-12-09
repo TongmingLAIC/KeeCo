@@ -298,6 +298,45 @@
   overscroll-behavior: contain;
 }
 
+/* The add menu opens from the plus control; a full-composer-width list reads as
+   a wall of text, so it anchors to the left at menu scale instead. */
+.agent-home-composer-palette.is-cascade.is-add {
+  right: auto;
+  width: min(320px, calc(100vw - var(--keeco-space-8)));
+}
+
+/* Cascade palette stays compact: menu-scale type and tighter rhythm so the
+   main list and the flyout read as one menu, not two page sections. */
+.agent-home-composer-palette.is-cascade {
+  padding: 8px;
+  gap: 6px;
+}
+.agent-home-composer-palette.is-cascade .agent-home-palette-cascade-item > button {
+  min-height: 30px;
+  font-size: var(--keeco-font-caption, 12px);
+}
+.agent-home-composer-palette.is-cascade .agent-home-palette-options > button {
+  min-height: 32px;
+}
+.agent-home-composer-palette.is-cascade .agent-home-palette-option-heading b {
+  font-size: var(--keeco-font-caption, 12px);
+}
+.agent-home-composer-palette.is-cascade .agent-home-palette-option-copy small {
+  font-size: var(--keeco-font-caption, 12px);
+}
+.agent-home-palette-flyout .agent-home-palette-option {
+  min-height: 30px;
+}
+.agent-home-palette-flyout .agent-home-palette-option-heading b {
+  font-size: var(--keeco-font-caption, 12px);
+}
+.agent-home-palette-flyout .agent-home-palette-option-copy {
+  gap: 1px;
+}
+.agent-home-palette-flyout .agent-home-palette-option-copy small {
+  font-size: var(--keeco-font-caption, 12px);
+}
+
 .agent-home-composer-palette.is-cascade .agent-home-palette-option-copy {
   display: flex;
   align-items: baseline;
@@ -508,16 +547,18 @@
 }
 
 .agent-home-palette-flyout {
+  /* JS (useLayoutEffect) pins this fixed beside the trigger row; the absolute
+     values here only shape the first paint before that effect runs. */
   position: absolute;
   top: auto;
   bottom: 0;
-  inset-inline-start: calc(100% + 8px);
-  z-index: 31;
+  inset-inline-start: calc(100% + 6px);
+  z-index: 999;
   display: grid;
-  min-width: 248px;
-  max-width: min(320px, 70vw);
-  max-height: min(360px, calc(100vh - 240px));
-  padding: 8px;
+  min-width: 224px;
+  max-width: min(280px, 70vw);
+  max-height: min(360px, calc(100vh - 32px));
+  padding: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--app-surface, #ffffff);
@@ -1225,7 +1266,8 @@
 .agent-home-circle-action,
 .agent-home-send,
 .agent-home-permission,
-.agent-home-model-config {
+.agent-home-model-config,
+.agent-home-agent-config {
   height: 32px;
   color: var(--app-text, #334155);
   font: inherit;
@@ -1253,7 +1295,8 @@
 
 .agent-home-circle-action:hover,
 .agent-home-permission:hover,
-.agent-home-model-config:hover {
+.agent-home-model-config:hover,
+.agent-home-agent-config:hover {
   color: var(--agent-home-blue);
   border-color: transparent;
   background: var(--app-primary-soft, #f3e8ff);
@@ -1266,7 +1309,9 @@
 
 .agent-home-circle-action.agent-home-voice:not(.active),
 .agent-home-model-config,
-.agent-home-model-config:hover {
+.agent-home-model-config:hover,
+.agent-home-agent-config,
+.agent-home-agent-config:hover {
   color: var(--agent-home-action-ink);
 }
 
@@ -1306,7 +1351,8 @@
 }
 
 .agent-home-permission,
-.agent-home-model-config {
+.agent-home-model-config,
+.agent-home-agent-config {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1324,6 +1370,17 @@
 .agent-home-model-config {
   gap: 9px;
   max-width: 240px;
+}
+
+.agent-home-agent-config {
+  gap: 9px;
+  max-width: 200px;
+}
+
+.agent-home-agent-config-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-home-model-config-icon {
@@ -1350,17 +1407,31 @@
   white-space: nowrap;
 }
 
-.agent-home-model-popover-shell {
+.agent-home-model-popover-shell,
+.agent-home-agent-popover-shell {
   max-width: calc(100vw - var(--keeco-space-6));
 }
 
 .agent-home-model-popover-shell.ant-popover :is(.ant-popover-inner, .ant-popover-container),
+.agent-home-agent-popover-shell.ant-popover :is(.ant-popover-inner, .ant-popover-container),
 .agent-home-model-provider-panel:not([data-placement='inline']) {
   padding: 0;
   background: var(--keeco-color-bg-elevated);
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
   box-shadow: var(--keeco-shadow-popup);
+}
+
+.agent-home-agent-menu {
+  width: min(296px, calc(100vw - var(--keeco-space-12)));
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - var(--keeco-space-12));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
 }
 
 .agent-home-model-menu {
@@ -2199,12 +2270,14 @@
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down {
+  .agent-home-model-config .lucide-chevron-down,
+  .agent-home-agent-config-name {
     display: none;
   }
 
   .agent-home-permission,
-  .agent-home-model-config {
+  .agent-home-model-config,
+  .agent-home-agent-config {
     width: 38px;
     min-width: 38px;
     max-width: 38px;
@@ -2228,12 +2301,14 @@
 
   .agent-home-permission-label,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down {
+  .agent-home-model-config .lucide-chevron-down,
+  .agent-home-agent-config-name {
     display: none;
   }
 
   .agent-home-permission,
-  .agent-home-model-config {
+  .agent-home-model-config,
+  .agent-home-agent-config {
     width: 2.625rem;
     min-width: 2.625rem;
     max-width: 2.625rem;
@@ -2256,12 +2331,14 @@
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down {
+  .agent-home-model-config .lucide-chevron-down,
+  .agent-home-agent-config-name {
     display: none;
   }
 
   .agent-home-permission,
-  .agent-home-model-config {
+  .agent-home-model-config,
+  .agent-home-agent-config {
     width: 42px;
     min-width: 42px;
     max-width: 42px;
@@ -2275,14 +2352,17 @@
     place-items: center;
   }
 
-  .agent-home-composer-palette.is-cascade {
+  /* Narrow-viewport inline layout is for the touch composer only; a small
+     desktop window keeps the absolute flyout (clamped into the viewport) —
+     the inline form covered the main list and collapsed items to icons. */
+  .agent-home-composer-palette.is-mobile-add.is-cascade {
     width: min(368px, calc(100% - 24px));
     max-height: calc(100dvh - 24px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
-  .agent-home-palette-flyout {
+  .agent-home-composer-palette.is-mobile-add .agent-home-palette-flyout {
     position: relative;
     top: 0;
     bottom: auto;
@@ -2319,7 +2399,7 @@
 
 /* Portalled preferences stay above the keyboard and within narrow viewports. */
 @media (max-width: 767px) {
-  html :is(.agent-home-model-popover-shell, .agent-home-permission-popover).ant-popover {
+  html :is(.agent-home-model-popover-shell, .agent-home-permission-popover, .agent-home-agent-popover-shell).ant-popover {
     position: fixed;
     inset: auto max(12px, env(safe-area-inset-right))
       calc(var(--mobile-keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom)))
@@ -2330,7 +2410,7 @@
     transform: none;
   }
   html
-    :is(.agent-home-model-popover-shell, .agent-home-permission-popover).ant-popover
+    :is(.agent-home-model-popover-shell, .agent-home-permission-popover, .agent-home-agent-popover-shell).ant-popover
     .ant-popover-container {
     max-height: calc(
       var(--mobile-viewport-height, 100dvh) - 32px - env(safe-area-inset-top) -
@@ -2339,7 +2419,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  html .agent-home-model-menu {
+  html .agent-home-model-menu,
+  html .agent-home-agent-menu {
     width: 100%;
   }
   html :is(.agent-home-model-menu, .agent-home-permission-panel) button:not(.ant-input-clear-icon) {
@@ -2366,7 +2447,9 @@
     overscroll-behavior: contain;
     box-sizing: border-box;
   }
-  html .agent-home-palette-flyout {
+  /* Inline flyout is for the touch sheet only; small desktop windows keep the
+     absolute flyout (see the base rule) instead of a full-width static block. */
+  html .agent-home-composer-palette.is-mobile-add .agent-home-palette-flyout {
     position: static;
     width: 100%;
     min-width: 0;
@@ -2733,20 +2816,23 @@
 
 .agent-input-composer[data-layout='single'] .agent-home-circle-action:hover:not(:disabled),
 .agent-input-composer[data-layout='single'] .agent-home-permission:hover:not(:disabled),
-.agent-input-composer[data-layout='single'] .agent-home-model-config:hover:not(:disabled) {
+.agent-input-composer[data-layout='single'] .agent-home-model-config:hover:not(:disabled),
+.agent-input-composer[data-layout='single'] .agent-home-agent-config:hover:not(:disabled) {
   color: var(--keeco-color-text-secondary);
   background: var(--keeco-color-bg-fill);
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-circle-action:focus-visible,
 .agent-input-composer[data-layout='single'] .agent-home-permission:focus-visible,
-.agent-input-composer[data-layout='single'] .agent-home-model-config:focus-visible {
+.agent-input-composer[data-layout='single'] .agent-home-model-config:focus-visible,
+.agent-input-composer[data-layout='single'] .agent-home-agent-config:focus-visible {
   border-color: var(--keeco-color-primary);
   outline: none;
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-permission,
-.agent-input-composer[data-layout='single'] .agent-home-model-config {
+.agent-input-composer[data-layout='single'] .agent-home-model-config,
+.agent-input-composer[data-layout='single'] .agent-home-agent-config {
   height: auto;
   min-height: 36px;
   padding: var(--keeco-space-2);

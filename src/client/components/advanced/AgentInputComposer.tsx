@@ -63,6 +63,7 @@ import {
   useContext,
   useId,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -83,7 +84,7 @@ import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { composerModelMarks } from '../../shared/composerModelCapabilities';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useCompactViewport, useCoarsePointer } from '../../shared/hooks/useCompactViewport';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
 import './AgentInputComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
@@ -681,6 +682,8 @@ export function AgentInputComposer({
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useCompactViewport();
+  // 鼠标的小窗口保持桌面级联菜单；触屏（粗指针）才用触控 sheet。
+  const coarsePointer = useCoarsePointer();
   const [mobileEditing, setMobileEditing] = useState(false);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
@@ -718,6 +721,8 @@ export function AgentInputComposer({
   const setFullAccessConfirmOpen = (open: boolean) =>
     setConfirmOwner(open ? permissionOwner : null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
+  const agentTriggerRef = useRef<HTMLButtonElement>(null);
   const catalog = useComposerCommandCatalog();
   const reservedCommands = useReservedComposerCommands();
   const commands: readonly AgentInputComposerCommand[] = [
@@ -1185,8 +1190,10 @@ export function AgentInputComposer({
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'slash' ||
     composerPaletteKind === 'skill';
-  // Desktop and Web `+` is an Add menu: attachments first, then titled groups. Touch keeps its sheet.
-  const addMenu = composerPaletteKind === 'plus' && !mobile;
+  // Desktop and Web `+` is an Add menu: attachments first, then titled groups.
+  // A narrow window with a fine pointer still gets the Add menu (hover cascade
+  // works there); only touch input falls back to the touch sheet.
+  const addMenu = composerPaletteKind === 'plus' && !coarsePointer;
   // `+` 面板的插件文件夹是第三条懒加载通道：hover 意图或键盘展开时才请求目录，
   // 与 `@`/`/` 的 browsingPlugins 互不影响（四类面板共享一个容器）。
   const pluginsFolderOpen = addMenu && cascadeFolder === 'plugins';
@@ -1529,6 +1536,10 @@ export function AgentInputComposer({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (paletteRef.current?.contains(target)) return;
+      // 级联浮层 portal 到 body（fixed 会被 contain/backdrop-filter 祖先劫持
+      // containing block，导致视口坐标整体偏移），因此浮层自身的点击必须在此
+      // 豁免，否则点浮层即被判定为外点而关闭。
+      if (target instanceof Element && target.closest('.agent-home-palette-flyout')) return;
       if (!plusMenuOpen && composerInputRef.current?.contains(target)) return;
       if (plusTriggerRef.current?.contains(target)) return;
       dismissComposerTrigger();
@@ -1918,6 +1929,24 @@ export function AgentInputComposer({
     ) {
       onSelectedParticipantsChange?.([...selectedParticipants, agentParticipant(agent)]);
     }
+  }
+
+  /** 工具行智能体选择器：同一智能体不重复插入 @token，仅收起弹层。 */
+  function pickAgent(agent: AgentInputComposerAgent) {
+    if (agent.disabled) {
+      agent.onUnavailable?.();
+      return;
+    }
+    closeAgentMenu(true);
+    if (
+      !selectedParticipants.some((item) => item.kind === 'agent' && sameAgentSelection(item, agent))
+    )
+      selectMention(agent);
+  }
+
+  function closeAgentMenu(restoreFocus = false) {
+    setAgentMenuOpen(false);
+    if (restoreFocus) agentTriggerRef.current?.focus();
   }
 
   function selectQuickCommand(command: (typeof composerQuickCommands)[number]) {
@@ -2503,8 +2532,85 @@ export function AgentInputComposer({
         ) : null}
       </section>
     ) : null;
+  // 工具行智能体选择器：展示当前选中的执行智能体（多个时首个名 + 其余计数）。
+  const selectedAgentLabel = selectedParticipants.length
+    ? selectedParticipants.length > 1
+      ? `${selectedParticipants[0]!.name} +${selectedParticipants.length - 1}`
+      : selectedParticipants[0]!.name
+    : undefined;
+  const agentPickerControl = enabled.agents ? (
+    <Popover
+      open={agentMenuOpen}
+      onOpenChange={(open) => {
+        if (open) setAgentMenuOpen(true);
+        else closeAgentMenu();
+      }}
+      trigger="click"
+      placement="topRight"
+      arrow={false}
+      classNames={{ root: 'agent-home-agent-popover-shell' }}
+      content={
+        <div
+          className="agent-home-agent-menu"
+          role="listbox"
+          aria-label={interfaceCopy('选择智能体')}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeAgentMenu(true);
+          }}
+        >
+          {agentsLoading ? (
+            <ContentState
+              busy
+              title={interfaceCopy('正在加载…')}
+              className="agent-home-palette-empty"
+            />
+          ) : agents.length === 0 ? (
+            <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+              {interfaceCopy('暂无可用的智能体')}
+            </StatusNotice>
+          ) : (
+            <div className="agent-home-palette-options compact">
+              {agents.map((agent) => (
+                <ComposerAgentOption
+                  key={agent.installationId ?? agent.id}
+                  agent={agent}
+                  selected={selectedParticipants.some(
+                    (item) => item.kind === 'agent' && sameAgentSelection(item, agent)
+                  )}
+                  onSelect={() => pickAgent(agent)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      }
+    >
+      <button
+        ref={agentTriggerRef}
+        type="button"
+        className="agent-home-agent-config"
+        aria-haspopup="listbox"
+        aria-expanded={agentMenuOpen}
+        aria-label={
+          selectedAgentLabel
+            ? interfaceCopy('当前智能体：{{v0}}', { v0: selectedAgentLabel })
+            : interfaceCopy('选择智能体')
+        }
+        title={selectedAgentLabel}
+      >
+        <span className="agent-home-agent-config-name">
+          {selectedAgentLabel ?? interfaceCopy('智能体')}
+        </span>
+        <ChevronDown size={14} aria-hidden />
+      </button>
+    </Popover>
+  ) : null;
   const composerSettingsControls = (
     <>
+      {mobile ? null : agentPickerControl}
       {mobile ? null : usageMeter}
       {pluginControl && (actionLayout !== 'single' || pluginCapability || !enabled.extensions) ? (
         <Popover
@@ -3834,7 +3940,7 @@ export function AgentInputComposer({
                     )
                       event.preventDefault();
                   }}
-                  className={`agent-home-composer-palette${shortcutPanelOpen ? ' is-cascade' : ''}${addMenu ? ' is-add' : ''}${mobile && plusMenuOpen ? ' is-mobile-add' : ''}`}
+                  className={`agent-home-composer-palette${shortcutPanelOpen ? ' is-cascade' : ''}${addMenu ? ' is-add' : ''}${coarsePointer && mobile && plusMenuOpen ? ' is-mobile-add' : ''}`}
                   role="listbox"
                   aria-label={
                     composerPaletteKind === 'plus'
@@ -3924,7 +4030,7 @@ export function AgentInputComposer({
                       )}
                     </section>
                   )}
-                  {mobile && plusMenuOpen ? (
+                  {coarsePointer && mobile && plusMenuOpen ? (
                     <MobileComposerMenu actions={mobileAddActions} />
                   ) : composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
@@ -4026,6 +4132,7 @@ export function AgentInputComposer({
                         </>
                       )}
                       {enabled.agents &&
+                      composerPaletteKind !== 'plus' &&
                       (!pluginPalette ||
                         !normalizedTriggerQuery ||
                         mentionSuggestions.length > 0) ? (
@@ -4237,6 +4344,7 @@ function ComposerAgentOption({
       enterpriseProvided={agent.enterpriseProvided}
       description={agent.description ?? interfaceCopy('指定此智能体完成请求')}
       disabled={agent.disabled}
+      checkable
       selected={selected}
       onSelect={onSelect}
     />
@@ -4401,6 +4509,71 @@ function ComposerCascadeFolders({
       ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
       ?.focus();
   }, [openId]);
+  // 浮层用 position:fixed 锚定在触发行旁：它的 DOM 位置在 palette 的滚动容器
+  // （overflow:auto）内，absolute 会被裁剪到容器外——用户看到的「子列表弹不出
+  // 来」就是这个裁剪。fixed 逃出裁剪且不破坏事件冒泡与外点关闭判定；RTL 时
+  // 左右互换，垂直底对齐触发行并双向钳入视口。锚定随指针移动/缩放/滚动持续
+  // 重算（见下方 pointer-move 与 anchor listeners），视图状态变化不再乱飞。
+  const anchorFlyout = useCallback(() => {
+    if (!openId) return;
+    const flyout = flyoutRefs.current.get(openId);
+    const item = itemRefs.current.get(openId);
+    if (!flyout || !item) return;
+    flyout.style.position = 'fixed';
+    flyout.style.top = '0px';
+    flyout.style.left = '0px';
+    flyout.style.bottom = 'auto';
+    flyout.style.insetInlineStart = '0px';
+    const rect = flyout.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    const itemRect = item.getBoundingClientRect();
+    const rtl = getComputedStyle(item).direction === 'rtl';
+    const margin = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const height = Math.min(rect.height, vh - margin * 2);
+    const primaryX = rtl ? itemRect.left - 6 - rect.width : itemRect.right + 6;
+    const fallbackX = rtl ? itemRect.right + 6 : itemRect.left - 6 - rect.width;
+    let left = primaryX;
+    if (
+      (rtl ? left < margin : left + rect.width > vw - margin) &&
+      fallbackX >= margin &&
+      fallbackX + rect.width <= vw - margin
+    )
+      left = fallbackX;
+    left = Math.min(Math.max(left, margin), Math.max(margin, vw - margin - rect.width));
+    // 顶边与主列表面板顶边并列（两个面板并排的观感，基准是整个 palette 而
+    // 不是触发行）；面板自身或浮层溢出视口时才钳入。
+    const paletteRect = item.closest('.agent-home-composer-palette')?.getBoundingClientRect();
+    let top = paletteRect ? paletteRect.top : itemRect.top;
+    top = Math.min(Math.max(top, margin), Math.max(margin, vh - margin - height));
+    flyout.style.left = `${Math.round(left)}px`;
+    flyout.style.top = `${Math.round(top)}px`;
+  }, [openId]);
+  useLayoutEffect(() => {
+    anchorFlyout();
+  }, [anchorFlyout]);
+  useEffect(() => {
+    if (!openId) return;
+    const groups = itemRefs.current.get(openId)?.closest('.agent-home-palette-groups');
+    const item = itemRefs.current.get(openId);
+    const flyout = flyoutRefs.current.get(openId);
+    const onScroll = () => anchorFlyout();
+    window.addEventListener('resize', onScroll);
+    groups?.addEventListener('scroll', onScroll);
+    // 技能/插件子项来自后端异步加载：浮层首锚时可能还没有内容（零尺寸），行
+    // 本身也会随输入框高度变化移动。ResizeObserver 让「内容到达」「行移动」
+    // 都触发重锚，否则定位停留在旧几何上（桌面端与 web 的数据就绪时序不同，
+    // 只有异步一侧会暴露这个偏差）。
+    const observer = new ResizeObserver(onScroll);
+    if (item) observer.observe(item);
+    if (flyout) observer.observe(flyout);
+    return () => {
+      window.removeEventListener('resize', onScroll);
+      groups?.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, [openId, anchorFlyout]);
   // 触发行与浮层之间是鼠标死区（悬停桥伪元素被 palette groups 的滚动容器裁剪，
   // elementFromPoint 落到面板外），mouseleave 会在穿越时安排关闭。改用 safe
   // triangle：只要指针正从触发行右缘朝浮层方向移动（上一采样点落在锥形
@@ -4412,9 +4585,15 @@ function ComposerCascadeFolders({
     if (!item) return;
     const rtl = getComputedStyle(item).direction === 'rtl';
     function handlePointerMove(event: MouseEvent) {
-      const flyout = flyoutRefs.current.get(openId);
-      if (!flyout) return;
-      const itemRect = item.getBoundingClientRect();
+      // 指针移动即重锚：布局随时可能因外部状态变化（输入框高度、内容加载）
+      // 而移动，事件驱动的重算保证浮层始终贴住当前触发行。
+      anchorFlyout();
+      const folder = openId;
+      if (!folder) return;
+      const flyout = flyoutRefs.current.get(folder);
+      const row = itemRefs.current.get(folder);
+      if (!flyout || !row) return;
+      const itemRect = row.getBoundingClientRect();
       const flyoutRect = flyout.getBoundingClientRect();
       // 无布局环境（jsdom 默认零矩形）：几何不可用，保持既有 mouseleave 行为
       if (!itemRect.right && !itemRect.left && !itemRect.top) return;
@@ -4438,7 +4617,7 @@ function ComposerCascadeFolders({
     }
     document.addEventListener('mousemove', handlePointerMove);
     return () => document.removeEventListener('mousemove', handlePointerMove);
-  }, [openId]);
+  }, [openId, anchorFlyout]);
   function focusFolderTrigger(id: string) {
     itemRefs.current.get(id)?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }
@@ -4518,20 +4697,27 @@ function ComposerCascadeFolders({
               </span>
               <ChevronRight className="agent-home-palette-cascade-chevron" size={14} aria-hidden />
             </button>
-            {open ? (
-              <div
-                id={`${baseId}-${folder.id}-list`}
-                ref={(node) => {
-                  if (node) flyoutRefs.current.set(folder.id, node);
-                  else flyoutRefs.current.delete(folder.id);
-                }}
-                role="listbox"
-                aria-label={folder.label}
-                className="agent-home-palette-flyout"
-              >
-                {folder.content}
-              </div>
-            ) : null}
+            {open
+              ? createPortal(
+                  <div
+                    id={`${baseId}-${folder.id}-list`}
+                    ref={(node) => {
+                      if (node) flyoutRefs.current.set(folder.id, node);
+                      else flyoutRefs.current.delete(folder.id);
+                    }}
+                    role="listbox"
+                    aria-label={folder.label}
+                    className="agent-home-palette-flyout"
+                  >
+                    {folder.content}
+                  </div>,
+                  // fixed 元素的 containing block 会被 transform/filter/contain/
+                  // backdrop-filter 祖先改写（CSS 规范），palette 处于此类容器内时
+                  // 视口坐标整体偏移、视口钳制失效——挂到 body 顶层保证 fixed 的
+                  // 定位基准始终是真实视口。
+                  document.body
+                )
+              : null}
           </div>
         );
       })}
