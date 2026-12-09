@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.ref) || github.run_id }}
-  cancel-in-progress: true
+  # A newer push replaces the waiting run but lets the running one report on its commit.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 permissions:
   contents: read
 jobs:
@@ -38,6 +39,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
@@ -100,6 +102,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -139,6 +142,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -164,6 +168,7 @@ jobs:
     if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -188,6 +193,7 @@ jobs:
     if: needs.scope.outputs.client-builds == 'true'
     name: Build client
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -199,13 +205,15 @@ jobs:
       - run: npm run setup -- --config-only
       - run: npm run bundle -w @keeco/client
   backend-tests:
-    needs: [scope, prepare]
+    # Hours of test shards wait for the few minutes of source checks to pass.
+    needs: [scope, prepare, source-checks]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend worker ${{ matrix.worker }}
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -312,6 +320,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.deployment-image == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -387,6 +396,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
@@ -442,6 +452,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.scope == 'system' && vars.ENABLE_MACOS_SCANNER == 'true'
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

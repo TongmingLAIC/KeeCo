@@ -914,6 +914,9 @@ test('workflow matrices and final needs cover the registered suites', () => {
     );
   }
   assert.equal(jobs.scope['timeout-minutes'], 10);
+  for (const [name, job] of Object.entries(jobs))
+    assert(job['timeout-minutes'] > 0, `${name} must end at a timeout instead of holding a runner`);
+  assert.equal(workflow.concurrency['cancel-in-progress'], "${{ github.event_name != 'push' }}");
   assert.equal(jobs.scope['continue-on-error'], undefined);
   for (const step of jobs.verify.steps.filter(
     (step) => step.uses === 'actions/download-artifact@v4'
@@ -981,7 +984,10 @@ test('workflow matrices and final needs cover the registered suites', () => {
     'source-checks',
     'external-content-scanner'
   ]) {
-    assert.deepEqual(jobs[name].needs, ['scope', 'prepare']);
+    assert.deepEqual(
+      jobs[name].needs,
+      name === 'backend-tests' ? ['scope', 'prepare', 'source-checks'] : ['scope', 'prepare']
+    );
     assert.equal(jobs[name].if, `needs.scope.outputs.${name} == 'true'`);
     assert.equal(
       jobs[name].steps.find((step) => step.uses === 'actions/setup-node@v4').with['node-version'],
