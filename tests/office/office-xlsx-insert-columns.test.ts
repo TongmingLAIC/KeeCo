@@ -129,6 +129,34 @@ test('grows an auto filter that straddles the insert and keeps its filter name i
   );
 });
 
+test('recomputes a filterColumn offset when the insert moves the filtered column', () => {
+  // autoFilter over A1:C3 with the filter on column C (colId=2). Inserting one
+  // column at B shifts C→D and the range to A1:D3; the offset must follow to 3.
+  const saved = engine.apply(
+    fixture(
+      threeRows,
+      '<autoFilter ref="A1:C3"><filterColumn colId="2"><filters/></filterColumn></autoFilter>'
+    ),
+    [{ type: 'insertColumns', sheetId: 's1', atCol: 2, count: 1 }]
+  );
+  const xml = sheetXml(saved.document);
+  expect(xml).toContain('<autoFilter ref="A1:D3"><filterColumn colId="3"');
+});
+
+test('leaves a filterColumn offset alone when the filtered column stays put', () => {
+  // Filter on column A (colId=0); inserting inside the range after it keeps the
+  // offset at 0 even though the range grows.
+  const saved = engine.apply(
+    fixture(
+      threeRows,
+      '<autoFilter ref="A1:D3"><filterColumn colId="0"><filters/></filterColumn></autoFilter>'
+    ),
+    [{ type: 'insertColumns', sheetId: 's1', atCol: 3, count: 1 }]
+  );
+  const xml = sheetXml(saved.document);
+  expect(xml).toContain('<autoFilter ref="A1:E3"><filterColumn colId="0"');
+});
+
 test('shifts conditional-format, validation and hyperlink references on their open tags', () => {
   const extra =
     '<conditionalFormatting sqref="A1:B2"><cfRule type="cellIs" priority="1" operator="greaterThan"/></conditionalFormatting>' +
