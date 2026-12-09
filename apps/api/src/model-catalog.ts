@@ -12,7 +12,7 @@ import {
   sendCatalogError
 } from './model-catalog-http.js';
 import { enableProviderModels, enableProviderModelsSchema } from './enable-provider-models.js';
-import { TTS_SPEECH_PROTOCOL } from './speech-models.js';
+import { isGatewayTtsProtocol } from './gateway-tts.js';
 import { registerModelVideoManagementRoutes } from './model-video-management.js';
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes, type HostRouteMount } from './host-routes.js';
@@ -157,12 +157,12 @@ export function registerModelCatalogRoutes(
   };
   const speechModelIds = (models: readonly ModelView[]): string[] =>
     models
-      .filter((model) => model.nativeProtocols?.includes(TTS_SPEECH_PROTOCOL))
+      .filter((model) => model.nativeProtocols?.some(isGatewayTtsProtocol))
       .map((model) => model.id);
   const speechModelIdsFromRoutes = (routes: readonly RouteView[]): string[] => {
     const ids = new Set(
       routes
-        .filter((route) => route.protocol === TTS_SPEECH_PROTOCOL)
+        .filter((route) => isGatewayTtsProtocol(route.protocol))
         .map((route) => route.modelCatalogId)
     );
     return [...ids];
