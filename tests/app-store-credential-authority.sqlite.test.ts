@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import {
   openSqliteAppStoreCatalog,
   openSqliteAppStoreCredentialReferences
@@ -20,6 +20,7 @@ import { feishuAppDescription } from '../packages/plugins/dist/modules/feishu/ca
 import { feishuProviderDefinition } from '../packages/plugins/dist/modules/feishu/provider/provider.js';
 import type { Principal, AppStoreOwner } from '@keeco/contracts';
 import { LocalPluginCredentialAuthority } from '../apps/api/src/plugin-credential-authority.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 it('fixes Feishu user/app identities to their original owned app and account without decrypting', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-reference-'));

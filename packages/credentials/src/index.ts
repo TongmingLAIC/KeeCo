@@ -26,5 +26,4 @@ export {
 } from './sql-store.js';
 export { CredentialHost, createCredentialsPlugin } from './plugin.js';
 
-export { openSqliteCredentialStore } from './sqlite.js';
 export { migrateSqliteCredentialOwner } from './owner-migration.js';

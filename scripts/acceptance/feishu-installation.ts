@@ -11,7 +11,7 @@ import { chromium, type Browser } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqlConnectionCoreStore } from '@keeco/connections';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 const evidence = resolve(process.argv[2] ?? '.local/feishu-installation-ui');
 const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-install-ui-'));
@@ -102,8 +102,9 @@ try {
     expiresAt: new Date(Date.now() + 600_000).toISOString(),
     displayLabel: '隔离验收授权'
   });
-  const credentials = await openSqliteCredentialStore(host.runtime.context.sqliteDatabase, () =>
-    host!.secrets!.box()
+  const credentials = new SqlCredentialStore(
+    sqliteEngine(host.runtime.context.sqliteDatabase),
+    () => host!.secrets!.box()
   );
   await credentials.modifyRecord(
     owner.tenantId,

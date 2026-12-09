@@ -8,7 +8,6 @@ import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { ConnectorToolTarget } from '@keeco/execution-plane';
 import { SystemCapabilityCatalog } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionsHost,
@@ -26,6 +25,7 @@ import {
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
 } from './helpers/http-request-connector.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Real encrypted storage and auth/invocation services, with a controlled host transport/policy port.
 // No model or third-party request; this proves the connector's authority and dispatch contract.

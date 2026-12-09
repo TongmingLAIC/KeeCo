@@ -10,15 +10,12 @@ import {
   openSqliteAuthorizationAuditStore
 } from '@keeco/identity';
 import type { AgendaInvocation } from '@keeco/plugins/agenda';
-import {
-  createAgendaService,
-  openSqliteAgendaStore,
-  startAgendaReminderPump
-} from '@keeco/plugins/agenda';
+import { createAgendaService, startAgendaReminderPump } from '@keeco/plugins/agenda';
 import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
 import { localTodosAuthority } from '../apps/api/src/local-todos-authority.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 /**
  * Issue #615: the reminder pumps scan every 15s. Even with empty agenda/todos,

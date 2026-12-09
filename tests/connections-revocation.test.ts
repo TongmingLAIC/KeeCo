@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { AuthorizationPortService } from '@keeco/identity';
 import type { Principal } from '@keeco/contracts';
 import {
@@ -19,6 +19,7 @@ import {
   type ConnectionsHost,
   type ProviderDefinition
 } from '@keeco/connections';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Real SQLite/AES-GCM credentials and HTTP protocol fixture; no external account/model claims.
 let root: string;

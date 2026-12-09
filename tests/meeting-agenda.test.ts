@@ -10,7 +10,6 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import {
   startAgendaReminderPump,
   type AgendaMeetingPort,
-  openSqliteAgendaStore,
   extractMeetingLinks,
   meetingJoinUrl
 } from '@keeco/plugins/agenda';
@@ -20,6 +19,7 @@ import {
   groupAgendaOccurrences,
   linkedAgendaOverlaps
 } from '../packages/plugins/src/modules/meeting-agenda/occurrences.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

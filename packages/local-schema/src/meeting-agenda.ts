@@ -1,10 +1,7 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
-import { applyDomainMigrations, sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import { createAgendaStore } from './sql-store.js';
-import type { AgendaStore } from './store.js';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates its agenda schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteAgendaStore(db: SqliteDriverPort): Promise<AgendaStore> {
+export async function applyMeetingAgendaSchema(db: SqliteDriverPort): Promise<void> {
   await applyDomainMigrations(db, 'meeting-agenda', [
     {
       version: 1,
@@ -39,5 +36,4 @@ export async function openSqliteAgendaStore(db: SqliteDriverPort): Promise<Agend
     { table: 'meeting_agenda_events', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
     { table: 'meeting_agenda_projects', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
   ]);
-  return createAgendaStore(sqliteEngine(db), { personalCalendar: true });
 }

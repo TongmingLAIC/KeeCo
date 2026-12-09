@@ -6,10 +6,11 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, pgTransaction, postgresEngine, SqliteDatabase } from '@keeco/storage';
-import { createAgendaStore, openSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createAgendaStore } from '@keeco/plugins/agenda';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

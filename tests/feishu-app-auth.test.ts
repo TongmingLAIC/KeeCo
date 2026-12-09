@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -19,6 +19,7 @@ import type { AuthStepInput, HostFacts, ProviderAppView } from '@keeco/contracts
 import { EgressService, type AttemptHandle, type ProviderDefinition } from '@keeco/connections';
 import { createFeishuAppAuthMethod } from '../packages/plugins/src/modules/feishu/provider/app-auth.js';
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
