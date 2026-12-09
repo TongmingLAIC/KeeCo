@@ -8,11 +8,7 @@ import { NativeAgentCatalogLinks } from '../packages/plugins/src/modules/externa
 import { openSqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
-import {
-  SqliteSessionAdmission,
-  migrateSqliteSessions,
-  SessionItemProjection
-} from '@keeco/session';
+import { migrateSqliteSessions, SessionItemProjection } from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
@@ -21,6 +17,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
 import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 it('Cordis disposal closes protocol clients, drains pending reads and rejects retained ports', async () => {
   const root = new Context();
@@ -324,7 +321,7 @@ it('hides legacy native-only rows before pagination and keeps KeeCo continuation
     const sessions = unmigratedSessionStore(db);
     await migrateSqliteSessions(db);
     const projects = await openSqliteProjects(db);
-    const admission = new SqliteSessionAdmission(
+    const admission = localSessionAdmission(
       db,
       {
         ownsExecution: async () => true,

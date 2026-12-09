@@ -3229,6 +3229,7 @@
     "@keeco/interaction-contracts": "0.1.0",
     "@keeco/interaction-runtime": "0.1.0",
     "@keeco/knowledge": "0.1.0",
+    "@keeco/local-schema": "0.1.0",
     "@keeco/memory": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/monitor": "0.1.0",

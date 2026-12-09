@@ -6,12 +6,12 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   SessionError,
   type RunBindingInput
 } from '../packages/plugins/src/modules/sessions/service/src/domain.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
@@ -136,7 +136,7 @@ describe('session run binding over the SQLite run ledger', () => {
     });
     // Sessions domain first, then the run ledger (T09 prepare-time order) —
     // the v1 DDL carries the one-live-root partial index this suite relies on.
-    await new SqliteSessionDelegationStore(database).initialize();
+    await applySessionDelegationSchema(database);
     await SqliteRunStore.open(database);
     clock = T0.getTime();
   });

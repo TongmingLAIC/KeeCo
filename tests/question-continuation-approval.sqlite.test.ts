@@ -8,7 +8,6 @@ import { SqliteDatabase } from '@keeco/storage';
 import { buildExecutionBinding, SqliteRunStore } from '@keeco/agent-runtime';
 import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime/portable';
 import { openSqliteSessionStore } from '@keeco/session';
-import { SqliteSessionDelegationStore } from '@keeco/session/portable';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -17,6 +16,7 @@ import {
 } from '@keeco/execution-plane';
 import { browserNativeToolSpecs } from '../apps/api/src/interaction-compose.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
 
 it('opens and reads pages after consecutive answers under the original interactive task permission', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-answer-approval-'));
@@ -33,7 +33,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       throw new Error('missing owner proof');
     const sessionId = newEntityId();
     const sessions = await openSqliteSessionStore(db);
-    await new SqliteSessionDelegationStore(db).initialize();
+    await applySessionDelegationSchema(db);
     await sessions.createSession({
       sessionId,
       tenantId,

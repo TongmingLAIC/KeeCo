@@ -572,7 +572,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               });
             }
             // Phase 5d chat execution slice: the REAL SessionService +
-            // SqliteSessionAdmission AND the personal-local execution lane
+            // LocalSessionAdmission AND the personal-local execution lane
             // (model target over the catalog credentials, binding authority,
             // AgentRunService, session execution port, single-flight session
             // loop, preview hub) on the same driver/stores, after the

@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionAdmission, openSqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 it.each(['after-accept', 'during-dispatch'] as const)(
   'requeues input revoked %s without charging a delivery failure or inheriting an expired predicate',
@@ -16,7 +17,7 @@ it.each(['after-accept', 'during-dispatch'] as const)(
       await db.query('CREATE TABLE application_test_policy (revision INTEGER NOT NULL)');
       await db.query('INSERT INTO application_test_policy VALUES (1)');
       const store = await openSqliteSessionStore(db);
-      const admission = new SqliteSessionAdmission(db, {
+      const admission = localSessionAdmission(db, {
         ownsExecution: async () => true,
         liveRootExists: async () => false,
         targetRun: async () => null,

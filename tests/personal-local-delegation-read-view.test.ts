@@ -6,7 +6,6 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { openSqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import {
   openSqliteDelegationOutboxStore,
@@ -25,6 +24,9 @@ import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
 } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore } from '@keeco/session';
 
 /**
  * A05 read seam (A04 二十三轮): the joined delegation rows a product page
@@ -47,7 +49,7 @@ const OTHER: SessionTenantScope = { tenantId: 'tenant-b' };
 describe('delegation read views (A05 seam, SQLite)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let outbox: SqlDelegationOutboxStore;
   let nowMs: number;
 
@@ -141,8 +143,8 @@ describe('delegation read views (A05 seam, SQLite)', () => {
       title: 'isolation suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     // 'delegations' domain: v1 (inbox) MUST migrate before v2 (outbox).
     await openSqliteDelegationInboxStore(database);
     outbox = await openSqliteDelegationOutboxStore(database);

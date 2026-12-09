@@ -12,7 +12,6 @@ import {
   SessionSyncDomain,
   openSqliteAccountClaimStore,
   openSqliteHandoffStore,
-  SqliteSessionAdmission,
   openSqliteSyncStateStore,
   SyncAccountClaimPort,
   buildManifest,
@@ -26,6 +25,7 @@ import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from 
 import { createLocalHttpApp, mountLocalSessionRoutes } from '../apps/api/src/app-core.js';
 import { registerSyncTransportRoutes } from '../apps/api/src/sync-transport.js';
 import type { FastifyInstance } from 'fastify';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 /**
  * EC-05 sync transport routes (interfaces.md §9.2) — WRITTEN, NOT RUN —
@@ -80,7 +80,7 @@ describe('sync transport routes (local wiring)', () => {
 
     const runPorts = unavailableSessionRunPorts();
     const sessions = await openSqliteSessionStore(database);
-    const admission = new SqliteSessionAdmission(database, runPorts.admission);
+    const admission = localSessionAdmission(database, runPorts.admission);
 
     const meta = await openSqliteArtifactMetaStore(database);
     artifacts = new ArtifactService(meta, new InMemoryBlobStore());

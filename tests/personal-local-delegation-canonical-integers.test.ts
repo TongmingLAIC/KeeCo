@@ -6,7 +6,6 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
@@ -36,6 +35,9 @@ import type {
   DelegationHandoffFenceInput
 } from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import { localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
@@ -50,7 +52,7 @@ const SCOPE = { tenantId: 'tenant-a' };
 describe('delegation canonical integers (R22, SQLite)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let delegations: SqliteSessionDelegationStore;
+  let delegations: SqlSessionDelegationStore;
   let inbox: SqlDelegationInboxStore;
   let outbox: SqlDelegationOutboxStore;
   let usage: SqlDelegationUsageStore;
@@ -88,8 +90,8 @@ describe('delegation canonical integers (R22, SQLite)', () => {
       title: 'R22 suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     inbox = await openSqliteDelegationInboxStore(database);
     outbox = await openSqliteDelegationOutboxStore(database);
     usage = await openSqliteDelegationUsageStore(database);

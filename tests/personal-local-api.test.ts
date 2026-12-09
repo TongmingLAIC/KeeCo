@@ -13,7 +13,6 @@ import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import {
   SessionContextService,
-  SqliteSessionAdmission,
   openSqliteSessionStore,
   type SqlSessionStore
 } from '@keeco/session';
@@ -27,6 +26,7 @@ import {
   mountLocalSessionRoutes
 } from '../apps/api/src/app-core.js';
 import type { FastifyInstance } from 'fastify';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 /**
  * Personal-local HTTP base (app-core, interfaces.md §7) — sources only, never
@@ -63,7 +63,7 @@ describe('personal-local HTTP base', () => {
     // adapters, so the refusal under test is the one users will see.
     const runPorts = unavailableSessionRunPorts();
     store = await openSqliteSessionStore(database);
-    const admission = new SqliteSessionAdmission(database, runPorts.admission);
+    const admission = localSessionAdmission(database, runPorts.admission);
 
     const owners = await openTestLocalOwner(database);
     const boot = await owners.bootstrap({ ip: null, userAgent: null });
