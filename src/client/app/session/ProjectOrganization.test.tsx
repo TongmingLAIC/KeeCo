@@ -247,7 +247,7 @@ it('drops a session into a project with a fresh revision without touching its dr
 it('retains project section collapse across rerenders', async () => {
   const view = nav();
   await screen.findByRole('button', { name: '项目a' });
-  const toggle = screen.getByRole('button', { name: '项目与会话' });
+  const toggle = screen.getByRole('button', { name: '全部项目' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('button', { name: '项目a' })).toBeNull();
