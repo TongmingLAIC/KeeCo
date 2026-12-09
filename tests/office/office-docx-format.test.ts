@@ -834,6 +834,25 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('puts titlePg inside a self-closing section when enabling a different first page', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`
+      )
+    });
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
+    ]);
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    // A self-closing section is expanded; titlePg must be its first child, not a
+    // sibling after the rebuilt close tag.
+    expect(xml).toMatch(/<w:sectPr><w:titlePg\/>/);
+    expect(xml).not.toContain('</w:sectPr><w:titlePg/>');
+  });
+
   test('sets and clears the document line grid', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
