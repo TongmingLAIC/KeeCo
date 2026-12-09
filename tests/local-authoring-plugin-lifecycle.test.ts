@@ -17,9 +17,9 @@ import type {
 } from '@keeco/contracts';
 import {
   ModelPublicationRevisionService,
-  PersonalLocalModelAccessPolicy,
-  openSqliteModelPublicationRevisionStore
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
+import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
 it('generates and publishes reviewed session candidates in one KeeCo-Creation plugin', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-creation-'));

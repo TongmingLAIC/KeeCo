@@ -23,12 +23,12 @@ import {
 import { creatorInputCreationContext } from '@keeco/execution-plane';
 import { creatorModelJob } from '@keeco/plugins/authoring';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import {
   creatorEvidenceJob,
   creatorEvidenceContext,
   creatorEvidenceStoreContract
 } from './helpers/creator-creation-evidence.js';
+import { openSqliteCreatorStore } from './helpers/local-stores.js';
 
 it('refuses a Creator origin whose content digest is corrupt instead of persisting an apparent proof', async () => {
   const store = new MemoryCreatorStore();

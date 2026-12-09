@@ -18,7 +18,6 @@ import {
 import { openSqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
 import {
   UnifiedDataStore,
-  openSqliteDataModelBudget,
   queryData,
   documentResources,
   createDataModels,
@@ -28,6 +27,7 @@ import {
   versionRefSchema,
   evidenceBundleSchema
 } from '../packages/plugins/src/modules/data/index.js';
+import { openSqliteDataModelBudget } from './helpers/local-stores.js';
 let db: SqliteDatabase,
   root: string,
   server: Server,

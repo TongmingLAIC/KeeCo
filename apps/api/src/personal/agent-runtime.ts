@@ -62,7 +62,6 @@ import {
   skillUpgradeApproval,
   skillUpgradeRegistration
 } from '../skill-upgrades.js';
-import { openSqliteAkoStore } from '../local-ako-store.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { installedMemoryGuide } from '../memory-guide.js';
 import { catalogActor, sessionRuntimeSummaries } from '../session-catalog.js';
@@ -197,6 +196,8 @@ import {
   registerProtocolAgentRoutes
 } from '../protocol-agent-registry.js';
 import type { ApplicationsScope } from './applications.js';
+import { applyAkoSchema } from '@keeco/local-schema';
+import { SqlAkoStore } from '@keeco/plugins/skills';
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
@@ -2188,7 +2189,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       );
       const authorizeSkill = (actor: HostActor) => host.permits(actor, '');
       const canApproveSkillUpgrade = skillUpgradeApproval(authorizeSkill, sessions.store);
-      const akoStore = await openSqliteAkoStore(d.database);
+      await applyAkoSchema(d.database);
+      const akoStore = new SqlAkoStore(sqliteEngine(d.database));
       await d.runtime.composition.mount(
         skillUpgradeRegistration({
           store: akoStore,

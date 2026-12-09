@@ -4,12 +4,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  SkillPublicationService,
-  openSqliteSkillPublicationStore
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import {
   openSqliteAppStoreCatalog,
   openSqliteAppStoreInstallations
@@ -22,6 +17,7 @@ import {
 import { skillAuthorityOf } from '@keeco/execution-plane';
 import { SkillPublicationSource } from '../packages/plugins/dist/modules/skills/publication.js';
 import { SkillInstallationHost } from '../packages/plugins/dist/modules/skills/installation-host.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-skill-host-'));

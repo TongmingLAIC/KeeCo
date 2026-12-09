@@ -17,14 +17,14 @@ import {
   SkillService,
   type SkillExternalPackageAccess,
   openSqliteSkillStore,
-  openSqliteSkillPublicationStore,
+  SqlSkillPublicationStore,
   SkillPublicationService
 } from '@keeco/plugins/skills';
 import {
   SkillHubClient,
   SkillHubAcquisitionService,
-  openSqliteSkillHubStore,
-  openSqliteHubContributionStore,
+  SqlSkillHubStore,
+  SqlHubContributionStore,
   type HubSourceConfig
 } from '@keeco/plugins/skills';
 import { currentHostPlatform } from '@keeco/connections';
@@ -33,6 +33,12 @@ import type { ProductDomains } from './shared-domains.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
 import { openSqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
 import { mountLocalSkillDirectory } from './local-skill-directory.js';
+import {
+  applySkillHubContributionSchema,
+  applySkillHubSchema,
+  applySkillPublicationSchema
+} from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export async function createLocalSkillService(
   db: SqliteDatabase,
@@ -56,9 +62,10 @@ export async function createLocalSkillServices(
 ) {
   const service =
     existingService ?? (await createLocalSkillService(db, artifacts, externalPackages));
+  await applySkillPublicationSchema(db);
   const publications = new SkillPublicationService(
     service,
-    await openSqliteSkillPublicationStore(db)
+    new SqlSkillPublicationStore(sqliteEngine(db))
   );
   const owner = new StandardSkillOwner(
     await openSqliteStandardSkillOwnerStore(db),
@@ -224,12 +231,14 @@ export async function openLocalSkills(options: {
     credentials: { resolveApiKey: async () => null }
   });
   const target = { operatingSystem: currentHostPlatform(), clientType: 'desktop' as const };
+  await applySkillHubSchema(options.db);
+  await applySkillHubContributionSchema(options.db);
   const hub = new SkillHubAcquisitionService(
     hubClient,
     service,
     options.artifacts,
     publications,
-    await openSqliteSkillHubStore(options.db),
+    new SqlSkillHubStore(sqliteEngine(options.db)),
     { target }
   );
   options.routes({
@@ -252,7 +261,7 @@ export async function openLocalSkills(options: {
       contributions: {
         skills: service,
         artifacts: artifactsSkillAccess(options.artifacts),
-        store: await openSqliteHubContributionStore(options.db)
+        store: new SqlHubContributionStore(sqliteEngine(options.db))
       },
       clientFor: () => hubClient,
       acquisitionsFor: () => hub,

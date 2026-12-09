@@ -4,11 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import {
-  openSqliteSkillHubStore,
-  type HubAcquisitionRecord,
-  type HubSkillUseFacts
-} from '@keeco/skills';
+import { type HubAcquisitionRecord, type HubSkillUseFacts } from '@keeco/skills';
+import { openSqliteSkillHubStore } from './helpers/local-stores.js';
 
 const digest = `sha256:${'a'.repeat(64)}`;
 

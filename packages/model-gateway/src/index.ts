@@ -244,7 +244,6 @@ export { resolveDefaultModelIdentifier } from './default-model.js';
 // stores over the same neutral ports (interfaces.md §4).
 export * from './catalog/sql-store.js';
 export * from './catalog/sqlite.js';
-export * from './catalog/revisions-sqlite.js';
 export { createProviderUsageLookup } from './usage-reconciliation.js';
 export * from './catalog/source-types.js';
 export * from './catalog/descriptor.js';

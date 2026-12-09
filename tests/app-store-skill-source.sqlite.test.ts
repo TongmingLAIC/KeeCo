@@ -2,12 +2,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteSkillStore, openSqliteSkillPublicationStore } from '@keeco/skills';
+import { openSqliteSkillStore } from '@keeco/skills';
 import {
   openSqliteAppStoreCatalog,
   openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 skillStoreSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-source-contract-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));

@@ -1,16 +1,12 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { AsyncResource } from 'node:async_hooks';
 import { expect, vi } from 'vitest';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  openSqliteSkillPublicationStore,
-  SkillPublicationService
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import * as composition from '@keeco/plugins/composition';
 import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 it('refuses original Skill writes when an external install is disabled at the actual import boundary', async () => {
   const w = await externalWorld();

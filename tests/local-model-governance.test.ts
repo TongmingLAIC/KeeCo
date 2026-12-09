@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { creatorDigest } from '@keeco/creator-runtime';
-import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { withModelInvocationOrigin, type InvocationContext } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import {
@@ -22,6 +21,7 @@ import {
 } from '@keeco/execution-plane';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localModelGovernance } from '../apps/api/src/local-data-models.js';
+import { openSqliteCreatorStore } from './helpers/local-stores.js';
 
 it('enforces durable provider quota on native and auxiliary SQLite model calls while retaining settlement wrappers and traces', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-model-governance-'));

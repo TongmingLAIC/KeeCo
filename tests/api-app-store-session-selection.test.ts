@@ -6,12 +6,7 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import * as contracts from '@keeco/contracts';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  SkillPublicationService,
-  openSqliteSkillPublicationStore
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import {
   pluginResourceRegistration,
   openComposition,
@@ -19,6 +14,7 @@ import {
   SkillPublicationSource
 } from '@keeco/plugins/composition';
 import { registerPluginResourceRoutes } from '../apps/api/src/plugin-resources.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 async function fixture(composed = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-store-selection-'));

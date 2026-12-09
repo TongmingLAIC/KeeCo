@@ -47,7 +47,6 @@ export {
   skillUseFactsTable
 } from './hub-store-sql.js';
 export { InMemorySkillHubStore } from './hub-store-memory.js';
-export { openSqliteSkillHubStore } from './hub-store-sqlite.js';
 export {
   SkillHubAcquisitionService,
   inspectHubPackage,
@@ -66,7 +65,6 @@ export * from './optimization/plugin.js';
 export * from './optimization/admin.js';
 
 export { PersonalSkillOwner } from './personal-owner.js';
-export * from './publication-sqlite.js';
 
 export {
   upsertInstructionSkill,

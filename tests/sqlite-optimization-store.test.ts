@@ -16,7 +16,7 @@ import {
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { openSqliteOptimizationStore } from '../apps/api/src/local-optimization-store.js';
+import { openSqliteOptimizationStore } from './helpers/local-stores.js';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

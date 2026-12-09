@@ -1,4 +1,4 @@
-import { defineTable, sqliteEngine, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
+import { defineTable, type StorageEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 
 export interface HubContribution {
@@ -94,18 +94,3 @@ export const skillHubContributionsTable = defineTable({
   },
   unique: [['tenant_id', 'account_id', 'source_key', 'skill_id', 'community_user_id']]
 });
-
-/** A SQLite host creates the table when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteHubContributionStore(
-  db: SqliteDatabase
-): Promise<SqlHubContributionStore> {
-  await db.migrate('skill-hub-contributions', 1, [
-    {
-      sql: `CREATE TABLE skill_hub_contributions(
-      id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,account_id TEXT NOT NULL,source_key TEXT NOT NULL,
-      skill_id TEXT NOT NULL,community_user_id TEXT NOT NULL,facts TEXT NOT NULL,
-      UNIQUE(tenant_id,account_id,source_key,skill_id,community_user_id))`
-    }
-  ]);
-  return new SqlHubContributionStore(sqliteEngine(db));
-}

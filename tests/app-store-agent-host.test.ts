@@ -21,12 +21,7 @@ import {
   AgentLifecycleService,
   openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  SkillPublicationService,
-  openSqliteSkillPublicationStore
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import {
   AgentRunService,
   SqliteRunStore,
@@ -60,6 +55,7 @@ import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.
 import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

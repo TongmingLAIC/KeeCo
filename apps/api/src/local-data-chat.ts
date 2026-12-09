@@ -37,7 +37,7 @@ import {
   DataSemanticIndex,
   DataSettingsStore,
   UnifiedDataStore,
-  openSqliteDataModelBudget,
+  DataModelBudget,
   consumeDataDirectoryCompletion,
   createDataModels,
   dataChatCapabilities,
@@ -104,6 +104,8 @@ import {
   type DataModelSourcePorts
 } from './local-data-model-sources.js';
 import { dataGenerationBody, localDataGateway } from './local-data-models.js';
+import { applyDataModelBudgetSchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 const DATA_PACKAGE_NAME = 'keeco-data';
 const dataCopy = bundleEntryCatalog.get('keeco-data-chat');
 const dataName = dataCopy?.name ?? 'DataMind';
@@ -250,7 +252,8 @@ export async function mountLocalDataChat(options: {
       throw new Error('session_authorization_revoked');
     return run;
   };
-  const budget = await openSqliteDataModelBudget(db);
+  await applyDataModelBudgetSchema(db);
+  const budget = new DataModelBudget(sqliteEngine(db));
   const settings = await DataSettingsStore.open(db);
   const answerLedger = await DataAnswerLedger.open(db);
   const preparedData = await UnifiedDataStore.open(

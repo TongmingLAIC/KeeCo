@@ -10,7 +10,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   ModelPublicationRevisionService,
-  openSqliteModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import {
@@ -41,6 +41,8 @@ import { assertLocalGraphPlan } from './local-graph.js';
 import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { mountLocalAgentDirectory } from './local-agent-directory.js';
 import type { ProductDomains } from './shared-domains.js';
+import { applyModelPublicationRevisionSchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 /** Host adapters for the same authoring, server admission, publication and installed-release authority. */
 export async function openLocalAgents(options: {
@@ -80,7 +82,8 @@ export async function openLocalAgents(options: {
   const workflows = new WorkflowAuthoringService(store);
   const workflowLifecycle = new WorkflowLifecycleService(store);
   const lifecycle = new AgentLifecycleService(store);
-  const modelStore = await openSqliteModelPublicationRevisionStore(options.db);
+  await applyModelPublicationRevisionSchema(options.db);
+  const modelStore = new SqlModelPublicationRevisionStore(sqliteEngine(options.db));
   const models = new ModelPublicationRevisionService(
     options.catalog,
     new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),

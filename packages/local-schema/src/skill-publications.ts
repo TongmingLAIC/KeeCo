@@ -1,10 +1,8 @@
-import { applyDomainMigrations, sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import { SqlSkillPublicationStore } from './publication.js';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates its publication schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteSkillPublicationStore(
-  db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>
-): Promise<SqlSkillPublicationStore> {
+export async function applySkillPublicationSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await applyDomainMigrations(db, 'skill-publications', [
     {
       version: 1,
@@ -61,5 +59,4 @@ export async function openSqliteSkillPublicationStore(
       rebuild: true
     }
   ]);
-  return new SqlSkillPublicationStore(sqliteEngine(db));
 }
