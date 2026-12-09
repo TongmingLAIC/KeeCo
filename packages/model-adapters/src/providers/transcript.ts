@@ -237,7 +237,7 @@ export function toOpenAiResponseItems(transcript: DriverTranscriptEntry[]): unkn
         items.push({
           type: 'function_call',
           call_id: call.id,
-          name: call.name,
+          name: sanitizeOpenAiToolName(call.name),
           arguments: call.arguments
         });
       continue;
@@ -337,7 +337,7 @@ export function anthropicTools(tools: ModelToolSpec[]): unknown[] {
 export function openAiResponseTools(tools: ModelToolSpec[]): unknown[] {
   return tools.map((tool) => ({
     type: 'function',
-    name: tool.id,
+    name: sanitizeOpenAiToolName(tool.id),
     ...(tool.description ? { description: tool.description } : {}),
     parameters: tool.inputSchema ?? { type: 'object', properties: {} }
   }));
