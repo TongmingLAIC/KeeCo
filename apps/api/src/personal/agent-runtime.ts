@@ -196,7 +196,7 @@ import {
   registerProtocolAgentRoutes
 } from '../protocol-agent-registry.js';
 import type { ApplicationsScope } from './applications.js';
-import { applyAkoSchema } from '@keeco/local-schema';
+import { applyAkoSchema, applyDataSchema } from '@keeco/local-schema';
 import { SqlAkoStore } from '@keeco/plugins/skills';
 
 /** Declared by a later part; read only once that part has run. */
@@ -240,6 +240,8 @@ type Later = {
 
 /** @internal */
 export async function composeAgentRuntime(d: ApplicationsScope) {
+  // Before anything that reads the data plugin's tables.
+  await applyDataSchema(d.database);
   let knowledgeService: Awaited<ReturnType<typeof openKnowledge>>['service'] | undefined;
   const {
     agendaPlugin,

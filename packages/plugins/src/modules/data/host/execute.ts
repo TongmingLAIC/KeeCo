@@ -338,15 +338,17 @@ export async function executeDataTool(context: DataToolExecution) {
   if (Object.hasOwn(dataGraphSchemas, input.tool))
     return mutateDataGraph(data, inv, input.tool as DataGraphTool, args);
   if (['data.index', 'data.index.status', 'data.index.remove'].includes(input.tool))
-    return (await storage.semanticIndex()).call(
-      data,
-      data.models,
-      inv,
-      input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
-      args
-    );
+    return storage
+      .semanticIndex()
+      .call(
+        data,
+        data.models,
+        inv,
+        input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
+        args
+      );
   if (Object.hasOwn(dataPublicationSchemas, input.tool)) {
-    const publications = await storage.publications({
+    const publications = storage.publications({
       put: async (content, name, idempotencyKey) => {
         await validate();
         const saved = await withSourceAccess(() =>
@@ -374,7 +376,7 @@ export async function executeDataTool(context: DataToolExecution) {
     return publications.call(publicationInvocation, input.tool as DataPublicationTool, args);
   }
   if ('readId' in args && typeof args.readId === 'string') {
-    const publications = await storage.publications();
+    const publications = storage.publications();
     const reader = await publications.reader(publicationInvocation, args.readId);
     return {
       readId: args.readId,
@@ -383,9 +385,9 @@ export async function executeDataTool(context: DataToolExecution) {
         input.tool === 'data.query'
           ? await analyzeData({ ...reader.view, models: data.models }, publicationInvocation, args)
           : input.tool === 'data.search.semantic'
-            ? await (
-                await storage.semanticIndex()
-              ).call(reader.view, data.models, publicationInvocation, input.tool, args)
+            ? await storage
+                .semanticIndex()
+                .call(reader.view, data.models, publicationInvocation, input.tool, args)
             : input.tool === 'data.sql'
               ? await queryDataSql(reader.view, publicationInvocation, args)
               : await exploreData(
@@ -396,10 +398,10 @@ export async function executeDataTool(context: DataToolExecution) {
                 )
     };
   }
-  await (await storage.publications()).assertLiveReadAllowed(publicationInvocation);
+  await storage.publications().assertLiveReadAllowed(publicationInvocation);
   if (input.tool === 'data.query') return analyzeData(data, inv, args);
   if (input.tool === 'data.sql') return queryDataSql(data, inv, args);
   if (input.tool === 'data.search.semantic')
-    return (await storage.semanticIndex()).call(data, data.models, inv, input.tool, args);
+    return storage.semanticIndex().call(data, data.models, inv, input.tool, args);
   return exploreData(data, inv, input.tool as DataExplorationTool, args);
 }

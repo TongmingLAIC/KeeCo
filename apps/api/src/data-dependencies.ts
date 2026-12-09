@@ -9,7 +9,7 @@ import {
 import type { LocalOwnerStore } from '@keeco/identity';
 import {
   DataPublications,
-  openSqliteDataRepository,
+  SqlDataRepository,
   selectDataGraphSources,
   dataChatSchemas,
   isDataSelection,
@@ -38,6 +38,7 @@ import {
   hasRecordedDataSourceSelection,
   selectRecordedDataSources
 } from './data-recorded-dependencies.js';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 type ExecutingDependencyOrigin = Parameters<
   NonNullable<ApplicationDependencyResolver['executing']>
@@ -238,7 +239,7 @@ export function dataSourceDependencies(
         ...(completion ? { completion } : {})
       });
     }
-    const repository = await openSqliteDataRepository(options.db);
+    const repository = new SqlDataRepository(sqliteEngine(options.db));
     let publication: Pick<
       Awaited<ReturnType<typeof DataPublications.selectReadSources>>,
       'catalog' | 'withRead'

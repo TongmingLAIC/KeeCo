@@ -9,6 +9,12 @@ export { applyAkoSchema } from './ako.js';
 export { applyCoreMemorySchema } from './core-memory.js';
 export { applyCreatorSchema } from './creator.js';
 export { applyCredentialsSchema } from './credentials.js';
+export {
+  applyDataDeliverySchema,
+  applyDataSchema,
+  dataGenerationColumnsMigration,
+  dataGenerationPartsMigration
+} from './data.js';
 export { applyDataModelBudgetSchema } from './data-model-budget.js';
 export { applyDocumentCollaborationSchema } from './document-collaboration.js';
 export { applyGenuiSchema } from './genui.js';

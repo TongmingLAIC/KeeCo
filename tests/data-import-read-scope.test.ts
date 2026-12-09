@@ -5,13 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import {
-  UnifiedDataStore,
-  textDigest,
-  type DataInvocation,
-  type VersionRef
-} from '@keeco/plugins/data';
+import { textDigest, type DataInvocation, type VersionRef } from '@keeco/plugins/data';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openUnifiedDataStore } from './helpers/local-stores.js';
 
 let root: string, db: SqliteDatabase;
 beforeEach(async () => {
@@ -62,7 +58,7 @@ async function world(kind: 'document' | 'table' | 'graph' | 'structured') {
     await afterRead?.();
     return bytes;
   });
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     db,
     { read },
     {},

@@ -1,13 +1,6 @@
 import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import {
-  DataPublications,
-  UnifiedDataStore,
-  encodeDataArchive,
-  initializeDataCollections,
-  textDigest,
-  type DataInvocation
-} from '@keeco/plugins/data';
+import { encodeDataArchive, textDigest, type DataInvocation } from '@keeco/plugins/data';
 import { dataArchiveSource, localDataArchives } from '@keeco/plugins/data/host/archives';
 import { DataSourceConsumption } from '@keeco/plugins/data/host/source-consumption';
 import { SqliteDatabase } from '@keeco/storage';
@@ -17,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
+import { applyDataSchema } from '@keeco/local-schema';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -258,7 +253,7 @@ it('keeps original archive cancellation and expires callback SQL before tail aut
 
 it('checks the original collection before archive selection and during consumption, then recovers', async () => {
   const w = await world();
-  await initializeDataCollections(w.db);
+  await applyDataSchema(w.db);
   const collectionId = newEntityId();
   const request = { ...w.inv, collectionId };
   await expect(
@@ -343,7 +338,7 @@ it('rejects authorization and actor changes after reading real artifact bytes', 
 it('restores an empty real archive into a frozen build while retaining its source for later revocation', async () => {
   const w = await world();
   const consumed = new DataSourceConsumption(w.owner);
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     w.db,
     consumed.resources,
     {},
@@ -353,7 +348,7 @@ it('restores an empty real archive into a frozen build while retaining its sourc
       }
     }
   );
-  const publications = await DataPublications.open(w.db, store, {
+  const publications = await openDataPublications(w.db, store, {
     put: async () => {
       throw new Error('unexpected export');
     },

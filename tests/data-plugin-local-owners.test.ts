@@ -9,13 +9,9 @@ import type { MemoryCommands } from '@keeco/memory';
 import { openSqliteSkillStore, SkillService, PersonalSkillOwner } from '@keeco/skills';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
-import {
-  UnifiedDataStore,
-  DataOwners,
-  documentResources,
-  type DataInvocation
-} from '../packages/plugins/src/modules/data/index.js';
+import { DataOwners, documentResources, type DataInvocation } from '@keeco/plugins/data';
 import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
+import { openUnifiedDataStore } from './helpers/local-stores.js';
 let root: string, db: SqliteDatabase;
 let subjectId: string, tenantId: string;
 let actor: { tenantId: string; userId: string };
@@ -166,7 +162,7 @@ it('routes the unified store intent to the memory command port and the real skil
     new SkillService(await openSqliteSkillStore(db)),
     async (i) => (i.subjectId === subjectId ? { subjectId, tenantId } : null)
   );
-  const data = await UnifiedDataStore.open(
+  const data = await openUnifiedDataStore(
     db,
     documentResources(documents, async () => actor),
     {

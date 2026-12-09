@@ -26,8 +26,8 @@ import {
   queryInputSchema,
   versionRefSchema,
   evidenceBundleSchema
-} from '../packages/plugins/src/modules/data/index.js';
-import { openSqliteDataModelBudget } from './helpers/local-stores.js';
+} from '@keeco/plugins/data';
+import { openSqliteDataModelBudget, openUnifiedDataStore } from './helpers/local-stores.js';
 let db: SqliteDatabase,
   root: string,
   server: Server,
@@ -208,7 +208,7 @@ beforeEach(async () => {
     validate,
     models: { generation: 'generation', embedding: 'embedding' }
   });
-  data = await UnifiedDataStore.open(
+  data = await openUnifiedDataStore(
     db,
     documentResources(documents, async (context) => {
       await validate(context);
@@ -259,7 +259,7 @@ it('real gateway and SQLite owners execute the dependent three-surface query and
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const reopened = await UnifiedDataStore.open(db, refs, models, authority);
+  const reopened = await openUnifiedDataStore(db, refs, models, authority);
   expect((await reopened.list(inv)).map((r) => r.id).sort()).toEqual(result.generationIds.sort());
 });
 it.each([
@@ -336,7 +336,7 @@ it('withdraws results when original source verification fails', async () => {
   await ingest();
   const original = data.resources;
   let reads = 0;
-  const changed = await UnifiedDataStore.open(
+  const changed = await openUnifiedDataStore(
     db,
     {
       read: async (context, ref) => {
