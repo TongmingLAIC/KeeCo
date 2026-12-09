@@ -9498,12 +9498,26 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
       if (next !== ref) shiftOpen(merge, 'ref', next);
     }
 
-  // <autoFilter ref>
+  // <autoFilter ref>: shift the range, and re-base each <filterColumn colId>.
+  // colId is the offset from the range's first column, so inserting inside the
+  // range to the left of a filtered column must raise that column's offset.
   const autoFilter = child(root, 'autoFilter');
   const autoFilterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
   if (autoFilter && autoFilterRef) {
     const next = shiftRef(autoFilterRef);
     if (next !== autoFilterRef) shiftOpen(autoFilter, 'ref', next);
+    const bounds = rangeBounds(autoFilterRef);
+    if (bounds) {
+      const newLeft = bounds.left >= at ? bounds.left + count : bounds.left;
+      for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+        const colId = Number(attr(column, 'colId'));
+        if (!Number.isInteger(colId) || colId < 0) continue;
+        const absolute = bounds.left + colId;
+        const newAbsolute = absolute >= at ? absolute + count : absolute;
+        const newColId = newAbsolute - newLeft;
+        if (newColId !== colId) shiftOpen(column, 'colId', String(newColId));
+      }
+    }
   }
 
   // <conditionalFormatting sqref>
