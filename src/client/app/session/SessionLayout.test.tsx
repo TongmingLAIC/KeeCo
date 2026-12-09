@@ -78,7 +78,7 @@ vi.mock('./sessionApi', () => ({
   }
 }));
 function Content() {
-  const { toggleHistory, openProjectFiles, setProjectFilesOpener, reportWorkspaceOpen } =
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
     useOutletContext<SessionLayoutContext>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -94,8 +94,6 @@ function Content() {
         </div>
       )}
       <button onClick={toggleHistory}>打开历史</button>
-      <button onClick={() => reportWorkspaceOpen?.(true)}>打开标签页</button>
-      <button onClick={() => reportWorkspaceOpen?.(false)}>收起标签页</button>
       <textarea
         aria-label="局部编辑器"
         onKeyDown={(event) => {
@@ -473,7 +471,7 @@ it('groups an unassigned scheduled run with its task icon and independent toggle
   const link = await screen.findByRole('link', { name: '测试会话' });
   expect(link.closest('#scheduled-session-list')).not.toBeNull();
   expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
+  fireEvent.click(screen.getByRole('button', { name: '独立会话' }));
   expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
   fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
@@ -503,11 +501,11 @@ it('collapses unassigned history independently without a separate search entry',
   appearance.compact = false;
   render(<Fixture />);
   await screen.findByRole('link', { name: '测试会话' });
-  const toggle = screen.getByRole('button', { name: '未归入项目' });
+  const toggle = screen.getByRole('button', { name: '独立会话' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
-  expect(screen.getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')).toBe(
+  expect(screen.getByRole('button', { name: '全部项目' }).getAttribute('aria-expanded')).toBe(
     'true'
   );
   fireEvent.click(toggle);
@@ -518,31 +516,34 @@ it('collapses unassigned history independently without a separate search entry',
 });
 
 it.each([false, true])(
-  'follows workspace visibility only for the desktop history column (compact=%s)',
+  'keeps the history column available while workspace tabs are open (compact=%s)',
   async (compact) => {
     appearance.compact = compact;
     render(<Fixture />);
     if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
-    const history = screen.getByRole('navigation', { name: '会话历史' });
-    const link = await within(history).findByRole('link', { name: '测试会话' });
-    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
-    else link.focus();
-
-    fireEvent.click(screen.getByRole('button', { name: '打开标签页' }));
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    expect(document.activeElement).not.toBe(link);
-    if (!compact) expect(history.hasAttribute('inert')).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-    if (compact) {
-      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    } else {
-      expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
-      expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
-      expect(history.hasAttribute('inert')).toBe(false);
-    }
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    // Workspace tabs no longer own the sidebar: nothing in the layout hides or
+    // restores it behind the reader's back. Toggling stays explicit.
+    expect(history.hasAttribute('inert')).toBe(false);
+    expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
   }
 );
+
+it('collapses the desktop history column only by explicit toggle', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  const link = await within(history).findByRole('link', { name: '测试会话' });
+  link.focus();
+  fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+  expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+  expect(document.activeElement).not.toBe(link);
+  expect(history.hasAttribute('inert')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+  expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+  expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
+  expect(history.hasAttribute('inert')).toBe(false);
+});
 
 it.each(['ios', 'android'])(
   'closes the %s drawer after selecting a conversation and restores the content',
@@ -609,9 +610,9 @@ it('moves focus out before hiding the compact navigation and restores its trigge
 it('opens the existing project navigation for the application entry on compact screens', async () => {
   render(<Fixture initialEntry="/session?navigation=projects" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(within(history).getByRole('region', { name: '项目与会话' })).toBeTruthy();
+  expect(within(history).getByRole('region', { name: '全部项目' })).toBeTruthy();
   expect(
-    within(history).getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')
+    within(history).getByRole('button', { name: '全部项目' }).getAttribute('aria-expanded')
   ).toBe('true');
 });
 
@@ -648,7 +649,7 @@ it('opens project files in the content host without replacing project/session na
   fireEvent.click(screen.getByRole('button', { name: '浏览项目文件' }));
   const history = screen.getByRole('navigation', { name: '会话历史' });
   expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
-  expect(within(history).getByRole('button', { name: '项目与会话' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '全部项目' })).toBeTruthy();
   expect(within(history).queryByRole('tabpanel')).toBeNull();
   expect(screen.getByRole('tabpanel', { name: '项目文件' }).textContent).toBe('代码项目');
 });

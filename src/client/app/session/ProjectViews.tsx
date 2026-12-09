@@ -813,7 +813,7 @@ export function ProjectAssignment({
             interfaceCopy('打开项目')}
         </Link>
       ) : (
-        <span>{interfaceCopy('未归入项目')}</span>
+        <span>{interfaceCopy('独立会话')}</span>
       )}
       <TextButton
         autoInsertSpace={false}

@@ -329,7 +329,7 @@ export function SidebarProjects({
           {pinnedProjects.map(renderProjectRow)}
         </section>
       ) : null}
-      <section className="sess-project-nav" aria-label={interfaceCopy('项目与会话')}>
+      <section className="sess-project-nav" aria-label={interfaceCopy('全部项目')}>
         {emptyCatalog ? (
           <div className="sess-project-heading">
             <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
@@ -348,7 +348,7 @@ export function SidebarProjects({
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy(mobile || preferences.mode === 'project' ? '项目与会话' : '项目')}
+                {interfaceCopy('全部项目')}
                 {preferences.sectionCollapsed ? (
                   <ChevronRight size={13} />
                 ) : (
