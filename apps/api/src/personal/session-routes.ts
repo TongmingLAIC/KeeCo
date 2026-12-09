@@ -76,10 +76,7 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from '../local-session-compaction.js';
-import {
-  createSqliteOfficeUseAuthorizer,
-  verifySessionDocumentReferences
-} from '@keeco/plugins/documents';
+import { officeUseAuthorizer, verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
 import {
   createSessionTitleDispatchGuard,
@@ -150,7 +147,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               officeEvidenceAuthorizer(
                 null,
                 d.sessionDocuments,
-                createSqliteOfficeUseAuthorizer(d.database),
+                officeUseAuthorizer(sqliteEngine(d.database)),
                 documentAccess,
                 runsLedger.store,
                 d.sessionAttachments.metadata,

@@ -19,7 +19,7 @@ import { RouteError } from '@keeco/contracts/host-route';
 import { trustedRouteEntry } from './trusted-route-entry.js';
 import { mobileMemoryPayloads } from '@keeco/contracts/mobile-memory';
 import {
-  openSqliteCoreMemory,
+  localCoreMemory,
   type CoreMemoryPort,
   PortableCallGate,
   CoreMemoryError,
@@ -41,6 +41,8 @@ import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import { applyCoreMemorySchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export interface TrustedMemoryServices {
   entries: Map<string, TrustedEntryHandler>;
@@ -94,12 +96,14 @@ async function openMemoryEntries(options: TrustedMemoryOptions): Promise<Trusted
     };
   };
   const owner = await openLocalMemoryOwner({
-    openStore: (authority) =>
-      openSqliteCoreMemory(
-        options.driver,
+    openStore: async (authority) => {
+      await applyCoreMemorySchema(options.driver);
+      return localCoreMemory(
+        sqliteEngine(options.driver),
         authority,
         new PortableCallGate(createPortableRuntimeAsyncContext<PortableCallGate>())
-      ),
+      );
+    },
     runs: options.stores.runs,
     sessions: options.stores.sessions,
     projects: options.stores.projects,

@@ -6,7 +6,7 @@ import {
 } from '@keeco/document/portable';
 import {
   createOfficePlugin,
-  createSqliteOfficeUseTool,
+  createLocalOfficeUseTool,
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION,
   officeAttachmentsFromDocumentHost,
@@ -21,6 +21,7 @@ import type { openTrustedAttachments } from './trusted-attachment-entries.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import { mobileOfficeComputeFactory } from './office-platform.js';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 /** Platform composition only: the exact desktop document owner, Office plugin and Session tool. */
 export async function openTrustedOffice(input: {
@@ -73,8 +74,8 @@ export async function openTrustedOffice(input: {
   });
   const host = input.context.get('office') as OfficeHost;
   if (!host) throw new Error('office_composition_unavailable');
-  const tool = createSqliteOfficeUseTool(
-    input.driver,
+  const tool = createLocalOfficeUseTool(
+    sqliteEngine(input.driver),
     async (context, operation, body, key, report) => {
       await revalidate(context.actor);
       const scope = input.context.isolate('office');

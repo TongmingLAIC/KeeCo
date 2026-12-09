@@ -15,8 +15,9 @@ import { SqliteDocumentStore, createDocumentContentStore } from '@keeco/document
 import { resolvePersonalDataRoot } from '@keeco/storage';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createSessionToolApprovalPolicy } from '@keeco/execution-plane';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 type Version = { documentId: string; version: number; digest: string };
 function versionOf(value: unknown): Version | undefined {
@@ -382,7 +383,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     }
     const policy = createSessionToolApprovalPolicy({
       runs: host.runs!.store,
-      officeUse: createSqliteOfficeUseAuthorizer(host.runtime.context.sqliteDatabase)
+      officeUse: officeUseAuthorizer(sqliteEngine(host.runtime.context.sqliteDatabase))
     });
     const waiver = {
       runId: run!.id,

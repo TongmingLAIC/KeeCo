@@ -6,11 +6,14 @@
  * version: never edit one, append the next version.
  */
 export { applyAkoSchema } from './ako.js';
+export { applyCoreMemorySchema } from './core-memory.js';
 export { applyCreatorSchema } from './creator.js';
 export { applyCredentialsSchema } from './credentials.js';
 export { applyDataModelBudgetSchema } from './data-model-budget.js';
+export { applyDocumentCollaborationSchema } from './document-collaboration.js';
 export { applyGenuiSchema } from './genui.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
+export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';
 export { applyModelPublicationRevisionSchema } from './model-publication-revisions.js';
 export { applyNotificationsSchema } from './notifications.js';
 export { applyOptimizationSchema } from './optimization.js';

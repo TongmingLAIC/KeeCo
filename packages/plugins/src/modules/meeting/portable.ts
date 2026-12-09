@@ -1,7 +1,7 @@
 // Trusted hosts share the same meeting owner without loading Node plugin assembly.
 export * from './service.js';
 export * from './store.js';
-export { createSqliteMeetingStore, type MeetingSqliteDatabase } from './sqlite.js';
+export { interruptLocalMeetings } from './local-recovery.js';
 export { createMeetingStore, type MeetingStoreOptions } from './sql-store.js';
 
 export { meetingProjection } from './projection.js';

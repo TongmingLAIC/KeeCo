@@ -20,7 +20,9 @@ import {
   applySkillHubContributionSchema,
   applySkillHubSchema,
   applySkillPublicationSchema,
-  applyWhiteboardSchema
+  applyWhiteboardSchema,
+  applyCoreMemorySchema,
+  applyMeetingSchema
 } from '@keeco/local-schema';
 import { SqlModelPublicationRevisionStore } from '@keeco/model-gateway';
 import { SqlOptimizationStore } from '@keeco/optimization-runtime';
@@ -40,6 +42,8 @@ import {
   type SessionAdmissionRunPort
 } from '@keeco/session';
 import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
+import { createMeetingStore, interruptLocalMeetings } from '@keeco/plugins/meeting';
+import { CallGate, localCoreMemory } from '@keeco/plugins/memory';
 
 export async function openSqliteCredentialStore(
   db: SqliteDriverPort,
@@ -148,4 +152,20 @@ export async function openSqliteSkillPublicationStore(
 ): Promise<SqlSkillPublicationStore> {
   await applySkillPublicationSchema(db);
   return new SqlSkillPublicationStore(sqliteEngine(db));
+}
+
+export async function createSqliteMeetingStore(
+  db: SqliteDriverPort
+): Promise<ReturnType<typeof createMeetingStore>> {
+  await applyMeetingSchema(db);
+  await interruptLocalMeetings(sqliteEngine(db));
+  return createMeetingStore(sqliteEngine(db));
+}
+
+export async function openSqliteCoreMemory<Actor>(
+  db: SqliteDriverPort,
+  authority: Parameters<typeof localCoreMemory<Actor>>[1]
+): Promise<ReturnType<typeof localCoreMemory<Actor>>> {
+  await applyCoreMemorySchema(db);
+  return localCoreMemory(sqliteEngine(db), authority, new CallGate());
 }

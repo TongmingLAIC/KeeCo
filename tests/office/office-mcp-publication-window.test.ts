@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { officeBuiltinTools } from '../../packages/plugins/src/modules/office/tools.js';
 import { callBuiltinMcp } from '../../packages/execution-plane/src/builtin-mcp.js';
-import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
+import { createLocalOfficeUseTool } from '@keeco/plugins/documents';
 
 afterEach(() => vi.useRealTimers());
 
@@ -11,7 +11,7 @@ it.each(['office.export', 'office.use'])(
     vi.useFakeTimers();
     const tool =
       surface === 'office.use'
-        ? createSqliteOfficeUseTool({} as never, vi.fn())
+        ? createLocalOfficeUseTool({} as never, vi.fn())
         : officeBuiltinTools({ invokeWithContext: vi.fn() } as never).find(
             (item) => item.id === 'office.export'
           )!;

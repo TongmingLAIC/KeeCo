@@ -18,12 +18,13 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
+import { createLocalOfficeUseTool } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
@@ -293,8 +294,8 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
         (await invocation.invocation(...args)).invocation;
       const tool =
         capability === 'office.use'
-          ? createSqliteOfficeUseTool(
-              db,
+          ? createLocalOfficeUseTool(
+              sqliteEngine(db),
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(
                   { ...context, installationId: OFFICE_DEPLOYMENT_INSTALLATION },

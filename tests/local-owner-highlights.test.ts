@@ -1,4 +1,3 @@
-import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +17,7 @@ import {
   openSqliteHighlights
 } from '@keeco/highlights';
 import { openTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it.each([false, true])(
   'migrates old favorite ownership atomically and preserves evidence (foreign=%s)',

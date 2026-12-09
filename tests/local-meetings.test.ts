@@ -9,9 +9,9 @@ import { newEntityId } from '@keeco/ids';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { Context } from '@keeco/cordis';
 import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { createSqliteMeetingStore } from '@keeco/plugins/meeting';
 import { PersonalTodos, registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { sessionMeetings } from '../apps/api/src/session-meetings.js';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

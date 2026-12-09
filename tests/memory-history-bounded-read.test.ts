@@ -2,8 +2,10 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { openSqliteCoreMemory } from '../packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.js';
+import { applyCoreMemorySchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 import { CallGate } from '../packages/plugins/src/modules/memory/engine/src/admission.js';
+import { localCoreMemory } from '../packages/plugins/src/modules/memory/engine/src/core-memory-local.js';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
@@ -13,8 +15,9 @@ it('indexes three complete maximum-size revisions without loading their bodies a
   const localOwner = await ensureTestLocalOwner(driver);
   const scope = { kind: 'personal' as const, id: localOwner.ownerId };
   let allowed = true;
-  const owner = await openSqliteCoreMemory(
-    driver,
+  await applyCoreMemorySchema(driver);
+  const owner = localCoreMemory(
+    sqliteEngine(driver),
     async () => (allowed ? [{ ...scope, label: 'Personal', writable: true }] : []),
     new CallGate()
   );

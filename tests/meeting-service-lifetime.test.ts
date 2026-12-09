@@ -7,8 +7,8 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { createSqliteMeetingStore } from '../packages/plugins/src/modules/meeting/sqlite.js';
 import { createMeetingService } from '../packages/plugins/src/modules/meeting/service.js';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

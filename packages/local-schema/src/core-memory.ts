@@ -1,24 +1,11 @@
-import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import type { PortableCallGate } from './admission-portable.js';
-import type { MemoryScopeAccess } from './core-memory-contract.js';
-import { CoreMemory } from './core-memory.js';
-
-type CoreMemoryDatabase = Pick<
-  SqliteDriverPort,
-  'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'
-> &
-  Partial<Pick<SqliteDriverPort, 'tryCoordinate' | 'commitChecks'>>;
+import { type SqliteDriverPort } from '@keeco/storage/driver';
 
 const iso = (value: string) => `strftime('%Y-%m-%dT%H:%M:%fZ',${value})`;
-// Only a record that lost both of its instants takes this one.
 const epoch = "'1970-01-01T00:00:00.000Z'";
 
-/** The local host's CoreMemory: its schema, and the store over its database. */
-export async function openSqliteCoreMemory<Actor>(
-  db: CoreMemoryDatabase,
-  authority: (actor: Actor, write: boolean) => Promise<MemoryScopeAccess[]>,
-  gate: PortableCallGate
-): Promise<CoreMemory<Actor>> {
+export async function applyCoreMemorySchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await db.migrate('core-memory', 1, [
     {
       sql: 'CREATE TABLE memory_records(id TEXT PRIMARY KEY,scope_kind TEXT NOT NULL,scope_id TEXT NOT NULL,revision INTEGER NOT NULL,facts TEXT NOT NULL,UNIQUE(scope_kind,scope_id))'
@@ -88,7 +75,6 @@ export async function openSqliteCoreMemory<Actor>(
         )`
     }
   ]);
-  // The JSON record moves into the columns the Web host stores.
   await db.migrate(
     'core-memory-columns',
     1,
@@ -127,20 +113,5 @@ export async function openSqliteCoreMemory<Actor>(
       { sql: 'ALTER TABLE memory_versions_columns RENAME TO memory_versions' }
     ],
     { rebuild: true }
-  );
-  return new CoreMemory(
-    sqliteEngine(db),
-    { scopes: authority },
-    gate,
-    async (tx, { commandId, recordId, revision }) =>
-      (
-        await tx.query(
-          `SELECT c.scope_id,c.digest FROM memory_owner_legacy_commands c
-           JOIN host_owner_legacy_accounts m ON m.account_id=c.scope_id
-           JOIN memory_records r ON r.id=c.record_id AND r.scope_id=m.owner_id
-           WHERE c.command_id=? AND c.record_id=? AND c.revision=?`,
-          [commandId, recordId, revision]
-        )
-      ).rows.map((row) => ({ scopeId: String(row.scope_id), digest: String(row.digest) }))
   );
 }

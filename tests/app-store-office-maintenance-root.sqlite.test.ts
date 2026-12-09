@@ -28,10 +28,7 @@ import {
   officeRunEvidenceAuthorizer,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
-import {
-  createSqliteOfficeUseTool,
-  createSqliteOfficeUseAuthorizer
-} from '@keeco/plugins/documents';
+import { createLocalOfficeUseTool, officeUseAuthorizer } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -284,8 +281,8 @@ it.each([undefined, 'result', 'arguments'] as const)(
         (await invocation.invocation(...args)).invocation;
       const tool =
         capability === 'office.use'
-          ? createSqliteOfficeUseTool(
-              db,
+          ? createLocalOfficeUseTool(
+              sqliteEngine(db),
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(
                   { ...context, installationId: OFFICE_DEPLOYMENT_INSTALLATION },
@@ -417,7 +414,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         officeEvidenceAuthorizer(
           null,
           documentStore,
-          createSqliteOfficeUseAuthorizer(db),
+          officeUseAuthorizer(sqliteEngine(db)),
           async (actor, _operation, validate, action) => {
             expect(actor).toEqual({ tenantId: owner.tenantId, userId: owner.userId });
             return permissions.withApplicationPolicy(owner.userId, 'documents.read', async () => {

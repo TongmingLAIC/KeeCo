@@ -1,22 +1,21 @@
 import { LocalRunLedger } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
-import { sqliteEngine, type SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { BuiltinToolContribution } from '../types.js';
 import { authorizeOfficeUse, createOfficeUseTarget } from './session-tool.js';
 import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
 import { officeOperationActivities } from './session-activity.js';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
-export function createSqliteOfficeUseAuthorizer(
-  db: SqliteDatabase
+export function officeUseAuthorizer(
+  engine: StorageEngine
 ): (input: Parameters<typeof authorizeOfficeUse>[1]) => ReturnType<typeof authorizeOfficeUse> {
-  const engine = sqliteEngine(db);
   return (invocation) => authorizeOfficeUse(engine, invocation);
 }
 
-/** SQLite reads the same sealed input and live Session membership as PG. */
-export function createSqliteOfficeUseTool(
-  db: SqliteDatabase,
+/** The personal host's Office tool: committed edits come from its local run ledger. */
+export function createLocalOfficeUseTool(
+  engine: StorageEngine,
   invoke: Parameters<typeof createOfficeUseTarget>[0]['invoke'],
   applicationAuthorize?: (
     run: Parameters<BuiltinToolContribution['run']>[1],
@@ -25,12 +24,11 @@ export function createSqliteOfficeUseTool(
     native: NativeToolDispatchReference | undefined
   ) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>
 ): BuiltinToolContribution {
-  const committedEdits = (runId: string) =>
-    new LocalRunLedger(sqliteEngine(db)).loadCorrelations(runId);
+  const committedEdits = (runId: string) => new LocalRunLedger(engine).loadCorrelations(runId);
   const target = createOfficeUseTarget({
     invoke,
     committedEdits,
-    authorize: createSqliteOfficeUseAuthorizer(db)
+    authorize: officeUseAuthorizer(engine)
   });
   const capability = target.describeCapability!(OFFICE_USE_CAPABILITY)!;
   // Preserve the shared target's operation and argument contract. A generic
@@ -63,7 +61,7 @@ export function createSqliteOfficeUseTool(
       const actualTarget = application
         ? createOfficeUseTarget({
             committedEdits,
-            authorize: createSqliteOfficeUseAuthorizer(db),
+            authorize: officeUseAuthorizer(engine),
             invoke: (context, operation, body, key, report) =>
               invoke(
                 { ...context, application, applicationArguments: input },

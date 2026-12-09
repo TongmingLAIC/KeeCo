@@ -8,7 +8,7 @@ import {
   type OfficeWorkingPorts,
   type SessionEvidenceReader
 } from '@keeco/execution-plane';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 
 /**
  * The receipt columns PostgreSQL 1030 derives. `input` and `output` hold the
@@ -81,7 +81,7 @@ async function localOffice(
     { version: 1, statements: [{ sql: OFFICE_RECEIPT_COLUMNS_SQL, script: true }] }
   ]);
   return {
-    authorize: createSqliteOfficeUseAuthorizer(db),
+    authorize: officeUseAuthorizer(sqliteEngine(db)),
     access: documentAccess,
     fence: sqliteCommitFence(db),
     consume: (task) => db.withReadConsumerGuard(task)

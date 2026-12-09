@@ -38,7 +38,11 @@ import {
   ProviderProbe
 } from '@keeco/model-gateway';
 import type { LocalRunLedger } from '@keeco/plugin-platform';
-import { applyMeetingAgendaSchema, applyWhiteboardSchema } from '@keeco/local-schema';
+import {
+  applyMeetingAgendaSchema,
+  applyWhiteboardSchema,
+  applyMeetingSchema
+} from '@keeco/local-schema';
 import {
   createAgendaMeetingPort,
   createAgendaStore,
@@ -48,9 +52,10 @@ import { DesktopExternalAgentSetup, openExternalAgentStore } from '@keeco/plugin
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
 import {
   createMeetingPlugin,
-  createSqliteMeetingStore,
+  createMeetingStore,
   meetingProjection,
-  createMeetingTaskPort
+  createMeetingTaskPort,
+  interruptLocalMeetings
 } from '@keeco/plugins/meeting';
 import { effectiveRole } from '@keeco/plugins/sessions';
 import { createTencentMeetingConnectionPlugin } from '@keeco/plugins/tencent-meeting';
@@ -382,6 +387,8 @@ export async function composeApplications(d: SessionResourcesScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
     }
   });
+  await applyMeetingSchema(d.database);
+  await interruptLocalMeetings(sqliteEngine(d.database));
   await d.runtime.composition.mountAll([
     {
       name: '@keeco/plugins/meeting',
@@ -408,7 +415,7 @@ export async function composeApplications(d: SessionResourcesScope) {
             action
           ),
         ...(meetingSkillService ? { skills: meetingSkillService } : {}),
-        store: await createSqliteMeetingStore(d.database),
+        store: createMeetingStore(sqliteEngine(d.database)),
         sessions: d.runtime.context.personalLocalSessions.store,
         sessionProjects: (actor, ids) => projects.sessionProjects(actor, ids),
         verifyAudio: (actor, id) => d.sessionAttachments.metadata(actor, id),
