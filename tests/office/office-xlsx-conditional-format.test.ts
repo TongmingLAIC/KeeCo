@@ -143,6 +143,24 @@ test('keeps a replaced rule on the same range at its original priority', () => {
   expect(after).toBe(before);
 });
 
+test('assigns a fresh priority when replacing a rule whose imported priority is duplicated', () => {
+  const imported =
+    '<conditionalFormatting sqref="A1:A2"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>0</formula></cfRule></conditionalFormatting>' +
+    '<conditionalFormatting sqref="B1:B2"><cfRule type="cellIs" priority="1" operator="lessThan"><formula>0</formula></cfRule></conditionalFormatting>';
+  const saved = engine.apply(fixture(imported), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B1:B2',
+      rule: { operator: 'greaterThan', value1: '5', fill: '#00FF00' }
+    }
+  ]);
+  const priorities = [...sheetXml(saved.document).matchAll(/priority="(\d+)"/g)].map(
+    (match) => match[1]
+  );
+  expect(priorities).toEqual(['1', '2']);
+});
+
 test('clears the rule on a range with none', () => {
   const seeded = engine.apply(fixture(), [
     {

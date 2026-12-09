@@ -5257,18 +5257,25 @@ function patchConditionalFormat(
   const prefix = root.prefix;
   const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
   // cfRule@priority must be unique across the sheet. Replacing a block on this
-  // range keeps that block's priority; a new block takes one past the highest
-  // priority already in use.
+  // range keeps its priority only when it is unused by other rules; a new block
+  // or replacement of an imported duplicate takes one past the current maximum.
   let maxPriority = 0;
+  const priorityCounts = new Map<number, number>();
   for (const block of directChildren(root, SHEET, 'conditionalFormatting'))
     for (const ruleNode of directChildren(block, SHEET, 'cfRule')) {
       const value = Number(attr(ruleNode, 'priority'));
-      if (Number.isInteger(value) && value > maxPriority) maxPriority = value;
+      if (Number.isInteger(value) && value > 0) {
+        priorityCounts.set(value, (priorityCounts.get(value) ?? 0) + 1);
+        if (value > maxPriority) maxPriority = value;
+      }
     }
   const existingPriority = blocks
     .map((block) => Number(attr(directChildren(block, SHEET, 'cfRule')[0] ?? block, 'priority')))
     .find((value) => Number.isInteger(value) && value > 0);
-  const priority = existingPriority ?? maxPriority + 1;
+  const priority =
+    existingPriority !== undefined && priorityCounts.get(existingPriority) === 1
+      ? existingPriority
+      : maxPriority + 1;
   const formulas =
     rule.operator === 'between'
       ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
