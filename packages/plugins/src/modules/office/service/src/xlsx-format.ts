@@ -5256,6 +5256,26 @@ function patchConditionalFormat(
   const { bytes: styles, dxfId } = ensureDxfFill(stylesSource, rule.fill);
   const prefix = root.prefix;
   const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  // cfRule@priority must be unique across the sheet. Replacing a block on this
+  // range keeps its priority only when it is unused by other rules; a new block
+  // or replacement of an imported duplicate takes one past the current maximum.
+  let maxPriority = 0;
+  const priorityCounts = new Map<number, number>();
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting'))
+    for (const ruleNode of directChildren(block, SHEET, 'cfRule')) {
+      const value = Number(attr(ruleNode, 'priority'));
+      if (Number.isInteger(value) && value > 0) {
+        priorityCounts.set(value, (priorityCounts.get(value) ?? 0) + 1);
+        if (value > maxPriority) maxPriority = value;
+      }
+    }
+  const existingPriority = blocks
+    .map((block) => Number(attr(directChildren(block, SHEET, 'cfRule')[0] ?? block, 'priority')))
+    .find((value) => Number.isInteger(value) && value > 0);
+  const priority =
+    existingPriority !== undefined && priorityCounts.get(existingPriority) === 1
+      ? existingPriority
+      : maxPriority + 1;
   const formulas =
     rule.operator === 'between'
       ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
@@ -5263,7 +5283,7 @@ function patchConditionalFormat(
       : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
   const markup =
     `<${name('conditionalFormatting')} sqref="${ref}">` +
-    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="1" operator="${rule.operator}">` +
+    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
     formulas +
     `</${name('cfRule')}></${name('conditionalFormatting')}>`;
   if (blocks.length)

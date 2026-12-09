@@ -92,6 +92,75 @@ test('reuses an existing dxf with the same fill and replaces the rule on the sam
   expect(stylesXml(second.document)).toContain('<dxfs count="1">');
 });
 
+test('assigns a unique priority to each range so multiple rules do not collide', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'A1:A2',
+      rule: { operator: 'greaterThan', value1: '0', fill: '#FF0000' }
+    },
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B1:B2',
+      rule: { operator: 'lessThan', value1: '0', fill: '#00FF00' }
+    },
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C2',
+      rule: { operator: 'between', value1: '1', value2: '5', fill: '#0000FF' }
+    }
+  ]);
+  const priorities = [...sheetXml(saved.document).matchAll(/priority="(\d+)"/g)].map(
+    (match) => match[1]
+  );
+  expect(priorities).toHaveLength(3);
+  // OOXML requires cfRule@priority to be unique; duplicates make Excel repair the file.
+  expect(new Set(priorities).size).toBe(3);
+});
+
+test('keeps a replaced rule on the same range at its original priority', () => {
+  const first = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const before = /priority="(\d+)"/.exec(sheetXml(first.document))![1];
+  const second = engine.apply(first.document, [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'lessThan', value1: '50', fill: '#00FF00' }
+    }
+  ]);
+  const after = /priority="(\d+)"/.exec(sheetXml(second.document))![1];
+  expect(after).toBe(before);
+});
+
+test('assigns a fresh priority when replacing a rule whose imported priority is duplicated', () => {
+  const imported =
+    '<conditionalFormatting sqref="A1:A2"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>0</formula></cfRule></conditionalFormatting>' +
+    '<conditionalFormatting sqref="B1:B2"><cfRule type="cellIs" priority="1" operator="lessThan"><formula>0</formula></cfRule></conditionalFormatting>';
+  const saved = engine.apply(fixture(imported), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B1:B2',
+      rule: { operator: 'greaterThan', value1: '5', fill: '#00FF00' }
+    }
+  ]);
+  const priorities = [...sheetXml(saved.document).matchAll(/priority="(\d+)"/g)].map(
+    (match) => match[1]
+  );
+  expect(priorities).toEqual(['1', '2']);
+});
+
 test('clears the rule on a range with none', () => {
   const seeded = engine.apply(fixture(), [
     {
