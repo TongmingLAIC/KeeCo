@@ -68,22 +68,12 @@ if (
 if (config.dev?.ui || browserRequested) {
   await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
 }
-// The Windows taskbar button reads the exe's version resource, so development
-// prefers the rcedit-branded KeeCo-dev.exe copy from scripts/setup-dev-shell.mjs
-// and falls back loudly to the stock Electron binary — never silently.
-function selectDevShellBinary(binary: string): string {
-  if (process.platform !== 'win32') return binary;
-  const branded = join(dirname(binary), 'KeeCo-dev.exe');
-  if (existsSync(branded)) return branded;
-  console.warn(
-    '[dev] KeeCo-dev.exe is missing (run `npm run setup:dev-shell`); the taskbar button will show Electron.'
-  );
-  return binary;
-}
+// Temporarily reverted to the stock Electron binary: renaming the exe flips
+// app.isPackaged (36 dependent branches in main.ts), which broke dev boot with
+// desktop_template_missing. The taskbar identity anchor moves to an
+// AUMI-carrying Start Menu shortcut (feat/dev-taskbar-identity rework).
 const electronBinary = desktopLocal
-  ? selectDevShellBinary(
-      await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
-    )
+  ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
@@ -162,6 +152,9 @@ function startApi() {
         electronBinary!,
         [
           resolve('apps/desktop'),
+          // Dev-only CDP port: lets tooling attach to the Electron renderer for
+          // live layout/pointer diagnostics (e.g. the palette flyout).
+          '--remote-debugging-port=9333',
           ...(linuxKeychainSwitch ? ['--password-store=gnome-libsecret'] : []),
           ...(localBrowser ? [browserOpened ? '--dev-browser=resume' : '--dev-browser=open'] : []),
           ...(mode === 'both' ? ['--with-desktop-window'] : []),
