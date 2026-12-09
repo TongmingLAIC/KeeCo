@@ -18,13 +18,13 @@ import {
   agendaSnapshotRoute,
   type AgendaRouteContext
 } from '@keeco/contracts/agenda-routes';
-import { openSqliteAgendaStore } from '@keeco/plugins/agenda/sqlite';
+import { applyMeetingAgendaSchema, applyNotificationsSchema } from '@keeco/local-schema';
+import { createAgendaStore } from '@keeco/plugins/agenda/store';
 import { personalAgenda } from '@keeco/plugins/agenda/personal';
 import {
   NotificationService,
   SqlNotificationStore,
   notificationRoutes,
-  openSqliteNotificationStore,
   type NotificationRouteContext
 } from '@keeco/plugins/notifications/portable';
 import { sqliteEngine } from '@keeco/storage/driver';
@@ -53,8 +53,8 @@ export async function openTrustedPersonalApplications(input: TrustedBuiltinInput
   await input.driver.migrate('personal_contacts', 1, [
     { script: true, sql: personalContactsMigration }
   ]);
-  await openSqliteAgendaStore(input.driver);
-  await openSqliteNotificationStore(input.driver);
+  await applyMeetingAgendaSchema(input.driver);
+  await applyNotificationsSchema(input.driver);
   const applications = new Map<string, Awaited<ReturnType<typeof openTrustedBuiltin>>>();
   for (const domain of ['directory', 'agenda', 'notifications'] as const) {
     applications.set(
@@ -125,7 +125,8 @@ export async function openTrustedPersonalApplications(input: TrustedBuiltinInput
       .get('agenda')!
       .admit(capability)
       .then(async ({ owner, driver }) => {
-        const store = await openSqliteAgendaStore(driver);
+        await applyMeetingAgendaSchema(driver);
+        const store = createAgendaStore(sqliteEngine(driver), { personalCalendar: true });
         return store.coordinate(owner.ownerId, () => action(personalAgenda(store), owner.ownerId));
       });
   const agendaMount = {

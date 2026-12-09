@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionAuthService,
@@ -18,6 +18,7 @@ import {
 import type { Principal } from '@keeco/contracts';
 import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
 import { giteeProviderDefinition } from '../packages/plugins/src/modules/gitee/provider.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

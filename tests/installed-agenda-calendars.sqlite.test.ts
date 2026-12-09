@@ -10,7 +10,6 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';
@@ -23,7 +22,6 @@ import {
   createAgendaService,
   startAgendaReminderPump,
   createAgendaMeetingPort,
-  openSqliteAgendaStore,
   type AgendaMeetingPort,
   type AgendaServiceOptions
 } from '@keeco/plugins/agenda';
@@ -41,6 +39,7 @@ import {
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { AgendaNotifications } from '../apps/desktop/src/agenda-notifications.js';
+import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

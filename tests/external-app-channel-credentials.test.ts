@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey, type CredentialStore } from '@keeco/credentials';
+import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ExternalAppChannelCredentials,
@@ -13,6 +13,7 @@ import {
   type ExternalAppChannelAuthorize,
   type ExternalAppChannelProvisionGuard
 } from '../apps/api/src/external-app-channel-credentials.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

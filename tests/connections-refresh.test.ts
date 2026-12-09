@@ -9,7 +9,7 @@ import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import {
   ConnectorRegistry,
   EgressService,
@@ -18,6 +18,7 @@ import {
   ConnectionRefreshService,
   createConnectionsPlugin
 } from '@keeco/connections';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Isolated real SQLite/encryption/HTTP protocol fixture; no external account or model acceptance.
 let root: string;

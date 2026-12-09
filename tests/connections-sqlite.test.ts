@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { ConnectionsService, createInMemoryTestConnector } from '@keeco/connections';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 describe('local connections use the host encrypted credential store', () => {
   it('persists across restart, serializes refresh, binds ciphertext to its row and preserves revocation', async () => {

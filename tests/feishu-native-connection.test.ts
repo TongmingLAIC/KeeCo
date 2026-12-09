@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { HostFacts, Principal } from '@keeco/contracts';
 import {
@@ -24,6 +24,7 @@ import {
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 import { createFeishuApi } from '../packages/plugins/src/modules/feishu/connection/api.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

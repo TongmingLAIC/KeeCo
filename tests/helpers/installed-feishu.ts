@@ -3,8 +3,9 @@ import { sqliteEngine } from '@keeco/storage';
 import { expect, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqlConnectionCoreStore } from '@keeco/connections';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import type { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { openSqliteCredentialStore } from './local-stores.js';
 
 /** Protocol fixture over the actual local root. No provider or model acceptance claim. */
 export async function installFeishuTestSource(

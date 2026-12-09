@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/modules/tencent-meeting/index.js';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
 import { createTencentCliAuth } from '@keeco/plugins/tencent-meeting';
@@ -18,11 +18,12 @@ import {
   type TencentCliDriver
 } from '@keeco/plugins/tencent-meeting';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
-import { createAgendaService, openSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createAgendaService } from '@keeco/plugins/agenda';
 import { mountTencentMeetingConnection } from '../apps/api/src/tencent-meeting-connection.js';
 import { createCaldavAuth } from '../packages/plugins/src/modules/tencent-meeting/caldav-auth.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { meetingJoinUrl } from '@keeco/contracts';
+import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

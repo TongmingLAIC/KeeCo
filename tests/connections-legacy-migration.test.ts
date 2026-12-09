@@ -12,10 +12,11 @@ import {
   EgressService,
   createSecretInputAuthMethod
 } from '@keeco/connections';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { assertLegacyMigrationContract } from './helpers/connection-legacy-migration-contract.js';
 import { httpRequestProviderDefinition } from './helpers/http-request-connector.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 it('SQLite legacy migration atomically retains ciphertext, identity, restricted operations and an idempotent receipt', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-legacy-migration-'));

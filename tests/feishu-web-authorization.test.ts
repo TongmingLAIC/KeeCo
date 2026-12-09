@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, setConnectionModuleAccess } from '@keeco/connections';
 import {
@@ -15,6 +14,7 @@ import {
   createFeishuCalendarConnector
 } from '@keeco/plugins/feishu';
 import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

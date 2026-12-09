@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionAuthService,
@@ -19,6 +19,7 @@ import {
 } from '@keeco/connections';
 import type { Principal, HostFacts } from '@keeco/contracts';
 import { httpRequestProviderDefinition } from './helpers/http-request-connector.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

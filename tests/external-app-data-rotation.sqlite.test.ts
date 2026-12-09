@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-rotation-'));

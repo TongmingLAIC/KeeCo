@@ -9,13 +9,10 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { PersonalTodos } from '@keeco/plugins/todos';
 import { PersonalContacts } from '@keeco/plugins/directory';
-import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
-import {
-  createAgendaService,
-  createAgendaMeetingPort,
-  openSqliteAgendaStore
-} from '@keeco/plugins/agenda';
+import { NotificationService } from '@keeco/plugins/notifications';
+import { createAgendaService, createAgendaMeetingPort } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore, openSqliteNotificationStore } from './helpers/local-stores.js';
 
 function gate() {
   let release!: () => void;

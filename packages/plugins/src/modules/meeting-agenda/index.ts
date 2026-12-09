@@ -14,7 +14,6 @@ export * from './external-calendars.js';
 export * from './mutations.js';
 export * from './links.js';
 export * from './meeting-port.js';
-export { openSqliteAgendaStore } from './sqlite.js';
 export { createAgendaStore } from './sql-store.js';
 declare module '@keeco/cordis' {
   interface Context {

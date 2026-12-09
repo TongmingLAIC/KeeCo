@@ -7,11 +7,11 @@ import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import type { AgendaReminderBatch } from '@keeco/contracts';
 import {
   createAgendaService,
-  openSqliteAgendaStore,
   startAgendaReminderPump,
   type AgendaInvocation
 } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

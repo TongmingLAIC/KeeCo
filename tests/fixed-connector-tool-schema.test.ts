@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import {
   AuthorizationPortService,
   DELEGATION_RESOURCE_TYPE,
@@ -42,6 +42,7 @@ import {
   createMemoryPersistencePlugin,
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Actual Feishu strict reader, isolated SQLite owner/Run/connection, native preparation and receipts.
 // Only the HTTP transport is deterministic: these tests prove protocol/authorization, not Internet or model behavior.

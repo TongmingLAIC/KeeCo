@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { Principal, Decision } from '@keeco/contracts';
 import {
@@ -22,6 +22,7 @@ import {
   httpRequestConnectorDefinition
 } from './helpers/http-request-connector.js';
 import { registerConnectionsV1Routes } from '../apps/api/src/connections-v1.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Real encrypted SQLite, native authentication, legacy inventory and HTTP route.
 // No model or provider calls; the old adapter only creates an isolated grant record.

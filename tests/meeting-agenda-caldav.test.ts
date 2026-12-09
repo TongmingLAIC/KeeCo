@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService } from '@keeco/connections';
 import {
@@ -15,9 +14,10 @@ import {
   caldavProviders,
   type CaldavProvider
 } from '@keeco/plugins/tencent-meeting';
-import { createAgendaService, openSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createAgendaService } from '@keeco/plugins/agenda';
 import { parseCaldavEvents } from '../packages/plugins/src/modules/tencent-meeting/caldav-events.js';
 import { caldavFixture } from './fixtures/agenda-caldav.js';
+import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

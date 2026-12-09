@@ -1,10 +1,4 @@
-import {
-  defineTable,
-  sqliteEngine,
-  type EngineValue,
-  type SqliteDriverPort,
-  type StorageEngine
-} from '@keeco/storage/driver';
+import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 import { newNotificationId } from './memory.js';
 import type { NotificationStore } from './store.js';
 import {
@@ -119,35 +113,4 @@ export class SqlNotificationStore implements NotificationStore {
       throw new NotificationError('notification_not_found', 'notifications: owner not found');
     return toNotification(rows[0]);
   }
-}
-
-/**
- * A SQLite host creates its notification schema when it opens; the Web host's
- * comes from `migrations/`. The applied statements are checksummed, so they
- * stay as written.
- */
-export async function openSqliteNotificationStore(
-  driver: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>
-): Promise<SqlNotificationStore> {
-  await driver.migrate('notifications', 1, [
-    {
-      sql: `CREATE TABLE app_notifications (
-      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      title TEXT NOT NULL, body TEXT NOT NULL, level TEXT NOT NULL,
-      action_label TEXT NOT NULL, action_route TEXT NOT NULL, source_key TEXT,
-      read_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      UNIQUE(tenant_id,user_id,source_key))`
-    },
-    {
-      sql: 'CREATE INDEX app_notifications_owner_created_idx ON app_notifications(tenant_id,user_id,created_at DESC,id DESC)'
-    }
-  ]);
-  await driver.migrate('notification-system-delivery', 1, [
-    {
-      sql: `CREATE TABLE notification_system_delivery (
-        notification_id TEXT PRIMARY KEY REFERENCES app_notifications(id) ON DELETE CASCADE,
-        status TEXT NOT NULL CHECK(status IN ('shown','failed')), attempted_at TEXT NOT NULL)`
-    }
-  ]);
-  return new SqlNotificationStore(sqliteEngine(driver));
 }
