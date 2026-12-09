@@ -339,9 +339,9 @@ export async function composeHostServices(d: IdentityScope) {
     }
   });
   if (config.modelHub) d.product.communityModelHub(new CommunityModelHub(config.modelHub));
+  d.product.telemetry({ monitor: d.runtime.monitor });
   registerLocalProductRoutes(app, {
     brandingAvailable: options.hostProfile !== 'mobile',
-    monitor: d.runtime.monitor,
     cookieName: config.identity.cookieName,
     asrAvailable: secrets !== null,
     creatorAvailable: secrets !== null && Boolean(d.runtime.context.personalLocalRuns),

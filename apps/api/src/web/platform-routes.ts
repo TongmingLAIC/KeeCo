@@ -82,7 +82,6 @@ import { registerServiceAccountRoutes } from '../service-accounts.js';
 import { readSessionToken } from '../session-auth.js';
 import { registerSkillHubRoutes } from '../skill-hub.js';
 import { registerSkillRoutes } from '../skill.js';
-import { registerTelemetryRoutes } from '../telemetry.js';
 import { registerTraceRoutes } from '../traces.js';
 import { registerWebSearchRoutes } from '../websearch.js';
 import { pgSessionStore } from '@keeco/plugins/sessions';
@@ -151,7 +150,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     usageLedger
   } = d;
   // Browser RUM ingress (public by contract, bounded and non-identifying).
-  registerTelemetryRoutes(app, { monitor });
+  d.product.telemetry({ monitor });
   // Search and fetch use the deployment's provider, durable non-model usage
   // metering and the platform QuotaGuard; authorization fails closed through
   // workspace.access. Without a database the routes stay unregistered (404).

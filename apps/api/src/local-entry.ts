@@ -3,6 +3,7 @@ import {
   type LocalHostProofPurpose,
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
+import { startHost } from './host-composition.js';
 import { composeBoot } from './personal/boot.js';
 import { composeRuntime } from './personal/runtime.js';
 import { composeIdentity } from './personal/identity.js';
@@ -604,87 +605,87 @@ export async function startPersonalLocal(
   config: AppConfig,
   options: PersonalLocalOptions = {}
 ): Promise<PersonalLocalRuntime> {
-  // Each part reads what earlier parts declared and adds its own declarations to the same scope.
-  const d = { config, options } as AccountRoutesScope;
-  const add = async (part: (scope: never) => Promise<object>) =>
-    Object.defineProperties(d, Object.getOwnPropertyDescriptors(await part(d as never)));
-  await add(composeBoot);
-  await add(composeRuntime);
-  await add(composeIdentity);
-  await add(composeHostServices);
-  await add(composeSessionResources);
-  await add(composeApplications);
-  await add(composeAgentRuntime);
-  await add(composeSessionPlugins);
-  await add(composeRunLedger);
-  await add(mountSessionRoutes);
-  await add(mountAccountRoutes);
-
-  return {
-    issueLocalBootstrapProof: (purpose) => d.bootstrapProofs.issue(purpose),
-    app: d.app,
-    runtime: d.runtime,
-    get pluginPlatform() {
-      return d.pluginPlatform;
+  return startHost({
+    seed: { config, options },
+    parts: {
+      foundation: composeBoot,
+      runtime: composeRuntime,
+      identity: composeIdentity,
+      hostServices: composeHostServices,
+      sessionResources: composeSessionResources,
+      applications: composeApplications,
+      agentRuntime: composeAgentRuntime,
+      sessionPlugins: composeSessionPlugins,
+      runLedger: composeRunLedger,
+      workspaceRoutes: mountSessionRoutes,
+      accountRoutes: mountAccountRoutes
     },
-    layout: d.layout,
-    owners: d.owners,
-    publications: d.publications,
-    sync: d.syncRuntime.service,
-    syncStatus: d.syncRuntime.status,
-    claims: d.claims,
-    ...(d.runtime.context.personalLocalRuns === undefined
-      ? {}
-      : { runs: d.runtime.context.personalLocalRuns }),
-    ...(d.bridge === undefined ? {} : { bridge: d.bridge }),
-    materials: d.materials,
-    maintenance: d.maintenance,
-    ...(d.hostKey === null ? {} : { hostKey: d.hostKey }),
-    ...(d.secrets === null ? {} : { secrets: d.secrets }),
-    ...(d.hostIdentity === null ? {} : { hostIdentity: d.hostIdentity }),
-    ...(d.delegation.target === undefined ? {} : { delegationTarget: d.delegation.target }),
-    ...(d.delegation.initiator === undefined
-      ? {}
-      : { delegationInitiator: d.delegation.initiator }),
-    port: d.port,
-    close() {
-      d.closing ??= (async () => {
-        // Pump first: stop claiming new dispatch passes and wait out the one
-        // in flight before anything else closes (a pass already talking to a
-        // model settles into the durable ledger either way). The session loop
-        // stops on the same discipline — its schedule phase claims queued
-        // inputs, so it stands down before HTTP closes. Then HTTP (stopping
-        // the recovery timer with it), composition second, harness bootstrap
-        // LAST (B01 order). The delegation authorization gate closes only
-        // after the app stopped admitting requests, then drains the
-        // judgments already in flight.
-        if (d.executionPump !== undefined) await d.executionPump.stop();
-        if (d.sessionLoop !== undefined) await d.sessionLoop.stop();
-        d.delegation.target?.stopRecovery();
-        // The sweep writes through the owner database, so it stands down
-        // before the runtime closes it — a pass in flight is waited out, and
-        // its half-written pair can never outlive the process.
-        await d.maintenance.stop();
-        await d.app.close();
-        if (d.delegation.authorization) {
-          d.delegation.authorization.close();
-          await d.delegation.authorization.drain();
-        }
-        // Bridge disposal between HTTP and the composition (B01 order): the
-        // orchestrator waits out in-flight starts, disposes bridged runs and
-        // detaches the generation's durable-dispatch listener (R01.5) — all
-        // BEFORE the harness bootstrap closes last. The router itself holds
-        // no resources; the hub is plain in-memory state.
-        if (d.bridge !== undefined) await d.bridge.orchestrator.dispose();
-        await d.runtime.close();
-        // Host vault channel LAST: composition and harness close first (B01
-        // order), then the UDS channel to the desktop supervisor goes away —
-        // nothing below it can still need a key.
-        if (d.hostKey !== null) await d.hostKey.close().catch(() => undefined);
-      })();
-      return d.closing;
-    }
-  };
+    result: (d: AccountRoutesScope): PersonalLocalRuntime => ({
+      issueLocalBootstrapProof: (purpose) => d.bootstrapProofs.issue(purpose),
+      app: d.app,
+      runtime: d.runtime,
+      get pluginPlatform() {
+        return d.pluginPlatform;
+      },
+      layout: d.layout,
+      owners: d.owners,
+      publications: d.publications,
+      sync: d.syncRuntime.service,
+      syncStatus: d.syncRuntime.status,
+      claims: d.claims,
+      ...(d.runtime.context.personalLocalRuns === undefined
+        ? {}
+        : { runs: d.runtime.context.personalLocalRuns }),
+      ...(d.bridge === undefined ? {} : { bridge: d.bridge }),
+      materials: d.materials,
+      maintenance: d.maintenance,
+      ...(d.hostKey === null ? {} : { hostKey: d.hostKey }),
+      ...(d.secrets === null ? {} : { secrets: d.secrets }),
+      ...(d.hostIdentity === null ? {} : { hostIdentity: d.hostIdentity }),
+      ...(d.delegation.target === undefined ? {} : { delegationTarget: d.delegation.target }),
+      ...(d.delegation.initiator === undefined
+        ? {}
+        : { delegationInitiator: d.delegation.initiator }),
+      port: d.port,
+      close() {
+        d.closing ??= (async () => {
+          // Pump first: stop claiming new dispatch passes and wait out the one
+          // in flight before anything else closes (a pass already talking to a
+          // model settles into the durable ledger either way). The session loop
+          // stops on the same discipline — its schedule phase claims queued
+          // inputs, so it stands down before HTTP closes. Then HTTP (stopping
+          // the recovery timer with it), composition second, harness bootstrap
+          // LAST (B01 order). The delegation authorization gate closes only
+          // after the app stopped admitting requests, then drains the
+          // judgments already in flight.
+          if (d.executionPump !== undefined) await d.executionPump.stop();
+          if (d.sessionLoop !== undefined) await d.sessionLoop.stop();
+          d.delegation.target?.stopRecovery();
+          // The sweep writes through the owner database, so it stands down
+          // before the runtime closes it — a pass in flight is waited out, and
+          // its half-written pair can never outlive the process.
+          await d.maintenance.stop();
+          await d.app.close();
+          if (d.delegation.authorization) {
+            d.delegation.authorization.close();
+            await d.delegation.authorization.drain();
+          }
+          // Bridge disposal between HTTP and the composition (B01 order): the
+          // orchestrator waits out in-flight starts, disposes bridged runs and
+          // detaches the generation's durable-dispatch listener (R01.5) — all
+          // BEFORE the harness bootstrap closes last. The router itself holds
+          // no resources; the hub is plain in-memory state.
+          if (d.bridge !== undefined) await d.bridge.orchestrator.dispose();
+          await d.runtime.close();
+          // Host vault channel LAST: composition and harness close first (B01
+          // order), then the UDS channel to the desktop supervisor goes away —
+          // nothing below it can still need a key.
+          if (d.hostKey !== null) await d.hostKey.close().catch(() => undefined);
+        })();
+        return d.closing;
+      }
+    })
+  });
 }
 
 /**

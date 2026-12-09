@@ -12,6 +12,7 @@ import { createStarmapPlugin, starmapPackage, starmapProjection } from '@keeco/p
 import { migrateLocalConnectorCredentials } from '../local-connector-migration.js';
 import { createLocalGoalCalendarObserver } from '../local-goal-calendar.js';
 import { requestPrincipal, type StoredHost } from '../host.js';
+import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { externalArtifactCipher } from '../plugin-resource-external.js';
 import { createRemoteConnectionTargets } from '../remote-connection-targets.js';
@@ -101,6 +102,7 @@ import type { BootScope } from './boot.js';
 type Later = {
   sessionDocuments: import('@keeco/document').SqliteDocumentStore | undefined;
   localTools: NativeAgentTools | undefined;
+  managementAuthority: import('@keeco/identity').LocalOwnerManagementAuthority | undefined;
 };
 
 /** @internal */
@@ -510,6 +512,18 @@ export async function composeRuntime(d: BootScope) {
     permits: async (actor) => {
       const current = await resolveActor();
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    },
+    // Management authority is the request's management credential, never ownership alone.
+    manager: () => managementRequestContext.getStore()?.scope ?? null,
+    manages: async (actor, permission) => {
+      const scope = managementRequestContext.getStore()?.scope;
+      return (
+        !!scope &&
+        scope.userId === actor.userId &&
+        scope.tenantId === actor.tenantId &&
+        !!later.managementAuthority &&
+        (await later.managementAuthority.permits(scope, permission))
+      );
     },
     personalWorkspace: async () => true
   };

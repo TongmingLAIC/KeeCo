@@ -61,7 +61,7 @@ import {
   listEnterpriseDeviceSkills
 } from '../device-enterprise-capabilities.js';
 import type { WorkspaceRoutesScope } from './workspace-routes.js';
-import { catalogActorOf } from '../shared-domains.js';
+import { catalogActorOf, modelCatalogPermission } from '../shared-domains.js';
 
 /** @internal */
 export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
@@ -385,12 +385,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
           // Enterprise codes (D8 ToB entry): issue/revoke/list for
           // organization admins, public resolve, authenticated redeem.
           if (pool) {
-            d.product.enterpriseCodes({
-              codes: new EnterpriseCodeService({ pool }),
-              authorize: async (actor, permission) =>
-                hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-              resolveActor: host.actor
-            });
+            d.product.enterpriseCodes(new EnterpriseCodeService({ pool }));
           }
           // Residual batch: every remaining pending endpoint.
           if (pool) {
@@ -560,23 +555,8 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             )))
         );
       },
-      validateGrantSubject: async (actor, scope, subjectId) => {
-        if (scope === 'tenant') return subjectId === actor.tenantId;
-        const result = await pool!.query(
-          scope === 'user'
-            ? "SELECT 1 FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
-            : "SELECT 1 FROM teams WHERE id=$1 AND tenant_id=$2 AND status='active' AND NOT deleted",
-          [subjectId, actor.tenantId]
-        );
-        return Boolean(result.rowCount);
-      },
       resolveActor: catalogActorOf(host, (request, actor) =>
-        host.permits(
-          actor,
-          request.routeOptions.url?.startsWith('/api/v1/model-grants')
-            ? 'model.grant'
-            : 'model.manage'
-        )
+        host.manages(actor, modelCatalogPermission(request))
       )
     });
   }

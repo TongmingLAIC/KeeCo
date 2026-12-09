@@ -31,7 +31,7 @@ import { readSessionToken } from '../session-auth.js';
 import { registerSyncTransportRoutes } from '../sync-transport.js';
 import { mountLocalDelegation } from '../local-delegation.js';
 import type { SessionRoutesScope } from './session-routes.js';
-import { catalogActorOf } from '../shared-domains.js';
+import { catalogActorOf, modelCatalogPermission } from '../shared-domains.js';
 
 /** @internal */
 export async function mountAccountRoutes(d: SessionRoutesScope) {
@@ -251,18 +251,6 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       ...(isolatedDesktop ? { arkConnection: new ArkModelConnection() } : {}),
       service: modelService,
       graphs: managementStores.modelGraphs,
-      validateGrantSubject: async (actor, scope, subjectId) => {
-        if (scope === 'tenant') return subjectId === actor.tenantId;
-        if (scope !== 'user') return false;
-        return (
-          (
-            await d.database.query(
-              "SELECT 1 FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
-              [subjectId, actor.tenantId]
-            )
-          ).rows.length > 0
-        );
-      },
       sourceAuthor: modelSourceAuthority.author,
       checkModel: async (actor, identifier, signal) => {
         const principal = { tenantId: actor.tenantId, userId: actor.userId! };
@@ -303,15 +291,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       },
       resolveActor: catalogActorOf(host, async (request) => {
         const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          managementAuthority.permits(
-            scope,
-            request.routeOptions.url?.startsWith('/api/v1/model-grants')
-              ? 'model.grant'
-              : 'model.manage'
-          )
-        );
+        return !!scope && managementAuthority.permits(scope, modelCatalogPermission(request));
       })
     });
   } else {
