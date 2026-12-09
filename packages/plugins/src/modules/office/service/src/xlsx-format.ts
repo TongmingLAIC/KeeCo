@@ -3549,19 +3549,25 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
     throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
   const values = PAGE_MARGIN_PRESETS[preset];
   const existing = margins[0];
-  if (existing)
+  if (existing) {
+    // CT_PageMargins marks header/footer required; preserve a distance the user
+    // already set via setPageMarginsHeaderFooter and only fill the gap.
+    const filled: Record<string, string> = { ...values };
+    for (const edge of ['header', 'footer'])
+      if (!existing.attrs.some((item) => item.localName === edge)) filled[edge] = '0.3';
     return applyBytePatches(source, [
       {
         start: existing.start,
         end: existing.openEnd,
-        bytes: new TextEncoder().encode(openMarkup(existing, values))
+        bytes: new TextEncoder().encode(openMarkup(existing, filled))
       }
     ]);
+  }
   return insertWorksheetChild(
     source,
     root,
     'pageMargins',
-    childMarkup(root.prefix, 'pageMargins', values)
+    childMarkup(root.prefix, 'pageMargins', { ...values, header: '0.3', footer: '0.3' })
   );
 }
 
