@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
@@ -198,7 +198,9 @@ it('shows live activity on a collapsed project and returns it to session rows on
   fireEvent.click(toggle);
   view.rerender(tree({ id: waiting.id, projectId: related.id, activity: null }));
   expect(screen.getByRole('button', { name: project.name, description: '进行中' })).toBe(toggle);
-  expect(screen.queryByRole('link', { name: /运行中的会话/ })).toBeNull();
+  // Folding keeps children mounted only for the collapse ease (inert, clipped);
+  // the rows leave the tree once the transition settles.
+  await waitFor(() => expect(screen.queryByRole('link', { name: /运行中的会话/ })).toBeNull());
 
   listSessions.mockResolvedValue({
     sessions: [
@@ -228,7 +230,7 @@ it('expands a project in the merged view while keeping the merged preference', a
   expect(JSON.parse(storage.get(key)!).mode).toBe('recent');
 
   fireEvent.click(projectButton);
-  expect(screen.queryByRole('link', { name: '会话一' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('link', { name: '会话一' })).toBeNull());
 });
 
 it('keeps the full preview name and distinguishes the project mark from the folder path', async () => {
