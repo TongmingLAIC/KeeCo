@@ -5,7 +5,7 @@
  * loaders, sealed packages, the agent loop — all closing over Node crypto/fs/
  * path/v8. The mobile trusted bundle's chat lane reaches the harness ONLY
  * through the durable run-ledger seam (`plugin-platform`'s
- * `SqliteRunLedgerPort` and the execution-plane run-facts port): the R04
+ * `LocalRunLedger` and the execution-plane run-facts port): the R04
  * ownership/fence/dispatch vocabulary in `sessions.ts`, the native model
  * input identity in `model-input.ts`, and the input-continuation proof in
  * `native-input-continuation.ts`. Those three modules are Node-free (their

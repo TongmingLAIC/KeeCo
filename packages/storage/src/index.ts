@@ -11,6 +11,12 @@ export {
   type SqliteBackupManifest
 } from './sqlite.js';
 export {
+  PgDatabaseMonitor,
+  SqliteDatabaseMonitor,
+  type DatabaseMetric,
+  type DatabaseMonitor
+} from './database-monitor.js';
+export {
   SqliteOwnerError,
   isSqliteOwnerErrorCode,
   classifySqliteFailure,

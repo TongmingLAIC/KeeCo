@@ -15,7 +15,6 @@ import {
   type SqlSessionStore
 } from '@keeco/session';
 import { buildExecutionBinding, type SubmitRunInput } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
@@ -25,6 +24,7 @@ import {
   type QueueRunAdmissionBackend,
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const T0 = new Date();
 const after = (ms: number) => new Date(T0.getTime() + ms);
@@ -376,7 +376,7 @@ it('dispatches a released task and its descendants through the native ledger unt
   if (child.outcome !== 'created') throw new Error(child.outcome);
   const grandchild = await backend.submitChild({ ...parent, runId: child.run.id });
   if (grandchild.outcome !== 'created') throw new Error(grandchild.outcome);
-  const ledger = new SqliteRunLedgerPort(database, { now: () => after(60_000) });
+  const ledger = localRunLedger(database, { now: () => after(60_000) });
   const dispatches = [];
   for (const runId of [parent.runId, child.run.id, grandchild.run.id]) {
     const mapping = {

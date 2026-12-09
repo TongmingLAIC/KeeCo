@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { openSqliteSessionStore } from '@keeco/session';
 import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { createCreatorNativeTools, creatorMcpTools } from '@keeco/plugins/authoring';
@@ -19,6 +18,7 @@ import { openTestLocalOwner } from './helpers/local-owner.js';
 import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { seedToolCreationDispatch } from './helpers/agent-creation-provenance.js';
 import { creatorNativeHost } from './helpers/creator-native-host.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -60,7 +60,7 @@ async function fixture(legacy = false, local = false) {
   const { schema } = creatorMcpTools(host, 'agent-creator').find(
     (tool) => tool.name === capability
   )!;
-  const f = await seedToolCreationDispatch(store, new SqliteRunLedgerPort(db), {
+  const f = await seedToolCreationDispatch(store, localRunLedger(db), {
     ...(principal ? { principal } : {}),
     legacy,
     runtimeCallIds: true,

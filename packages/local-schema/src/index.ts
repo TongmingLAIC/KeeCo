@@ -8,4 +8,5 @@
 export { applyCredentialsSchema } from './credentials.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyNotificationsSchema } from './notifications.js';
+export { applyRunLedgerSchema } from './run-ledger.js';
 export { applyWhiteboardSchema } from './whiteboard.js';

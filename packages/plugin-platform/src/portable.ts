@@ -4,9 +4,9 @@
  *
  * The Node barrel (`.`) is the Cordis plugin platform — pg-backed stores,
  * module resolvers, host services. The mobile trusted bundle's chat lane
- * reaches this package ONLY for the SQLite `RunLedgerPort` twin the desktop
+ * reaches this package ONLY for the local `RunLedgerPort` the desktop
  * personal-local composition uses for the same owner file
- * (`SqliteRunLedgerPort`): the run-facts port and the session projection
+ * (`LocalRunLedger`): the run-facts port and the session projection
  * read `loadCorrelations`/`loadRunInputs` from it, statement for statement
  * the same SQL as the desktop. The module is Node-free (its imports are the
  * portable agent-runtime barrel seam, `@keeco/contracts`, `@keeco/harness`
@@ -14,8 +14,8 @@
  * aliases `@keeco/plugin-platform/portable` here; Node consumers keep the
  * hub barrel.
  */
-export { SqliteRunLedgerPort, sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
-export type { SqliteRunLedgerOptions } from './run-ledger-sqlite.js';
+export { runLedgerKey } from './run-ledger-store.js';
+export { LocalRunLedger, type LocalRunLedgerOptions } from './run-ledger-local.js';
 export { HumanDecisions } from './human-decisions.js';
 export { humanDecisionRoutes, type HumanDecisionRouteContext } from './human-decision-routes.js';
 export * from './standard-plugin-routes.js';

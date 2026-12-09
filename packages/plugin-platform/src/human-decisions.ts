@@ -18,7 +18,7 @@ import {
   type HumanDecisionProvider
 } from '@keeco/harness/portable';
 import type { HumanDecisionView, HumanDecisionPreferences } from '@keeco/contracts';
-import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
+import { runLedgerKey } from './run-ledger-store.js';
 
 const POINTS = [AGENT_COMPLETION_DECISION, AGENT_RECOVERY_DECISION];
 const defaults: HumanDecisionPreferences = {
@@ -197,7 +197,7 @@ export class HumanDecisions {
    * and those that hold the run row before changing its inputs or stopping it.
    */
   private holdRun<T>(runId: string, work: () => Promise<T>): Promise<T> {
-    return this.engine.coordinate(sqliteRunCoordinateKey(runId), async () => {
+    return this.engine.coordinate(runLedgerKey(runId), async () => {
       await this.engine
         .transact((tx) =>
           tx.guard([

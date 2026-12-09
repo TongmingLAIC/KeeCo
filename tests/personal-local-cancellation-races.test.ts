@@ -9,10 +9,11 @@ import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import type { SubmitRunInput } from '@keeco/agent-runtime';
 // Pending A01 export request (same note as the harness/recovery suites): the
 // T09 SQLite ledger ports ship from packages/plugin-platform/src/run-*-sqlite.ts.
-import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
 import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Real-clock discipline (SQLite has no server now()): seeds and expiries are
@@ -46,7 +47,7 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
   let directory: string;
   let database: SqliteDatabase;
   let store: SqliteRunStore;
-  let ledger: SqliteRunLedgerPort;
+  let ledger: LocalRunLedger;
   let approvals: SqlRunToolApprovalPort;
 
   const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
@@ -128,7 +129,7 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
         script: false
       }
     ]);
-    ledger = new SqliteRunLedgerPort(database);
+    ledger = localRunLedger(database);
     approvals = new SqlRunToolApprovalPort(sqliteEngine(database), { pollMs: 20 });
   });
 

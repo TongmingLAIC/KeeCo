@@ -13,7 +13,6 @@ import { tmpdir } from 'node:os';
 import { unzipSync, strFromU8 } from 'fflate';
 import { configSchema } from '@keeco/config';
 import type { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
@@ -28,6 +27,7 @@ import {
   templatePartFailures,
   xlsxStructureFailures
 } from '../../packages/plugins/src/modules/office/evaluation.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 interface SkillRow {
   id: string;
@@ -639,7 +639,7 @@ try {
   report.realModel = provider.calls.length > 0;
   report.modelCalls = provider.calls.length;
   if (!report.realModel) throw new Error('model_not_called');
-  const ledger = new SqliteRunLedgerPort(host.runtime.context.sqliteDatabase);
+  const ledger = localRunLedger(host.runtime.context.sqliteDatabase);
   const calls = (
     await Promise.all([...seenRuns].map((runId) => ledger.loadCorrelations(runId)))
   ).flat();

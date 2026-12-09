@@ -13,7 +13,7 @@ import {
 } from 'pdf-lib';
 import { unzipSync, strFromU8 } from 'fflate';
 import type { APIRequestContext } from 'playwright';
-import type { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
 
 export async function officeTaskPdf() {
   const pdf = await PDFDocument.create();
@@ -51,7 +51,7 @@ const resultOf = (value: unknown) => {
 };
 
 export async function verifyOfficeTaskWorkflow(input: {
-  calls: Awaited<ReturnType<SqliteRunLedgerPort['loadCorrelations']>>;
+  calls: Awaited<ReturnType<LocalRunLedger['loadCorrelations']>>;
   request: APIRequestContext;
   origin: string;
   evidence: string;

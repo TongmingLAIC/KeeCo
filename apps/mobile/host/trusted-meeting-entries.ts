@@ -8,7 +8,7 @@ import {
   type MeetingActor
 } from '@keeco/plugins/meeting/portable';
 import { createMeetingTaskPort } from '@keeco/plugins/meeting/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
@@ -81,7 +81,7 @@ async function openMeetingEntries(
       admission: stores.admission,
       runs: () => stores.runs,
       workspaceId: 'personal',
-      ledger: () => new SqliteRunLedgerPort(driver),
+      ledger: () => localRunLedger(driver),
       ceiling: async (expected) => {
         const current = await actor();
         if (current.ownerId !== expected.ownerId)

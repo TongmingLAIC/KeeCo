@@ -31,9 +31,10 @@ import {
 } from '@keeco/model-gateway';
 import {
   HumanDecisions,
-  SqliteRunLedgerPort,
-  SqlRunToolApprovalPort
+  SqlRunToolApprovalPort,
+  type LocalRunLedger
 } from '@keeco/plugin-platform';
+import { localRunLedger } from '../local-run-ledger.js';
 import { isDataSelection } from '@keeco/plugins/data';
 import { SessionPreviewHub } from '@keeco/plugins/sessions';
 import { sqliteEngine } from '@keeco/storage/driver';
@@ -80,7 +81,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   let hostRuns: HostRuns | null = null;
   let localRuns: {
     runs: NonNullable<typeof d.runtime.context.personalLocalRuns>;
-    ledger: SqliteRunLedgerPort;
+    ledger: LocalRunLedger;
     humanDecisions: HumanDecisions;
     governedProviders: Set<string>;
     applyCatalogRoutes: () => Promise<void>;
@@ -88,7 +89,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   } | null = null;
   if (options.admissionRuns === true && d.runtime.context.personalLocalRuns) {
     const runs = d.runtime.context.personalLocalRuns;
-    const sqliteRunLedger = d.localFolderRunLedger ?? new SqliteRunLedgerPort(d.database);
+    const localLedger = d.localFolderRunLedger ?? localRunLedger(d.database);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
       metadataMany: fileMetadataMany,
       session: guardSessionModelInputs,
@@ -96,7 +97,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         if (!d.localData) throw new Error('data_application_authority_required');
         await d.localData.validateModelSources(run, messages, signal);
       },
-      nativeLedger: () => sqliteRunLedger,
+      nativeLedger: () => localLedger,
       store: () => d.runtime.context.personalLocalRuns?.store,
       owner: requireFileOwner,
       getInput: (run, id) =>
@@ -147,7 +148,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     const governedProviders = new Set<string>();
     const invocation = catalogInvocationResolver({
       nativeModelDispatch: true,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       runs: runBindingReader(runs.store)
     });
     // ONE route-application path for the desktop host: the catalog-change
@@ -489,12 +490,12 @@ export async function composeRunRouting(
             : new Map()
       },
       waitingForDecision: (runId) => humanDecisions.waiting(runId),
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       runs: runs.store,
       // F01.5 adoption scan: ONLY the ledger's bridge-recoverable face —
       // listActiveRunIds deliberately hides sealed runs from the legacy loop,
       // which is exactly the set adoption exists to re-find.
-      scanRecoverable: (limit) => sqliteRunLedger.scanBridgeRecoverableRunIds({ limit }),
+      scanRecoverable: (limit) => localLedger.scanBridgeRecoverableRunIds({ limit }),
       generation: () => d.runtime.harness.activeGeneration ?? null,
       agentOptionsOf: async (binding) => {
         const services = catalogServices.get();
@@ -666,7 +667,7 @@ export async function composeRunRouting(
   // is mounted, sessionLoop drives both the session scheduler and the
   // execution-pump passes on one timer instead of running a duplicate idle pump.
   const runsLedger = d.runtime.context.personalLocalRuns;
-  const messageLedger = new SqliteRunLedgerPort(d.database);
+  const messageLedger = localRunLedger(d.database);
   Object.defineProperty(d, 'messageLedger', {
     value: messageLedger,
     enumerable: true,

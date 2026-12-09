@@ -7,7 +7,6 @@ import type { ExecutionCommand } from '@keeco/contracts';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
@@ -65,6 +64,7 @@ import { SqliteAdmissionRunPort } from '@keeco/session/portable';
 import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -410,7 +410,7 @@ async function acceptedRunningFixture(tool = false, legacy = false) {
       }),
     { newAdmission: true }
   );
-  const ledger = new SqliteRunLedgerPort(w.db);
+  const ledger = localRunLedger(w.db);
   if (legacy) {
     const queued = (await runs.getRun(runId))!;
     expect(
@@ -1542,7 +1542,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     resolveAgent: createSessionAgentResolver(w.lifecycle, w.pins),
     messages: new SessionModelMessages(
       new SqlSessionMessageEvidenceSource(sqliteEngine(w.db)),
-      new SqliteRunLedgerPort(w.db),
+      localRunLedger(w.db),
       store
     ),
     session: { store, admission }

@@ -19,7 +19,7 @@ import { registerAdminAuditRoutes } from './admin-audit.js';
 import type { AdminAuditStore } from './storage/admin-audit-store.js';
 import { managementRequestContext } from './management-credentials.js';
 import { registerServiceMonitorRoutes } from './ops-service-monitor.js';
-import type { DatabaseMonitor } from './storage/database-monitor.js';
+import type { DatabaseMonitor } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
 import { registerManagementCredentials } from './management-credentials.js';
 import { registerTenantRoutes, type TenantRouteOptions } from './tenants.js';

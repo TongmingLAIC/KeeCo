@@ -37,7 +37,7 @@ import {
   ProviderCredentialResolver,
   ProviderProbe
 } from '@keeco/model-gateway';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
 import { applyMeetingAgendaSchema, applyWhiteboardSchema } from '@keeco/local-schema';
 import {
   createAgendaMeetingPort,
@@ -94,7 +94,7 @@ import type { SessionResourcesScope } from './session-resources.js';
 /** Declared by a later part; read only once that part has run. */
 type Later = {
   sessionService: import('@keeco/plugins/sessions').SessionService;
-  messageLedger: SqliteRunLedgerPort;
+  messageLedger: LocalRunLedger;
 };
 
 /** @internal */

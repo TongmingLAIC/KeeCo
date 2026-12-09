@@ -14,7 +14,6 @@ import type {
   ProjectExecutionReview
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { readNativeFinalization } from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { createLocalCodeSandbox } from '../../packages/execution-plane/src/local-code-sandbox.js';
@@ -37,6 +36,7 @@ import {
   manifestObjective,
   manifestIndependentCheck
 } from './coding-manifest-scenario.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export const codingProject = {
   'AGENTS.md':
@@ -496,7 +496,7 @@ export async function runCodingAcceptance(
       }
       await new Promise((done) => setTimeout(done, 250));
     }
-    const ledger = new SqliteRunLedgerPort(owner.runtime.context.sqliteDatabase);
+    const ledger = localRunLedger(owner.runtime.context.sqliteDatabase);
     for (const runId of runIds) {
       const { approvals } = await call<{
         approvals: { capabilityId: string; status: string; actionable: boolean }[];
