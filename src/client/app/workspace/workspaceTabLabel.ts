@@ -14,7 +14,8 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     'project-files': '文件',
     'project-environment': '项目依赖',
     'editor-container': '编辑器',
-    'browser-container': '浏览器'
+    'browser-container': '浏览器',
+    'terminal-container': '终端'
   };
   if (tab.kind === 'plugin') {
     const label = interfaceCopy(tab.title);

@@ -19,6 +19,13 @@
   border-bottom: 1px solid var(--sess-border);
 }
 
+.workspace-container-launcher {
+  padding: 12px;
+  background: var(--keeco-color-bg-elevated, #fff);
+  border-radius: var(--keeco-radius-md, 8px);
+  box-shadow: var(--keeco-shadow-popup, 0 6px 16px rgb(0 0 0 / 12%));
+}
+
 .workspace-container-body {
   display: flex;
   flex: 1;

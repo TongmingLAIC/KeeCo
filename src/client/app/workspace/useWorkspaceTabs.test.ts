@@ -97,6 +97,27 @@ it('focuses the shared browser launch page instead of stacking blank browsers', 
   expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser']);
   expect(result.current.active).toBe(first);
 });
+it('opens new browser windows from the plus control and reuses a blank launch page', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('browser-plus'));
+  act(() => result.current.openBrowserTab());
+  const launch = result.current.active!;
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([launch]);
+  // A blank launch page is focused instead of stacking another empty window.
+  act(() => result.current.openBrowserTab());
+  expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual([launch]);
+  // Navigating the launch page retires it; the next plus creates another window.
+  act(() =>
+    result.current.open(browserPage('news'), {
+      replaceTab: result.current.captureTarget(launch)
+    })
+  );
+  act(() => result.current.openBrowserTab());
+  const keys = result.current.containers?.browser?.subTabs.map((tab) => tab.key);
+  expect(keys).toHaveLength(2);
+  expect(keys).toContain('interaction:news');
+  expect(keys).not.toContain(launch);
+  expect(result.current.topTabs.map((tab) => tab.key)).toContain('browser-container');
+});
 it('attaches task artifacts without stealing browser focus or reopening a deliberately closed tab', () => {
   const { result } = renderHook(() => useWorkspaceTabs('business-attach'));
   act(() =>
@@ -592,7 +613,10 @@ it('lists the nested tabs a container close would dismiss without closing anythi
   });
   const editorPending = result.current.closeContainer('editor-container');
   expect(editorPending?.container).toBe('editor');
-  expect(editorPending?.keys).toEqual(['a', 'resource:terminal:t1']);
+  expect(editorPending?.keys).toEqual(['a']);
+  const terminalPending = result.current.closeContainer('terminal-container');
+  expect(terminalPending?.container).toBe('terminal');
+  expect(terminalPending?.keys).toEqual(['resource:terminal:t1']);
   expect(result.current.tabs.map((tab) => tab.key)).toEqual([
     'a',
     'resource:terminal:t1',
@@ -603,14 +627,24 @@ it('lists the nested tabs a container close would dismiss without closing anythi
   expect(result.current.closeContainer('missing')).toBeUndefined();
 });
 
-it('opens terminal resources inside the editor container and reveals the panel', () => {
-  const { result } = renderHook(() => useWorkspaceTabs('terminal-panel'));
+it('routes terminal resources into the terminal container and selects it on the top strip', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('terminal-container'));
   act(() => result.current.open(file('a')));
   act(() => result.current.open(terminalTab('t1')));
-  expect(result.current.containers?.editor?.terminalPanel?.open).toBe(true);
-  expect(result.current.containers?.editor?.terminalPanel?.subTabs.map((tab) => tab.key)).toEqual([
-    'resource:terminal:t1'
+  expect(result.current.containers?.terminal).toEqual({
+    subTabs: [terminalTab('t1')],
+    activeSub: 'resource:terminal:t1'
+  });
+  // Legacy dock stays empty; the terminal owns a full top-level container.
+  expect(result.current.containers?.editor?.terminalPanel).toMatchObject({
+    open: false,
+    subTabs: []
+  });
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual([
+    'editor-container',
+    'terminal-container'
   ]);
+  expect(result.current.topActive).toBe('terminal-container');
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'resource:terminal:t1']);
   act(() => result.current.close('resource:terminal:t1'));
   // Terminated terminals never enter the reopenable history.
@@ -681,9 +715,12 @@ it('exposes the raw nested strip and updates dock and terminal panel layout', ()
     result.current.openSub(file('a'));
     result.current.openSub(terminalTab('t1'));
   });
-  // The raw strip carries the container placeholder; the projection stays flat.
-  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
-  expect(result.current.topActive).toBe('editor-container');
+  // The raw strip carries each container placeholder; the projection stays flat.
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual([
+    'editor-container',
+    'terminal-container'
+  ]);
+  expect(result.current.topActive).toBe('terminal-container');
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'resource:terminal:t1']);
   act(() => result.current.setEditorTree({ width: 360, collapsed: true }));
   expect(result.current.containers?.editor?.tree).toEqual({ width: 360, collapsed: true });
@@ -691,10 +728,13 @@ it('exposes the raw nested strip and updates dock and terminal panel layout', ()
   act(() => result.current.setEditorTree({ width: -40 }));
   expect(result.current.containers?.editor?.tree).toEqual({ width: 360, collapsed: true });
   act(() => result.current.setTerminalPanel({ height: 200 }));
+  // Terminals live in their own container; the legacy dock only opens explicitly.
   expect(result.current.containers?.editor?.terminalPanel).toMatchObject({
-    open: true,
+    open: false,
     height: 200
   });
+  act(() => result.current.setTerminalPanel({ open: true }));
+  expect(result.current.containers?.editor?.terminalPanel?.open).toBe(true);
   act(() => result.current.setTerminalPanel({ open: false }));
   expect(result.current.containers?.editor?.terminalPanel?.open).toBe(false);
   expect(result.current.containers?.editor?.terminalPanel?.height).toBe(200);

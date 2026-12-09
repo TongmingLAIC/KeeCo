@@ -8,9 +8,11 @@ import {
   containerSubTabs,
   editorContainerKey,
   emptyEditorContainer,
+  emptyTerminalContainer,
   normalizeWorkspaceView,
   projectWorkspaceView,
   readWorkspaceLayout,
+  terminalContainerKey,
   workspaceSubRoute,
   writeWorkspaceLayout,
   type BrowserSubTab,
@@ -37,6 +39,7 @@ export type {
   ClosedEntry,
   EditorContainerLayout,
   EditorSubTab,
+  TerminalContainerLayout,
   TerminalSubTab,
   WorkspaceContainers,
   WorkspaceContainerKey,
@@ -112,7 +115,8 @@ export type SessionTab =
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
   // Container placeholders occupy the top-level list; nested tabs live in `containers`.
   | { key: string; kind: 'editor-container'; title: string }
-  | { key: string; kind: 'browser-container'; title: string };
+  | { key: string; kind: 'browser-container'; title: string }
+  | { key: string; kind: 'terminal-container'; title: string };
 export const sessionToolNames: Record<SessionTool, string> = {
   get changes() {
     return interfaceCopy('产物与变更');
@@ -163,6 +167,8 @@ function subRouteOfKey(containers: WorkspaceContainers, key: string) {
   }
   if (containers.browser?.subTabs.some((tab) => tab.key === key))
     return { container: 'browser' as const };
+  if (containers.terminal?.subTabs.some((tab) => tab.key === key))
+    return { container: 'terminal' as const };
   return undefined;
 }
 
@@ -352,7 +358,7 @@ export function useWorkspaceTabs(
             ? base.tabs.slice(0, position).filter((item) => !remove(item)).length
             : tabs.length;
         tabs.splice(insertAt, 0, selected);
-        const result = {
+        return {
           ...base,
           tabs,
           closed: base.closed.filter((item) => !matches(item.tab)),
@@ -361,18 +367,6 @@ export function useWorkspaceTabs(
           lastActive: selected.key,
           full: full ?? base.full
         };
-        // A terminal resource always reveals the docked terminal panel.
-        if (tab.kind === 'resource' && tab.provider === 'terminal') {
-          const editor = result.containers.editor ?? emptyEditorContainer();
-          return {
-            ...result,
-            containers: {
-              ...result.containers,
-              editor: { ...editor, terminalPanel: { ...editor.terminalPanel, open: true } }
-            }
-          };
-        }
-        return result;
       });
     },
     [update]
@@ -438,6 +432,26 @@ export function useWorkspaceTabs(
     },
     [open]
   );
+  /** New browser window; an existing blank launch page is focused instead of stacked. */
+  const openBrowserTab = useCallback(() => {
+    update((previous) => {
+      const launch = previous.tabs.find((tab) => tab.kind === 'browser');
+      if (launch)
+        return previous.active === launch.key
+          ? previous
+          : { ...previous, active: launch.key, lastActive: launch.key };
+      let key: string;
+      do {
+        key = `browser:${++sequence.current}`;
+      } while (previous.tabs.some((tab) => tab.key === key));
+      return {
+        ...previous,
+        tabs: [...previous.tabs, { key, kind: 'browser', title: sessionToolNames.browser }],
+        active: key,
+        lastActive: key
+      };
+    });
+  }, [update]);
   const updateBrowserLocation = useCallback(
     (key: string, url: string) => {
       if (url !== '' && !/^https?:\/\//i.test(url)) return;
@@ -554,7 +568,8 @@ export function useWorkspaceTabs(
       update((previous) =>
         previous.tabs.some((tab) => tab.key === key) ||
         key === editorContainerKey ||
-        key === browserContainerKey
+        key === browserContainerKey ||
+        key === terminalContainerKey
           ? { ...previous, active: key, lastActive: key }
           : previous
       ),
@@ -725,7 +740,9 @@ export function useWorkspaceTabs(
                 ...previous.containers,
                 ...(kind === 'editor'
                   ? { editor: emptyEditorContainer() }
-                  : { browser: { subTabs: [], activeSub: null } })
+                  : kind === 'terminal'
+                    ? { terminal: emptyTerminalContainer() }
+                    : { browser: { subTabs: [], activeSub: null } })
               }
             }
       ),
@@ -748,6 +765,15 @@ export function useWorkspaceTabs(
           container: 'browser',
           subTabs: [...browser.subTabs],
           keys: browser.subTabs.map((tab) => tab.key)
+        };
+      }
+      if (key === terminalContainerKey) {
+        const terminal = containers.terminal;
+        if (!terminal) return undefined;
+        return {
+          container: 'terminal',
+          subTabs: [...terminal.subTabs],
+          keys: terminal.subTabs.map((tab) => tab.key)
         };
       }
       return undefined;
@@ -840,6 +866,7 @@ export function useWorkspaceTabs(
     attach,
     pin,
     openTool,
+    openBrowserTab,
     updateBrowserLocation,
     openSub,
     attachSub,

@@ -8,6 +8,7 @@ import {
   browserContainerKey,
   editorContainerKey,
   readWorkspaceLayout,
+  terminalContainerKey,
   workspaceLayoutKey,
   writeWorkspaceLayout
 } from './workspaceTabStorage';
@@ -31,6 +32,7 @@ const code: SessionTab = {
 };
 const editorPlaceholder = { key: editorContainerKey, kind: 'editor-container', title: '编辑器' };
 const browserPlaceholder = { key: browserContainerKey, kind: 'browser-container', title: '浏览器' };
+const terminalPlaceholder = { key: terminalContainerKey, kind: 'terminal-container', title: '终端' };
 // The terminal provider validates resource ids as UUIDv7.
 const terminalId = (n: number) =>
   `0199a8ee-1111-7000-8000-${String(n).padStart(12, '0')}`;
@@ -123,10 +125,20 @@ it('migrates files, terminals and browsers into their containers at the first ad
   );
   const restored = readWorkspaceLayout('mixed-v1');
   // The tree tab is retired; placeholders sit where the first adopted tab used to be.
-  expect(restored?.tabs).toEqual([doc, editorPlaceholder, browserPlaceholder]);
+  expect(restored?.tabs).toEqual([
+    doc,
+    editorPlaceholder,
+    browserPlaceholder,
+    terminalPlaceholder
+  ]);
   expect(restored?.containers?.editor?.subTabs).toEqual([code]);
+  // Terminals now migrate to their own top-level container, not the editor dock.
   expect(restored?.containers?.editor?.terminalPanel).toMatchObject({
-    open: true,
+    open: false,
+    subTabs: [],
+    activeSub: null
+  });
+  expect(restored?.containers?.terminal).toEqual({
     subTabs: [terminalTab(terminalId(1))],
     activeSub: null
   });
@@ -142,7 +154,7 @@ it('migrates files, terminals and browsers into their containers at the first ad
   // The migration result is validated and persisted, so the next read sees v2.
   expect(JSON.parse(localStorage.getItem(workspaceLayoutKey('mixed-v1'))!).version).toBe(2);
 });
-it('maps the v1 active selection onto files, browsers and the terminal panel respectively', () => {
+it('maps the v1 active selection onto files, browsers and the terminal container respectively', () => {
   localStorage.setItem(
     workspaceLayoutKey('active-terminal'),
     JSON.stringify({
@@ -153,12 +165,10 @@ it('maps the v1 active selection onto files, browsers and the terminal panel res
     })
   );
   const terminalActive = readWorkspaceLayout('active-terminal');
-  expect(terminalActive?.active).toBe(editorContainerKey);
-  expect(terminalActive?.containers?.editor?.activeSub).toBe(
-    `resource:terminal:${terminalId(2)}`
-  );
-  expect(terminalActive?.containers?.editor?.terminalPanel).toMatchObject({
-    open: true,
+  expect(terminalActive?.tabs).toEqual([terminalPlaceholder]);
+  expect(terminalActive?.active).toBe(terminalContainerKey);
+  expect(terminalActive?.containers?.editor).toBeUndefined();
+  expect(terminalActive?.containers?.terminal).toEqual({
     activeSub: `resource:terminal:${terminalId(2)}`,
     subTabs: [terminalTab(terminalId(1)), terminalTab(terminalId(2))]
   });
@@ -216,23 +226,29 @@ it('falls back through the corruption chain: broken v2, then v1 migration, then 
 it('round-trips a strict v2 layout with containers, placeholders and closed entries', () => {
   const layout = {
     version: 2 as const,
-    tabs: [doc, editorPlaceholder, browserPlaceholder],
+    tabs: [doc, editorPlaceholder, browserPlaceholder, terminalPlaceholder],
     active: editorContainerKey,
     containers: {
       editor: {
         subTabs: [code],
         activeSub: code.key,
         tree: { width: 320, collapsed: false },
+        // Docked terminals migrate to their container on write, so a strict v2
+        // layout round-trips only with an empty legacy panel.
         terminalPanel: {
           open: true,
           height: 240,
-          subTabs: [terminalTab(terminalId(1))],
-          activeSub: `resource:terminal:${terminalId(1)}`
+          subTabs: [],
+          activeSub: null
         }
       },
       browser: {
         subTabs: [{ key: 'browser', kind: 'browser', title: '浏览器' } as SessionTab],
         activeSub: 'browser'
+      },
+      terminal: {
+        subTabs: [terminalTab(terminalId(2)), terminalTab(terminalId(3))],
+        activeSub: `resource:terminal:${terminalId(3)}`
       }
     },
     full: true,
@@ -244,6 +260,12 @@ it('round-trips a strict v2 layout with containers, placeholders and closed entr
         index: 1,
         order: ['interaction:closed', doc.key],
         container: 'browser' as const
+      },
+      {
+        tab: terminalTab(terminalId(4)),
+        index: 2,
+        order: [doc.key, `resource:terminal:${terminalId(4)}`],
+        container: 'terminal' as const
       }
     ]
   };
@@ -259,6 +281,7 @@ it('validates placeholders, sub descriptors, caps and attribution on read', () =
         editorPlaceholder,
         { key: 'editor-container', kind: 'editor-container', title: '重复占位' },
         { key: 'browser-container', kind: 'browser-container', title: '浏览器' },
+        { key: 'terminal-container', kind: 'terminal-container', title: '终端' },
         // A placeholder key that does not match its kind is not a placeholder.
         { key: 'fake', kind: 'editor-container', title: '伪造' }
       ],
@@ -301,13 +324,26 @@ it('validates placeholders, sub descriptors, caps and attribution on read', () =
             }
           ],
           activeSub: 'interaction:missing'
+        },
+        terminal: {
+          subTabs: [
+            terminalTab(terminalId(2)),
+            terminalTab(terminalId(2)),
+            // Non-terminal resources never join the terminal container.
+            { key: 'x', kind: 'resource', provider: 'preview', resourceId: 'x', version: 1, title: 'x' }
+          ],
+          activeSub: `resource:terminal:${terminalId(2)}`
         }
       },
       full: false
     })
   );
   const restored = readWorkspaceLayout('validated');
-  expect(restored?.tabs).toEqual([editorPlaceholder, browserPlaceholder]);
+  expect(restored?.tabs).toEqual([
+    editorPlaceholder,
+    browserPlaceholder,
+    terminalPlaceholder
+  ]);
   expect(restored?.containers?.editor?.subTabs).toEqual([code]);
   expect(restored?.containers?.editor?.tree).toEqual({});
   expect(restored?.containers?.editor?.terminalPanel?.subTabs).toEqual([terminalTab(terminalId(1))]);
@@ -315,6 +351,10 @@ it('validates placeholders, sub descriptors, caps and attribution on read', () =
   expect(restored?.containers?.browser?.subTabs).toEqual([browserPage('a')]);
   // A stale container selection is cleared, never resurrected.
   expect(restored?.containers?.browser?.activeSub).toBeNull();
+  expect(restored?.containers?.terminal).toEqual({
+    subTabs: [terminalTab(terminalId(2))],
+    activeSub: `resource:terminal:${terminalId(2)}`
+  });
 });
 it('caps every container sub list at one hundred nested tabs', () => {
   const files = Array.from({ length: 120 }, (_, i) => ({
@@ -325,11 +365,12 @@ it('caps every container sub list at one hundred nested tabs', () => {
     path: String(i)
   }));
   const pages = Array.from({ length: 105 }, (_, i) => browserPage(`p${i}`));
+  const terminals = Array.from({ length: 105 }, (_, i) => terminalTab(terminalId(i + 1)));
   localStorage.setItem(
     workspaceLayoutKey('capped'),
     JSON.stringify({
       version: 2,
-      tabs: [editorPlaceholder, browserPlaceholder],
+      tabs: [editorPlaceholder, browserPlaceholder, terminalPlaceholder],
       active: null,
       containers: {
         editor: {
@@ -338,7 +379,8 @@ it('caps every container sub list at one hundred nested tabs', () => {
           tree: {},
           terminalPanel: { open: false, subTabs: [], activeSub: null }
         },
-        browser: { subTabs: pages, activeSub: null }
+        browser: { subTabs: pages, activeSub: null },
+        terminal: { subTabs: terminals, activeSub: null }
       },
       full: false
     })
@@ -346,6 +388,7 @@ it('caps every container sub list at one hundred nested tabs', () => {
   const restored = readWorkspaceLayout('capped');
   expect(restored?.containers?.editor?.subTabs).toHaveLength(100);
   expect(restored?.containers?.browser?.subTabs).toHaveLength(100);
+  expect(restored?.containers?.terminal?.subTabs).toHaveLength(100);
 });
 it('drops closed entries whose container attribution contradicts their kind', () => {
   localStorage.setItem(
@@ -363,6 +406,20 @@ it('drops closed entries whose container attribution contradicts their kind', ()
           container: 'browser'
         },
         { tab: browserPage('bad'), index: 0, order: ['interaction:bad'], container: 'editor' },
+        {
+          tab: terminalTab(terminalId(5)),
+          index: 0,
+          order: [`resource:terminal:${terminalId(5)}`],
+          container: 'terminal'
+        },
+        // Terminals no longer belong to the editor dock.
+        {
+          tab: terminalTab(terminalId(6)),
+          index: 0,
+          order: [`resource:terminal:${terminalId(6)}`],
+          container: 'editor',
+          panel: 'terminal'
+        },
         { tab: doc, index: 0, order: [doc.key] }
       ]
     })
@@ -370,6 +427,12 @@ it('drops closed entries whose container attribution contradicts their kind', ()
   const restored = readWorkspaceLayout('closed-check');
   expect(restored?.closed).toEqual([
     { tab: browserPage('ok'), index: 0, order: ['interaction:ok'], container: 'browser' },
+    {
+      tab: terminalTab(terminalId(5)),
+      index: 0,
+      order: [`resource:terminal:${terminalId(5)}`],
+      container: 'terminal'
+    },
     { tab: doc, index: 0, order: [doc.key] }
   ]);
 });
