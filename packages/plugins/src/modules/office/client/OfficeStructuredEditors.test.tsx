@@ -922,6 +922,25 @@ it('inserts a column break from the Divider menu after the caret paragraph', asy
   );
 });
 
+it('states why a section break is unavailable when no editable paragraph holds the caret', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一节', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分节符.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  for (const name of ['下一页分节符', '连续分节符', '偶数页分节符', '奇数页分节符']) {
+    const entry = await screen.findByRole('button', { name });
+    expect((entry as HTMLButtonElement).disabled).toBe(true);
+    expect(entry.getAttribute('title')).toBe('请将光标放在可编辑的正文段落中');
+  }
+});
+
 it('inserts a section break from the Divider menu at the caret paragraph', async () => {
   view.result = {
     inspect: {

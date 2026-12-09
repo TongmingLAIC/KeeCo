@@ -3758,49 +3758,34 @@ export function OfficeTextEditor({
       {interfaceCopy('分栏符')}
     </TextButton>
   );
+  // Every section break entry states why it cannot run, the way the page and
+  // column break entries already do; the caret reason is the same one.
+  const sectionBreakToolFor = (
+    breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage',
+    label: string,
+    enabledTitle: string
+  ) => (
+    <TextButton
+      type="text"
+      title={
+        sectionBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : interfaceCopy(enabledTitle)
+      }
+      disabled={sectionBreakUnavailable}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => insertSectionBreak(breakType)}
+    >
+      {interfaceCopy(label)}
+    </TextButton>
+  );
   const sectionBreakTool: Partial<
     Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
   > = {
-    nextPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('nextPage')}
-      >
-        {interfaceCopy('下一页分节符')}
-      </TextButton>
-    ),
-    continuous: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('continuous')}
-      >
-        {interfaceCopy('连续分节符')}
-      </TextButton>
-    ),
-    evenPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('evenPage')}
-      >
-        {interfaceCopy('偶数页分节符')}
-      </TextButton>
-    ),
-    oddPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('oddPage')}
-      >
-        {interfaceCopy('奇数页分节符')}
-      </TextButton>
-    )
+    nextPage: sectionBreakToolFor('nextPage', '下一页分节符', '从下一页开始新的一节'),
+    continuous: sectionBreakToolFor('continuous', '连续分节符', '在同一页开启新的一节'),
+    evenPage: sectionBreakToolFor('evenPage', '偶数页分节符', '从下一个偶数页开始新的一节'),
+    oddPage: sectionBreakToolFor('oddPage', '奇数页分节符', '从下一个奇数页开始新的一节')
   };
   const insertTools = (
     <OfficeWordInsertPanel
