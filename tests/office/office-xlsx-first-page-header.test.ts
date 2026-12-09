@@ -66,6 +66,20 @@ test('turns it off without dropping existing header text', () => {
   expect(flagOf(saved.document)).toBe(false);
 });
 
+test('writing header text into a self-closing headerFooter keeps its flags', () => {
+  const engine = new XlsxFormatEngine();
+  const source = fixture('<headerFooter differentFirst="1" scaleWithDoc="0"/>');
+  const saved = engine.apply(source, [
+    { type: 'setPrintHeaderFooter', sheetId: 's1', header: 'Report' }
+  ]);
+  const xml = sheetXml(saved.document);
+  // Rebuilding the self-closing tag must not drop differentFirst/scaleWithDoc.
+  expect(xml).toContain('differentFirst="1"');
+  expect(xml).toContain('scaleWithDoc="0"');
+  expect(xml).toContain('<oddHeader>Report</oddHeader>');
+  expect(flagOf(saved.document)).toBe(true);
+});
+
 test('declares setHeaderFooterFirstPage in capabilities', () => {
   const engine = new XlsxFormatEngine();
   expect(engine.capabilities()['commands']).toContain('setHeaderFooterFirstPage');
