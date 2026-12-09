@@ -890,6 +890,30 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('writes header and footer distances when creating page margins', () => {
+    const engine = new DocxFormatEngine();
+    // A section with page size but no pgMar: setting a distance must create
+    // pgMar carrying header/footer, not silently drop them.
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { headerDistancePt: 36, footerDistancePt: 54 } }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:header="720"');
+    expect(xml).toContain('w:footer="1080"');
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
