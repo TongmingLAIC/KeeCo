@@ -70,6 +70,20 @@ function columnBreaksOf(document: Uint8Array) {
   return sheets[0]!.columnPageBreaks;
 }
 
+function rowBreaksOf(document: Uint8Array) {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+    rowPageBreaks?: number[];
+  }>;
+  return sheets[0]!.rowPageBreaks;
+}
+
+function paperSizeOf(document: Uint8Array): string | undefined {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{ paperSize?: string }>;
+  return sheets[0]!.paperSize;
+}
+
 test('adds and removes manual column page breaks', () => {
   const engine = new XlsxFormatEngine();
   const added = engine.apply(fixture(), [
@@ -95,6 +109,86 @@ test('adds and removes manual column page breaks', () => {
     engine.apply(fixture(), [
       { type: 'setColumnPageBreak', sheetId: 's1', columns: [], enabled: true }
     ])
+  ).toThrow();
+});
+
+test('adds and removes manual row page breaks', () => {
+  const engine = new XlsxFormatEngine();
+  const added = engine.apply(fixture(), [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10, 5], enabled: true }
+  ]);
+  expect(rowBreaksOf(added.document)).toEqual([5, 10]);
+  const part = parseZip(added.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toContain('<rowBreaks>');
+  expect(xml).toContain('id="5"');
+  expect(xml).toContain('id="10"');
+  const removedOne = engine.apply(added.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [5], enabled: false }
+  ]);
+  expect(rowBreaksOf(removedOne.document)).toEqual([10]);
+  const cleared = engine.apply(removedOne.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10], enabled: false }
+  ]);
+  expect(rowBreaksOf(cleared.document)).toBeUndefined();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setRowPageBreak', sheetId: 's1', rows: [], enabled: true }])
+  ).toThrow();
+});
+
+test('adds breaks inside a self-closing colBreaks/rowBreaks instead of after it', () => {
+  const engine = new XlsxFormatEngine();
+  const column = engine.apply(fixture('<colBreaks count="0" manualBreakCount="0"/>'), [
+    { type: 'setColumnPageBreak', sheetId: 's1', columns: [3], enabled: true }
+  ]);
+  const colXml = new TextDecoder().decode(
+    readPartBytes(
+      parseZip(column.document).entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!,
+      createNodeHost()
+    )
+  );
+  // The <brk> must sit inside <colBreaks>, not beside it as a worksheet child.
+  expect(colXml).toContain('<colBreaks count="1" manualBreakCount="1"><brk id="3"');
+  expect(columnBreaksOf(column.document)).toEqual([3]);
+
+  const row = engine.apply(fixture('<rowBreaks count="0" manualBreakCount="0"/>'), [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [4], enabled: true }
+  ]);
+  const rowXml = new TextDecoder().decode(
+    readPartBytes(
+      parseZip(row.document).entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!,
+      createNodeHost()
+    )
+  );
+  expect(rowXml).toContain('<rowBreaks count="1" manualBreakCount="1"><brk id="4"');
+  expect(rowBreaksOf(row.document)).toEqual([4]);
+});
+
+test('sets the paper size, creating pageSetup when absent and keeping orientation', () => {
+  const engine = new XlsxFormatEngine();
+  const a3 = engine.apply(fixture('<pageSetup orientation="landscape"/>'), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'A3' }
+  ]);
+  expect(paperSizeOf(a3.document)).toBe('A3');
+  expect(orientationOf(a3.document)).toBe('landscape');
+  const part = parseZip(a3.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  expect(new TextDecoder().decode(readPartBytes(part, createNodeHost()))).toContain(
+    'paperSize="8"'
+  );
+  const legal = engine.apply(fixture(), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'Legal' }
+  ]);
+  expect(paperSizeOf(legal.document)).toBe('Legal');
+});
+
+test('rejects an unknown paper size', () => {
+  const engine = new XlsxFormatEngine();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setPaperSize', sheetId: 's1', paperSize: 'A2' as never }])
   ).toThrow();
 });
 
