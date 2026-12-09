@@ -1,17 +1,5 @@
 import { createStarmapPlugin, starmapPackage } from '@keeco/plugins/starmap';
 import { verifyDriverInstallation } from '@keeco/computer-use-cua';
-import { SqlEgressAuditStore } from '@keeco/connections';
-import { RepositorySubmissions } from '@keeco/repository-hosting';
-import {
-  ConnectorConnectionInteractions,
-  ConnectorToolTarget,
-  createConnectorRunAuthorityPlugin
-} from '@keeco/execution-plane';
-import { SqlAuthorizationAuditStore, readResourceUserAccount } from '@keeco/identity';
-import { authMethodRegistration } from '@keeco/plugins/composition';
-import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
-import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
-import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/linkee-community';
 import {
   ActiveBrowserResources,
@@ -27,24 +15,11 @@ import {
   discoverNativeTargetTools,
   type NativeToolInvoker
 } from '@keeco/execution-plane';
-import { createAuthorizationPortPlugin } from '@keeco/identity';
-import {
-  WEB_HOST_FACTS,
-  connectionsProjection,
-  createConnectionsPlugin,
-  createConnectionsToolsPlugin,
-  createDeviceCodeAuthMethod,
-  createEgressPlugin,
-  createHostFactsPlugin,
-  createMcpAuthMethod,
-  createOAuthPkceAuthMethod,
-  createSecretInputAuthMethod
-} from '@keeco/plugins/connections';
-import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
-import { postgresEngine } from '@keeco/storage';
-import { orgSnapshotLoader } from '../org-sync-source.js';
 import { StandardMcpSession } from '../standard-mcp-session.js';
-import { loadRepositoryOAuthFile, repositoryDnsOptions } from '../repository-authorization.js';
+import {
+  assembleConnectionsPlane,
+  assembleConnectorProviders
+} from '../composition/web/connections-assembly.js';
 import type { NativeToolsScope } from './native-tools.js';
 
 /** @internal */
@@ -59,8 +34,6 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     config,
     connectionCoreStore,
     credentialStore,
-    deviceOwnerScopeOf,
-    deviceTrust,
     feishuChannel,
     identity,
     installedMcp,
@@ -81,107 +54,21 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     standardPlugins,
     workflowTaskTarget
   } = d;
-  if (credentialStore) {
-    // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
-    // 平台事实 + 出站网关先于连接条目挂载；连接条目按新模型取核心存储。
-    await composition.mount({
-      name: '@keeco/identity/authorization',
-      plugin: createAuthorizationPortPlugin({
-        hostAuthority: 'account',
-        auditRequired: true,
-        auditSink: (entry) => {
-          if (!pool) throw new Error('authorization_audit_unavailable');
-          return new SqlAuthorizationAuditStore(postgresEngine(pool, { detached: true })).append(
-            entry
-          );
-        }
-      })
-    });
-    await composition.mount({
-      name: '@keeco/connections/host-facts',
-      plugin: createHostFactsPlugin(WEB_HOST_FACTS)
-    });
-    await composition.mount({
-      name: '@keeco/connections/egress',
-      plugin: createEgressPlugin({
-        auditRequired: true,
-        auditSink: (entry) => {
-          if (!pool) throw new Error('egress_audit_unavailable');
-          return new SqlEgressAuditStore(postgresEngine(pool, { detached: true })).append(entry);
-        }
-      })
-    });
-    await composition.mount({
-      name: '@keeco/plugins/connections',
-      projection: connectionsProjection,
-      plugin: createConnectionsPlugin({
-        resolveAccountId: async (tenantId, userId, reader) =>
-          reader || pool
-            ? ((await readResourceUserAccount(reader ?? pool!, { id: userId, tenantId }))
-                ?.accountId ?? null)
-            : null,
-        // 授权引擎与调用面（§4.4/§4.6）：缺数据库时如实地不可用，不降级。
-        ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
-        egress: runtime.context.egress,
-        hostFacts: WEB_HOST_FACTS,
-        captureLegacyUse: captureAccountPlugin,
-        captureProviderUse: captureAccountPlugin,
-        authorization: runtime.context.authorization,
-        evaluatorPort: runtime.context.authorization,
-        deviceScope: pool ? { ownerScopeOf: deviceOwnerScopeOf } : null
-      })
-    });
-    // 认证方式（§12）：授权流程只在面向用户的宿主上发起；CLI 是桌面能力。
-    await composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-device-code',
-        createDeviceCodeAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-oauth-pkce',
-        createOAuthPkceAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-secret-input',
-        createSecretInputAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-mcp',
-        createMcpAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
-    await composition.mount({
-      name: '@keeco/connections/tools',
-      plugin: createConnectionsToolsPlugin({
-        registry: () => runtime.context.connections?.registry ?? null,
-        host: () => WEB_HOST_FACTS
-      })
-    });
-  }
-  // The device connector reads live Cordis state through the SAME port; it
-  // is mounted only where an account authority can resolve the presented
-  // token — otherwise the list would be an always-empty fabrication. It also
-  // declares `inject: ['connections']`, so it can only mount where the
-  // connections host above exists (i.e. with a credential store).
-  if (credentialStore && deviceTrust && accountIdentity)
-    await composition.mount({
-      name: '@keeco/plugins/device-link',
-      plugin: createWebDeviceLinkPlugin(
-        deviceTrust,
-        async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
-      )
-    });
+  const connectionsPlane = await assembleConnectionsPlane({
+    pool,
+    runtime,
+    secretsBox,
+    nativePluginAdmission: d.nativePluginAdmission,
+    deviceTrustForPrincipal: d.deviceTrustForPrincipal,
+    documentStore: d.documentStore,
+    artifacts,
+    coreMemory: d.coreMemory,
+    credentialStore,
+    captureAccountPlugin,
+    connectionCoreStore,
+    runtimePluginControls,
+    accountIdentity
+  });
   if (standardPlugins)
     await composition.mount({ name: starmapPackage, plugin: createStarmapPlugin() });
   const projectWorkspace =
@@ -219,88 +106,28 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
       )
     }
   ]);
-  const repositoryOAuthConfigs = credentialStore
-    ? loadRepositoryOAuthFile(config.repositoryOAuthFile)
-    : {};
-  const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
-  if (credentialStore) {
-    const repositoryOptions: import('@keeco/repository-hosting').RepositoryHostingOptions = {
-      ...repositoryDns,
-      ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
-      ...(projectRepositories ? { push: projectRepositories } : {}),
-      ...(projectRepositoryClones
-        ? {
-            cloneJobs: projectRepositoryClones,
-            cloneProject: ({ request, ...input }) =>
-              projectRepositoryClones.start({ ...input, ...request })
-          }
-        : {})
-    };
-    await composition.mount({
-      name: '@keeco/plugins/github',
-      plugin: createGithubProviderPlugin({
-        ...options.repositoryHosting?.github,
-        ...repositoryOptions,
-        ...(repositoryOAuthConfigs.github && { oauth: repositoryOAuthConfigs.github })
-      })
-    });
-    await composition.mount({
-      name: '@keeco/plugins/gitee',
-      plugin: createGiteeProviderPlugin({
-        ...options.repositoryHosting?.gitee,
-        ...repositoryOptions,
-        ...(repositoryOAuthConfigs.gitee && { oauth: repositoryOAuthConfigs.gitee })
-      })
-    });
-  }
-  if (credentialStore || feishuChannel) {
-    const directory =
-      pool && secretsBox ? orgSnapshotLoader(pool, secretsBox, captureFeishu) : null;
-    await composition.mountAll([
-      {
-        name: '@keeco/plugins/feishu',
-        plugin: createFeishuPlugin({
-          appAuth: authMethodRegistration(
-            '@keeco/connections/auth-client-credentials',
-            createFeishuAppAuthMethod(),
-            runtimePluginControls
-          ).plugin,
-          kind: 'web',
-          ...(feishuChannel ? { channel: feishuChannel.plugin } : {}),
-          ...(directory
-            ? { directory: (tenantId, hostname) => directory(tenantId, 'feishu', hostname) }
-            : {}),
-          connections: !!credentialStore
-        })
-      }
-    ]);
-  }
-  const connectionService = credentialStore ? runtime.context.connections.service : null;
-  const connectorRunAuthority = createConnectorRunAuthorityPlugin({
-    store: runStore,
-    hostAuthority: 'account',
-    proofActive: runActorActive
-  });
-  if (credentialStore)
-    await composition.mount({
-      name: '@keeco/execution-plane/connector-run-authority',
-      plugin: connectorRunAuthority.plugin
-    });
-  preparedConnectorAuthority.current = connectorRunAuthority;
-  const connectionInteractions = d.apiRunLedger
-    ? new ConnectorConnectionInteractions({
-        store: runStore,
-        ledger: d.apiRunLedger,
-        invocation: connectorRunAuthority.invocationOf,
-        principalOf: connectorRunAuthority.principalOf,
-        actorActive: runActorActive
-      })
-    : undefined;
-  const connectorTarget = new ConnectorToolTarget({
-    store: runStore,
-    connections: () => connectionService,
-    connectionInvocation: connectorRunAuthority.invocationOf,
-    connectionPrincipalOf: (facts) => connectorRunAuthority.principalOf(facts.runId)
+  const {
+    repositoryOAuthConfigs,
+    repositoryDns,
+    connectionService,
+    connectionInteractions,
+    connectorTarget
+  } = await assembleConnectorProviders({
+    pool,
+    runtime,
+    config,
+    credentialStore,
+    projectRepositories,
+    projectRepositoryClones,
+    repositoryHosting: options.repositoryHosting,
+    feishuChannel,
+    secretsBox,
+    captureFeishu,
+    runtimePluginControls,
+    runStore,
+    runActorActive,
+    preparedConnectorAuthority,
+    apiRunLedger: d.apiRunLedger
   });
   // WP07: the browser.* ledger target mounts under the SAME condition the
   // interaction block later composes the provider (config + database +
@@ -376,6 +203,7 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
       config.runtime.workspaceId
     );
   return {
+    ...connectionsPlane,
     projectWorkspace,
     projectRepositories,
     projectRepositoryClones,
