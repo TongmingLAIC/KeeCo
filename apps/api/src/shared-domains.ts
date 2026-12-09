@@ -14,6 +14,7 @@ import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlig
 import { dataOwnerOf, requestOwner, type Host, type HostActor, type StoredHost } from './host.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
+import type { registerManagementApplication } from './management-application.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { registerModelStorePublication } from './model-store-publication.js';
@@ -40,6 +41,8 @@ import type { SessionMeetings } from './session-meetings.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
+import type { ManagementStorage } from './storage/management-storage.js';
+import { registerTelemetryRoutes } from './telemetry.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 
@@ -84,6 +87,7 @@ const domains = {
             .catch(() => false)
       });
   },
+  telemetry: plain(registerTelemetryRoutes),
   runs: plain(registerRunRoutes),
   sessionFeedback: (
     app: FastifyInstance,
@@ -98,11 +102,13 @@ const domains = {
   sessionMonitor: (
     app: FastifyInstance,
     host: Host,
-    options: Pick<MonitorOptions, 'store' | 'permits' | 'requests' | 'hydrateItems'>
+    options: Pick<MonitorOptions, 'store' | 'requests' | 'hydrateItems'>
   ) =>
     registerManagementSessionMonitor(app, {
       engine: stored(host).engine,
       workspaceId: host.workspaceId,
+      permits: (user, permission) =>
+        host.manages({ tenantId: user.tenantId, userId: user.id }, permission),
       ...options
     }),
   sessionMeetings: (app: FastifyInstance, _host: Host, meetings: SessionMeetings) =>
@@ -193,7 +199,25 @@ const domains = {
     options: Omit<Options<typeof registerNotificationRoutes>, 'resolveActor'>
   ) => registerNotificationRoutes(app, { ...options, resolveActor: host.actor }),
   runtimeModes: plain(registerRuntimeModeRoutes),
-  modelCatalog: plain(registerModelCatalogRoutes),
+  /** A grant names the actor's own tenant, or an active team or user of it. */
+  modelCatalog: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<Options<typeof registerModelCatalogRoutes>, 'validateGrantSubject'>
+  ) =>
+    registerModelCatalogRoutes(app, {
+      ...options,
+      validateGrantSubject: async (actor, scope, subjectId) => {
+        if (scope === 'tenant') return subjectId === actor.tenantId;
+        const found = await stored(host).engine.query(
+          scope === 'user'
+            ? "SELECT 1 FROM identity_users WHERE id=? AND tenant_id=? AND status='active'"
+            : "SELECT 1 FROM teams WHERE id=? AND tenant_id=? AND status='active' AND NOT deleted",
+          [subjectId, actor.tenantId]
+        );
+        return found.rows.length > 0;
+      }
+    }),
   modelStorePublication: plain(registerModelStorePublication),
   communityModelHub: (
     app: FastifyInstance,
@@ -239,7 +263,17 @@ const domains = {
   capabilityPermissions: plain(registerCapabilityPermissionRoutes),
   feishuPermissions: plain(registerFeishuPermissionRoutes),
   outboundEnrollment: plain(registerOutboundEnrollmentRoutes),
-  enterpriseCodes: plain(registerEnterpriseCodeRoutes),
+  /** A null service keeps the routes mounted and answers 503 identity_unavailable. */
+  enterpriseCodes: (
+    app: FastifyInstance,
+    host: Host,
+    codes: Options<typeof registerEnterpriseCodeRoutes>['codes']
+  ) =>
+    registerEnterpriseCodeRoutes(app, {
+      codes,
+      authorize: host.manages,
+      resolveActor: host.manager
+    }),
   /** The management application is generic over each host's stores, so the host registers it. */
   managementApplication: (
     app: FastifyInstance,
@@ -290,6 +324,43 @@ export function productDomains(app: FastifyInstance, host: Host): ProductDomains
     }
   };
 }
+
+type ManagementOptions<A, Tx> = Parameters<typeof registerManagementApplication<A, Tx>>[1];
+
+/**
+ * The management application's options on either host: its stores and whom a
+ * management request acts as are the same everywhere; a host adds its
+ * credentials and how it judges usage and tenant permissions.
+ */
+export function managementApplicationOptions<A, Tx>(
+  host: Host,
+  stores: ManagementStorage<Tx>,
+  own: Pick<ManagementOptions<A, Tx>, 'credentials' | 'loginHosts' | 'orgSyncProvider'> & {
+    tags: ManagementOptions<A, Tx>['tags']['service'];
+    usage: Omit<ManagementOptions<A, Tx>['usage'], 'store'>;
+    tenants: Pick<ManagementOptions<A, Tx>['tenants'], 'authorize' | 'authorizePlatform'>;
+  }
+): ManagementOptions<A, Tx> {
+  const { tags, usage, tenants, ...rest } = own;
+  return {
+    ...rest,
+    ops: stores.ops,
+    databaseMonitor: stores.databaseMonitor,
+    audit: stores.audit,
+    enterpriseAuth: stores.enterpriseAuth,
+    teams: stores.teams,
+    directory: stores.directory,
+    monthly: stores.monthly,
+    branding: stores.branding,
+    usage: { ...usage, store: stores.usage },
+    tags: { service: tags, resolveActor: host.actor },
+    tenants: { ...tenants, store: stores.tenants, resolveActor: host.manager }
+  };
+}
+
+/** The management permission a model catalog route asks for. */
+export const modelCatalogPermission = (request: FastifyRequest) =>
+  request.routeOptions.url?.startsWith('/api/v1/model-grants') ? 'model.grant' : 'model.manage';
 
 /**
  * The model catalog's actor for a request. `admin` is the host's judgment of

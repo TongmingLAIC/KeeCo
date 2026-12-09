@@ -26,7 +26,6 @@ import {
   nativeCurrentRunContext,
   nativeSessionHistoryContext,
   officeEvidenceAuthorizer,
-  recordSessionDecisions,
   sessionPluginComposition,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
@@ -61,6 +60,7 @@ import { createLocalOfficeWorkingResourceContributor } from '../local-office-wor
 import { createLocalRunCompaction } from '../local-session-compaction.js';
 import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
+import { humanDecisionHooks, runBindingReader, runUnfinished } from '../run-orchestration.js';
 import type { SessionPluginsScope } from './session-plugins.js';
 
 /** @internal */
@@ -154,14 +154,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     const invocation = catalogInvocationResolver({
       nativeModelDispatch: true,
       ledger: sqliteRunLedger,
-      runs: {
-        loadRunBinding: async (id) => {
-          const run = await runs.store.getRun(id);
-          return run
-            ? { tenantId: run.tenantId, workspaceId: run.workspaceId, binding: run.binding }
-            : null;
-        }
-      }
+      runs: runBindingReader(runs.store)
     });
     // ONE route-application path for the desktop host: the catalog-change
     // hook AND the lazy first-use resolution both replace the whole governed
@@ -349,10 +342,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     d.localGraphCompositions = new GraphSessionCompositions({
       owner: d.runtime.context,
       plugins: loadLocalSessionComposition,
-      active: async (runId) => {
-        const run = await runs.store.getRun(runId);
-        return !!run && !['succeeded', 'failed', 'canceled'].includes(run.status);
-      }
+      active: runUnfinished(runs.store)
     });
     app.addHook('onClose', () => d.localGraphCompositions!.close());
     if (d.localAgents) {
@@ -413,12 +403,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         runs.store,
         sqliteRunLedger
       ),
-      decisionSetup: (agent, runId) => humanDecisions.setup(agent, runId),
-      decisionIdle: async (agent, runId) => {
-        await humanDecisions.sync(agent);
-        const run = await runs.store.getRun(runId);
-        if (run) await recordSessionDecisions(sessions.store, run, agent);
-      },
+      ...humanDecisionHooks(humanDecisions, runs.store, sessions.store),
       ...(d.localPermissions
         ? {
             approvals: {

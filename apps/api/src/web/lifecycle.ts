@@ -1,4 +1,5 @@
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
+import { managementApplicationOptions } from '../shared-domains.js';
 import { CLOUD_PEER_SESSION_PATHS } from '../cloud-peer-sessions.js';
 import { INTERACTION_NODE_BROKER_PREFIX } from '../interaction-node-broker.js';
 import { INTERACTION_NODE_PATH } from '../interaction-node-ws.js';
@@ -107,85 +108,75 @@ export async function composeLifecycle(d: DispatchScope) {
       })
     );
     d.product.managementApplication((app) =>
-      registerManagementApplication(app, {
-        ops: managementStores.ops,
-        usage: {
-          store: managementStores.usage,
-          resolveActor: (request) => request.sessionPrincipal?.user ?? null,
-          authorize: hasTenantPermission,
-          authorizePlatform: async (userId) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            return (
-              !!scope &&
-              scope.tenantId === '' &&
-              scope.userId === userId &&
-              !!d.resourceAuthorization &&
-              (
-                await d.resourceAuthorization.authorize({
-                  subjectId: userId,
-                  scope: { kind: 'platform' },
-                  permission: 'tenant.manage'
-                })
-              ).allowed
-            );
-          }
-        },
-        databaseMonitor: managementStores.databaseMonitor,
-        audit: managementStores.audit,
-        enterpriseAuth: managementStores.enterpriseAuth,
-        orgSyncProvider: async (tenantId, provider) => {
-          if (!secretsBox || !directoryReader(provider)) return;
-          try {
-            await captureFeishu(tenantId);
-            return 'feishu';
-          } catch (error) {
-            if (!(error instanceof PluginUnavailableError)) throw error;
-          }
-        },
-        teams: managementStores.teams,
-        directory: managementStores.directory,
-        monthly: managementStores.monthly,
-        branding: managementStores.branding,
-        ...(secretsBox
-          ? { loginHosts: { store: managementStores.loginHosts, secrets: secretsBox } }
-          : {}),
-        tags: {
-          service: runtime.context.tags.tags,
-          resolveActor: host.actor
-        },
-        credentials: {
-          resolvePrincipal: async (request) => {
-            const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
-            return token ? accountIdentity.resolve(token) : null;
+      registerManagementApplication(
+        app,
+        managementApplicationOptions(host, managementStores, {
+          usage: {
+            resolveActor: (request) => request.sessionPrincipal?.user ?? null,
+            authorize: hasTenantPermission,
+            authorizePlatform: async (userId) => {
+              const scope = managementRequestContext.getStore()?.scope;
+              return (
+                !!scope &&
+                scope.tenantId === '' &&
+                scope.userId === userId &&
+                !!d.resourceAuthorization &&
+                (
+                  await d.resourceAuthorization.authorize({
+                    subjectId: userId,
+                    scope: { kind: 'platform' },
+                    permission: 'tenant.manage'
+                  })
+                ).allowed
+              );
+            }
           },
-          applyScope: async (request, scope) => {
-            const user = await identity.userById(scope.userId);
-            if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId) return false;
-            if (request.sessionPrincipal)
-              request.sessionPrincipal = { ...request.sessionPrincipal, user };
-            return true;
+          orgSyncProvider: async (tenantId, provider) => {
+            if (!secretsBox || !directoryReader(provider)) return;
+            try {
+              await captureFeishu(tenantId);
+              return 'feishu';
+            } catch (error) {
+              if (!(error instanceof PluginUnavailableError)) throw error;
+            }
           },
-          service: managementSessionService,
-          cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
-        },
-        tenants: {
-          store: managementStores.tenants,
-          authorize: async (actor, permission) =>
-            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-          authorizePlatform: async (actor, permission) =>
-            Boolean(
-              d.resourceAuthorization &&
-              (
-                await d.resourceAuthorization.authorize({
-                  subjectId: actor.userId,
-                  scope: { kind: 'platform' },
-                  permission
-                })
-              ).allowed
-            ),
-          resolveActor: host.actor
-        }
-      })
+          ...(secretsBox
+            ? { loginHosts: { store: managementStores.loginHosts, secrets: secretsBox } }
+            : {}),
+          tags: runtime.context.tags.tags,
+          credentials: {
+            resolvePrincipal: async (request) => {
+              const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+              return token ? accountIdentity.resolve(token) : null;
+            },
+            applyScope: async (request, scope) => {
+              const user = await identity.userById(scope.userId);
+              if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId)
+                return false;
+              if (request.sessionPrincipal)
+                request.sessionPrincipal = { ...request.sessionPrincipal, user };
+              return true;
+            },
+            service: managementSessionService,
+            cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
+          },
+          tenants: {
+            authorize: async (actor, permission) =>
+              hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+            authorizePlatform: async (actor, permission) =>
+              Boolean(
+                d.resourceAuthorization &&
+                (
+                  await d.resourceAuthorization.authorize({
+                    subjectId: actor.userId,
+                    scope: { kind: 'platform' },
+                    permission
+                  })
+                ).allowed
+              )
+          }
+        })
+      )
     );
   }
   app.addHook('preHandler', async (request, reply) => {

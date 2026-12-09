@@ -1286,8 +1286,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     d.product.sessionMonitor({
       requests: gatewaySessionRequests(pool),
       store: unifiedSessionStore,
-      hydrateItems: peerEventRoutes.hydrateItems!,
-      permits: hasTenantPermission
+      hydrateItems: peerEventRoutes.hydrateItems!
     });
     if (deviceTrust && accountIdentity)
       await registerCloudPeerSessions(app, {

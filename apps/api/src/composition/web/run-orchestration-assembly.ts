@@ -28,7 +28,6 @@ import {
   createSkillMetadataSource,
   describeSessionSkills,
   nativeSessionHistoryContext,
-  recordSessionDecisions,
   recordSessionSkillAdoption,
   scanBridgeRecoverableRuns,
   sessionOwnershipPolicy,
@@ -58,6 +57,7 @@ import { readCatalogOnce } from '../../catalog-read-once.js';
 import type { CordisPluginDocument } from '../../cordis-plugin-catalog.js';
 import { resolveSealedSessionModule } from '../../cordis-session-binding.js';
 import type { ExecutionBindingService } from '../../execution-binding.js';
+import { humanDecisionHooks, runBindingReader, runUnfinished } from '../../run-orchestration.js';
 import type { PlatformRuntime } from '../../runtime.js';
 import { pluginLifecycleSource } from '../../session-plugin-lifecycle.js';
 import { SharedSessionPreviewHub } from '../../shared-session-preview.js';
@@ -195,15 +195,7 @@ export function assembleRunOrchestration(
       }
     : undefined;
   /** R03.1 lean reader: the run's scope + sealed binding from the run store. */
-  const apiRunBindingReader: RunBindingReader | null = runStore
-    ? {
-        loadRunBinding: async (runId: string) => {
-          const run = await runStore.getRun(runId);
-          if (!run) return null;
-          return { tenantId: run.tenantId, workspaceId: run.workspaceId, binding: run.binding };
-        }
-      }
-    : null;
+  const apiRunBindingReader: RunBindingReader | null = runStore ? runBindingReader(runStore) : null;
   const loadSessionComposition = (
     binding: ExecutionBinding,
     lifecycle?: Parameters<typeof sessionPluginComposition>[5]
@@ -263,10 +255,7 @@ export function assembleRunOrchestration(
   const graphSessionCompositions = new GraphSessionCompositions({
     owner: runtime.context,
     plugins: loadSessionComposition,
-    active: async (runId) => {
-      const run = await runStore!.getRun(runId);
-      return Boolean(run && !['succeeded', 'failed', 'canceled'].includes(run.status));
-    }
+    active: runUnfinished(runStore)
   });
   startupCleanup.borrow('graph-session-compositions', () => graphSessionCompositions.close());
   const runActorActive = async (principal: ExecutionPrincipal) =>
@@ -305,12 +294,7 @@ export function assembleRunOrchestration(
             runStore!,
             apiRunLedger
           ),
-          decisionSetup: (agent, runId) => humanDecisions!.setup(agent, runId),
-          decisionIdle: async (agent, runId) => {
-            await humanDecisions!.sync(agent);
-            const run = await runStore!.getRun(runId);
-            if (run) await recordSessionDecisions(pgSessionStore(pool!), run, agent);
-          },
+          ...humanDecisionHooks(humanDecisions!, runStore, pgSessionStore(pool!)),
           sessionPlugins: loadSessionComposition,
           pluginLifecycle: pluginLifecycleSource(pluginLifecycle!, app.log),
           // P11/V94: the bridge mounts the approval service on the generation
