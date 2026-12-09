@@ -299,11 +299,18 @@
 }
 .file-directory-workspace {
   display: flex;
+  /* The directory rail docks right of the file content (user-facing layout rule:
+     a file directory sits on the right of its window). */
+  flex-direction: row-reverse;
   flex: 1;
   min-height: 0;
   min-width: 0;
   height: 100%;
   overflow: hidden;
+}
+.file-directory-workspace .file-navigation-rail {
+  border-right: 0;
+  border-left: 1px solid var(--app-border-soft, #e5e9f0);
 }
 
 .file-system-name:hover {
