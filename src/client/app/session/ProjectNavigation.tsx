@@ -592,6 +592,17 @@ function ProjectTreeRow({
   const [limit, setLimit] = useState(5);
   const [drop, setDrop] = useState<'session' | 'before' | 'after'>();
   const [showSidebarLoading, setShowSidebarLoading] = useState(expanded);
+  // The tree children stay mounted through the collapse animation so the grid
+  // track can ease 1fr→0fr; unmounting waits for the transition to finish.
+  const [childrenMounted, setChildrenMounted] = useState(expanded);
+  useEffect(() => {
+    if (expanded) setChildrenMounted(true);
+  }, [expanded]);
+  useEffect(() => {
+    if (expanded || !childrenMounted) return;
+    const timer = window.setTimeout(() => setChildrenMounted(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [expanded, childrenMounted]);
   function toggle() {
     // Keep the shared startup notice out of the layout during manual expansion.
     setShowSidebarLoading(false);
@@ -788,6 +799,7 @@ function ProjectTreeRow({
                 onClick={toggle}
                 aria-current={selected ? 'page' : undefined}
               >
+                <ChevronRight size={13} aria-hidden className="sess-project-tree-chevron" />
                 <span className="sess-project-tree-mark" data-loading={showRowLoading || undefined}>
                   <ProjectMark
                     appearance={project.appearance}
@@ -843,43 +855,45 @@ function ProjectTreeRow({
       {firstReadPending && showSidebarLoading ? (
         <SidebarLoading label={interfaceCopy('读取会话…')} />
       ) : null}
-      {expanded && (visible.length > 0 || showMore) ? (
-        <div className="sess-project-children">
-          {visible.map((session) => (
-            <SessionProjectMenu key={session.id} session={session}>
-              <BrowserActivityRow sessionId={session.id}>
-                <SidebarLink
-                  nested
-                  draggable={false}
-                  className="sess-history-entry"
-                  to={'/session/' + encodeURIComponent(session.id)}
-                  onClick={onOpen}
-                  aria-current={session.id === activeId ? 'page' : undefined}
-                  title={sessionTitle(session)}
-                >
-                  <NativeAgentBadge
-                    iconOnly
-                    fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                    source={session.externalAgent}
-                  />
-                  <SessionHistoryLabel session={session} />
-                  <SessionActivityIndicator sessionId={session.id} />
-                </SidebarLink>
-              </BrowserActivityRow>
-            </SessionProjectMenu>
-          ))}
-          {showMore ? (
-            <SidebarItemButton
-              kind="pagination"
-              className="sess-text-button sess-history-pagination"
-              disabled={loading}
-              onClick={() =>
-                matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
-              }
-            >
-              {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
-            </SidebarItemButton>
-          ) : null}
+      {childrenMounted && (visible.length > 0 || showMore) ? (
+        <div className="sess-project-children" data-open={expanded || undefined}>
+          <div className="sess-project-children-clip" inert={!expanded || undefined}>
+            {visible.map((session) => (
+              <SessionProjectMenu key={session.id} session={session}>
+                <BrowserActivityRow sessionId={session.id}>
+                  <SidebarLink
+                    nested
+                    draggable={false}
+                    className="sess-history-entry"
+                    to={'/session/' + encodeURIComponent(session.id)}
+                    onClick={onOpen}
+                    aria-current={session.id === activeId ? 'page' : undefined}
+                    title={sessionTitle(session)}
+                  >
+                    <NativeAgentBadge
+                      iconOnly
+                      fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                      source={session.externalAgent}
+                    />
+                    <SessionHistoryLabel session={session} />
+                    <SessionActivityIndicator sessionId={session.id} />
+                  </SidebarLink>
+                </BrowserActivityRow>
+              </SessionProjectMenu>
+            ))}
+            {showMore ? (
+              <SidebarItemButton
+                kind="pagination"
+                className="sess-text-button sess-history-pagination"
+                disabled={loading}
+                onClick={() =>
+                  matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
+                }
+              >
+                {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
+              </SidebarItemButton>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

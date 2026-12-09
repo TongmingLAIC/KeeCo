@@ -548,7 +548,8 @@ it('nests sessions in the project tree and collapsing does not navigate', async 
   expect(child.getAttribute('aria-current')).toBe('page');
   const projectButton = screen.getByRole('button', { name: '个人产品' });
   fireEvent.click(projectButton);
-  expect(screen.queryByRole('link', { name: '项目中的会话' })).toBeNull();
+  // Children stay mounted for the collapse ease (inert) and unmount after it.
+  await waitFor(() => expect(screen.queryByRole('link', { name: '项目中的会话' })).toBeNull());
   fireEvent.click(projectButton);
   expect(await screen.findByRole('link', { name: '项目中的会话' })).toBeTruthy();
   expect(mocks.navigate).not.toHaveBeenCalled();

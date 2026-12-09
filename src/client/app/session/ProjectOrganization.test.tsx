@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
@@ -184,7 +186,9 @@ it('finds a grouped member by its name and restores member pins and active expan
   expect(screen.getAllByRole('button', { name: '项目a' })).toHaveLength(1);
 
   fireEvent.click(projectButton);
-  expect(pinned.queryByRole('link', { name: '会话b' })).toBeNull();
+  // Folding leaves children mounted only for the collapse ease; wait out the
+  // unmount before re-expanding.
+  await waitFor(() => expect(pinned.queryByRole('link', { name: '会话b' })).toBeNull());
   fireEvent.click(projectButton);
   expect(await pinned.findByRole('link', { name: '会话b' })).toBeTruthy();
 });
@@ -402,4 +406,55 @@ it('keeps an incomplete page available for explicit retry and appends without lo
     { projectIds: ['a'], before: cursor }
   ]);
   expect(screen.queryByRole('button', { name: '显示更多会话' })).toBeNull();
+});
+it('folds a project row through the spanning toggle: same hit area as the hover fill, inert during the ease', async () => {
+  api.sessions.mockImplementation(async (id: string) => ({
+    sessions: [
+      { id: `session-${id}`, title: `会话${id}`, lifecycle: 'open', revision: 1, updatedAt: '2026-10-21' }
+    ]
+  }));
+  nav();
+  const toggle = await screen.findByRole('button', { name: '项目a' });
+  await screen.findByRole('link', { name: '会话a' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.querySelector('.sess-project-tree-chevron')).toBeTruthy();
+  const item = toggle.closest('.sess-project-tree-item')!;
+  const wrapper = () => item.querySelector<HTMLElement>('.sess-project-children')!;
+  const clip = () => wrapper()?.querySelector<HTMLElement>('.sess-project-children-clip')!;
+  expect(wrapper()?.hasAttribute('data-open')).toBe(true);
+  expect(clip()?.hasAttribute('inert')).toBe(false);
+
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(wrapper()?.hasAttribute('data-open')).toBe(false);
+    // Children stay mounted for the collapse ease but leave the interactive tree.
+    expect(clip()?.hasAttribute('inert')).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(item.querySelector('.sess-project-children')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(wrapper()?.hasAttribute('data-open')).toBe(true);
+    expect(clip()?.hasAttribute('inert')).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('declares the fold affordances in styles: toggle-scoped hover, grid ease, chevron rotation', () => {
+  const css = readFileSync(resolve(process.cwd(), 'app/session/projects.css'), 'utf8');
+  // Hover fill follows the toggle hit area, never the bare row or selected block.
+  expect(css).toContain(':has(.sess-project-tree-name:is(:hover, :focus-visible))');
+  expect(css).not.toContain('.sess-project-tree-row:hover {');
+  // Two-way fold: grid track eases 0fr↔1fr and the chevron rotates 90° when open.
+  expect(css).toContain('grid-template-rows: 0fr');
+  expect(css).toContain('.sess-project-children[data-open]');
+  expect(css).toContain('.sess-project-tree-name[aria-expanded=\'true\'] .sess-project-tree-chevron');
+  expect(css).toContain('rotate: 90deg');
+  expect(css).toContain('transition: grid-template-rows 180ms ease-out');
+  expect(css).toContain('@media (prefers-reduced-motion: no-preference)');
 });
