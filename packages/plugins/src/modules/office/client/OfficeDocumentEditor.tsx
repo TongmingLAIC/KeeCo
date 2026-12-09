@@ -79,8 +79,9 @@ import {
   OfficeProposalChanges,
   officeProposalChanges,
   officeProposalChangeTarget,
-  sourceProposalPatches
+  officeProposalSummary
 } from './OfficeProposalChanges';
+export { officeProposalSummary } from './OfficeProposalChanges';
 import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
 import { EditorTabAction } from '@keeco/components/advanced/EditorTabStrip';
 import { useOverflowScroll } from '@keeco/components/advanced/useOverflowScroll';
@@ -117,16 +118,6 @@ function officeElementLabel(element: OfficeElement): string {
   if (element.kind === 'table') return interfaceCopy('表格');
   if (element.kind === 'chart') return interfaceCopy('图表');
   return element.name || element.text.slice(0, 32) || interfaceCopy('图形');
-}
-
-export function officeProposalSummary(proposal: OfficeProposalSummary): string {
-  if (proposal.candidate?.summary?.trim()) return proposal.candidate.summary.trim();
-  const sourceCount = sourceProposalPatches(proposal.candidate).length;
-  if (sourceCount) return interfaceCopy('{{v0}} 处原文修改', { v0: sourceCount });
-  const slideCount = proposal.candidate?.slides?.length ?? 0;
-  return slideCount
-    ? interfaceCopy('{{v0}} 页候选内容', { v0: slideCount })
-    : interfaceCopy('修改内容待核对');
 }
 
 function OfficePptProposalReview({

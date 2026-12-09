@@ -5,6 +5,7 @@ import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
   type DocxBlock,
   type OfficeInspectResult,
+  type OfficeProposalSummary,
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
@@ -23,6 +24,16 @@ export interface SourceProposalPatch {
   endCharacter: number;
   expectedText: string;
   replacement: string;
+}
+
+export function officeProposalSummary(proposal: OfficeProposalSummary): string {
+  if (proposal.candidate?.summary?.trim()) return proposal.candidate.summary.trim();
+  const sourceCount = sourceProposalPatches(proposal.candidate).length;
+  if (sourceCount) return interfaceCopy('{{v0}} 处原文修改', { v0: sourceCount });
+  const slideCount = proposal.candidate?.slides?.length ?? 0;
+  return slideCount
+    ? interfaceCopy('{{v0}} 页候选内容', { v0: slideCount })
+    : interfaceCopy('修改内容待核对');
 }
 
 export function sourceProposalPatches(view?: OfficeInspectResult): SourceProposalPatch[] {
