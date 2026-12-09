@@ -4455,8 +4455,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const gutterXml =
     marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
+  const headerXml =
+    marginValues['header'] !== undefined ? ` w:header="${marginValues['header']}"` : '';
+  const footerXml =
+    marginValues['footer'] !== undefined ? ` w:footer="${marginValues['footer']}"` : '';
   const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}${mirrorAttr}/>`;
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${headerXml}${footerXml}${gutterXml}${mirrorAttr}/>`;
   const numTypeXml =
     layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
       ? `<${name('pgNumType')}${
